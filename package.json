@@ -16,6 +16,6 @@
     "licenses:inventory:check": "node scripts/generate-third-party-inventory.mjs --check"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8"
+    "@biomejs/biome": "2.6.9"
   }
 }
