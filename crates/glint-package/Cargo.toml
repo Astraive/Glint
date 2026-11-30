@@ -21,7 +21,7 @@ glint-surfaces = { path = "../glint-surfaces" }
 # zip_crate_behaviour.rs evidence. No default features: only Stored + Deflate
 # (pure-Rust zlib-rs backend) are compiled; every other method surfaces as
 # unsupported and is rejected before reading.
-zip = { version = "=9.8.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 sha2 = "0.11.1"
 # Used by the deterministic writer (PKG-003); the same backend the zip crate uses.
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
