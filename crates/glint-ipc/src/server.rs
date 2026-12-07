@@ -233,6 +233,14 @@ fn accept_loop(listener: &LocalSocketListener, stop: &AtomicBool, shared: &Arc<S
     while !stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok(stream) => {
+                // The listener accepts non-blockingly so the loop can poll
+                // `stop`. On macOS and the BSDs an accepted socket inherits
+                // that flag, so connection reads would fail with WouldBlock
+                // and the client would see a broken pipe. Connections are
+                // served blocking on every platform.
+                if stream.set_nonblocking(false).is_err() {
+                    continue;
+                }
                 let conn = Arc::clone(shared);
                 let previous = shared.connections.fetch_add(1, Ordering::SeqCst);
                 let spawned =
