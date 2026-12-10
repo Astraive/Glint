@@ -1,0 +1,5 @@
+{
+  "change":"focus",
+  "old":{"id":37,"type":"workspace","name":"3: Focus","num":3,"output":"MOCK-A","focused":false,"nodes":[]},
+  "current":{"id":92,"type":"workspace","name":"Reading","num":-1,"output":"MOCK-B","focused":false,"nodes":[]}
+}

@@ -29,7 +29,8 @@ Columns: **fmt / clippy / test** is `cargo fmt --check`, `cargo clippy -D warnin
 | Linux | Arch, Hyprland (Wayland) | ci (`ubuntu-latest`, compile only) | not-run (no hardware) | not-run | Compositor build, GPU, scale |
 | Linux | KDE Plasma (Wayland) | ci (`ubuntu-latest`) | not-run (no hardware) | not-run | Plasma version, session type |
 | Linux | GNOME (Wayland) | ci (`ubuntu-latest`) | not-run (no hardware) | not-run | GNOME Shell version, extension state |
-| Linux | Sway / Niri | ci (`ubuntu-latest`) | not-run (no hardware) | not-run | Compositor version, protocols advertised |
+| Linux | Sway (Wayland) | ci (`ubuntu-latest`, portable workspace fixtures) | not-run (no hardware) | not-run | Compositor version, protocols advertised |
+| Linux | Niri (Wayland) | ci (`ubuntu-latest`, portable workspace fixtures) | not-run (no hardware) | not-run | Compositor version, protocols advertised |
 | Linux | One X11 session | ci (`ubuntu-latest`) | not-run (no hardware) | not-run | Window manager, desktop environment |
 | macOS | Apple Silicon | ci (`macos-latest`, compile only) | not-run (no hardware) | not-run | macOS version |
 | macOS | Intel | not-run (no runner or hardware assigned) | not-run (no hardware) | not-run | macOS version |
