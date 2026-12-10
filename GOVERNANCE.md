@@ -22,7 +22,7 @@ This model keeps accountability clear as Glint develops its unreleased source. T
 
 ## Decision Making and Architectural Changes
 
-- **Decision register:** product decisions are tracked in [docs/plan/00-history/decisions-and-open-questions.md](docs/plan/00-history/decisions-and-open-questions.md). Substantial shifts to core contracts, package formats, capability semantics, or trust boundaries require an ADR or migration entry and synchronized updates across affected plans, schemas and tests before release.
+- **Decision register:** current decisions are tracked in the [ADR register](docs/adr/README.md#decision-register). The [original plan-era register](docs/plan/00-history/decisions-and-open-questions.md) remains part of the read-only historical baseline. Changes to a [public contract](docs/adr/README.md#when-to-write-an-adr) and substantial shifts to core contracts, package formats, capability semantics, or trust boundaries require an additive ADR. Update affected living specs, schemas, and tests in the same pull request, and include a [migration note](docs/adr/0000-template.md#migration-notes) for any public contract change.
 - **Format and compatibility contracts:** app, package, manifest, SDK, registry, profile, config, and IPC versions evolve independently per [VERSIONING.md](VERSIONING.md).
 - **Truthful status and support promotion:** no platform or milestone gate is promoted to `Supported` or `Complete` without recorded verification evidence.
 
