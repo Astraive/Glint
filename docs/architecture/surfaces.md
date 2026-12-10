@@ -144,6 +144,57 @@ It creates no windows and does not change the desktop or measure native support.
 shell integration is covered by `cargo test -p glint-shell --test shell`.
 No manifest, capability registry, SDK or IPC format changes.
 
+## Logical geometry (SRF-003)
+
+`SurfacePlacement::resolve(&topology, &request)` resolves a parsed placement
+plus trusted runtime inputs into one or more `ResolvedPlacement` records. It
+has no OS calls or cached coordinates. On a display, primary/active monitor,
+work area, scale or reservation change, replace the snapshot and call it
+again. The caller is responsible for acquiring these snapshots and applying
+new geometry to the host; this resolver does not subscribe to native display
+events, register reservations, or determine host capability or z-order.
+
+- **Coordinates:** the adapter supplies each display's signed logical
+  top-left in a shared desktop space (right/down positive) plus scale in
+  physical pixels per logical pixel. The physical size, work area and
+  per-edge insets are local to the unrotated panel. The resolver rotates
+  the local edges clockwise before dividing by scale, then adds the logical
+  origin without rescaling it. Results retain fractional logical pixels.
+- **Usable area:** intersect the physical work area, safe-area rectangle
+  and reservation rectangle. Insets are total exclusions measured from
+  the full panel edges, not additional gaps from the work area. A work area
+  which already reflects a reservation is not reduced by that reservation
+  twice. The caller supplies any stacked reservations as total extents and
+  must omit the current surface's old reservation from both reservation
+  and work-area inputs if replacing it. There is no reservation arbitration.
+- **Monitor selection:** an explicit profile display key overrides the
+  manifest selector. Unknown explicit and active keys fall back to the
+  connected primary, never the last coordinates. Unoverridden `all` returns
+  one result per connected display in stable key order. A single target
+  needing a missing primary gets a typed unavailable result.
+- **Placement:** desktop fills the display and also returns the usable
+  rectangle. Edge spans the usable edge and applies margin on its anchor
+  side only. Floating, overlay and popup sizes use manifest dimensions,
+  or a host measurement on each unspecified axis, bounded by manifest
+  min/max. A popup can optionally align the same anchor to a trusted logical
+  trigger point; the result is clamped to the selected display. An anchor
+  gap only applies on an axis aligned to an edge. Clamp the size to the
+  available extent first, then reduce the margin as needed. If the usable
+  rectangle is smaller than a requested minimum, fitting a positive visible
+  rectangle takes precedence.
+- **Failure:** no successful result is empty or off-screen. No connected
+  displays, a missing primary, a missing dimension and an exhausted usable
+  area return typed unavailable errors; invalid input returns failure.
+  There is no partial success when a display selected by `all` cannot be
+  placed on. The Rust-only API does not change the manifest, its error codes,
+  the capability registry, the SDK, or the IPC protocol.
+
+Run `cargo test -p glint-surfaces --test placement` for the repository-owned,
+MIT-licensed synthetic snapshots. They exercise signed origins, 1.25×/1.5×
+scales, both quarter-turn rotations and a half-turn, four edge and nine
+free-sized anchors, safe areas, reservations, and unplug/replug recomputation.
+They do not establish native display or compositor support.
+
 ## Error codes
 
 Every error carries a stable code, an RFC 6901 pointer relative to the

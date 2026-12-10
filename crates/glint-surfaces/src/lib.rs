@@ -17,6 +17,8 @@
 //!   manifest root, in the style of `glint-schema`;
 //! - the portable [`SurfaceBackend`] lifecycle with session-specific placement
 //!   discovery and an OS-free [`HeadlessBackend`] (SRF-002);
+//! - a pure [`SurfacePlacement::resolve`] geometry pass over a host display
+//!   snapshot (SRF-003);
 //! - **TypeScript types** ([`typescript_module`]) for
 //!   `packages/types/src/surfaces.ts`, generated from the same definitions
 //!   and drift-checked by `tests/typegen.rs`.
@@ -50,9 +52,8 @@
 //!
 //! # Out of scope
 //!
-//! Resolving
-//! placements against monitors and work areas (SRF-003) and fallback to
-//! default surfaces (SRF-004) build on these types.
+//! Acquiring native display snapshots, reacting to native topology events,
+//! and falling back to default surfaces (SRF-004) build on these types.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -114,6 +115,7 @@ mod definition;
 mod entrypoint;
 mod error;
 mod json;
+mod layout;
 mod placement;
 mod typegen;
 
@@ -134,6 +136,10 @@ pub use definition::{
 };
 pub use entrypoint::MAX_ENTRYPOINT_LEN;
 pub use error::{SurfaceError, SurfaceErrorCode};
+pub use layout::{
+    DisplayGeometry, DisplayRotation, DisplayTopology, LayoutError, LayoutRequest, LogicalPoint,
+    LogicalRect, LogicalSize, PhysicalInsets, PhysicalRect, ResolvedPlacement,
+};
 pub use placement::{
     Anchor, MAX_LOGICAL_PX, MAX_MARGIN_PX, MonitorTarget, PLACEMENT_FIELDS, PlacementKind,
     SurfacePlacement,
