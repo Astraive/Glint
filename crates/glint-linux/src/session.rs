@@ -14,7 +14,7 @@ pub struct SessionEnvironment<'a> {
     pub display: Option<&'a str>,
     /// XDG_CURRENT_DESKTOP, a colon-separated desktop list.
     pub xdg_current_desktop: Option<&'a str>,
-    /// XDG_SESSION_DESKTOP, used when the primary desktop list is empty.
+    /// XDG_SESSION_DESKTOP, used when the primary list has no nonblank token.
     pub xdg_session_desktop: Option<&'a str>,
     /// XDG_RUNTIME_DIR, used only to form a candidate Hyprland command path.
     pub xdg_runtime_dir: Option<&'a str>,
@@ -95,8 +95,10 @@ pub(crate) fn discover(
     registry: WaylandRegistry<'_>,
 ) -> SessionDiscovery {
     let kind = session_kind(environment, registry);
-    let desktop_names = nonblank(environment.xdg_current_desktop)
-        .or_else(|| nonblank(environment.xdg_session_desktop))
+    let desktop_names = environment
+        .xdg_current_desktop
+        .filter(|names| desktop_tokens(names).next().is_some())
+        .or(environment.xdg_session_desktop)
         .unwrap_or_default();
     let desktop = desktop_environment(desktop_names);
     let compositor = compositor(kind, desktop, desktop_names, environment);
@@ -174,7 +176,13 @@ fn compositor(
     names: &str,
     environment: &SessionEnvironment<'_>,
 ) -> Compositor {
-    let named = desktop_tokens(names).filter_map(named_compositor);
+    let named = desktop_tokens(names)
+        .filter_map(named_compositor)
+        .filter_map(|(compositor, required_kind)| {
+            required_kind
+                .is_none_or(|required_kind| required_kind == kind)
+                .then_some(compositor)
+        });
     match kind {
         SessionKind::Wayland => {
             let signals = [
@@ -203,15 +211,20 @@ fn compositor(
     }
 }
 
-fn named_compositor(name: &str) -> Option<Compositor> {
-    match &*name.to_ascii_lowercase() {
-        "hyprland" => Some(Compositor::Hyprland),
-        "sway" => Some(Compositor::Sway),
-        "niri" => Some(Compositor::Niri),
-        "kwin" | "kwin_wayland" | "kwin_x11" => Some(Compositor::KWin),
-        "mutter" | "gnome-shell" => Some(Compositor::Mutter),
-        _ => None,
-    }
+// Preserve protocol-specific aliases as compositor labels for desktop
+// classification, even if they are incompatible with the resolved session.
+fn named_compositor(name: &str) -> Option<(Compositor, Option<SessionKind>)> {
+    let identity = match &*name.to_ascii_lowercase() {
+        "hyprland" => (Compositor::Hyprland, None),
+        "sway" => (Compositor::Sway, None),
+        "niri" => (Compositor::Niri, None),
+        "kwin" => (Compositor::KWin, None),
+        "kwin_wayland" => (Compositor::KWin, Some(SessionKind::Wayland)),
+        "kwin_x11" => (Compositor::KWin, Some(SessionKind::X11)),
+        "mutter" | "gnome-shell" => (Compositor::Mutter, None),
+        _ => return None,
+    };
+    Some(identity)
 }
 
 fn single_identity<T: Eq>(mut values: impl Iterator<Item = T>) -> Result<Option<T>, ()> {

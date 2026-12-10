@@ -333,3 +333,101 @@ fn missing_or_non_normal_hyprland_path_inputs_never_fall_back() {
         );
     }
 }
+
+#[test]
+fn desktop_precedence_uses_the_first_list_with_a_normalized_token() {
+    for (primary, compositor, desktop) in [
+        (":", Compositor::Mutter, DesktopEnvironment::Gnome),
+        (" : : ", Compositor::Mutter, DesktopEnvironment::Gnome),
+        (
+            "  : KDE : ",
+            Compositor::KWin,
+            DesktopEnvironment::KdePlasma,
+        ),
+        (
+            "third-party",
+            Compositor::Unknown,
+            DesktopEnvironment::Other,
+        ),
+    ] {
+        let report = LinuxAdapter::discover_session(
+            &SessionEnvironment {
+                xdg_session_type: Some("wayland"),
+                xdg_current_desktop: Some(primary),
+                xdg_session_desktop: Some("GNOME"),
+                ..Default::default()
+            },
+            WaylandRegistry::NotObserved,
+        );
+        assert_eq!(
+            (report.compositor, report.desktop),
+            (compositor, desktop),
+            "{primary:?}"
+        );
+    }
+}
+
+#[test]
+fn protocol_specific_kwin_aliases_are_not_evidence_for_the_opposite_session() {
+    for (protocol, alias, expected_kind, expected_compositor) in [
+        ("x11", "kwin_wayland", SessionKind::X11, Compositor::Unknown),
+        (
+            "wayland",
+            "kwin_x11",
+            SessionKind::Wayland,
+            Compositor::Unknown,
+        ),
+        ("x11", "kwin_x11", SessionKind::X11, Compositor::KWin),
+        (
+            "wayland",
+            "KWIN_WAYLAND",
+            SessionKind::Wayland,
+            Compositor::KWin,
+        ),
+        (
+            "wayland",
+            "kwin_x11:mutter",
+            SessionKind::Wayland,
+            Compositor::Mutter,
+        ),
+        (
+            "x11",
+            "kwin_wayland:mutter",
+            SessionKind::X11,
+            Compositor::Mutter,
+        ),
+        (
+            "wayland",
+            "kwin_wayland:mutter",
+            SessionKind::Wayland,
+            Compositor::Unknown,
+        ),
+        (
+            "x11",
+            "kwin_x11:mutter",
+            SessionKind::X11,
+            Compositor::Unknown,
+        ),
+    ] {
+        let report = LinuxAdapter::discover_session(
+            &SessionEnvironment {
+                xdg_session_type: Some(protocol),
+                xdg_current_desktop: Some(alias),
+                wayland_display: Some("wayland-fixture"),
+                display: Some(":41"),
+                ..Default::default()
+            },
+            WaylandRegistry::NotObserved,
+        );
+        assert_eq!(report.kind, expected_kind, "{protocol} / {alias}");
+        assert_eq!(
+            report.desktop,
+            DesktopEnvironment::Unknown,
+            "{protocol} / {alias}"
+        );
+        assert_eq!(
+            report.compositor, expected_compositor,
+            "{protocol} / {alias}"
+        );
+    }
+}
