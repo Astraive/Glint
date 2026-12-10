@@ -23,8 +23,10 @@ glint-shell = { path = "../glint-shell" }
 glint-storage = { path = "../glint-storage" }
 serde_json = "1.0.154"
 
-[dev-dependencies]
 glint-platform = { path = "../glint-platform" }
+glint-schema = { path = "../glint-schema" }
+
+[dev-dependencies]
 tempfile = "3.27.0"
 
 [lints]

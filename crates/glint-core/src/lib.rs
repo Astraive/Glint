@@ -71,12 +71,12 @@ mod runtime;
 mod signal;
 
 pub use error::{CoreError, ErrorCode};
-pub use glint_daemon::{Daemon, DaemonService, ThemeOperation, ThemeOutcome};
+pub use glint_daemon::{ActivationTarget, Daemon, DaemonService, ThemeOperation, ThemeOutcome};
 pub use glint_ipc::{IpcError, ServerHandle as IpcServer, StatusReply as IpcStatus};
 pub use glint_shell::{HeadlessBackend, Shell, ShellService};
 pub use glint_storage::GlintPaths;
 pub use instance::{InstanceError, InstanceLock, InstanceOwner, InstanceProbe, probe_instance};
-pub use ipc::{CoreIpc, probe_ipc};
+pub use ipc::{CoreIpc, offline_activation, offline_import_notices, probe_ipc};
 pub use lifecycle::{
     BootStage, LifecycleEvent, LifecycleState, ShutdownReason, ShutdownStage, warnings,
 };
