@@ -1,0 +1,12 @@
+[package]
+name = "glint-events"
+description = "Glint's portable provider event bus with bounded subscriptions."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

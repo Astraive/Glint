@@ -1194,6 +1194,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "glint-events"
+version = "0.0.0"
+
+[[package]]
 name = "glint-installer"
 version = "0.0.0"
 dependencies = [
