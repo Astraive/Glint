@@ -27,7 +27,7 @@ use crate::cli::Invocation;
 use crate::error::{CliError, ErrorKind, codes};
 use crate::ipc;
 use crate::output::{OUTPUT_SCHEMA_VERSION, Success};
-use crate::redact::Redactor;
+use crate::redact::{Redactor, known_discovery_code, known_lifecycle, known_origin};
 
 /// What diagnostics never collect, so they cannot leak it.
 const NOT_COLLECTED: &[&str] = &[
@@ -535,7 +535,10 @@ pub fn doctor(
             "fail",
             format!(
                 "discovery failed ({}); nothing is usable",
-                caps.discovery_error.as_deref().unwrap_or("")
+                caps.discovery_error
+                    .as_deref()
+                    .filter(|code| known_discovery_code(code))
+                    .unwrap_or("<redacted>")
             ),
         ),
         Some(caps) if caps.usable == 0 => check(
@@ -746,7 +749,14 @@ pub fn status(
     terminal: Terminal,
 ) -> Result<Success, CliError> {
     let sensitive = include_sensitive(invocation, json, terminal)?;
-    let paths = super::theme::paths()?;
+    let paths = super::theme::paths().map_err(|mut error| {
+        if !sensitive {
+            // No resolved roots yet: do not echo arbitrary failing path metadata.
+            // Keep the storage code, failure kind, details.storageCode and exit code.
+            error.message = "Glint's directories cannot be resolved; check the configured paths (GLINT_HOME must be absolute)".to_owned();
+        }
+        error
+    })?;
     let redactor = Redactor::for_user(Some(&paths));
     let probe = probe_core(&paths);
     let db = inspect_database(&paths);
@@ -783,7 +793,9 @@ pub fn status(
             probe
                 .snapshot
                 .as_ref()
-                .map_or("unknown", |s| s.snapshot.lifecycle.as_str())
+                .map(|s| s.snapshot.lifecycle.as_str())
+                .filter(|state| known_lifecycle(state))
+                .unwrap_or("unknown")
         ),
         "not-running" => "core: not running (state commands work offline)\n".to_owned(),
         _ => format!(
@@ -809,7 +821,13 @@ pub fn status(
     {
         text.push_str(&format!(
             "presented: {} {} ({})\n",
-            theme.theme_id, theme.version, theme.origin
+            theme.theme_id,
+            theme.version,
+            if known_origin(&theme.origin) {
+                &theme.origin
+            } else {
+                "<redacted>"
+            }
         ));
     }
     text.push_str(&format!(

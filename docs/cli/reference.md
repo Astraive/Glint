@@ -206,7 +206,7 @@ yet); `theme`; the core's `warnings`; and `privacy`.
    `XDG_CURRENT_DESKTOP` and the presence of `WAYLAND_DISPLAY` are read, and
    reduced to a fixed vocabulary or a short identifier) and package
    contents. `privacy.notCollected` lists them.
-2. Replaced in every string of the JSON, the human text and the support
+2. Replaced in free-form JSON values, the human text and the support
    bundle, longest match first and case-insensitively, with either slash:
    the Glint roots (`<glint-config>`, `<glint-data>`, `<glint-cache>`,
    `GLINT_HOME` as `<glint-home>`), the home directory (`<home>`, from
@@ -214,9 +214,12 @@ yet); `theme`; the core's `warnings`; and `privacy`.
    `USERNAME`/`USER`/`LOGNAME`) and the computer name (`<host>`, from
    `COMPUTERNAME`/`HOSTNAME`). A value shorter than three characters is not
    replaced (it would mangle unrelated text) and is named in
-   `privacy.notRedacted`.
+   `privacy.notRedacted`. JSON field names, fixed states, error codes and
+   digests remain machine-readable. Unrecognized IPC states and malformed digests
+   are omitted or masked; an unrecognized warning/error code in a redacted
+   report is shown as `GLINT_REDACTED`.
 
-`--include-sensitive` skips layer 2 (and `status` then reports `dataDir`).
+`--include-sensitive` skips layer 2 for command output (and `status` then reports `dataDir`).
 It needs confirmation: `--yes`, or answering `y` to a prompt on stderr when
 stdin and stdout are terminals and `--json` is absent. Without either it is
 a usage error, `GLINT_CLI_CONFIRMATION_REQUIRED` (exit 2); `--yes` without

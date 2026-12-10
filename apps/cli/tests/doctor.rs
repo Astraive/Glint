@@ -60,7 +60,12 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_glint"))
+        self.command(args).output().expect("run glint")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_glint"));
+        command
             .args(args)
             .env("GLINT_HOME", self.home())
             .env("USERNAME", USER)
@@ -71,9 +76,8 @@ impl Env {
             .env("HOSTNAME", HOST)
             .env("GITHUB_TOKEN", TOKEN)
             .env("GLINT_FIXTURE_SSID", "FixtureHomeWifi")
-            .current_dir(self.work())
-            .output()
-            .expect("run glint")
+            .current_dir(self.work());
+        command
     }
 
     fn json(&self, args: &[&str], expected_exit: i32, shape: Option<&str>) -> (Value, String) {
@@ -270,6 +274,56 @@ fn the_shared_report_never_records_its_export_destination() {
                 .is_empty()
         );
     }
+}
+
+#[test]
+fn machine_fields_survive_collisions_with_synthetic_names() {
+    let env = Env::new();
+    let result = env
+        .command(&["doctor", "--json"])
+        .env("USERNAME", "core")
+        .env("USER", "running")
+        .env("HOSTNAME", "warn")
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let report = &serde_json::from_slice::<Value>(&result.stdout).unwrap()["data"];
+    assert!(schema::validate_at(&output_schema(), "#/$defs/data/doctor", report).is_empty());
+    assert_eq!(report["core"]["state"], "not-running");
+    assert_eq!(report["overall"], "warn");
+    let core = report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "core")
+        .unwrap();
+    assert!(core["message"].as_str().unwrap().contains("<user>"));
+}
+
+#[test]
+fn unresolved_status_paths_keep_typed_errors_without_the_private_path() {
+    let env = Env::new();
+    let private = "fixture-relative-location";
+    let result = env
+        .command(&["status", "--json"])
+        .env("GLINT_HOME", private)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let body: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert!(schema::validate(&output_schema(), &body).is_empty());
+    assert_eq!(body["error"]["kind"], "failure");
+    assert_eq!(
+        body["error"]["code"],
+        body["error"]["details"]["storageCode"]
+    );
+    assert!(
+        body["error"]["code"]
+            .as_str()
+            .unwrap()
+            .starts_with("GLINT_STORAGE_")
+    );
+    assert!(!body.to_string().contains(private));
 }
 
 #[test]
