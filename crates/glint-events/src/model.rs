@@ -6,7 +6,10 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Topic {
     Audio,
+    Battery,
+    Clock,
     Network,
+    Workspaces,
 }
 
 /// Identifies one provider start in one bus. Carry a clone with each queued
@@ -57,26 +60,76 @@ impl Volume {
     }
 }
 
+/// Battery level in whole percent and whether it is charging.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct Battery {
+    percent: u8,
+    charging: bool,
+}
+
+impl Battery {
+    pub fn new(percent: u8, charging: bool) -> Option<Self> {
+        (percent <= 100).then_some(Self { percent, charging })
+    }
+
+    pub fn percent(self) -> u8 {
+        self.percent
+    }
+
+    pub fn charging(self) -> bool {
+        self.charging
+    }
+}
+
+/// Workspace ordinals are one-based within this snapshot, never native IDs.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct Workspaces {
+    active: u32,
+    count: u32,
+}
+
+impl Workspaces {
+    pub fn new(active: u32, count: u32) -> Option<Self> {
+        (active > 0 && active <= count).then_some(Self { active, count })
+    }
+
+    pub fn active(self) -> u32 {
+        self.active
+    }
+
+    pub fn count(self) -> u32 {
+        self.count
+    }
+}
+
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum SystemEvent {
     Volume(Volume),
+    Battery(Battery),
+    Clock { unix_seconds: i64 },
     Network { online: bool },
+    Workspaces(Workspaces),
 }
 
 impl SystemEvent {
     pub fn topic(self) -> Topic {
         match self {
             Self::Volume(_) => Topic::Audio,
+            Self::Battery(_) => Topic::Battery,
+            Self::Clock { .. } => Topic::Clock,
             Self::Network { .. } => Topic::Network,
+            Self::Workspaces(_) => Topic::Workspaces,
         }
     }
 
-    // Only high-frequency value readings are replaceable. Network transitions
-    // remain ordered; they disappear only on an explicitly signalled resync.
+    // Only pending volume readings are replaceable. Other readings remain
+    // ordered; they disappear only on an explicitly signalled resync.
     pub(crate) fn coalescing_key(self) -> Option<Topic> {
         match self {
             Self::Volume(_) => Some(Topic::Audio),
-            Self::Network { .. } => None,
+            Self::Battery(_) | Self::Clock { .. } | Self::Network { .. } | Self::Workspaces(_) => {
+                None
+            }
         }
     }
 }
