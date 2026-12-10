@@ -47,22 +47,24 @@ The default audit report is `../.issues/reports/github-config-audit.json`, outsi
 
 ## Authorized apply
 
+> **Do not run `-Apply` until the bootstrap script matches the current merge policy.** Glint and glint-library use normal merge commits only. The script still requests squash-only merges and, when asked to configure branch protection, requires linear history. Either legacy setting conflicts with merge commits. Use the offline plan or `-VerifyOnly` to inspect the discrepancy without changing GitHub settings; leave review and CI requirements in place.
+
 Apply is an explicit, separate action and requires an authenticated GitHub CLI (`gh auth status`) with organization project permissions:
 
 ```powershell
 pwsh -NoProfile -File scripts/configure-github.ps1 -Apply
 ```
 
-Apply only from an authorized maintainer session after reviewing the offline plan. It requests the repository description and topics, merge defaults (squash merge, delete merged branches, no required sign-off), enables discussions and available security protections, restricts Actions workflow tokens to read-only, upserts the 74 labels in both repositories and the milestones in their designated repositories, creates or locates and links the shared project, and upserts project fields and views. Once issues and customized milestone descriptions or manual UI view layouts exist, avoid re-running a full `-Apply` unless an infrastructure reset is intended, because it overwrites native milestone descriptions with the static summaries; use read-only `-VerifyOnly` for ongoing audits.
+Apply only from an authorized maintainer session after reviewing the offline plan. The current script requests the repository description and topics, legacy merge defaults (squash-only merges, deletion of merged branches, no required sign-off), enables discussions and available security protections, restricts Actions workflow tokens to read-only, upserts the 74 labels in both repositories and the milestones in their designated repositories, creates or locates and links the shared project, and upserts project fields and views. Once issues and customized milestone descriptions or manual UI view layouts exist, avoid re-running a full `-Apply` unless an infrastructure reset is intended, because it overwrites native milestone descriptions with the static summaries; use read-only `-VerifyOnly` for ongoing audits.
 
-Branch protection is excluded unless the maintainer supplies the exact names of checks observed green on the actual CI workflows:
+The separate branch-protection operation below is excluded unless the maintainer supplies the exact names of checks observed green on the actual CI workflows. This example is for reference only while the script still requests linear history:
 
 ```powershell
 & ./scripts/configure-github.ps1 -Apply -ConfigureBranchProtection `
   -RequiredCheck @('Repository quality', 'Python security analysis')
 ```
 
-The `Rust workspace` matrix job is skipped until a root `Cargo.toml` exists, so it must not be listed as a required check until it has run. Protection applies to both `main` branches and preserves additional existing required checks and push restrictions. It requires strict up-to-date checks, administrator enforcement, zero approvals for single-maintainer bootstrap, dismissal of stale approvals, no force pushes or deletions, linear history, and resolved conversations. Signing and code-owner approval remain unenforced until their prerequisites exist.
+The `Rust workspace` matrix job is skipped until a root `Cargo.toml` exists, so it must not be listed as a required check until it has run. When requested, the bootstrap script targets both `main` branches. It carries forward existing legacy status-check names (`contexts`) and the users, teams, and apps listed in push restrictions. It does not preserve structured status-check app IDs or stronger existing review requirements. Do not use this bootstrap operation on branches with stronger protections or with settings it does not support. Its legacy protection payload requests strict up-to-date checks, administrator enforcement, zero approvals for single-maintainer bootstrap, dismissal of stale approvals, no force pushes or deletions, linear history, and resolved conversations. The script must stop requiring linear history before it can be used with the merge-commit policy; the other review and status-check requirements should stay intact. The bootstrap payload does not require signing or code-owner approval; enable them only when their prerequisites exist.
 
 ## Verification and limitations
 
