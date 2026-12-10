@@ -1225,6 +1225,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "glint-linux"
+version = "0.0.0"
+dependencies = [
+ "glint-platform",
+]
+
+[[package]]
 name = "glint-package"
 version = "0.0.0"
 dependencies = [

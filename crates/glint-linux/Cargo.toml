@@ -1,0 +1,15 @@
+[package]
+name = "glint-linux"
+description = "Linux host session discovery for Glint"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+glint-platform = { path = "../glint-platform" }
+
+[lints]
+workspace = true
