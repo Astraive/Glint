@@ -21,7 +21,7 @@ python scripts/check-conventions.py --title "docs(repo): clarify policy links [D
 pwsh -NoProfile -File scripts/check-powershell.ps1
 ```
 
-Use the Rust toolchain pinned in [rust-toolchain.toml](rust-toolchain.toml) and the Node version requirement and pnpm pin in [package.json](package.json). From the repository root, run the checks relevant to your change, such as `cargo fmt --all -- --check` and `cargo test --workspace --locked` for Rust, or `pnpm install --frozen-lockfile` followed by `pnpm lint` and `pnpm test` for JavaScript/TypeScript. Report which checks you ran and any you could not run.
+Use the Rust toolchain pinned in [rust-toolchain.toml](rust-toolchain.toml) and the Node.js version pinned in [.node-version](.node-version). [package.json](package.json) records the supported Node.js range and the pnpm pin. From the repository root, run the checks relevant to your change, such as `cargo fmt --all -- --check` and `cargo test --workspace --locked` for Rust, or `pnpm install --frozen-lockfile` followed by `pnpm lint` and `pnpm test` for JavaScript/TypeScript. Report which checks you ran and any you could not run.
 
 ## Opt-In Local Git Hooks
 

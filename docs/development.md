@@ -11,7 +11,7 @@ For repository checks and local validation of the external backlog (`../.issues/
 - **Git** (configured for LF normalization via [`.gitattributes`](../.gitattributes) and [`.editorconfig`](../.editorconfig)).
 - **GitHub CLI (`gh`)**: optional for local development; required only for read-only API inspection or explicitly authorized remote configuration and publication runs.
 
-For workspace development, use the Rust toolchain pinned in [rust-toolchain.toml](../rust-toolchain.toml) and the Node version requirement and pnpm pin in [package.json](../package.json).
+For workspace development, use the Rust toolchain pinned in [rust-toolchain.toml](../rust-toolchain.toml) and the Node.js version pinned in [.node-version](../.node-version). Hosted workflows use the same Node.js pin; [package.json](../package.json) records the supported Node.js range and the pnpm pin.
 
 Hosted CI compiles and tests the Rust workspace on Windows, Linux, and macOS. Windows 11 is the only current hands-on verification host; hosted checks do not establish native behavior or platform support. See the [OS test matrix and environment pinning](quality/test-matrix.md).
 
