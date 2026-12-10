@@ -60,7 +60,12 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_glint"))
+        self.command(args).output().expect("run glint")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_glint"));
+        command
             .args(args)
             .env("GLINT_HOME", self.home())
             .env("USERNAME", USER)
@@ -71,9 +76,8 @@ impl Env {
             .env("HOSTNAME", HOST)
             .env("GITHUB_TOKEN", TOKEN)
             .env("GLINT_FIXTURE_SSID", "FixtureHomeWifi")
-            .current_dir(self.work())
-            .output()
-            .expect("run glint")
+            .current_dir(self.work());
+        command
     }
 
     fn json(&self, args: &[&str], expected_exit: i32, shape: Option<&str>) -> (Value, String) {
@@ -215,6 +219,111 @@ fn the_support_bundle_is_redacted() {
     let errors = schema::validate_at(&output_schema(), "#/$defs/data/doctor", &bundle["report"]);
     assert!(errors.is_empty(), "{errors:#?}");
     assert_eq!(bundle["report"]["redacted"], true);
+}
+
+#[test]
+fn confirmed_stdout_does_not_change_the_exported_report() {
+    let env = Env::new();
+    let path = env.work().join("bundle.json");
+    let (doctor, _) = env.json(
+        &[
+            "doctor",
+            "-o",
+            path.to_str().unwrap(),
+            "--include-sensitive",
+            "--yes",
+        ],
+        OK,
+        Some("doctor"),
+    );
+    assert_eq!(doctor["data"]["privacy"]["redacted"], false);
+    assert_eq!(doctor["data"]["bundle"]["path"], path.to_str().unwrap());
+    let bytes = fs::read_to_string(path).unwrap();
+    assert_redacted(&env, &bytes);
+    let bundle: Value = serde_json::from_str(&bytes).unwrap();
+    let report = &bundle["report"];
+    assert!(schema::validate_at(&output_schema(), "#/$defs/data/doctor", report).is_empty());
+    assert_eq!(report["redacted"], true);
+    assert_eq!(report["privacy"]["redacted"], true);
+    assert_eq!(report["paths"]["data"]["path"], "<glint-data>");
+}
+
+#[test]
+fn the_shared_report_never_records_its_export_destination() {
+    let env = Env::new();
+    let outside = tempfile::tempdir().unwrap();
+    let path = outside.path().join("fictional-transfer-destination.json");
+    for sensitive in [false, true] {
+        let mut args = vec!["doctor", "-o", path.to_str().unwrap()];
+        if sensitive {
+            args.extend(["--include-sensitive", "--yes"]);
+        }
+        let (result, _) = env.json(&args, OK, Some("doctor"));
+        assert!(
+            result["data"]["bundle"]["path"]
+                .as_str()
+                .unwrap()
+                .contains("fictional-transfer-destination.json")
+        );
+        let bytes = fs::read_to_string(&path).unwrap();
+        assert!(!bytes.contains("fictional-transfer-destination"));
+        let bundle: Value = serde_json::from_str(&bytes).unwrap();
+        assert!(bundle["report"]["bundle"].is_null());
+        assert!(
+            schema::validate_at(&output_schema(), "#/$defs/data/doctor", &bundle["report"])
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn machine_fields_survive_collisions_with_synthetic_names() {
+    let env = Env::new();
+    let result = env
+        .command(&["doctor", "--json"])
+        .env("USERNAME", "core")
+        .env("USER", "running")
+        .env("HOSTNAME", "warn")
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let report = &serde_json::from_slice::<Value>(&result.stdout).unwrap()["data"];
+    assert!(schema::validate_at(&output_schema(), "#/$defs/data/doctor", report).is_empty());
+    assert_eq!(report["core"]["state"], "not-running");
+    assert_eq!(report["overall"], "warn");
+    let core = report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "core")
+        .unwrap();
+    assert!(core["message"].as_str().unwrap().contains("<user>"));
+}
+
+#[test]
+fn unresolved_status_paths_keep_typed_errors_without_the_private_path() {
+    let env = Env::new();
+    let private = "fixture-relative-location";
+    let result = env
+        .command(&["status", "--json"])
+        .env("GLINT_HOME", private)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let body: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert!(schema::validate(&output_schema(), &body).is_empty());
+    assert_eq!(body["error"]["kind"], "failure");
+    assert_eq!(
+        body["error"]["code"],
+        body["error"]["details"]["storageCode"]
+    );
+    assert!(
+        body["error"]["code"]
+            .as_str()
+            .unwrap()
+            .starts_with("GLINT_STORAGE_")
+    );
+    assert!(!body.to_string().contains(private));
 }
 
 #[test]

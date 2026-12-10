@@ -25,6 +25,8 @@ glint-storage = { path = "../../crates/glint-storage" }
 # runs but does not answer.
 glint-core = { path = "../../crates/glint-core" }
 glint-ipc = { path = "../../crates/glint-ipc" }
+# Validate wire diagnostics against the adapter's canonical code vocabulary.
+glint-platform = { path = "../../crates/glint-platform" }
 serde_json = "1"
 
 [build-dependencies]
