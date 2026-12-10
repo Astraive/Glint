@@ -1135,6 +1135,7 @@ dependencies = [
  "glint-installer",
  "glint-ipc",
  "glint-package",
+ "glint-platform",
  "glint-schema",
  "glint-sources",
  "glint-storage",
@@ -1236,6 +1237,18 @@ dependencies = [
  "sha2 0.11.1",
  "tempfile",
  "zip",
+]
+
+[[package]]
+name = "glint-permissions"
+version = "0.0.0"
+dependencies = [
+ "glint-package",
+ "glint-platform",
+ "glint-schema",
+ "glint-storage",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -3271,6 +3284,14 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
+]
+
+[[package]]
+name = "spike-registry-perf"
+version = "0.0.0"
+dependencies = [
+ "glint-package",
+ "serde_json",
 ]
 
 [[package]]

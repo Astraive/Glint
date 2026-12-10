@@ -2,7 +2,7 @@
   "name": "@glint/theme-schema",
   "version": "0.0.0",
   "private": true,
-  "description": "TypeScript types and validator for the proposed glint.json v1 theme manifest, kept in parity with crates/glint-schema.",
+  "description": "Creator-side glint.json v1 manifest and surface validation, kept in parity with the Rust parsers.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -16,6 +16,9 @@
     "generate": "node scripts/generate-types.mjs",
     "check": "node scripts/generate-types.mjs --check",
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@glint/types": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

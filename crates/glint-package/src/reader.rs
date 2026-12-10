@@ -81,8 +81,43 @@ pub struct PackageFile {
     pub sha256: [u8; 32],
 }
 
+/// Manifest and digest attested together by the package reader. A candidate
+/// owns this value privately and only lends it as a shared reference.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct VerifiedPackageMetadata {
+    /// Manifest parsed from the verified archive.
+    pub manifest: ThemeManifest,
+    /// SHA-256 of the same private archive copy.
+    pub sha256: [u8; 32],
+}
+
+impl VerifiedPackageMetadata {
+    /// Lowercase hexadecimal SHA-256, as used by the installed-release index.
+    pub fn sha256_hex(&self) -> String {
+        crate::to_hex(&self.sha256)
+    }
+}
+
 /// A fully validated package, extracted into an immutable private staging
 /// directory.
+///
+/// The reader's manifest and digest are read-only, even when a caller owns
+/// the candidate. Clone presentation data separately if it needs editing.
+///
+/// ```compile_fail,E0596
+/// use glint_package::PackageCandidate;
+/// fn writable_display_name(c: &mut PackageCandidate) -> &mut str {
+///     c.manifest.name.as_mut_str()
+/// }
+/// ```
+///
+/// ```compile_fail,E0596
+/// use glint_package::PackageCandidate;
+/// fn writable_digest(c: &mut PackageCandidate) -> &mut [u8; 32] {
+///     &mut c.sha256
+/// }
+/// ```
 ///
 /// The staging directory (private archive copy plus extracted tree) is
 /// removed when the candidate is dropped, unless [`keep_staging`] was called;
@@ -92,13 +127,9 @@ pub struct PackageFile {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct PackageCandidate {
-    /// The validated manifest.
-    pub manifest: ThemeManifest,
+    verified: VerifiedPackageMetadata,
     /// Root of the extracted, read-only package tree.
     pub extracted_root: PathBuf,
-    /// SHA-256 of the archive bytes (of the private copy, which is what was
-    /// validated).
-    pub sha256: [u8; 32],
     /// Archive size in bytes.
     pub archive_size: u64,
     /// The private, read-only copy of the archive that was validated.
@@ -112,10 +143,25 @@ pub struct PackageCandidate {
     staging: StagingDir,
 }
 
+// Preserve existing candidate.manifest and candidate.sha256 field reads,
+// without offering mutable access or keeping a second copy of either value.
+impl std::ops::Deref for PackageCandidate {
+    type Target = VerifiedPackageMetadata;
+
+    fn deref(&self) -> &Self::Target {
+        self.verified()
+    }
+}
+
 impl PackageCandidate {
-    /// Lowercase hexadecimal form of [`sha256`](Self::sha256).
+    /// Read-only identity and declarations attested by the reader.
+    pub fn verified(&self) -> &VerifiedPackageMetadata {
+        &self.verified
+    }
+
+    /// Lowercase hexadecimal form of the verified archive digest.
     pub fn sha256_hex(&self) -> String {
-        crate::to_hex(&self.sha256)
+        self.verified().sha256_hex()
     }
 
     /// The staging directory holding [`source_copy`](Self::source_copy) and
@@ -182,9 +228,11 @@ pub fn inspect_archive_in(
     let staging = StagingDir::create(staging_root)?;
     match stage(source, staging.path(), limits) {
         Ok(staged) => Ok(PackageCandidate {
-            manifest: staged.manifest,
+            verified: VerifiedPackageMetadata {
+                manifest: staged.manifest,
+                sha256: staged.sha256,
+            },
             extracted_root: staging.path().join(EXTRACTED_DIR_NAME),
-            sha256: staged.sha256,
             archive_size: staged.archive_size,
             source_copy: staging.path().join(SOURCE_COPY_NAME),
             files: staged.files,

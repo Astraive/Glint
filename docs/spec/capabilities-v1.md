@@ -97,6 +97,28 @@ Every entry has:
 
 <!-- END GENERATED: capability registry -->
 
+## Package consent
+
+The portable `glint-permissions` engine checks two independent facts: the
+verified release declares the trusted method's exact capability, and this
+profile explicitly approved it for this installed release (kind, ID,
+canonical origin, version and archive digest). Read, write and present IDs
+are independent. The reader provides the manifest and digest as one immutable
+value; display copies are not authority. Unknown IDs, missing grants, and storage errors never
+authorize a call. The legacy digest-only table supplies no permissions.
+
+The trusted consent controller records an explicit selection atomically.
+Revoking one permission leaves the installation in place and takes effect at
+the next check after commit. Checking an update reports new declarations or
+optional-to-required promotions for renewed consent; no release inherits
+another release's grants. See [ADR 0014](../adr/0014-profile-scoped-package-consent.md)
+and the [contract tests](../../crates/glint-permissions/tests/consent.rs).
+
+This is an in-process host API, **not** a live renderer/SDK, updater, CLI
+or manager connection. Their separate implementation must bind caller,
+profile and method, ask for actual consent and consult the engine at dispatch.
+Host availability and native authorization are separate checks.
+
 ## Unknown IDs fail closed
 
 An ID that is not in the table is unknown everywhere. Nothing ignores it,

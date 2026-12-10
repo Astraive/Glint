@@ -289,6 +289,18 @@ fn manifest_errors_point_into_the_manifest() {
 }
 
 #[test]
+fn first_surface_error_preserves_the_integer_literal_distinction() {
+    let manifest = parse_theme_manifest(&manifest_with(json!({
+        "panel": { "entry": "a.html", "placement": { "height": 0 } },
+        "launcher": { "entry": "a.html", "placement": { "width": 640.0 } }
+    })))
+    .expect("schema accepts opaque placement");
+    let err = surface_definitions(&manifest).expect_err("an integral float is not an integer");
+    assert_eq!(err.code(), SurfaceErrorCode::InvalidType);
+    assert_eq!(err.pointer(), "/surfaces/launcher/placement/width");
+}
+
+#[test]
 fn shared_manifest_fixtures_with_surfaces() {
     // The SRF-001 fixture validates end to end.
     let text = std::fs::read_to_string(

@@ -327,3 +327,28 @@ fn a_malformed_record_is_ignored_not_trusted() {
     assert_eq!(storage.recovery().unwrap().restored_active, None);
     assert_eq!(read_active_theme(&paths), None);
 }
+
+#[test]
+fn profile_grants_start_empty_on_upgrade_from_digest_only_rows() {
+    let (_tmp, paths) = temp_paths();
+    let old = Storage::open_with_migrations(&paths, &MIGRATIONS[..4]).unwrap();
+    old.connection().execute(
+        "INSERT INTO packages (digest,kind,package_id,version,store_name,archive_size,source_kind,source_locator,installed_at)
+         VALUES (?1,'theme','dev.example.synthetic','1.0.0',?1,1,'local-archive','fixture',0)", [DIGEST_A]).unwrap();
+    old.connection()
+        .execute(
+            "INSERT INTO grants VALUES (?1,'surface.panel',0)",
+            [DIGEST_A],
+        )
+        .unwrap();
+    drop(old);
+    let upgraded = Storage::open(&paths).unwrap();
+    assert!(table_exists(&paths, "profile_grants"));
+    for (table, count) in [("grants", 1), ("profile_grants", 0)] {
+        let actual: u32 = upgraded
+            .connection()
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(actual, count);
+    }
+}

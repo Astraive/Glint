@@ -27,7 +27,7 @@ use crate::cli::Invocation;
 use crate::error::{CliError, ErrorKind, codes};
 use crate::ipc;
 use crate::output::{OUTPUT_SCHEMA_VERSION, Success};
-use crate::redact::Redactor;
+use crate::redact::{Redactor, known_discovery_code, known_lifecycle, known_origin};
 
 /// What diagnostics never collect, so they cannot leak it.
 const NOT_COLLECTED: &[&str] = &[
@@ -535,7 +535,10 @@ pub fn doctor(
             "fail",
             format!(
                 "discovery failed ({}); nothing is usable",
-                caps.discovery_error.as_deref().unwrap_or("")
+                caps.discovery_error
+                    .as_deref()
+                    .filter(|code| known_discovery_code(code))
+                    .unwrap_or("<redacted>")
             ),
         ),
         Some(caps) if caps.usable == 0 => check(
@@ -680,7 +683,7 @@ fn protocols_json() -> Value {
 }
 
 /// Finish the report and, with `-o PATH`, also write it as a support
-/// bundle (redacted exactly like the output).
+/// bundle. The shared file is always redacted, even on confirmed sensitive stdout.
 fn write_bundle(
     invocation: &Invocation,
     mut data: Value,
@@ -695,11 +698,21 @@ fn write_bundle(
     let path = Path::new(output);
     data["bundle"] = json!({ "path": path.display().to_string() });
     let success = finish(data, text, sensitive, redactor);
+    // Only stdout inherits sensitive consent. Both views use the same snapshot.
+    let mut report = if sensitive {
+        redactor.value(success.data.clone())
+    } else {
+        success.data.clone()
+    };
+    report["redacted"] = Value::Bool(true);
+    report["privacy"]["redacted"] = Value::Bool(true);
+    // The recipient doesn't need the sender's transfer directory or filename.
+    report["bundle"] = Value::Null;
     let bundle = json!({
         "kind": "glint-support-bundle",
         "bundleVersion": 1,
         "glintVersion": env!("CARGO_PKG_VERSION"),
-        "report": success.data,
+        "report": report,
     });
     let mut bytes = serde_json::to_vec_pretty(&bundle).unwrap_or_default();
     bytes.push(b'\n');
@@ -715,16 +728,11 @@ fn write_bundle(
     })?;
     let mut text = success.text;
     text.push_str(&format!(
-        "\nSupport bundle written to {} ({}).",
+        "\nSupport bundle written to {} (redacted).",
         if sensitive {
             output.to_owned()
         } else {
             redactor.text(output)
-        },
-        if sensitive {
-            "includes sensitive values"
-        } else {
-            "redacted"
         }
     ));
     Ok(Success {
@@ -741,7 +749,14 @@ pub fn status(
     terminal: Terminal,
 ) -> Result<Success, CliError> {
     let sensitive = include_sensitive(invocation, json, terminal)?;
-    let paths = super::theme::paths()?;
+    let paths = super::theme::paths().map_err(|mut error| {
+        if !sensitive {
+            // No resolved roots yet: do not echo arbitrary failing path metadata.
+            // Keep the storage code, failure kind, details.storageCode and exit code.
+            error.message = "Glint's directories cannot be resolved; check the configured paths (GLINT_HOME must be absolute)".to_owned();
+        }
+        error
+    })?;
     let redactor = Redactor::for_user(Some(&paths));
     let probe = probe_core(&paths);
     let db = inspect_database(&paths);
@@ -778,7 +793,9 @@ pub fn status(
             probe
                 .snapshot
                 .as_ref()
-                .map_or("unknown", |s| s.snapshot.lifecycle.as_str())
+                .map(|s| s.snapshot.lifecycle.as_str())
+                .filter(|state| known_lifecycle(state))
+                .unwrap_or("unknown")
         ),
         "not-running" => "core: not running (state commands work offline)\n".to_owned(),
         _ => format!(
@@ -804,7 +821,13 @@ pub fn status(
     {
         text.push_str(&format!(
             "presented: {} {} ({})\n",
-            theme.theme_id, theme.version, theme.origin
+            theme.theme_id,
+            theme.version,
+            if known_origin(&theme.origin) {
+                &theme.origin
+            } else {
+                "<redacted>"
+            }
         ));
     }
     text.push_str(&format!(

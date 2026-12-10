@@ -121,6 +121,7 @@ jobs:
       - name: Run Rust Clippy
         if: steps.workspace.outputs.present == 'true'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Includes glint-surfaces surface_manifest (same SRF-006 corpus as theme-schema).
       - name: Run workspace tests
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --workspace --locked
@@ -154,8 +155,8 @@ jobs:
 
   theme-schema:
     name: TypeScript theme schema
-    # Runs the @glint/theme-schema validator against the shared manifest
-    # corpus (the Rust side runs in rust-workspace) and fails when the
+    # Runs @glint/theme-schema against the shared manifest and surface
+    # corpora (the Rust side runs in rust-workspace) and fails when the
     # generated manifest types drift from schemas/glint-theme-v1.schema.json.
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -182,7 +183,7 @@ jobs:
         run: pnpm lint
       - name: Type-check the theme-schema package
         run: pnpm --filter @glint/theme-schema typecheck
-      - name: Run manifest corpus parity and unit tests
+      - name: Run manifest and surface corpus parity and unit tests
         run: pnpm --filter @glint/theme-schema test
       # src/surfaces.ts drift is checked by `cargo test -p glint-surfaces --test typegen`
       # in the Rust job; these steps check the generated types on the TypeScript side.
