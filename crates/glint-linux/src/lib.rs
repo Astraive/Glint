@@ -9,6 +9,7 @@
 mod capabilities;
 mod session;
 
+pub mod compositors;
 pub mod hyprland;
 
 pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};

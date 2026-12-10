@@ -1,0 +1,4 @@
+[
+  {"id":37,"type":"workspace","num":3,"name":"3: Focus","output":"MOCK-A","visible":true,"focused":true,"urgent":false,"rect":{"x":0,"y":0,"width":1280,"height":720}},
+  {"id":92,"type":"workspace","num":-1,"name":"Reading","output":"MOCK-B","visible":true,"focused":false,"urgent":true,"rect":{"x":1280,"y":0,"width":1280,"height":720}}
+]
