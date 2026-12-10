@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-**Repository status:** planning archive and repository-infrastructure baseline. **No application code, binary, SDK package, or published release tag exists yet.**
+**Repository status:** pre-release development. The Rust workspace, CLI, daemon and desktop manager source are present on main. The entries below describe development changes, not a published release or installer.
 
 ### Added
 

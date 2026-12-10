@@ -2,14 +2,14 @@
 
 ## Current Status and Supported Versions
 
-Glint is currently in a **planning and repository-infrastructure baseline** (`main`). **No executable application, daemon, shell host, renderer, package importer, installer, or release artifact has been shipped yet.**
+Glint has **unreleased development source** on `main`. Source builds are not supported releases; no application or installer release has been published.
 
 | Target / Release | Supported | Notes |
 | --- | --- | --- |
-| Released binaries (`0.x` / `1.x`) | None yet | No compiled release exists; security controls are design proposals in [docs/plan/](docs/plan/README.md) and tracked as backlog prerequisites. |
-| `main` (plan, repo scripts, workflows) | Active baseline | Planning documents and Python/PowerShell repository tooling and CI configuration only. |
+| Released binaries (`0.x` / `1.x`) | None yet | No published binary releases. Release prerequisites remain tracked in the backlog. |
+| `main` (unreleased source) | Active development baseline | CLI, daemon, Windows manager scaffold, shared workspace code, repository tooling, and CI configuration. |
 
-Accordingly, renderer confinement, `.glint` archive extraction limits, permission-bridge enforcement, fuzzing, and binary signing are **planned release gates**, not yet tested production defenses.
+Development tests, including tests for `.glint` archive extraction limits, do not establish production readiness. Renderer confinement, archive extraction limits, permission-bridge enforcement, fuzzing, and binary signing remain subject to **release-gate verification**.
 
 ## Reporting a Vulnerability (Private Route Only)
 

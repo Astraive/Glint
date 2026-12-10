@@ -6,7 +6,7 @@ All format and schema versions below are **proposals from the planning archive**
 
 ## Current Pre-Release Status
 
-- **Application / CLI:** Unreleased (pre-implementation baseline; no `0.x` or `1.0` tags exist yet).
+- **Application / CLI:** Development source exists; no application or CLI release has been published.
 - **Package, manifest, SDK, registry, profile, config, and IPC contracts:** Draft only, not frozen.
 
 ## Independent Version Streams

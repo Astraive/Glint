@@ -4,7 +4,7 @@ Thank you for contributing to Glint (`Astraive/Glint`). Before writing code or d
 
 ## Repository Stage and Scope
 
-Glint is currently in its **planning and repository-infrastructure baseline** (pre-implementation).
+Glint has **unreleased development source**. The [planning archive](docs/plan/README.md) is a frozen baseline, not a record of current implementation or platform support.
 
 - Do **not** create empty Cargo workspaces, placeholder crates, empty TypeScript packages, or no-op workflow stubs solely to mirror the proposed layout in [docs/plan/06-engineering/monorepo-and-module-boundaries.md](docs/plan/06-engineering/monorepo-and-module-boundaries.md).
 - Every change must truthfully state what was verified versus what remains unimplemented.
@@ -21,7 +21,7 @@ python scripts/check-conventions.py --title "docs(repo): clarify policy links [D
 pwsh -NoProfile -File scripts/check-powershell.ps1
 ```
 
-Wait for real Rust/Node tooling to exist in later milestones before running `cargo` or `npm` workflows; do not invent passing build, test, or platform claims before those prerequisites exist.
+Use the Rust toolchain pinned in [rust-toolchain.toml](rust-toolchain.toml) and the Node version requirement and pnpm pin in [package.json](package.json). From the repository root, run the checks relevant to your change, such as `cargo fmt --all -- --check` and `cargo test --workspace --locked` for Rust, or `pnpm install --frozen-lockfile` followed by `pnpm lint` and `pnpm test` for JavaScript/TypeScript. Report which checks you ran and any you could not run.
 
 ## Opt-In Local Git Hooks
 
@@ -59,11 +59,11 @@ Detailed local backlog records and derived reports live **outside** Git in `../.
 
 ## Engineering and Review Standards
 
-Once application development starts:
+Apply these standards to application development and review:
 
 1. **Test-first loop:** write a focused failing test, confirm the intended failure, implement the minimal complete behavior, and run targeted plus affected regression checks.
 2. **Architectural boundaries:** keep the shared core free of platform-specific code; platform behavior belongs in host/adapter crates behind capability reporting; `.glint` packages are never trusted to run arbitrary native code or shell commands; renderers get no broad native APIs.
-3. **Platform evidence:** native desktop behavior requires manual reproduction and an exact environment (OS build, session/compositor, GPU/driver, capabilities), never mock-only claims. Windows 11 is the only current verification host; Linux and macOS are compile-only in CI until real hardware exists.
+3. **Platform evidence:** native desktop behavior requires manual reproduction and an exact environment (OS build, session/compositor, GPU/driver, capabilities), never mock-only claims. Hosted CI compiles and tests the Rust workspace on Windows, Linux, and macOS; these runs do not verify native desktop behavior or establish platform support. Windows 11 is the only current hands-on verification host. See the [platform test matrix](docs/quality/test-matrix.md).
 4. **Privacy and rights:** never commit personal media, proprietary fonts or icons without a verified license, tokens or secrets, or unredacted host paths. Do not use proprietary brand assets in official themes without rights.
 5. **Brand:** the Glint brand palette is neutral graphite, silver and white; it avoids green.
 6. **Security reports:** never open a public PR or issue for an undisclosed vulnerability; follow [SECURITY.md](SECURITY.md).

@@ -1,17 +1,16 @@
 # Glint
 
-> **Project status:** **Planning archive and repository-infrastructure baseline (pre-implementation).**
-> There is **no application code, Rust workspace (`Cargo.toml`), binary, installer, SDK package, or published `.glint` theme** in this repository yet. Everything described under `docs/plan/` is a design proposal or planned engineering specification, not shipped or tested software.
+> **Project status: Pre-release development.** Main contains a [Rust workspace](Cargo.toml) with the CLI, daemon, shared crates, and desktop manager host, plus the TypeScript UI and packages. These are development sources, not a published release or installer. The [changelog](CHANGELOG.md) records what has been implemented; [docs/plan/](docs/plan/README.md) is the archived design baseline, not a list of shipped features.
 
-Glint is a planned open-source, local-first, Rust-powered, cross-platform desktop experience and theme platform. It is intended to let someone apply a whole desktop aesthetic (wallpaper, typography, icons, widgets, panels, launchers, quick settings, notification surfaces and supported native integrations) from a portable theme, and to let theme creators code entire Glint-managed screens with a programmable SDK or ship simpler declarative themes. Glint is **not** a new window manager or compositor and cannot universally replace OS-owned secure or native interfaces.
+Glint is an open-source project building a local-first desktop theme platform in Rust. The goal is to apply a whole desktop aesthetic (wallpaper, typography, icons, widgets, panels, launchers, quick settings, notification surfaces and supported native integrations) from a portable theme, and to let theme creators build programmable Glint-managed screens or simpler declarative themes. Glint is **not** a new window manager or compositor and cannot universally replace OS-owned secure or native interfaces.
 
-The target operating systems are Windows, Linux and macOS. Platform behavior differs by OS and desktop environment; the plan treats those differences as capability states rather than blanket promises. Testing hardware today is Windows 11 only: Linux and macOS work is limited to compile-only CI until real hardware verification exists.
+The target operating systems are Windows, Linux and macOS. The current manager's native window targets Windows only. CI compiles and tests the Rust workspace on all three operating systems, but hosted results do not verify native desktop integration or replace hands-on checks of the manager window. See the [OS test matrix](docs/quality/test-matrix.md) for verification scope and the [CLI reference](docs/cli/reference.md) for commands available in the source today.
 
 ---
 
 ## Documentation Entrypoints
 
-The product source of truth is the planning archive in [docs/plan/](docs/plan/README.md) (snapshot 2026-11-23). Start here:
+The planning archive in [docs/plan/](docs/plan/README.md) preserves the design baseline from 2026-11-23. Use it for design intent, and consult the current source and changelog for implementation status. Start here:
 
 - [docs/plan/README.md](docs/plan/README.md) — master plan, reading order, directory map and accuracy labels (`CONFIRMED`, `RECOMMENDED`, `RESEARCH REQUIRED`, `NOT GUARANTEED`)
 - [docs/plan/INDEX.md](docs/plan/INDEX.md) — full file index of the archive
@@ -23,7 +22,7 @@ The product source of truth is the planning archive in [docs/plan/](docs/plan/RE
 Repository operations guides:
 
 - [docs/adr/README.md](docs/adr/README.md) — architecture decision records: decision register and ADR process
-- [docs/development.md](docs/development.md) — current local verification tooling, opt-in hooks, and future workspace workflow
+- [docs/development.md](docs/development.md) — local verification tooling, opt-in hooks, and Windows manager development commands
 - [docs/issue-conventions.md](docs/issue-conventions.md) — stable ticket IDs, label taxonomy, PR/commit rules, and external backlog separation
 - [docs/release-process.md](docs/release-process.md) — release independence, versioning and gates (nothing has been released)
 - [docs/github-setup.md](docs/github-setup.md) · [docs/backlog-validation.md](docs/backlog-validation.md) · [docs/backlog-publication.md](docs/backlog-publication.md)
@@ -32,19 +31,23 @@ Repository operations guides:
 
 ## Current Repository Contents
 
-Only actual tracked planning documents, policies, templates, hooks, and validation/configuration scripts live here today:
-
 | Path | Current Contents |
 | --- | --- |
 | `LICENSE` | MIT License (`Copyright (c) 2026 Astraive`) |
+| `Cargo.toml`, `Cargo.lock` | Rust workspace and locked dependencies |
+| `apps/` | CLI, daemon and desktop manager (React UI and Windows Tauri host) |
+| `crates/` | Shared runtime, IPC, package, storage, schema and platform logic |
+| `packages/` | TypeScript theme-schema and shared types packages |
+| `config/`, `schemas/`, `themes/` | Bundled configuration, format schemas and source for the bundled default theme |
+| `tests/`, `spikes/` | Shared test fixtures and separate feasibility experiments; spikes are not shipped |
 | `docs/plan/` | Planning and knowledge archive (47 files: history, product, architecture, platforms, themes, distribution, engineering, examples, research, and Superpowers specs/plans) |
-| `docs/` | Repository operations guides (development, issue conventions, release process, GitHub setup, backlog validation/publication) |
+| `docs/` | CLI, architecture and verification references, plus repository operations guides |
 | `scripts/` | `check-repository.py`, `check-conventions.py`, `check-powershell.ps1`, `validate-backlog.py`, `publish-issues.ps1`, `configure-github.ps1` |
 | `.github/` | Issue forms, PR template, `CODEOWNERS`, `release.yml`, `dependabot.yml`, `project-management/` static registries, CI workflows |
 | `.githooks/` | Read-only `pre-commit` / `commit-msg` hooks and opt-in `install.ps1` ([.githooks/README.md](.githooks/README.md)) |
 | Root files | `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`, `GOVERNANCE.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, `VERSIONING.md`, `.editorconfig`, `.gitattributes`, `.gitignore` |
 
-> **No fake scaffolds:** Cargo workspaces, crates, TypeScript packages, and placeholder CI jobs are not created until a real implementation ticket needs them. The planned layout in [docs/plan/06-engineering/monorepo-and-module-boundaries.md](docs/plan/06-engineering/monorepo-and-module-boundaries.md) is a proposal.
+> Add workspace members only when an implementation ticket needs them. The proposed layout in [docs/plan/06-engineering/monorepo-and-module-boundaries.md](docs/plan/06-engineering/monorepo-and-module-boundaries.md) is design guidance, not an inventory of today's source.
 
 ---
 
@@ -87,7 +90,7 @@ See [.githooks/README.md](.githooks/README.md) and [CONTRIBUTING.md](CONTRIBUTIN
 4. **Safe fallback:** a built-in default theme and a safe-mode recovery command stay available.
 5. **Separated rights layers:** repository source is MIT-licensed ([LICENSE](LICENSE)); individual themes, fonts and icons carry their own licenses.
 
-These are design commitments in [docs/plan/](docs/plan/README.md), not yet verified behavior.
+These are design commitments from [docs/plan/](docs/plan/README.md). See the current source, changelog and verification references above for implementation and test coverage.
 
 ---
 
@@ -99,4 +102,4 @@ These are design commitments in [docs/plan/](docs/plan/README.md), not yet verif
 - [GOVERNANCE.md](GOVERNANCE.md) — `@NeerajCodz` single-maintainer bootstrap governance and review model
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — community participation standards
 - [VERSIONING.md](VERSIONING.md) — independent application SemVer and draft format versioning
-- [CHANGELOG.md](CHANGELOG.md) — `[Unreleased]` baseline summary
+- [CHANGELOG.md](CHANGELOG.md) — `[Unreleased]` implementation and repository changes

@@ -1,17 +1,19 @@
 # Development workflow and local tooling
 
-> **Current repository state:** Today's `Glint` repository contains the planning archive under `docs/plan/`, project governance files, `.github/` configuration and templates, `.githooks/`, documentation, and Python/PowerShell tooling. **There is no Rust `Cargo.toml`, application binary, SDK package, or buildable installer yet.** Do not interpret future `cargo`, `npm`, or `glint` CLI examples in the plan as currently runnable commands.
+> **Current repository state:** Glint contains unreleased development source in a [Rust workspace](../Cargo.toml) and a [pnpm workspace](../pnpm-workspace.yaml), including the CLI, daemon, Windows manager scaffold, and shared components. The [planning archive](plan/README.md) is frozen; use the current workspace documentation rather than treating commands in the archive as runnable. No application or installer release has been published.
 
 ## Current repository tooling and prerequisites
 
-To inspect, validate, and work on the current repository and the local external backlog (`../.issues/`), you need:
+For repository checks and local validation of the external backlog (`../.issues/`), use:
 
 - **Python 3.12+** (standard library only; no third-party pip packages are required for repository or backlog checkers).
 - **PowerShell 7+** (`pwsh`) for `scripts/publish-issues.ps1`, `scripts/configure-github.ps1`, `scripts/check-powershell.ps1`, and `.githooks/install.ps1`.
 - **Git** (configured for LF normalization via [`.gitattributes`](../.gitattributes) and [`.editorconfig`](../.editorconfig)).
 - **GitHub CLI (`gh`)**: optional for local development; required only for read-only API inspection or explicitly authorized remote configuration and publication runs.
 
-Windows 11 is the only current verification host. Linux and macOS work is compile-only in CI until real hardware exists. See the [OS test matrix and environment pinning](quality/test-matrix.md).
+For workspace development, use the Rust toolchain pinned in [rust-toolchain.toml](../rust-toolchain.toml) and the Node version requirement and pnpm pin in [package.json](../package.json).
+
+Hosted CI compiles and tests the Rust workspace on Windows, Linux, and macOS. Windows 11 is the only current hands-on verification host; hosted checks do not establish native behavior or platform support. See the [OS test matrix and environment pinning](quality/test-matrix.md).
 
 ## Local repository and convention checks
 
@@ -55,9 +57,9 @@ Repository hooks live under `.githooks/` (`pre-commit`, `commit-msg`, and `.gith
 - `.githooks/commit-msg` invokes `scripts/check-conventions.py --message-file` to enforce the subject format.
 - **Contributor identity rule:** commit under your own standard Git author identity (`user.name` / `user.email`). Hooks never force or rewrite identities, and `Co-authored-by:` trailers are permitted to credit shared work.
 
-## Future workspace workflows
+## Workspace workflows
 
-The plan proposes a Rust workspace with separate crates for core, daemon, shell, hosts and CLI, plus TypeScript packages for the SDK and manager UI ([monorepo and module boundaries](plan/06-engineering/monorepo-and-module-boundaries.md), [testing and quality gates](plan/06-engineering/testing-and-quality-gates.md)). Once the foundation tickets (`PRJ`, `SPK`) establish the workspace, implementation follows a test-first loop:
+The Rust and TypeScript workspaces use the current [module boundaries](architecture/module-boundaries.md). The [testing and quality gates](plan/06-engineering/testing-and-quality-gates.md) document the planning baseline. Development follows a test-first loop:
 
 1. Write a failing contract test for the target ticket and verify the intended failure.
 2. Implement the minimal complete behavior inside the owning crate without leaking platform-specific code into the shared core.
