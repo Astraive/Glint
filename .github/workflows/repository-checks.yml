@@ -46,6 +46,9 @@ jobs:
       - name: Exercise project view audit layout orientation and vector canonicalization
         shell: pwsh
         run: ./scripts/test-project-view-audit.ps1
+      - name: Exercise GitHub merge-policy preflight and offline plan
+        shell: pwsh
+        run: ./scripts/test-configure-github-merge-policy.ps1
       - name: Check pull request title
         if: github.event_name == 'pull_request'
         env:
