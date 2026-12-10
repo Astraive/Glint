@@ -13,6 +13,7 @@ members = [
     "crates/glint-installer",
     "crates/glint-ipc",
     "crates/glint-linux",
+    "crates/glint-macos",
     "crates/glint-package",
     "crates/glint-permissions",
     "crates/glint-platform",
