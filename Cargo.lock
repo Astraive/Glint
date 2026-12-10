@@ -3279,6 +3279,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "spike-registry-perf"
+version = "0.0.0"
+dependencies = [
+ "glint-package",
+ "serde_json",
+]
+
+[[package]]
 name = "spike-webview2-baseline"
 version = "0.0.0"
 dependencies = [
