@@ -134,6 +134,18 @@ bundled default theme (`official.default`). An ID with several installed
 versions is `GLINT_INSTALL_AMBIGUOUS` (exit 2) with `details.candidates`; an
 unknown one is `GLINT_INSTALL_NOT_INSTALLED` (exit 7).
 
+**Activation checks.** The running core checks the requested theme against
+the capabilities it discovered. Offline, no capability is assumed available.
+If a required capability is unusable, `GLINT_DAEMON_THEME_INCOMPATIBLE`
+keeps the active profile, digest and revision unchanged; `details.refusal`
+contains bounded capability IDs, roles, statuses and stable reason codes
+(such as `permission-required`), not raw adapter details. Human-readable
+`theme import` reports the same requirements as advice: the package may
+still be installed, and the active theme stays unchanged. Human-readable
+activation reports degraded optional capabilities. The CLI v1 JSON success
+shapes have no warnings field and stay unchanged. None of these checks
+grants OS permission.
+
 **Bundled default theme.** The binary embeds `themes/default` as a `.glint`
 archive packed at build time by `apps/cli/build.rs` with the deterministic
 `glint-package` writer (a unit test checks the embedded bytes equal a fresh
