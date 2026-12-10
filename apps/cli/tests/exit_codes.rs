@@ -1,5 +1,6 @@
 //! Exit code contract (CLI-001): exercise the binary's usage, unsupported,
-//! invalid-package and not-found exits against the JSON envelope schema.
+//! invalid-package and not-found exits, plus verify the JSON envelope's
+//! complete kind-to-exit mapping.
 //!
 //! The state-changing theme commands (CLI-002) are exercised with a
 //! temporary GLINT_HOME in tests/cli_roundtrip.rs. Permission denial is
@@ -345,6 +346,33 @@ fn missing_paths_exit_7() {
     let envelope = json(&["theme", "validate", missing.to_str().unwrap()], NOT_FOUND);
     assert_eq!(error_kind(&envelope), "not-found");
     assert_eq!(envelope["error"]["code"], "GLINT_SOURCE_NOT_FOUND");
+}
+
+#[test]
+fn failure_schema_pairs_each_kind_with_its_exit_code() {
+    let schema = output_schema();
+    let mut envelope = json(&["permissions", "list"], UNSUPPORTED);
+    for (expected, kind) in [
+        (1, "failure"),
+        (2, "usage"),
+        (3, "unsupported"),
+        (4, "invalid-package"),
+        (5, "permission-denied"),
+        (6, "daemon-unavailable"),
+        (7, "not-found"),
+        (8, "timeout"),
+    ] {
+        envelope["error"]["kind"] = Value::from(kind);
+        for code in 1..=8 {
+            envelope["exitCode"] = Value::from(code);
+            let errors = schema::validate(&schema, &envelope);
+            assert_eq!(
+                errors.is_empty(),
+                code == expected,
+                "{kind}/{code}: {errors:?}"
+            );
+        }
+    }
 }
 
 #[test]

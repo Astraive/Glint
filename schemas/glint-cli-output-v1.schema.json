@@ -74,6 +74,120 @@
         "exitCode",
         "error"
       ],
+      "oneOf": [
+        {
+          "properties": {
+            "exitCode": {
+              "const": 1
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "failure"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 2
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "usage"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 3
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "unsupported"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 4
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "invalid-package"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 5
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "permission-denied"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 6
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "daemon-unavailable"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 7
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "not-found"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 8
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "timeout"
+                }
+              }
+            }
+          }
+        }
+      ],
       "properties": {
         "schemaVersion": {
           "$ref": "#/$defs/common/schemaVersion"
