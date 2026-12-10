@@ -154,3 +154,57 @@ fn the_shell_cannot_reach_profile_or_package_state() {
         );
     }
 }
+
+#[test]
+fn failed_show_rolls_back_hidden_surface_and_keeps_presenting_others() {
+    let backend = HeadlessBackend::new();
+    backend.fail_show(
+        "panel",
+        BackendError::new(BackendErrorKind::PermissionDenied, "show denied"),
+    );
+    let mut shell = Shell::new(backend.clone());
+    let report = shell.present(request()).unwrap();
+    assert_eq!(report.opened, ["calendar"]);
+    assert_eq!(
+        report.failed[0].error.kind,
+        BackendErrorKind::PermissionDenied
+    );
+    assert_eq!(backend.open_surfaces(), ["calendar"]);
+    assert_eq!(report.reservations, 0);
+    assert_eq!(shell.close_all().unwrap().closed, ["calendar"]);
+}
+
+#[test]
+fn failed_rollback_is_reported_and_retained_for_cleanup() {
+    let backend = HeadlessBackend::new();
+    backend.fail_show(
+        "panel",
+        BackendError::new(BackendErrorKind::PermissionDenied, "show denied"),
+    );
+    backend.fail_close(
+        "panel",
+        BackendError::new(BackendErrorKind::Timeout, "destroy timeout"),
+    );
+    let mut shell = Shell::new(backend);
+    let report = shell.present(request()).unwrap();
+    assert_eq!(report.opened, ["calendar"]);
+    assert_eq!(
+        report
+            .failed
+            .iter()
+            .map(|f| f.error.kind)
+            .collect::<Vec<_>>(),
+        [
+            BackendErrorKind::PermissionDenied,
+            BackendErrorKind::Timeout
+        ]
+    );
+    assert_eq!(report.reservations, 0);
+    for _ in 0..2 {
+        let Err(ShellError::CloseIncomplete(close)) = shell.close_all() else {
+            panic!("an undestroyed surface cannot disappear from retry accounting")
+        };
+        assert_eq!(close.failed[0].id, "panel");
+        assert_eq!(close.reservations_released, 0);
+    }
+}
