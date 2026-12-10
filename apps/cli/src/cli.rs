@@ -5,6 +5,8 @@
 //! parses its arguments, so a malformed call is a usage error (exit 2) even
 //! when the command itself is not implemented yet (exit 3).
 
+use std::ffi::OsStr;
+
 use crate::error::{CliError, ErrorKind, codes};
 
 /// Whether a command does real work yet.
@@ -424,11 +426,12 @@ pub struct Parsed {
     pub action: Result<Action, CliError>,
 }
 
-/// True when `--json` appears before any `--` terminator.
-fn wants_json(args: &[String]) -> bool {
+/// True when the exact `--json` flag appears before any `--` terminator.
+/// This works on raw OS arguments too, before any Unicode decoding.
+pub fn wants_json(args: &[impl AsRef<OsStr>]) -> bool {
     args.iter()
-        .take_while(|arg| arg.as_str() != "--")
-        .any(|arg| arg == "--json")
+        .take_while(|arg| arg.as_ref() != OsStr::new("--"))
+        .any(|arg| arg.as_ref() == OsStr::new("--json"))
 }
 
 /// Parse the arguments after the program name.
