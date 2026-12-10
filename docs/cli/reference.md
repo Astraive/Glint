@@ -225,8 +225,9 @@ redacted report. Layer 1 always applies.
 
 **Support bundle.** `glint doctor -o PATH` also writes
 `{"kind": "glint-support-bundle", "bundleVersion": 1, "glintVersion", "report"}`
-to `PATH`, where `report` is exactly the `data` printed (redacted unless
-sensitive output was confirmed); `data.bundle.path` names it.
+to `PATH`. Its `report` is always redacted, even when sensitive output was
+confirmed for stdout. `data.bundle.path` names the file locally; the
+exported `report.bundle` is null so its destination is not shared.
 
 ### `glint theme validate [PATH]`
 

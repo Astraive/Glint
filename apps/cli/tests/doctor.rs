@@ -218,6 +218,61 @@ fn the_support_bundle_is_redacted() {
 }
 
 #[test]
+fn confirmed_stdout_does_not_change_the_exported_report() {
+    let env = Env::new();
+    let path = env.work().join("bundle.json");
+    let (doctor, _) = env.json(
+        &[
+            "doctor",
+            "-o",
+            path.to_str().unwrap(),
+            "--include-sensitive",
+            "--yes",
+        ],
+        OK,
+        Some("doctor"),
+    );
+    assert_eq!(doctor["data"]["privacy"]["redacted"], false);
+    assert_eq!(doctor["data"]["bundle"]["path"], path.to_str().unwrap());
+    let bytes = fs::read_to_string(path).unwrap();
+    assert_redacted(&env, &bytes);
+    let bundle: Value = serde_json::from_str(&bytes).unwrap();
+    let report = &bundle["report"];
+    assert!(schema::validate_at(&output_schema(), "#/$defs/data/doctor", report).is_empty());
+    assert_eq!(report["redacted"], true);
+    assert_eq!(report["privacy"]["redacted"], true);
+    assert_eq!(report["paths"]["data"]["path"], "<glint-data>");
+}
+
+#[test]
+fn the_shared_report_never_records_its_export_destination() {
+    let env = Env::new();
+    let outside = tempfile::tempdir().unwrap();
+    let path = outside.path().join("fictional-transfer-destination.json");
+    for sensitive in [false, true] {
+        let mut args = vec!["doctor", "-o", path.to_str().unwrap()];
+        if sensitive {
+            args.extend(["--include-sensitive", "--yes"]);
+        }
+        let (result, _) = env.json(&args, OK, Some("doctor"));
+        assert!(
+            result["data"]["bundle"]["path"]
+                .as_str()
+                .unwrap()
+                .contains("fictional-transfer-destination.json")
+        );
+        let bytes = fs::read_to_string(&path).unwrap();
+        assert!(!bytes.contains("fictional-transfer-destination"));
+        let bundle: Value = serde_json::from_str(&bytes).unwrap();
+        assert!(bundle["report"]["bundle"].is_null());
+        assert!(
+            schema::validate_at(&output_schema(), "#/$defs/data/doctor", &bundle["report"])
+                .is_empty()
+        );
+    }
+}
+
+#[test]
 fn doctor_and_status_read_a_running_core_over_ipc() {
     let env = Env::new();
     let daemon = Daemon::start(&env.home());

@@ -680,7 +680,7 @@ fn protocols_json() -> Value {
 }
 
 /// Finish the report and, with `-o PATH`, also write it as a support
-/// bundle (redacted exactly like the output).
+/// bundle. The shared file is always redacted, even on confirmed sensitive stdout.
 fn write_bundle(
     invocation: &Invocation,
     mut data: Value,
@@ -695,11 +695,21 @@ fn write_bundle(
     let path = Path::new(output);
     data["bundle"] = json!({ "path": path.display().to_string() });
     let success = finish(data, text, sensitive, redactor);
+    // Only stdout inherits sensitive consent. Both views use the same snapshot.
+    let mut report = if sensitive {
+        redactor.value(success.data.clone())
+    } else {
+        success.data.clone()
+    };
+    report["redacted"] = Value::Bool(true);
+    report["privacy"]["redacted"] = Value::Bool(true);
+    // The recipient doesn't need the sender's transfer directory or filename.
+    report["bundle"] = Value::Null;
     let bundle = json!({
         "kind": "glint-support-bundle",
         "bundleVersion": 1,
         "glintVersion": env!("CARGO_PKG_VERSION"),
-        "report": success.data,
+        "report": report,
     });
     let mut bytes = serde_json::to_vec_pretty(&bundle).unwrap_or_default();
     bytes.push(b'\n');
@@ -715,16 +725,11 @@ fn write_bundle(
     })?;
     let mut text = success.text;
     text.push_str(&format!(
-        "\nSupport bundle written to {} ({}).",
+        "\nSupport bundle written to {} (redacted).",
         if sensitive {
             output.to_owned()
         } else {
             redactor.text(output)
-        },
-        if sensitive {
-            "includes sensitive values"
-        } else {
-            "redacted"
         }
     ));
     Ok(Success {
