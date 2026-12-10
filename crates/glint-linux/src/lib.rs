@@ -1,14 +1,15 @@
-//! Linux host session discovery over caller-supplied observations (LNX-001).
+//! Unshipped Linux adapter components: session discovery and read-only Hyprland IPC.
 //!
-//! This unshipped adapter slice neither reads the process environment nor
-//! connects to the display server, advertises usable host capabilities, or
-//! changes the desktop. It is testable on any workspace CI runner.
+//! Session discovery does no I/O. The Hyprland client requires an explicitly
+//! selected endpoint and is not wired to an application or capability grant.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 mod capabilities;
 mod session;
+
+pub mod hyprland;
 
 pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};
 pub use session::{

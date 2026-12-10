@@ -1,6 +1,6 @@
 [package]
 name = "glint-linux"
-description = "Linux host session discovery for Glint"
+description = "Linux host adapters for Glint"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,11 @@ publish.workspace = true
 
 [dependencies]
 glint-platform = { path = "../glint-platform" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socket2 = "0.6"
 
 [lints]
 workspace = true
