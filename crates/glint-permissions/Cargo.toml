@@ -1,0 +1,22 @@
+[package]
+name = "glint-permissions"
+description = "Profile- and release-scoped consent checks for Glint's registered capabilities."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+glint-package = { path = "../glint-package" }
+glint-platform = { path = "../glint-platform" }
+glint-schema = { path = "../glint-schema" }
+glint-storage = { path = "../glint-storage" }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

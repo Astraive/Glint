@@ -1239,6 +1239,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "glint-permissions"
+version = "0.0.0"
+dependencies = [
+ "glint-package",
+ "glint-platform",
+ "glint-schema",
+ "glint-storage",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "glint-platform"
 version = "0.0.0"
 dependencies = [
