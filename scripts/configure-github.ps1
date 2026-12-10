@@ -170,7 +170,8 @@ function Assert-AllowedRequest([string] $Method, [string] $Path, $Body) {
             $Path -match "^repos/$repoPattern/milestones(?:\?state=(?:open|closed)&per_page=100(?:&page=\d+)?)?$" -or
             $Path -match "^repos/$repoPattern/(?:secret-scanning|secret-scanning/push-protection|vulnerability-alerts|automated-security-fixes|private-vulnerability-reporting)$" -or
             $Path -match "^repos/$repoPattern/actions/permissions/workflow$" -or
-            $Path -match "^repos/$repoPattern/branches/main/protection$"
+            $Path -match "^repos/$repoPattern/branches/main/protection$" -or
+            $Path -match "^repos/$repoPattern/rules/branches/main\?per_page=100&page=[1-9]\d*$"
     } elseif ($Method -eq 'PATCH') {
         $allowed = $Path -match "^repos/$repoPattern$" -or
             $Path -match "^repos/$repoPattern/labels/[^/?]+$" -or
@@ -189,6 +190,12 @@ function Assert-AllowedRequest([string] $Method, [string] $Path, $Body) {
         $repoSettings=@('description','has_discussions','allow_squash_merge','allow_merge_commit','allow_rebase_merge','delete_branch_on_merge','web_commit_signoff_required','security_and_analysis')
         if($Method -eq 'PATCH' -and $Path -match "^repos/$repoPattern$"){
             Assert (@($Body.Keys|Where-Object{$_ -notin $repoSettings}).Count -eq 0) 'Repository update body contains non-allowlisted keys.'
+            $mergeMethods = Get-DesiredMergeMethods
+            if (@($Body.Keys | Where-Object { $_ -in $mergeMethods.Keys }).Count) {
+                foreach ($key in $mergeMethods.Keys) {
+                    Assert ($Body[$key] -is [bool] -and $Body[$key] -eq $mergeMethods[$key]) 'Repository merge policy must permit merge commits only.'
+                }
+            }
             if($Body.security_and_analysis){Assert (@($Body.security_and_analysis.Keys|Where-Object{$_ -notin @('secret_scanning','secret_scanning_push_protection')}).Count -eq 0) 'Only secret-scanning infrastructure settings are allowed.';foreach($entry in $Body.security_and_analysis.Values){Assert ($entry.status -eq 'enabled') 'Security settings may only be enabled.'}}
         } elseif($Path -match '/(?:labels(?:/[^/?]+)?)$'){
             Assert (@($Body.Keys|Where-Object{$_ -notin @('name','color','description')}).Count -eq 0) 'Label mutation body contains non-allowlisted keys.'
@@ -202,7 +209,7 @@ function Assert-AllowedRequest([string] $Method, [string] $Path, $Body) {
             $branchKeys=@('required_status_checks','enforce_admins','required_pull_request_reviews','restrictions','allow_force_pushes','allow_deletions','required_conversation_resolution','required_linear_history')
             $reviewKeys=@('dismiss_stale_reviews','require_code_owner_reviews','required_approving_review_count')
             Assert (@($Body.Keys|Where-Object{$_ -notin $branchKeys}).Count -eq 0 -and @($Body.required_pull_request_reviews.Keys|Where-Object{$_ -notin $reviewKeys}).Count -eq 0 -and @($Body.required_status_checks.Keys|Where-Object{$_ -notin @('strict','contexts')}).Count -eq 0) 'Branch protection body contains non-allowlisted settings.'
-            Assert ($Body.enforce_admins -eq $true -and $Body.required_status_checks.strict -eq $true -and @($Body.required_status_checks.contexts).Count -gt 0 -and $Body.required_pull_request_reviews.required_approving_review_count -eq 0 -and $Body.required_pull_request_reviews.dismiss_stale_reviews -eq $true -and $Body.required_pull_request_reviews.require_code_owner_reviews -eq $false -and $Body.allow_force_pushes -eq $false -and $Body.allow_deletions -eq $false -and $Body.required_conversation_resolution -eq $true -and $Body.required_linear_history -eq $true) 'Branch protection body violates the safe required-check policy.'
+            Assert ($Body.enforce_admins -eq $true -and $Body.required_status_checks.strict -eq $true -and @($Body.required_status_checks.contexts).Count -gt 0 -and $Body.required_pull_request_reviews.required_approving_review_count -eq 0 -and $Body.required_pull_request_reviews.dismiss_stale_reviews -eq $true -and $Body.required_pull_request_reviews.require_code_owner_reviews -eq $false -and $Body.allow_force_pushes -eq $false -and $Body.allow_deletions -eq $false -and $Body.required_conversation_resolution -eq $true -and $Body.required_linear_history -eq $false) 'Branch protection body violates the safe required-check policy.'
         } elseif($Method -eq 'PUT' -and $Body.Count -gt 0){
             Assert ($Body.Count -eq 0) 'Security feature mutations must not include object payloads.'
         }
@@ -216,6 +223,10 @@ function Invoke-Api([string] $Method, [string] $Path, $Body = $null) {
     if ($null -ne $Body) { $args += @('--input', '-'); $inputText = Json $Body }
     $raw = Invoke-Gh $args $inputText
     if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
+    if ($Method -eq 'GET' -and $Path -match '/rules/branches/main\?') {
+        # Preserve the JSON array (including []) for fail-closed response validation.
+        return ,(ConvertFrom-Json -InputObject $raw -AsHashtable -NoEnumerate)
+    }
     return ConvertFrom-Json -InputObject $raw -AsHashtable
 }
 function Invoke-GraphQL([string] $Query, [hashtable] $Variables = @{}) {
@@ -480,16 +491,69 @@ function Get-SecurityEnabled([string] $RepositorySlug,[string] $Feature,$Reposit
         throw
     }
 }
+function Get-DesiredMergeMethods {
+    return @{allow_merge_commit=$true;allow_squash_merge=$false;allow_rebase_merge=$false}
+}
+function Get-ClassicMainProtection([string] $RepositorySlug) {
+    try {
+        $rule = Invoke-Api 'GET' "repos/$RepositorySlug/branches/main/protection"
+        Assert ($rule -is [Collections.IDictionary] -and $rule.required_linear_history.enabled -is [bool]) "Could not verify classic main branch protection for $RepositorySlug."
+        return $rule
+    } catch {
+        # A generic 404 could also mean an inaccessible repository. Only the
+        # specific response for an unprotected branch is a safe absence.
+        if ($_.Exception.Message -match '(?is)(?=.*\bHTTP 404\b)(?=.*\bBranch not protected\b)') { return $null }
+        throw
+    }
+}
+function Assert-MergeHistoryCompatible([string[]] $RepositorySlugs) {
+    foreach ($slug in $RepositorySlugs) {
+        $classic = Get-ClassicMainProtection $slug
+        Assert (-not $classic.required_linear_history.enabled) "$slug requires linear history on main via classic protection. Confirm the migration separately; no rules were changed."
+        $page = 1
+        do {
+            Assert ($page -le 100) "Could not finish verifying effective main rules for $slug within the safe pagination limit."
+            $rules = Invoke-Api 'GET' "repos/$slug/rules/branches/main?per_page=100&page=$page"
+            Assert ($rules -is [array] -and $rules.Count -le 100) "Could not verify effective main rules for $slug."
+            foreach ($rule in $rules) {
+                Assert ($rule -is [Collections.IDictionary] -and $rule.type -is [string] -and -not [string]::IsNullOrWhiteSpace($rule.type)) "Unexpected effective main rules response for $slug."
+                Assert ($rule.type -ne 'required_linear_history') "$slug requires linear history on main via a ruleset. Confirm the migration separately; no rules were changed."
+                if ($rule.type -eq 'pull_request' -and $rule.Contains('parameters')) {
+                    Assert ($rule.parameters -is [Collections.IDictionary]) "$slug has malformed pull request rule parameters for main."
+                    if ($rule.parameters.Contains('allowed_merge_methods')) {
+                        $methods = $rule.parameters.allowed_merge_methods
+                        $malformed = "$slug has malformed allowed_merge_methods in a pull request rule for main."
+                        Assert ($methods -is [array] -and $methods.Count -gt 0) $malformed
+                        foreach ($method in $methods) {
+                            Assert ($method -is [string] -and $method -cin @('merge','squash','rebase')) $malformed
+                        }
+                        Assert ($methods -ccontains 'merge') "$slug has a pull request rule for main that does not allow merge commits. Confirm the migration separately; no rules were changed."
+                    }
+                }
+                if ($rule.type -eq 'merge_queue') {
+                    $method = $rule.parameters.merge_method
+                    Assert ($rule.parameters -is [Collections.IDictionary] -and $method -is [string] -and $method -cin @('MERGE','SQUASH','REBASE')) "$slug has a malformed merge queue method for main."
+                    Assert ($method -ceq 'MERGE') "$slug has a merge queue for main that must use MERGE for normal merge commits. Confirm the migration separately; no rules were changed."
+                }
+            }
+            $page++
+        } while ($rules.Count -eq 100)
+    }
+}
+function Assert-RequiredBranchChecks {
+    Assert ($RequiredCheck.Count -gt 0 -and @($RequiredCheck|Where-Object{[string]::IsNullOrWhiteSpace($_)}).Count -eq 0) 'Branch protection requires nonempty explicit -RequiredCheck values published by the parent after green CI.'
+}
 function Set-RepositorySettings([string] $RepositorySlug,[string] $Description,[string[]] $DesiredTopics) {
     $current=Invoke-Api 'GET' "repos/$RepositorySlug"
     Assert ($current.private -eq $false) "Repository $RepositorySlug is not public; refusing configuration."
-    $desired=@{description=$Description;has_discussions=$true;allow_squash_merge=$true;allow_merge_commit=$false;allow_rebase_merge=$false;delete_branch_on_merge=$true;allow_forking=$current.allow_forking;web_commit_signoff_required=$false;has_issues=$current.has_issues}
+    $desired=(Get-DesiredMergeMethods) + @{description=$Description;has_discussions=$true;delete_branch_on_merge=$true;allow_forking=$current.allow_forking;web_commit_signoff_required=$false;has_issues=$current.has_issues}
     $observed=@{description=$current.description;has_discussions=$current.has_discussions;allow_squash_merge=$current.allow_squash_merge;allow_merge_commit=$current.allow_merge_commit;allow_rebase_merge=$current.allow_rebase_merge;delete_branch_on_merge=$current.delete_branch_on_merge;allow_forking=$current.allow_forking;web_commit_signoff_required=$current.web_commit_signoff_required;has_issues=$current.has_issues}
-    $patch=@{description=$Description;has_discussions=$true;allow_squash_merge=$true;allow_merge_commit=$false;allow_rebase_merge=$false;delete_branch_on_merge=$true;web_commit_signoff_required=$false}
+    $patch=(Get-DesiredMergeMethods) + @{description=$Description;has_discussions=$true;delete_branch_on_merge=$true;web_commit_signoff_required=$false}
     $key="repository:settings"
     Add-Operation $key $RepositorySlug $desired $observed {Invoke-Api 'PATCH' "repos/$RepositorySlug" $patch|Out-Null}
     $operation=$script:Operations|Where-Object{$_.name -eq $key -and $_.target -eq $RepositorySlug}|Select-Object -Last 1
     if($Apply -and $operation.state -eq 'applied-awaiting-refetch'){Refetch-Verify $key $RepositorySlug $desired {$r=Invoke-Api 'GET' "repos/$RepositorySlug";@{description=$r.description;has_discussions=$r.has_discussions;allow_squash_merge=$r.allow_squash_merge;allow_merge_commit=$r.allow_merge_commit;allow_rebase_merge=$r.allow_rebase_merge;delete_branch_on_merge=$r.delete_branch_on_merge;allow_forking=$r.allow_forking;web_commit_signoff_required=$r.web_commit_signoff_required;has_issues=$r.has_issues}}}
+    if ($Apply) { Assert ($operation.state -eq 'verified') "Repository settings for $RepositorySlug did not verify; stopping before other changes." }
     $topicObserved=@((Invoke-Api 'GET' "repos/$RepositorySlug/topics").names)
     $wanted=@(@($topicObserved)+@($DesiredTopics)|Sort-Object -Unique)
     $topicBody=@{names=$wanted}
@@ -522,21 +586,52 @@ function Set-RepositorySettings([string] $RepositorySlug,[string] $Description,[
     [void]$script:Operations.Add([pscustomobject]@{name='repository:discussion-categories';target=$RepositorySlug;state=$categoryState;desired=$wantedCategories;observed=$discussion})
     if($missing.Count){$script:PendingManual.Add("$RepositorySlug discussion categories require GitHub interactive settings: $($missing -join ', ').")}
 }
+function Get-BranchProtectionSnapshot($Branch) {
+    if ($null -eq $Branch) { return $null }
+    return @{
+        required_status_checks=@{
+            strict=$Branch.required_status_checks.strict
+            contexts=@(@($Branch.required_status_checks.contexts) + @($Branch.required_status_checks.checks | ForEach-Object { $_.context }) | Where-Object { $_ } | Sort-Object -Unique)
+        }
+        enforce_admins=$Branch.enforce_admins.enabled
+        required_approving_review_count=$Branch.required_pull_request_reviews.required_approving_review_count
+        dismiss_stale_reviews=$Branch.required_pull_request_reviews.dismiss_stale_reviews
+        require_code_owner_reviews=$Branch.required_pull_request_reviews.require_code_owner_reviews
+        allow_force_pushes=$Branch.allow_force_pushes.enabled
+        allow_deletions=$Branch.allow_deletions.enabled
+        required_conversation_resolution=$Branch.required_conversation_resolution.enabled
+        required_linear_history=$Branch.required_linear_history.enabled
+    }
+}
 function Set-BranchProtection([string] $RepositorySlug) {
-    if(-not $ConfigureBranchProtection){return}
-    Assert ($RequiredCheck.Count -gt 0 -and @($RequiredCheck|Where-Object{[string]::IsNullOrWhiteSpace($_)}).Count -eq 0) 'Branch protection requires nonempty explicit -RequiredCheck values published by the parent after green CI.'
-    $branch=$null
-    try{$branch=Invoke-Api 'GET' "repos/$RepositorySlug/branches/main/protection"}
-    catch{if($_.Exception.Message -notmatch '(?i)(HTTP 404|status code 404|Not Found)'){throw}}
-    $required=@(@($RequiredCheck)+@($branch.required_status_checks.contexts)|Where-Object{$_}|Sort-Object -Unique)
-    $normalized=@{required_status_checks=@{strict=$true;contexts=$required};enforce_admins=$true;required_approving_review_count=0;dismiss_stale_reviews=$true;require_code_owner_reviews=$false;allow_force_pushes=$false;allow_deletions=$false;required_conversation_resolution=$true;required_linear_history=$true}
-    $restrictions = if ($branch.restrictions) { @{users=@($branch.restrictions.users.login);teams=@($branch.restrictions.teams.slug);apps=@($branch.restrictions.apps.slug)} } else { $null }
-    $body=@{required_status_checks=@{strict=$true;contexts=$required};enforce_admins=$true;required_pull_request_reviews=@{dismiss_stale_reviews=$true;require_code_owner_reviews=$false;required_approving_review_count=0};restrictions=$restrictions;allow_force_pushes=$false;allow_deletions=$false;required_conversation_resolution=$true;required_linear_history=$true}
-    $observed=$null
-    if($branch){$observed=@{required_status_checks=@{strict=$branch.required_status_checks.strict;contexts=@($branch.required_status_checks.contexts|Sort-Object -Unique)};enforce_admins=$branch.enforce_admins.enabled;required_approving_review_count=$branch.required_pull_request_reviews.required_approving_review_count;dismiss_stale_reviews=$branch.required_pull_request_reviews.dismiss_stale_reviews;require_code_owner_reviews=$branch.required_pull_request_reviews.require_code_owner_reviews;allow_force_pushes=$branch.allow_force_pushes.enabled;allow_deletions=$branch.allow_deletions.enabled;required_conversation_resolution=$branch.required_conversation_resolution.enabled;required_linear_history=$branch.required_linear_history.enabled}}
-    $key='branch-protection:main'
+    if (-not $ConfigureBranchProtection) { return }
+    Assert-RequiredBranchChecks
+    $branch = Get-ClassicMainProtection $RepositorySlug
+    $required = @($RequiredCheck | Sort-Object -Unique)
+    $normalized=@{required_status_checks=@{strict=$true;contexts=$required};enforce_admins=$true;required_approving_review_count=0;dismiss_stale_reviews=$true;require_code_owner_reviews=$false;allow_force_pushes=$false;allow_deletions=$false;required_conversation_resolution=$true;required_linear_history=$false}
+    $observed = Get-BranchProtectionSnapshot $branch
+    $key = 'branch-protection:main'
+    if ($branch) {
+        # PUT replaces the rule and could drop stronger settings or app-specific
+        # checks. Existing rules are verified in place or left for manual review.
+        $compatible = $observed.required_status_checks.strict -eq $true -and
+            @($required | Where-Object { $_ -notin $observed.required_status_checks.contexts }).Count -eq 0 -and
+            $observed.enforce_admins -eq $true -and $observed.dismiss_stale_reviews -eq $true -and
+            $observed.allow_force_pushes -eq $false -and $observed.allow_deletions -eq $false -and
+            $observed.required_conversation_resolution -eq $true -and $observed.required_linear_history -eq $false
+        if ($compatible) {
+            [void]$script:Operations.Add([pscustomobject]@{name=$key;target=$RepositorySlug;state='verified';desired=$normalized;observed=$observed})
+        } else {
+            $message = "$RepositorySlug has incompatible existing branch protection. Review it manually; the script will not replace an existing rule."
+            [void]$script:Operations.Add([pscustomobject]@{name=$key;target=$RepositorySlug;state='pending-manual';desired=$normalized;observed=$observed})
+            [void]$script:PendingManual.Add($message)
+            if ($Apply) { throw $message }
+        }
+        return
+    }
+    $body=@{required_status_checks=@{strict=$true;contexts=$required};enforce_admins=$true;required_pull_request_reviews=@{dismiss_stale_reviews=$true;require_code_owner_reviews=$false;required_approving_review_count=0};restrictions=$null;allow_force_pushes=$false;allow_deletions=$false;required_conversation_resolution=$true;required_linear_history=$false}
     Add-Operation $key $RepositorySlug $normalized $observed {Invoke-Api 'PUT' "repos/$RepositorySlug/branches/main/protection" $body|Out-Null}
-    if($Apply){Refetch-Verify $key $RepositorySlug $normalized {$b=Invoke-Api 'GET' "repos/$RepositorySlug/branches/main/protection";@{required_status_checks=@{strict=$b.required_status_checks.strict;contexts=@($b.required_status_checks.contexts|Sort-Object -Unique)};enforce_admins=$b.enforce_admins.enabled;required_approving_review_count=$b.required_pull_request_reviews.required_approving_review_count;dismiss_stale_reviews=$b.required_pull_request_reviews.dismiss_stale_reviews;require_code_owner_reviews=$b.required_pull_request_reviews.require_code_owner_reviews;allow_force_pushes=$b.allow_force_pushes.enabled;allow_deletions=$b.allow_deletions.enabled;required_conversation_resolution=$b.required_conversation_resolution.enabled;required_linear_history=$b.required_linear_history.enabled}}}
+    if ($Apply) { Refetch-Verify $key $RepositorySlug $normalized { Get-BranchProtectionSnapshot (Get-ClassicMainProtection $RepositorySlug) } }
 }
 
 Assert (-not ($Apply -and $VerifyOnly)) '-Apply and -VerifyOnly are mutually exclusive.'
@@ -560,7 +655,7 @@ $script:ProjectViewNames=@($definition.views.name)
     )
     if(-not $Apply -and -not $VerifyOnly){
         foreach($repoDef in $repoDefinitions){
-            [void]$script:Operations.Add([pscustomobject]@{name='repository:settings';target=$repoDef.slug;state='planned';desired=@{description=$repoDef.description;has_discussions=$true;allow_squash_merge=$true;allow_merge_commit=$false;allow_rebase_merge=$false;delete_branch_on_merge=$true}})
+            [void]$script:Operations.Add([pscustomobject]@{name='repository:settings';target=$repoDef.slug;state='planned';desired=((Get-DesiredMergeMethods) + @{description=$repoDef.description;has_discussions=$true;delete_branch_on_merge=$true})})
             [void]$script:Operations.Add([pscustomobject]@{name='repository:topics';target=$repoDef.slug;state='planned';desired=@($repoDef.topics)})
             foreach($feature in @('secret_scanning','secret_scanning_push_protection','dependabot_alerts','dependabot_security_updates','private_vulnerability_reporting')){[void]$script:Operations.Add([pscustomobject]@{name="security:$feature";target=$repoDef.slug;state='planned';desired=@{enabled=$true}})}
             [void]$script:Operations.Add([pscustomobject]@{name='actions:workflow-permissions';target=$repoDef.slug;state='planned';desired=@{default_workflow_permissions='read';can_approve_pull_request_reviews=$false}})
@@ -582,6 +677,8 @@ $script:ProjectViewNames=@($definition.views.name)
         foreach($repoDef in $repoDefinitions){[void]$script:Operations.Add([pscustomobject]@{name="project-link:$($repoDef.slug)";target=$planTarget;state='planned';desired=$repoDef.slug})}
         if($ConfigureBranchProtection){foreach($repoDef in $repoDefinitions){[void]$script:Operations.Add([pscustomobject]@{name='branch-protection:main';target=$repoDef.slug;state='requires-apply-and-required-checks';desired=$RequiredCheck})}}
     }else{
+        if ($Apply -and $ConfigureBranchProtection) { Assert-RequiredBranchChecks }
+        Assert-MergeHistoryCompatible @($repoDefinitions.slug)
         foreach($repoDef in $repoDefinitions){
             $repo=Invoke-Api 'GET' "repos/$($repoDef.slug)"
             [void]$script:RepositoryNodeIds.Add([string]$repo.node_id)
