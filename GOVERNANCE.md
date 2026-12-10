@@ -4,7 +4,7 @@
 
 Glint (`Astraive/Glint`) currently operates under a **single-maintainer bootstrap governance model** led by organization owner and repository administrator **`@NeerajCodz`** (`https://github.com/NeerajCodz`).
 
-This model keeps accountability clear while the project moves from its planning archive ([docs/plan/README.md](docs/plan/README.md)) through foundation and feasibility work (milestone `M0`) toward initial implementation.
+This model keeps accountability clear as Glint develops its unreleased source. The [planning archive](docs/plan/README.md) remains the frozen design baseline, including the foundation and feasibility plan (milestone `M0`).
 
 ## Roles and Responsibilities
 
