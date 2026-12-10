@@ -21,7 +21,7 @@
     "@glint/types": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
+    "@types/node": "26.6.11",
     "json-schema-to-typescript": "15.0.4",
     "typescript": "5.9.3"
   }
