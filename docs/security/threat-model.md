@@ -3,37 +3,33 @@
 | Field | Value |
 |---|---|
 | Ticket | SEC-001 (epic SEC-EPIC, milestone M0) |
-| Revision | 4, 2026-11-25: redacted diagnostics (CLI-003), row B7.6. 3, 2026-11-25: CLI routing through the core (CLI-006), rows B7.3, B7.7, B7.8. 2, 2026-11-24: local IPC transport (COR-003, ADR 0010), rows B7.1, B7.2, B7.3, B7.5, B7.7. 1, 2026-11-23, against `main` at `e4e1460` |
+| Revision | 5, 2026-12-10: reconcile development evidence with Glint main `ae3d0fc` and link published hazard owners. 4, 2026-11-25: redacted diagnostics (CLI-003), row B7.6. 3, 2026-11-25: CLI routing through the core (CLI-006), rows B7.3, B7.7, B7.8. 2, 2026-11-24: local IPC transport (COR-003, ADR 0010), rows B7.1, B7.2, B7.3, B7.5, B7.7. 1, 2026-11-23, against `main` at `e4e1460` |
 | Method | Data-flow diagram, trust boundaries, STRIDE per boundary, hazard register with owner tickets |
-| Review state | Draft for maintainer review. Not yet reviewed by anyone other than its author |
+| Review state | Development threat model; this revision is for review, not release sign-off |
 | Next review | See [review triggers](#review-triggers) |
 
 ## Read this first
 
-Glint is in its planning and foundation stage. **Almost every control in this
-document is planned, not built.** What exists today:
+Glint has **unreleased development source**. The status below is based on
+[Glint main at `ae3d0fc`](https://github.com/Astraive/Glint/commit/ae3d0fc15fabfa1b4aca1ccb0503eafe2668f37e),
+not a published binary or a release security audit. The workspace includes
+the [manifest parser](../../crates/glint-schema/src/lib.rs),
+[package validation and staging](../../crates/glint-package/src/lib.rs),
+[local import sources](../../crates/glint-sources/src/lib.rs), installer and
+store, [headless core and local IPC](../architecture/core-runtime.md#local-ipc),
+the [CLI](../cli/reference.md) and a Windows manager scaffold. Tests for
+individual controls do not establish end-to-end renderer confinement,
+permission enforcement, or release readiness. The
+[package security](../research/spikes/package-security.md) and
+[Windows appbar](../research/spikes/windows-appbar.md) spikes are separate
+prototypes, not shipped product controls.
 
-- the strict `glint.json` v1 manifest parser in
-  [`crates/glint-schema`](../../crates/glint-schema/src/lib.rs) (SCH-001);
-- two throwaway spikes that are never shipped: a bounded `.glint` validator
-  swept against 91 hostile archives
-  ([package security spike](../research/spikes/package-security.md), SPK-007)
-  and a Win32 appbar + WebView2 host with a locked-down webview
-  ([Windows appbar spike](../research/spikes/windows-appbar.md), SPK-001);
-- repository and CI hygiene (private vulnerability reporting, read-only
-  workflow tokens, pinned actions) from PRJ-001.
-
-A library-level installer exists (`glint-installer`: content-addressed
-store, journal and crash recovery, INS-003; apply journal and rollback,
-INS-005) but nothing calls it yet. There
-is no daemon, shell, renderer bridge, source fetcher, registry client,
-permission engine or IPC server. Where this document says
-"Glint does X", read it as "Glint must do X before the owning ticket closes".
-
-Ticket IDs (for example `PKG-001`) refer to the local project backlog. That
-backlog is not published yet, so IDs are plain text, not links. The design
-sources are the documents under [`docs/plan/`](../plan/README.md), which are
-RECOMMENDED proposals, not frozen specifications.
+The model covers both existing and proposed flows. Follow each row's status
+and evidence; a planned mitigation or stop condition is a requirement, not
+a claim that current binaries enforce it. Primary hazard owners link to the
+published issues. Other ticket IDs identify related work. The frozen
+[planning archive](../plan/README.md) records design proposals, not current
+implementation or supported behavior.
 
 ### Status legend
 
@@ -61,8 +57,9 @@ Out of scope: see [non-goals](#non-goals). The `glint-library` repository
 has its own CI and review process (LIB/LQA epics); this model covers only how
 Glint *consumes* it.
 
-Hands-on evidence comes from one Windows 11 machine. Linux and macOS
-behaviour in this document is design intent and has not been run.
+Hands-on evidence comes from one Windows 11 machine. Hosted CI compiles and
+tests the workspace on Windows, Linux and macOS; this is not native desktop
+or webview verification. See the [development workflow](../development.md#current-repository-tooling-and-prerequisites).
 
 ## System description
 
@@ -72,17 +69,17 @@ behaviour in this document is design intent and has not been run.
 |---|---|---|---|
 | Core process (`glint-daemon` + `glint-shell`) | Owns installed state, grants, profiles and the event bus; talks to OS adapters; hosts surfaces and supervises renderers. One process in the MVP (COR-001); split later (COR-007) | Trusted native code, runs as the logged-in user, never elevated (COR-008) | Partly: headless runtime (`glint-core`, `glint-daemon`, `glint-shell`, binary `glint-daemon`; COR-001) with no native adapter or surface host yet |
 | Theme renderer | A webview (WebView2, WKWebView, WebKitGTK) running a package's compiled HTML/CSS/JS for one surface or trust group | **Untrusted** | Spike only (SPK-001) |
-| Declarative theme content | Tokens, layouts and assets rendered by Glint's own default surfaces | Untrusted data | No |
+| Declarative theme content | Tokens, layouts and assets rendered by Glint's own default surfaces | Untrusted data | Static bundled fallback and its manifest, tokens and assets ([THM-001](../../themes/default/README.md)); no claim of a verified production renderer |
 | SDK bridge | Allow-listed message protocol between a renderer and the core, checked against grants and capabilities | Boundary | Spike only (fixed-string messages) |
-| Package reader | Reads and validates `.glint` ZIP archives into staging | Parses untrusted input | Spike only (SPK-007) |
+| Package reader | Reads and validates `.glint` ZIP archives into staging | Parses untrusted input | [Development reader and staging](../../crates/glint-package/src/lib.rs) with [archive limit tests](../../crates/glint-package/tests/security.rs); release-gate verification pending |
 | Manifest parser | Parses `glint.json` | Parses untrusted input | **Yes** (SCH-001) |
-| Source resolvers | Local file/directory, Git, artifact URL and registry sources | Fetch untrusted input | No |
+| Source resolvers | Local file/directory, Git, artifact URL and registry sources | Fetch untrusted input | [Local archive and directory staging](../../crates/glint-sources/tests/local_source.rs); remote Git, artifact and registry fetch not implemented |
 | Registry client | Fetches and caches `registry.json` indexes | Fetches untrusted metadata | No |
-| Installer and store | Staging, content-addressed immutable store, SQLite state, journal, rollback | Trusted | Partly (`glint-storage`, `glint-installer`; INS-001 to INS-003) |
+| Installer and store | Staging, content-addressed immutable store, SQLite state, journal, rollback | Trusted | [Used by the CLI and headless core](../cli/reference.md#theme-state-commands-cli-002-cli-006); includes [transaction](../../crates/glint-installer/tests/transaction.rs) and [rollback](../../crates/glint-installer/tests/rollback.rs) development tests |
 | Permission engine | Per-package grants and authorization checks | Trusted | No |
-| Local IPC server | Typed, versioned requests from the manager and CLI | Boundary | No |
+| Local IPC server | Typed, versioned requests from the manager and CLI | Boundary | [Versioned daemon transport and CLI routing](../architecture/core-runtime.md#local-ipc), covered by [binary integration tests](../../apps/daemon/tests/ipc.rs); see B7 for remaining boundary checks |
 | Manager app (Tauri + UI SDK) | Gallery, install and permission dialogs, profile editor | Trusted UI that displays untrusted metadata | Scaffold only (MGR-001): Windows window with a read-only status page over IPC; no gallery, dialogs or editor yet |
-| `glint` CLI | User and creator commands | Trusted, user-invoked | Version command only (PRJ-002) |
+| `glint` CLI | User and creator commands | Trusted, user-invoked | [Version, redacted diagnostics, status, safe mode and local theme operations](../cli/reference.md#commands); remote installs and other planned commands are distinguished in the reference |
 | OS adapters | Appbars, layer-shell, overlays, wallpaper, audio, network, power, app launch, hotkeys | Trusted; act on the real desktop | No (appbar spike only) |
 
 ### Data-flow diagram
@@ -236,17 +233,17 @@ result that blocks a release or forces a redesign; none is waivable under a
 
 | ID | Hazard | Primary owner | Supporting tickets | Status | Stop condition |
 |---|---|---|---|---|---|
-| H01 | Theme JS reaches local files or native IPC | RND-003 | RND-001, RND-002, RND-006, RND-008, CAP-004, COR-003 | Prototyped (SPK-001 webview lockdown); bridge Planned | Any RND-006 fixture reaches an unallowed core method, a file, or a host object. If an engine cannot enforce origin and IPC isolation, untrusted JS moves to a sandboxed subprocess (RND-008); the bridge is never widened to keep a renderer choice |
-| H02 | Archive path traversal and extraction escape | PKG-001 | PKG-002, INS-003, QA-004 | Prototyped (SPK-007, 91 fixtures) | Any write outside the staging root, or any write at all before both validation passes succeed |
-| H03 | Git history, symlink, submodule, hook and LFS tricks | SRC-004 | SRC-002, SRC-003, SRC-006, INS-007 | Planned | Fetching a source runs any program, initializes a submodule, follows a symlink out of the subpath, or installs content that would fail the archive rules |
-| H04 | Remote script injection | RND-002 | PKG-004, RND-001, RND-006, CRT-003 | Import scan **Implemented** (PKG-004: remote `<script src>`, stylesheets, CSS `@import`/`url()`/`image-set()`, JS imports and network APIs, `file://` and UNC references refused; [`references.rs`](../../crates/glint-package/tests/references.rs)); CSP Prototyped (SPK-001) | A packaged entrypoint loads or executes any byte not served from the package's own immutable assets |
-| H05 | Manipulated registry metadata | REG-001 | REG-003, REG-005, SEC-005, SCH-004, INS-004, MGR-005 | Planned | Registry data alone (without the package's own validated `glint.json` and digest) changes what is installed, its identity, or a trust badge |
-| H06 | Malicious CSS visual spoofing | SEC-003 | MGR-004, RND-007, A11Y-004, DOC-002 | Planned | A theme can render a surface that Glint's own permission, recovery or install UI cannot be distinguished from, or any grant can be obtained through theme-rendered UI |
-| H07 | Overlay phishing and lock-screen imitation | SEC-003 | WIN-005, WIN-013, SRF-005, MAC-002, LNX-003 | Planned | A theme gets full-screen, always-on-top or keyboard-capturing UI without an explicit grant, or the recovery hotkey stops working while it is shown |
-| H08 | Infinite render loops and CPU miners | SEC-004 | RND-004, PERF-002, QA-006 | Planned | A renderer can hold CPU or memory above budget without being throttled, suspended or killed, or a crash loop does not end in safe mode |
-| H09 | API request floods | SEC-004 | SDK-004, COR-004, RND-006 | Planned | Bridge calls, subscriptions or permission prompts from one renderer can starve the core, other surfaces or the OS adapter |
-| H10 | Native integration abuse | CAP-004 | CAP-003, CAP-006, SEC-003, SRF-005, WIN-011, MAC-005, LNX-008, LNX-009 | Planned | A theme triggers an OS-level change (power, launch, wallpaper, taskbar, system theme) without a matching grant, or an OS change cannot be reverted or reported exactly |
-| H11 | Credentials or private data in exported packages and profiles | PKG-005 | PRF-006, SRC-007, CLI-003 | Planned | An export, diagnostic bundle or profile package contains a token, a credential, a private path or user data the user did not choose to include |
+| H01 | Theme JS reaches local files or native IPC | [RND-003](https://github.com/Astraive/Glint/issues/154) | RND-001, RND-002, RND-006, RND-008, CAP-004, COR-003 | Prototyped (SPK-001 webview lockdown); bridge Planned | Any RND-006 fixture reaches an unallowed core method, a file, or a host object. If an engine cannot enforce origin and IPC isolation, untrusted JS moves to a sandboxed subprocess (RND-008); the bridge is never widened to keep a renderer choice |
+| H02 | Archive path traversal and extraction escape | [PKG-001](https://github.com/Astraive/Glint/issues/73) | PKG-002, INS-003, QA-004 | Development reader and [archive limit tests](../../crates/glint-package/tests/security.rs); earlier SPK-007 prototype separate; release-gate verification pending | Any write outside the staging root, or any write at all before both validation passes succeed |
+| H03 | Git history, symlink, submodule, hook and LFS tricks | [SRC-004](https://github.com/Astraive/Glint/issues/159) | SRC-002, SRC-003, SRC-006, INS-007 | Planned | Fetching a source runs any program, initializes a submodule, follows a symlink out of the subpath, or installs content that would fail the archive rules |
+| H04 | Remote script injection | [RND-002](https://github.com/Astraive/Glint/issues/153) | PKG-004, RND-001, RND-006, CRT-003 | Import scan **Implemented** (PKG-004: remote `<script src>`, stylesheets, CSS `@import`/`url()`/`image-set()`, JS imports and network APIs, `file://` and UNC references refused; [`references.rs`](../../crates/glint-package/tests/references.rs)); CSP Prototyped (SPK-001) | A packaged entrypoint loads or executes any byte not served from the package's own immutable assets |
+| H05 | Manipulated registry metadata | [REG-001](https://github.com/Astraive/Glint/issues/132) | REG-003, REG-005, SEC-005, SCH-004, INS-004, MGR-005 | Planned | Registry data alone (without the package's own validated `glint.json` and digest) changes what is installed, its identity, or a trust badge |
+| H06 | Malicious CSS visual spoofing | [SEC-003](https://github.com/Astraive/Glint/issues/197) | MGR-004, RND-007, A11Y-004, DOC-002 | Planned | A theme can render a surface that Glint's own permission, recovery or install UI cannot be distinguished from, or any grant can be obtained through theme-rendered UI |
+| H07 | Overlay phishing and lock-screen imitation | [SEC-003](https://github.com/Astraive/Glint/issues/197) | WIN-005, WIN-013, SRF-005, MAC-002, LNX-003 | Planned | A theme gets full-screen, always-on-top or keyboard-capturing UI without an explicit grant, or the recovery hotkey stops working while it is shown |
+| H08 | Infinite render loops and CPU miners | [SEC-004](https://github.com/Astraive/Glint/issues/221) | RND-004, PERF-002, QA-006 | Planned | A renderer can hold CPU or memory above budget without being throttled, suspended or killed, or a crash loop does not end in safe mode |
+| H09 | API request floods | [SEC-004](https://github.com/Astraive/Glint/issues/221) | SDK-004, COR-004, RND-006 | Planned | Bridge calls, subscriptions or permission prompts from one renderer can starve the core, other surfaces or the OS adapter |
+| H10 | Native integration abuse | [CAP-004](https://github.com/Astraive/Glint/issues/83) | CAP-003, CAP-006, SEC-003, SRF-005, WIN-011, MAC-005, LNX-008, LNX-009 | Planned | A theme triggers an OS-level change (power, launch, wallpaper, taskbar, system theme) without a matching grant, or an OS change cannot be reverted or reported exactly |
+| H11 | Credentials or private data in exported packages and profiles | [PKG-005](https://github.com/Astraive/Glint/issues/129) | PRF-006, SRC-007, CLI-003 | Planned | An export, diagnostic bundle or profile package contains a token, a credential, a private path or user data the user did not choose to include |
 
 The plan's general
 [stop conditions for any deep integration](../plan/06-engineering/risks-feasibility-and-tradeoffs.md#stop-conditions-for-any-deep-integration)
@@ -270,7 +267,7 @@ CLI, local theme directories, and bytes handed over by a source resolver.
 | ID | STRIDE | Threat | Mitigation | Owner | Status |
 |---|---|---|---|---|---|
 | B1.1 | S | A non-ZIP file (executable, polyglot with a prepended EXE stub) named `.glint` | Identify by magic bytes `PK\x03\x04` at offset 0; open with a fixed archive offset so a shifted archive is refused | PKG-001 | Prototyped: SPK-007 fixtures `not_a_zip_text`, `polyglot_prepended_executable` in [`hostile_fixtures.rs`](../../spikes/package-security/tests/hostile_fixtures.rs) |
-| B1.2 | T | The file changes between validation and staging (TOCTOU) | Copy into a Glint-owned staging file while hashing, then validate that copy; the spike's `FILE_SHARE_READ` lock is Windows-only | PKG-001, INS-003 | Prototyped on Windows only; the copy-first design is Planned ([spike gap 2](../research/spikes/package-security.md#gaps-and-recommendations-for-pkg-001)) |
+| B1.2 | T | The file changes between validation and staging (TOCTOU) | Copy into a Glint-owned staging file while hashing, then validate that copy; the spike's `FILE_SHARE_READ` lock is Windows-only | PKG-001, INS-003 | **Implemented for the development package reader**: input is copied and hashed before validation of the private copy ([`reader.rs`](../../crates/glint-package/src/reader.rs), [package security tests](../../crates/glint-package/tests/security.rs)). This does not establish the broader staging protections in B1.3 or release-gate verification |
 | B1.3 | T | Another local process swaps a junction or symlink into the staging parent | Staging under a Glint-owned directory with a restrictive ACL or mode; handle-relative creation (`openat`, `NtCreateFile` with a root handle, or `cap-std`) | INS-003, PKG-001 | Partly **Implemented**: the installer stages only under `<data>/staging` resolved by `glint-storage` (`0700` on Unix; per-user `%LOCALAPPDATA%` ACL on Windows), refuses candidates staged anywhere else (`candidates_staged_elsewhere_are_refused` in [`transaction.rs`](../../crates/glint-installer/tests/transaction.rs)) and refuses a file, symlink or junction where a Glint-owned directory belongs (`ensure_dirs_refuses_*` in [`paths.rs`](../../crates/glint-storage/tests/paths.rs)). Handle-relative creation is still Planned ([spike gap 3](../research/spikes/package-security.md#gaps-and-recommendations-for-pkg-001)) |
 | B1.4 | E | Import activates a theme, or grants permissions, without the user seeing it | Import only installs; activation and grants need an explicit step showing author, origin, permissions and signing status | CLI-002, MGR-002, MGR-004 | Planned |
 | B1.5 | T | Same `id` imported from a different origin silently replaces an installed package | Provenance per install; refuse silent same-ID overwrite; ask for explicit disambiguation | INS-004, SCH-004 | Partly **Implemented** (INS-004, against *Proposed* ADR 0006): every install records origin, source kind and location, registry, Git commit, local path, digest, signing status and install path, and is classified with `classify_install`; the same key from another origin (even with equal bytes) and the same version with other bytes are refused as `GLINT_INSTALL_IDENTITY_CONFLICT` with the installed release untouched (`rows_05_and_07_*`, `row_06_*`, `row_04_*` in [`provenance.rs`](../../crates/glint-installer/tests/provenance.rs)). The explicit "replace origin" decision and its UI are Planned |
@@ -312,7 +309,7 @@ CLI, local theme directories, and bytes handed over by a source resolver.
 | B4.3 | E, I | Loading remote script, `eval`, navigation to other origins, new windows, `file://` | Strict CSP sent as a response header (`default-src 'none'`, `script-src 'self'`, `connect-src 'none'`, `frame-src 'none'`); cancel navigations and refuse the request in the resource handler as a second layer; handle `NewWindowRequested`; deny all webview permission requests | RND-002, WIN-004, MAC-002, LNX-003 | Prototyped on WebView2: SPK-001 [findings 3 to 5](../research/spikes/windows-appbar.md#findings). Not run on WKWebView or WebKitGTK |
 | B4.4 | I | Asset handler serves files outside the package (path tricks, other packages, store internals) | Per-package origin; path-normalized handler that serves only validated immutable assets of that package version, from memory or the store | RND-001 | Prototyped: SPK-001 serves from memory and answers 403/404 for everything else |
 | B4.5 | I | Exfiltration channels CSP does not cover: external-link hand-off to the default browser, app launch with a URL or arguments, WebRTC ICE/STUN, DNS prefetch and preconnect | No external-link hand-off by default (or a trusted confirmation that shows the full URL); app launch only by enumerated app ID with no theme-supplied arguments; disable WebRTC and prefetch where the engine allows; RND-006 must test each channel | RND-002, RND-006, WIN-011 | **Gap** in acceptance criteria: no ticket names these channels yet (see [backlog gaps](#backlog-gaps)). SPK-007 allows `<a href>` to remote sites by design (`anchor_links_to_remote_sites_are_allowed`), so the renderer must handle the click |
-| B4.6 | I | Themes read each other's storage (localStorage, IndexedDB, cookies, cache) through a shared webview profile | One webview profile or partition per trust group; `theme.storage` namespaced to package ID through the core | RND-005, SDK-005 | Planned. SPK-001 uses one fixed profile under `%TEMP%`, which is wrong for the product |
+| B4.6 | I | Themes read each other's storage (localStorage, IndexedDB, cookies, cache) through a shared webview profile | One webview profile or partition per trust group; `theme.storage` namespaced to package ID through the core | RND-005, SDK-005, [RND-011](https://github.com/Astraive/Glint/issues/238) | Planned. SPK-001 used a single spike profile; this did not verify product partitioning |
 | B4.7 | E | Webview engine vulnerability escapes the renderer sandbox | Keep the engine patched (Evergreen WebView2; supported WebKitGTK versions); in the MVP a full escape reaches the core process; later split (COR-007); fall back to a sandboxed subprocess where the engine is weak (RND-008) | RND-008, COR-007, REL-003 | Planned; runtime version floor is a **Gap** |
 | B4.8 | D | Render loops, memory growth, crash loops | Per-renderer timeouts, memory limits, crash counters, safe mode, suspension of hidden surfaces | SEC-004, RND-004, PERF-002 | Planned |
 | B4.9 | S | Safe preview leaks real data or performs real actions | Preview host with mock data and no native actions | RND-007, SDK-003 | Planned |
@@ -341,7 +338,7 @@ CLI, local theme directories, and bytes handed over by a source resolver.
 | B6.4 | T | Checked-out tree contains symlinks out of the subpath, case collisions or hostile names | Treat every Git tree like an archive: build a canonical package and run the PKG-001/PKG-004 rules on it (one pipeline for every source) | INS-007, SRC-004, PKG-003 | Planned |
 | B6.5 | S | Registry index lies: wrong path, wrong version, an `id` belonging to someone else | Index is not runtime truth: the installed package's own `glint.json` and digest must validate and match; provenance recorded; registries distinguished from direct sources | REG-001, REG-003, INS-004 | Planned |
 | B6.6 | S | Third-party registry or repo impersonates the official library | Bundled official registry config is read-only; "official" shown only for packages from that registry; until signing exists, UI says "unsigned" | REG-002, REG-005, MGR-005, SEC-005 | Planned |
-| B6.7 | T | Rollback or freeze: a source serves an older vulnerable version or a stale index forever | Version monotonicity per installed lineage; index TTL; signing and revocation design | SEC-005, INS-008, REG-001 | Planned (decision in SEC-005) |
+| B6.7 | T | Rollback or freeze: a source serves an older vulnerable version or a stale index forever | Version monotonicity per installed lineage; index TTL; signing and revocation design | SEC-005, INS-008, REG-001, [SEC-008](https://github.com/Astraive/Glint/issues/240) | Planned (signing design in SEC-005; revocation delivery tracked by SEC-008) |
 | B6.8 | I | Registries learn the installed-theme list or user identity | Request only needed metadata and downloads; no installed list; offline mode | SRC-007 | Planned |
 | B6.9 | I | Private Git credentials stored in config, logs or exports | System credential manager only; never embedded in `.glint` exports | SRC-007, PKG-005 | Planned |
 | B6.10 | D | Huge indexes, slow hosts, full clones of a multi-GB library | Index-first, bounded sizes and timeouts, sparse or partial fetch, cache with locks and cleanup | REG-001, REG-004, SRC-006, SPK-011 | Planned |
@@ -353,7 +350,7 @@ CLI, local theme directories, and bytes handed over by a source resolver.
 | B7.1 | S, E | Another OS user, a remote client, or a low-integrity or AppContainer process connects to the core | Windows: named pipe with an explicit DACL for the current user SID only, `PIPE_REJECT_REMOTE_CLIENTS`, default medium integrity label kept, client token checked. Unix: socket in a per-user `0700` runtime directory, peer credentials checked | SEC-002, COR-003 | **Partial** (COR-003): the Windows pipe gets a protected DACL granting only `OWNER RIGHTS` (`PIPE_SDDL` in [`endpoint.rs`](../../crates/glint-ipc/src/endpoint.rs); verified on a live pipe: owner is the user's SID, single owner-rights entry), `PIPE_REJECT_REMOTE_CLIENTS` and the default medium integrity label; the Unix socket is `0600` in the `0700` data root. **Gap (SEC-002):** no client token or peer credential check on accept, no cross-user connect test (needs a second account on the test host); an elevated core's pipe is owned by Administrators |
 | B7.2 | S | Pipe or socket name squatting by a process that starts first | Create the first instance exclusively (`FILE_FLAG_FIRST_PIPE_INSTANCE`); clients verify the server's owner before sending | SEC-002, COR-002 | **Partial** (COR-003): first-instance creation (a squatted name makes the core refuse to start, `GLINT_IPC_ENDPOINT_IN_USE`), a random pipe name per start recorded in the user-only `<data>/ipc.endpoint`, and clients that refuse records naming anything but a Glint endpoint (`records_naming_foreign_endpoints_are_refused`). **Gap (SEC-002):** clients do not yet verify the server process's owner |
 | B7.3 | T, E | Arbitrary command names or shell invocations through IPC | Typed, versioned enum of requests; no generic "run" or path-taking execution | COR-003, CLI-006 | **Implemented** (COR-003): a closed `GlintRequest` set (reads and `shutdown`), anything else refused as `GLINT_IPC_UNKNOWN_REQUEST`: `unknown_request_types_are_refused_not_executed` in [`codec.rs`](../../crates/glint-ipc/tests/codec.rs), `reconnecting_restores_the_snapshot_and_unknown_requests_are_refused` in [`ipc.rs`](../../apps/daemon/tests/ipc.rs). CLI-006 adds typed theme operations (`theme-list`, `theme-import`, `theme-use`, `theme-remove`, `theme-export`, `safe-mode`), each a variant with typed fields, still no generic command; a host without state refuses them (`operations_are_refused_by_a_host_without_state` in [`loopback.rs`](../../crates/glint-ipc/tests/loopback.rs)) |
-| B7.4 | E | Theme webviews reach the IPC or the manager's Tauri commands | Theme content is never loaded in the manager's privileged webview; previews use the restricted preview host; renderers talk only to the bridge | RND-007, MGR-001, MGR-003 | **Partial** (MGR-001, [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md)): the manager window loads only its embedded assets (no dev server or remote URL; `on_navigation` cancels anything but the app origin, `is_app_origin` tested in [`navigation.rs`](../../apps/desktop/src-tauri/src/navigation.rs)); CSP `default-src 'none'`, `'self'` for script, style, image and font, `connect-src` only Tauri's IPC origin, `object-src`/`frame-src`/`worker-src 'none'`; prototype freezing on; asset protocol off; exactly two read-only commands (`daemon_status`, `daemon_ping`) listed in the app manifest and granted to the `main` window for local content only in [`capabilities/main.json`](../../apps/desktop/src-tauri/capabilities/main.json), with no Tauri core permission. Verified on the Windows 11 host by launching the window against a running and a stopped core. **Gap:** no automated test that a denied command or a foreign origin is refused at runtime; new-window requests are not intercepted yet (the UI opens none); safe rendering of untrusted registry metadata and preview images arrives with the pages that show them (MGR-002, MGR-005) |
+| B7.4 | E | Theme webviews reach the IPC or the manager's Tauri commands | Theme content is never loaded in the manager's privileged webview; previews use the restricted preview host; renderers talk only to the bridge | RND-007, MGR-001, MGR-003 | **Partial** (MGR-001, [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md)): the manager window loads only its embedded assets (no dev server or remote URL; `on_navigation` cancels anything but the app origin, `is_app_origin` tested in [`navigation.rs`](../../apps/desktop/src-tauri/src/navigation.rs)); CSP `default-src 'none'`, `'self'` for script, style, image and font, `connect-src` only Tauri's IPC origin, `object-src`/`frame-src`/`worker-src 'none'`; prototype freezing on; asset protocol off; exactly two read-only commands (`daemon_status`, `daemon_ping`) listed in the app manifest and granted to the `main` window for local content only in [`capabilities/main.json`](../../apps/desktop/src-tauri/capabilities/main.json), with no Tauri core permission. Verified on the Windows 11 host by launching the window against a running and a stopped core. **Gap:** no automated test that a denied command or a foreign origin is refused at runtime; new-window requests are not intercepted yet (the UI opens none); safe rendering of untrusted registry metadata and preview images is tracked separately in [MGR-013](https://github.com/Astraive/Glint/issues/232) |
 | B7.5 | D | Oversized messages, slow clients, subscription storms | Bounded frames and queues, timeouts, coalescing with sequence IDs and snapshots | COR-003, COR-004 | **Partial** (COR-003): 64 KiB request and 1 MiB response frames checked before the body is read, 32 connections, 256 queued deltas per subscriber with a resync snapshot on overflow, client deadlines (`an_oversized_frame_is_refused_and_the_connection_closed`, `a_lagging_subscriber_is_resynced_instead_of_buffering_without_bound`, `connections_over_the_limit_are_refused_as_busy`, `a_slow_answer_times_out_and_poisons_the_connection`). **Gap:** no server-side read deadline (Windows pipes have none), so a same-user client can hold a slot; event coalescing is COR-004 |
 | B7.6 | I | Diagnostics (`glint doctor`, `status`) leak SSIDs, paths or tokens | Redaction by default | CLI-003 | **Implemented** (CLI-003, [`redact.rs`](../../apps/cli/src/redact.rs)): SSIDs, window titles, tokens, environment variables and package contents are never collected; the user name, home and Glint paths and the computer name are replaced by placeholders in JSON, text and the `-o` support bundle; `--include-sensitive` needs `--yes` or a terminal answer (`GLINT_CLI_CONFIRMATION_REQUIRED`). Tests in [`doctor.rs`](../../apps/cli/tests/doctor.rs) use a synthetic user, host, home and token and scan every output. **Gap:** values shorter than three characters are not replaced (reported in `privacy.notRedacted`); a user name that also appears in a theme ID or message is replaced there too; core warning messages are redacted by substring, not by structure |
 | B7.7 | T, D | A second core process (double launch, autostart race) opens the same database and package store, or a crash leaves a stale lock that blocks every later start | Per-user single-instance lock under the data root, taken before the database is opened and released by the OS on any exit; the second launch reports the running instance instead of opening state; the owner record is replaced after a crash | COR-002 | **Implemented**: `a_second_runtime_stops_before_opening_the_database`, `another_process_holding_the_lock_blocks_this_one_until_it_releases`, `a_crashed_owner_never_leaves_a_stale_lock` in [`single_instance.rs`](../../crates/glint-core/tests/single_instance.rs); `a_second_launch_names_the_running_instance_and_leaves_it_alone`, `a_killed_instance_leaves_no_stale_lock_and_a_healthy_database` in [`process.rs`](../../apps/daemon/tests/process.rs). The second launch now reaches the running instance over IPC (`ipc=<state>`, COR-003). The CLI never opens the installer behind a running core (CLI-006): it routes through IPC, and a core that holds the instance lock without serving IPC is exit 6 with nothing changed (`a_core_that_holds_the_lock_without_ipc_is_exit_6_and_nothing_changes` in [`ipc_client.rs`](../../apps/cli/tests/ipc_client.rs)); a same-user process can still delete the lock file's contents but not take a held lock |
@@ -394,15 +391,15 @@ artifacts (REL-007) are the only planned binary distribution path.
 |---|---|---|---|---|---|
 | B10.1 | E | Untrusted pull requests reach secrets or write tokens | Workflows use `permissions: contents: read`, `persist-credentials: false`, no `pull_request_target` | PRJ-001 | **Implemented**: [`security-analysis.yml`](../../.github/workflows/security-analysis.yml), [`repository-checks.yml`](../../.github/workflows/repository-checks.yml) |
 | B10.2 | T | A moved tag in a GitHub Action | Actions pinned to full commit SHAs; Dependabot for Actions | PRJ-001, REL-009 | **Implemented** (pins and [`dependabot.yml`](../../.github/dependabot.yml) for Actions and pip) |
-| B10.3 | T | Vulnerable or malicious Rust or npm dependency | Exact pins for security-critical crates (`zip = "=9.8.1"` with a reduced feature set, re-run the behaviour tests on upgrade); advisory and license gate | PKG-001, REL-002, REL-009 | Partly mitigated (REL-002). Dependabot has `cargo` and `npm` entries, and the "Dependency policy" CI job runs `cargo deny` (RustSec advisories, licenses, bans, sources) on pull requests and weekly; there is no npm vulnerability audit yet: **Gap (npm advisories)** |
+| B10.3 | T | Vulnerable or malicious Rust or npm dependency | Exact pins for security-critical crates (`zip = "=9.8.1"` with a reduced feature set, re-run the behaviour tests on upgrade); advisory and license gate | PKG-001, REL-002, REL-009 | Partly mitigated (REL-002). The [license and dependency workflow](../../.github/workflows/license-and-dependency-policy.yml) runs `cargo deny` for Rust advisories, licenses, bans and sources; its npm license and lockfile inventory checks are not npm vulnerability scanning. **Gap (npm advisories)** |
 | B10.4 | S | Users cannot tell a real Glint binary from a repackaged one | Signed artifacts and SBOMs; macOS notarization | REL-007, REL-005, MAC-007 | Planned |
 | B10.5 | R | Vulnerability reports go to public issues | Private reporting route | PRJ-001 | **Implemented**: [SECURITY.md](../../SECURITY.md) |
-| B10.6 | T | Parsers miss malformed input that unit fixtures do not cover | Fuzz the manifest parser and archive reader | none | **Gap**: SECURITY.md lists fuzzing as a planned release gate, but no ticket owns it |
+| B10.6 | T | Parsers miss malformed input that unit fixtures do not cover | Fuzz the manifest parser and archive reader | [SEC-007](https://github.com/Astraive/Glint/issues/113) | Planned; not evidenced as a running release gate |
 
 ## Evidence index
 
-What is actually built or measured today. Everything not listed here is
-Planned.
+Selected development and spike evidence for the row-level status above.
+These checks do not sign off a release.
 
 | Control | Status | Evidence | Verified by |
 |---|---|---|---|
@@ -413,6 +410,8 @@ Planned.
 | Appbar unregister on every exit path | Prototyped | same | same; Explorer restart and fullscreen not exercised |
 | Capability contracts fail closed: typed availability and error codes, undiscovered/unadvertised/stale capabilities never usable, required capabilities block activation before any state change | Implemented (mock adapter only; no native adapter) | [`crates/glint-platform`](../../crates/glint-platform/src/lib.rs) | `cargo test -p glint-platform` |
 | Manager webview lockdown: embedded origin only, CSP, two allow-listed read-only commands, no Tauri core permission | Implemented (scaffold; no runtime refusal test) | [`tauri.conf.json`](../../apps/desktop/src-tauri/tauri.conf.json), [`capabilities/main.json`](../../apps/desktop/src-tauri/capabilities/main.json), [`navigation.rs`](../../apps/desktop/src-tauri/src/navigation.rs) | `cargo test -p glint-desktop`; launched on the Windows 11 host against a running and a stopped core (MGR-001) |
+| Package reader limits and staging | Development tests; release-gate verification pending | [Package security tests](../../crates/glint-package/tests/security.rs) | `cargo test -p glint-package --test security` |
+| Local IPC and CLI routing | Development tests; remaining boundary checks in B7 | [Daemon IPC tests](../../apps/daemon/tests/ipc.rs), [CLI tests](../../apps/cli/tests/ipc_client.rs) | `cargo test -p glint-daemon-app --test ipc`, `cargo test -p glint-cli --test ipc_client` |
 | CI least privilege and pinned actions | Implemented | [`security-analysis.yml`](../../.github/workflows/security-analysis.yml) | by inspection; no automated check enforces these settings |
 | Private vulnerability reporting | Implemented | [SECURITY.md](../../SECURITY.md) | inspection |
 
@@ -477,9 +476,10 @@ and how much of the control is still unbuilt:
    RND-008, COR-007.
 3. **Exfiltration outside the CSP** (B4.5). External links, app launch with
    URLs, WebRTC and prefetch are not named in any acceptance criteria yet.
-4. **Archive staging races** (B1.2, B1.3, B2.6). The validator is prototyped;
-   copy-first staging, handle-relative writes and long paths are not.
-   Owners PKG-001, INS-003.
+4. **Archive staging races** (B1.2, B1.3, B2.6). The development package
+   reader validates a private copy, and installer tests cover long store
+   entries. Handle-relative staging and broader Windows path handling
+   remain open; see B1.3 and B2.6. Owners PKG-001, INS-003.
 5. **Git sources bypassing archive rules** (H03, B6.3, B6.4). Owners SRC-004,
    INS-007.
 6. **Identity and "official" spoofing without signing** (H05, B3.6, B6.6,
@@ -495,18 +495,19 @@ and how much of the control is still unbuilt:
 
 ## Backlog gaps
 
-Controls this model needs that no existing ticket clearly owns. These are
-proposals for the maintainer; no ticket has been created.
+Open controls and coverage gaps. A linked issue identifies an owner, not
+completed mitigation; unassigned work is still a proposal.
 
-| Proposed ticket | Covers | Suggested home |
+| Open control or gap | Covers | Tracking |
 |---|---|---|
-| Fuzz the manifest parser and `.glint` reader in CI | B10.6; SECURITY.md already promises fuzzing | SEC epic, M1 (alongside PKG-002) |
+| Fuzz the manifest parser and `.glint` reader in CI | B10.6; planned release gate | [SEC-007](https://github.com/Astraive/Glint/issues/113) |
 | npm advisory gate (the Rust side is the `cargo deny` "Dependency policy" job) | B10.3; no npm vulnerability audit runs yet | REL-009 scope extension or a new SEC ticket, M0 |
 | Name and test non-CSP exfiltration channels: external link hand-off, app launch arguments and URLs, WebRTC, DNS prefetch and preconnect | B4.5, R3 | Extend RND-002 and RND-006 acceptance criteria; WIN-011 for launch arguments |
 | Webview runtime version floor and update policy (Evergreen WebView2, minimum WebKitGTK and WKWebView) | B4.7, R1 | RND epic or REL-003, M2 |
-| Per-trust-group webview profile and storage partition | B4.6 | Extend RND-005 acceptance criteria |
-| Harden the manager webview further: runtime tests that denied commands and foreign origins are refused, new-window interception, safe rendering of untrusted registry metadata and preview images (capability allow-list, CSP and navigation guard exist since MGR-001) | B7.4, B3.6 | MGR epic security ticket, M1 |
-| Package and registry revocation delivery (how a removed malicious theme is flagged on installed machines) | B6.7, R5 | SEC-005 decides; implementation ticket needed after the ADR |
+| Per-trust-group webview profile and storage partition | B4.6 | [RND-011](https://github.com/Astraive/Glint/issues/238) |
+| Safely render untrusted registry metadata and preview images in the manager | B7.4, B3.6 | [MGR-013](https://github.com/Astraive/Glint/issues/232) |
+| Manager runtime refusal coverage and new-window handling | B7.4; separate from rendering metadata and previews | Remaining manager hardening |
+| Package and registry revocation delivery | B6.7, R5 | [SEC-008](https://github.com/Astraive/Glint/issues/240); signing design remains in SEC-005 |
 | Staging directory ACLs and handle-relative writes, long-path policy | B1.3, B2.6 | Make explicit in PKG-001 and INS-003 acceptance criteria |
 
 ## Review triggers
