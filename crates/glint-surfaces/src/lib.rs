@@ -15,6 +15,8 @@
 //!   capabilities}`, with stable `GLINT_SURFACE_*` codes
 //!   ([`SurfaceErrorCode`]) and RFC 6901 JSON Pointers relative to the
 //!   manifest root, in the style of `glint-schema`;
+//! - the portable [`SurfaceBackend`] lifecycle with session-specific placement
+//!   discovery and an OS-free [`HeadlessBackend`] (SRF-002);
 //! - **TypeScript types** ([`typescript_module`]) for
 //!   `packages/types/src/surfaces.ts`, generated from the same definitions
 //!   and drift-checked by `tests/typegen.rs`.
@@ -48,7 +50,7 @@
 //!
 //! # Out of scope
 //!
-//! Host lifecycle and which placements a host supports (SRF-002), resolving
+//! Resolving
 //! placements against monitors and work areas (SRF-003) and fallback to
 //! default surfaces (SRF-004) build on these types.
 
@@ -105,6 +107,7 @@ macro_rules! vocab {
     };
 }
 
+mod backend;
 mod behavior;
 mod catalog;
 mod definition;
@@ -114,6 +117,9 @@ mod json;
 mod placement;
 mod typegen;
 
+pub use backend::{
+    BackendError, BackendErrorKind, BackendSurface, HeadlessBackend, SurfaceBackend,
+};
 pub use behavior::{
     BEHAVIOR_FIELDS, DismissTrigger, FocusPolicy, MAX_AUTO_HIDE_MS, MIN_AUTO_HIDE_MS,
     SurfaceBehavior,

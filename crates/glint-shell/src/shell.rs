@@ -4,7 +4,7 @@ use std::fmt;
 
 use glint_surfaces::SurfaceDefinition;
 
-use crate::backend::{BackendError, SurfaceBackend};
+use crate::{BackendError, SurfaceBackend};
 
 /// What the shell is asked to present: a theme's resolved surfaces. Plain
 /// data, so the request crosses a process boundary unchanged after COR-007.
@@ -55,8 +55,8 @@ pub struct PresentReport {
     pub opened: Vec<String>,
     /// Surfaces holding a work-area reservation.
     pub reservations: usize,
-    /// Surfaces that failed to open. They stay closed; the desktop keeps
-    /// its native shell where they would have been.
+    /// Per-surface failures. If showing and rollback both fail, both errors
+    /// are listed in order and the hidden allocation is retained for cleanup.
     pub failed: Vec<SurfaceFailure>,
 }
 
@@ -185,7 +185,7 @@ impl<B: SurfaceBackend> Shell<B> {
         &self.backend
     }
 
-    /// IDs of the surfaces open now, in opening order.
+    /// IDs of allocations still owned, including pending cleanup, in creation order.
     pub fn open_surfaces(&self) -> Vec<&str> {
         self.open
             .iter()
@@ -209,20 +209,43 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
             failed: Vec::new(),
         };
         for definition in &request.surfaces {
-            match self.backend.open(definition) {
-                Ok(surface) => {
-                    report.opened.push(definition.id.clone());
-                    report.reservations += usize::from(surface.reserves_work_area);
-                    self.open.push(OpenSurface {
-                        id: definition.id.clone(),
-                        reserves_work_area: surface.reserves_work_area,
-                    });
-                }
-                Err(error) => report.failed.push(SurfaceFailure {
-                    id: definition.id.clone(),
+            let id = &definition.id;
+            if let Err(error) = self
+                .backend
+                .check_placement(definition.placement.kind)
+                .and_then(|()| self.backend.create(definition))
+            {
+                report.failed.push(SurfaceFailure {
+                    id: id.clone(),
                     error,
-                }),
+                });
+                continue;
             }
+            let reserves_work_area = match self.backend.show(id) {
+                Ok(surface) => {
+                    report.opened.push(id.clone());
+                    report.reservations += usize::from(surface.reserves_work_area);
+                    surface.reserves_work_area
+                }
+                Err(error) => {
+                    report.failed.push(SurfaceFailure {
+                        id: id.clone(),
+                        error,
+                    });
+                    match self.backend.destroy(id) {
+                        Ok(()) => continue,
+                        Err(error) => report.failed.push(SurfaceFailure {
+                            id: id.clone(),
+                            error,
+                        }),
+                    }
+                    false // create allocated a hidden surface; show did not succeed
+                }
+            };
+            self.open.push(OpenSurface {
+                id: id.clone(),
+                reserves_work_area,
+            });
         }
         self.status = ShellStatus::Presenting;
         Ok(report)
@@ -234,18 +257,24 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
 
     fn close_all(&mut self) -> Result<CloseReport, ShellError> {
         let mut report = CloseReport::default();
+        let mut pending = Vec::new();
         while let Some(surface) = self.open.pop() {
-            match self.backend.close(&surface.id) {
+            match self.backend.destroy(&surface.id) {
                 Ok(()) => {
                     report.reservations_released += usize::from(surface.reserves_work_area);
                     report.closed.push(surface.id);
                 }
-                Err(error) => report.failed.push(SurfaceFailure {
-                    id: surface.id,
-                    error,
-                }),
+                Err(error) => {
+                    report.failed.push(SurfaceFailure {
+                        id: surface.id.clone(),
+                        error,
+                    });
+                    pending.push(surface);
+                }
             }
         }
+        pending.reverse();
+        self.open = pending;
         self.status = ShellStatus::Closed;
         if report.is_complete() {
             Ok(report)

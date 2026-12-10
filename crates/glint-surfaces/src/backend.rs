@@ -1,0 +1,290 @@
+//! Portable host placement discovery and surface lifecycle.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::{PlacementKind, SurfaceDefinition};
+
+/// The broad class of a backend failure, matching Glint's error
+/// distinctions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum BackendErrorKind {
+    /// This backend cannot host the surface on this platform or session.
+    Unsupported,
+    /// The OS refused (for example a compositor permission).
+    PermissionDenied,
+    /// The backend is not available right now.
+    Unavailable,
+    /// The backend did not answer in time.
+    Timeout,
+    /// Anything else.
+    Failure,
+}
+
+impl BackendErrorKind {
+    /// A stable kebab-case name.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            BackendErrorKind::Unsupported => "unsupported",
+            BackendErrorKind::PermissionDenied => "permission-denied",
+            BackendErrorKind::Unavailable => "unavailable",
+            BackendErrorKind::Timeout => "timeout",
+            BackendErrorKind::Failure => "failure",
+        }
+    }
+}
+
+/// A backend failure for one surface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackendError {
+    /// The class of failure.
+    pub kind: BackendErrorKind,
+    /// Human-readable detail (not stable).
+    pub message: String,
+}
+
+impl BackendError {
+    /// A new error.
+    pub fn new(kind: BackendErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for BackendError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.kind.as_str(), self.message)
+    }
+}
+
+impl std::error::Error for BackendError {}
+
+/// What a backend reports when a surface becomes visible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BackendSurface {
+    /// Whether the surface reserved part of the desktop work area (an edge
+    /// panel registered as an appbar or exclusive layer-shell zone). The
+    /// reservation must be released when the surface is hidden or destroyed.
+    pub reserves_work_area: bool,
+}
+
+impl BackendSurface {
+    /// A surface report.
+    pub fn new(reserves_work_area: bool) -> Self {
+        Self { reserves_work_area }
+    }
+}
+
+/// A host's capabilities and lifecycle for surface IDs. Placement support is
+/// session-specific, not a promise of geometry, work-area or exact z-order.
+/// On failure each operation leaves its previous state intact.
+pub trait SurfaceBackend {
+    /// Short backend name for diagnostics.
+    fn name(&self) -> &str;
+
+    /// Whether this host can attempt the placement. A positive result is not
+    /// permission to show a surface, nor a guarantee the operation succeeds.
+    fn supports_placement(&self, kind: PlacementKind) -> bool;
+
+    /// Check placement before allocating or altering any surface.
+    ///
+    /// # Errors
+    /// Returns [`BackendErrorKind::Unsupported`] if the placement isn't offered.
+    fn check_placement(&self, kind: PlacementKind) -> Result<(), BackendError> {
+        if self.supports_placement(kind) {
+            Ok(())
+        } else {
+            Err(BackendError::new(
+                BackendErrorKind::Unsupported,
+                format!("{} does not support {kind} placement", self.name()),
+            ))
+        }
+    }
+
+    /// Allocate a hidden surface without acquiring a work-area reservation.
+    ///
+    /// # Errors
+    /// Reject unsupported placement before mutation; never overwrite a live ID.
+    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError>;
+
+    /// Make an allocated surface visible, returning its current reservation.
+    /// Showing an already visible surface does not create another reservation.
+    ///
+    /// # Errors
+    /// A typed failure, including for an unknown ID.
+    fn show(&mut self, id: &str) -> Result<BackendSurface, BackendError>;
+
+    /// Hide an allocated surface and release its reservation. The ID can
+    /// be shown again without re-creating it. Already hidden is harmless.
+    ///
+    /// # Errors
+    /// A typed failure, including for an unknown ID.
+    fn hide(&mut self, id: &str) -> Result<(), BackendError>;
+
+    /// Release an allocated surface and any reservation, hidden or visible.
+    ///
+    /// # Errors
+    /// A typed failure, including for an unknown ID. The caller retains
+    /// responsibility for cleanup if the resource was not released.
+    fn destroy(&mut self, id: &str) -> Result<(), BackendError>;
+}
+
+#[derive(Debug)]
+struct HeadlessSurface {
+    placement: PlacementKind,
+    visible: bool,
+}
+
+impl HeadlessSurface {
+    fn reserves_work_area(&self) -> bool {
+        // Preserve the shell fake's logical edge accounting. Never an OS reservation.
+        self.visible && self.placement == PlacementKind::Edge
+    }
+}
+
+#[derive(Debug, Default)]
+struct HeadlessState {
+    open: BTreeMap<String, HeadlessSurface>,
+    fail_open: BTreeMap<String, BackendError>,
+    fail_show: BTreeMap<String, BackendError>,
+    fail_close: BTreeMap<String, BackendError>,
+    opened_total: usize,
+}
+
+/// A deterministic, in-memory host. Clones share surface state. Placement
+/// support is simulated; it is not a report about the underlying OS.
+#[derive(Debug, Clone)]
+pub struct HeadlessBackend {
+    placements: Arc<[PlacementKind]>,
+    state: Arc<Mutex<HeadlessState>>,
+}
+
+impl Default for HeadlessBackend {
+    fn default() -> Self {
+        Self::with_placements(PlacementKind::ALL.iter().copied())
+    }
+}
+
+impl HeadlessBackend {
+    /// An empty fake simulating all placement kinds.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// An empty fake simulating only the supplied placement kinds.
+    pub fn with_placements(placements: impl IntoIterator<Item = PlacementKind>) -> Self {
+        Self {
+            placements: placements.into_iter().collect(),
+            state: Arc::default(),
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, HeadlessState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Allocated surface IDs, whether visible or hidden, sorted.
+    pub fn open_surfaces(&self) -> Vec<String> {
+        self.state().open.keys().cloned().collect()
+    }
+
+    /// Logical reservations: one per visible edge in this fake. No OS mutation.
+    pub fn reservations(&self) -> usize {
+        self.state()
+            .open
+            .values()
+            .filter(|s| s.reserves_work_area())
+            .count()
+    }
+
+    /// Successful creations over the lifetime of this backend.
+    pub fn opened_total(&self) -> usize {
+        self.state().opened_total
+    }
+
+    /// Simulate a create failure for this ID.
+    pub fn fail_open(&self, id: &str, error: BackendError) {
+        self.state().fail_open.insert(id.to_owned(), error);
+    }
+
+    /// Simulate a show failure for this ID.
+    pub fn fail_show(&self, id: &str, error: BackendError) {
+        self.state().fail_show.insert(id.to_owned(), error);
+    }
+
+    /// Simulate a destroy failure for this ID.
+    pub fn fail_close(&self, id: &str, error: BackendError) {
+        self.state().fail_close.insert(id.to_owned(), error);
+    }
+}
+
+fn unknown(id: &str) -> BackendError {
+    BackendError::new(
+        BackendErrorKind::Failure,
+        format!("surface {id:?} is not allocated"),
+    )
+}
+
+impl SurfaceBackend for HeadlessBackend {
+    fn name(&self) -> &str {
+        "headless"
+    }
+
+    fn supports_placement(&self, kind: PlacementKind) -> bool {
+        self.placements.contains(&kind)
+    }
+
+    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
+        let placement = definition.placement.kind;
+        self.check_placement(placement)?;
+        let mut state = self.state();
+        if let Some(error) = state.fail_open.get(&definition.id) {
+            return Err(error.clone());
+        }
+        if state.open.contains_key(&definition.id) {
+            return Err(BackendError::new(
+                BackendErrorKind::Failure,
+                format!("surface {:?} is already allocated", definition.id),
+            ));
+        }
+        state.open.insert(
+            definition.id.clone(),
+            HeadlessSurface {
+                placement,
+                visible: false,
+            },
+        );
+        state.opened_total += 1;
+        Ok(())
+    }
+
+    fn show(&mut self, id: &str) -> Result<BackendSurface, BackendError> {
+        let mut state = self.state();
+        if let Some(error) = state.fail_show.get(id) {
+            return Err(error.clone());
+        }
+        let surface = state.open.get_mut(id).ok_or_else(|| unknown(id))?;
+        surface.visible = true;
+        Ok(BackendSurface::new(surface.reserves_work_area()))
+    }
+
+    fn hide(&mut self, id: &str) -> Result<(), BackendError> {
+        let mut state = self.state();
+        let surface = state.open.get_mut(id).ok_or_else(|| unknown(id))?;
+        surface.visible = false;
+        Ok(())
+    }
+
+    fn destroy(&mut self, id: &str) -> Result<(), BackendError> {
+        let mut state = self.state();
+        if let Some(error) = state.fail_close.get(id) {
+            return Err(error.clone());
+        }
+        state.open.remove(id).map(|_| ()).ok_or_else(|| unknown(id))
+    }
+}

@@ -117,6 +117,33 @@ layer-shell exclusive zone where advertised. Whether a host can honour a
 placement or focus policy is a host capability reported by the surface
 backend (SRF-002), never assumed from this format.
 
+## Host lifecycle (SRF-002)
+
+`glint_surfaces::SurfaceBackend` operates on a validated definition and its
+surface ID. Hosts advertise the placement kinds they can attempt in this
+session via `supports_placement`: edge, floating, desktop, overlay and popup.
+This does not grant permissions, promise exact z-order, choose fallback
+geometry, or establish that an OS host is available.
+
+1. `create` rejects an unsupported placement with `BackendErrorKind::Unsupported`
+   before allocating resources. A supported definition is created hidden,
+   without a reservation. A second create cannot overwrite a live ID.
+2. `show` makes the surface visible and reports whether it holds a
+   reservation; `hide` relinquishes it but leaves the ID allocated. Both
+   can be repeated without duplicating a reservation.
+3. `destroy` releases an allocated surface, visible or hidden. Failures
+   retain the previous state and their kind: unsupported, permission-denied,
+   unavailable, timeout or failure.
+
+The shell re-exports this internal Rust contract. It creates and shows each
+surface, destroys failed presentations, and retains any failed cleanup for
+another `close_all` call. `HeadlessBackend` simulates placement support and
+counts one **logical** reservation per visible edge to exercise cleanup.
+It creates no windows and does not change the desktop or measure native support.
+`cargo test -p glint-surfaces --test backend_contract` exercises the fake;
+shell integration is covered by `cargo test -p glint-shell --test shell`.
+No manifest, capability registry, SDK or IPC format changes.
+
 ## Error codes
 
 Every error carries a stable code, an RFC 6901 pointer relative to the
