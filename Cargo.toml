@@ -20,6 +20,7 @@ members = [
     "crates/glint-sources",
     "crates/glint-storage",
     "crates/glint-surfaces",
+    "spikes/registry-perf",
     "spikes/windows-appbar",
     "spikes/package-security",
     "spikes/windows-system-providers",
