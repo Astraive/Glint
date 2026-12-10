@@ -1,13 +1,17 @@
-//! Discovery-only macOS adapter. There are no native providers or calls in
-//! this crate yet. The adapter reports missing implementations, not measured
-//! macOS support, device state, or OS permissions.
+//! macOS capability discovery and Glint-owned native status item lifecycle.
+//! Discovery is portable and does not call AppKit, report device state,
+//! infer permissions, or advertise any native capability as usable.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 mod capabilities;
+#[cfg(any(target_os = "macos", test))]
+mod status_bar;
 
 pub use capabilities::{MacosCapabilityFamily, MacosCapabilityMap};
+#[cfg(target_os = "macos")]
+pub use status_bar::StatusItemBackend;
 
 use glint_platform::{Capability, CapabilityAdapter, CapabilityError};
 
@@ -23,7 +27,7 @@ impl MacosAdapter {
 
     /// Reports the availability of all seven adapter-local families.
     ///
-    /// Each is unavailable until a corresponding provider is implemented.
+    /// Each is unavailable until a corresponding provider is wired.
     /// This inventory can be serialized for internal diagnostics; it is not
     /// an SDK or IPC contract and does not report native observations.
     pub fn discover(&self) -> MacosCapabilityMap {

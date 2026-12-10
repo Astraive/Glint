@@ -1,6 +1,8 @@
 use glint_platform::{Availability, Capability, UnavailableKind, registry};
 use serde::Serialize;
 
+pub(crate) const STATUS_ITEM_CAPABILITY: &str = "native.status-item.create";
+
 /// A macOS adapter family. These categories are not SDK capability IDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MacosCapabilityFamily {
@@ -36,7 +38,7 @@ impl MacosCapabilityFamily {
             // Do not substitute desktop window controls, overlay surfaces,
             // brightness controls or launcher presentation for these families.
             Self::OwnedWindows | Self::Displays | Self::Apps => &[],
-            Self::StatusItems => &["native.status-item.create"],
+            Self::StatusItems => &[STATUS_ITEM_CAPABILITY],
             Self::Wallpaper => &["native.wallpaper.set"],
             Self::Audio => &["system.audio.read", "system.audio.write"],
             Self::Power => &[
@@ -73,7 +75,11 @@ impl MacosCapabilityMap {
         .expect("the fixed missing-provider reason is not blank");
         Self {
             owned_windows: unavailable.clone(),
-            status_items: unavailable.clone(),
+            status_items: Availability::unavailable(
+                UnavailableKind::NotAdvertised,
+                "No macOS executable host is wired to create Glint status items",
+            )
+            .expect("the fixed missing-host reason is not blank"),
             wallpaper: unavailable.clone(),
             displays: unavailable.clone(),
             audio: unavailable.clone(),
