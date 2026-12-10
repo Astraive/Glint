@@ -5,7 +5,7 @@ PR title MUST match: type(scope): subject [TICKET-ID]
   Allowed types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
   Scope: lowercase kebab-case (e.g. docs, core, renderer, windows-host, ci, repo)
   Ticket ID: uppercase prefix and suffix (e.g. [PRJ-001], [REL-009], [SPK-001], [DOC-001])
-PRs are squash-merged into main, so the PR title becomes the commit subject.
+PRs are merged into main with a merge commit; the individual commits retain their subjects.
 Co-authored-by trailers are allowed; contributors still commit under their own identity.
 Dependabot PRs have no CI title bypass: maintainers triage and rename automatic dependency PR titles to append [REL-009] (or a dedicated ticket ID) before merge, re-triggering the check on `edited`.
 Specialized templates are also available via ?template=docs.md and ?template=spike.md.
