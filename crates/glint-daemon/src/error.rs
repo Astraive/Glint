@@ -31,6 +31,8 @@ pub enum ErrorCode {
     /// package (CLI-006); the wrapped `GLINT_INSTALL_*` / `GLINT_SOURCE_*`
     /// error says why. Nothing was changed.
     OperationFailed,
+    /// Required capabilities prevented activation; no release was selected instead.
+    ThemeIncompatible,
     /// A theme operation's arguments are unusable (a relative path).
     InvalidRequest,
     /// This daemon does not perform theme operations.
@@ -48,6 +50,7 @@ impl ErrorCode {
         ErrorCode::OperationFailed,
         ErrorCode::InvalidRequest,
         ErrorCode::OperationUnsupported,
+        ErrorCode::ThemeIncompatible,
     ];
 
     /// The stable string form, e.g. `GLINT_DAEMON_STATE_UNAVAILABLE`.
@@ -59,6 +62,7 @@ impl ErrorCode {
             ErrorCode::DefaultThemeInvalid => "GLINT_DAEMON_DEFAULT_THEME_INVALID",
             ErrorCode::FlushFailed => "GLINT_DAEMON_FLUSH_FAILED",
             ErrorCode::OperationFailed => "GLINT_DAEMON_OPERATION_FAILED",
+            ErrorCode::ThemeIncompatible => "GLINT_DAEMON_THEME_INCOMPATIBLE",
             ErrorCode::InvalidRequest => "GLINT_DAEMON_INVALID_REQUEST",
             ErrorCode::OperationUnsupported => "GLINT_DAEMON_OPERATION_UNSUPPORTED",
         }
@@ -94,6 +98,8 @@ pub enum DaemonError {
     Operation(InstallError),
     /// Staging a package for a theme operation failed.
     Source(SourceError),
+    /// Typed capability verdict, before the active state changed.
+    ActivationRefused(Box<glint_platform::ActivationRefusal>),
     /// A theme operation's arguments are unusable.
     InvalidRequest(String),
     /// This daemon does not perform the named theme operation.
@@ -110,6 +116,7 @@ impl DaemonError {
             DaemonError::DefaultThemeInvalid(_) => ErrorCode::DefaultThemeInvalid,
             DaemonError::Flush(_) => ErrorCode::FlushFailed,
             DaemonError::Operation(_) | DaemonError::Source(_) => ErrorCode::OperationFailed,
+            DaemonError::ActivationRefused(_) => ErrorCode::ThemeIncompatible,
             DaemonError::InvalidRequest(_) => ErrorCode::InvalidRequest,
             DaemonError::OperationUnsupported(_) => ErrorCode::OperationUnsupported,
         }
@@ -127,7 +134,16 @@ impl DaemonError {
                 glint_sources::SourceErrorCode::Unsupported => ErrorCategory::Unsupported,
                 _ => ErrorCategory::Failure,
             },
-            DaemonError::OperationUnsupported(_) => ErrorCategory::Unsupported,
+            DaemonError::ActivationRefused(refusal)
+                if refusal.blockers().iter().all(|blocker| {
+                    blocker.error.category() == glint_platform::ErrorCategory::Permission
+                }) =>
+            {
+                ErrorCategory::PermissionDenied
+            }
+            DaemonError::ActivationRefused(_) | DaemonError::OperationUnsupported(_) => {
+                ErrorCategory::Unsupported
+            }
             DaemonError::InvalidRequest(_) => ErrorCategory::Failure,
             DaemonError::FallbackDisabled(_) => ErrorCategory::Unavailable,
             DaemonError::InvalidState { .. } | DaemonError::DefaultThemeInvalid(_) => {
@@ -173,6 +189,7 @@ impl fmt::Display for DaemonError {
             DaemonError::Flush(error) => write!(f, "flushing state failed: {error}"),
             DaemonError::Operation(error) => write!(f, "{error}"),
             DaemonError::Source(error) => write!(f, "{error}"),
+            DaemonError::ActivationRefused(refusal) => write!(f, "{refusal}"),
             DaemonError::InvalidRequest(detail) => f.write_str(detail),
             DaemonError::OperationUnsupported(name) => {
                 write!(f, "this daemon does not perform `{name}` operations")
@@ -188,6 +205,7 @@ impl std::error::Error for DaemonError {
             DaemonError::Flush(error) => Some(error),
             DaemonError::Operation(error) => Some(error),
             DaemonError::Source(error) => Some(error),
+            DaemonError::ActivationRefused(refusal) => Some(refusal),
             _ => None,
         }
     }

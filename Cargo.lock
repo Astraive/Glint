@@ -1150,6 +1150,7 @@ dependencies = [
  "glint-installer",
  "glint-ipc",
  "glint-platform",
+ "glint-schema",
  "glint-shell",
  "glint-storage",
  "serde_json",

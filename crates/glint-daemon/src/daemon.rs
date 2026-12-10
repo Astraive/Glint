@@ -1,7 +1,7 @@
 //! [`Daemon`]: the in-process implementation of [`DaemonService`].
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::Path;
 
 use glint_installer::Installer;
@@ -18,7 +18,7 @@ use glint_storage::{ActiveTheme, GlintPaths};
 use glint_surfaces::{SurfaceDefinition, surface_definitions};
 
 use crate::error::DaemonError;
-use crate::operations::{self, BUNDLED_DEFAULT_THEME, ThemeOperation, ThemeOutcome};
+use crate::operations::{self, ThemeOperation, ThemeOutcome};
 use crate::service::{
     CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FallbackReason, FlushReport,
     SkippedSurface, StateReport, ThemeOrigin, ThemeSelection, UserConfig,
@@ -141,9 +141,15 @@ impl Daemon {
         let Some(package) = installer.package(&digest)? else {
             return Ok(Err(FallbackReason::NotInstalled { digest }));
         };
-        let manifest = match read_manifest(&package.path.join("glint.json")) {
+        let path = package.path.join("glint.json");
+        let manifest = match read_manifest(&path) {
             Ok(manifest) => manifest,
-            Err(detail) => return Ok(Err(FallbackReason::ManifestUnusable { digest, detail })),
+            Err(error) => {
+                return Ok(Err(FallbackReason::ManifestUnusable {
+                    digest,
+                    detail: format!("{}: {error}", path.display()),
+                }));
+            }
         };
         let origin = ThemeOrigin::Installed {
             profile_id: active.profile_id.clone(),
@@ -217,20 +223,21 @@ fn partition_surfaces(
 
 /// Read and validate an installed `glint.json`, bounded by
 /// [`MAX_MANIFEST_BYTES`].
-fn read_manifest(path: &Path) -> Result<ThemeManifest, String> {
+pub(crate) fn read_manifest(path: &Path) -> io::Result<ThemeManifest> {
     let text = read_bounded(path, MAX_MANIFEST_BYTES)?;
-    parse_theme_manifest(&text).map_err(|error| error.to_string())
+    parse_theme_manifest(&text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-fn read_bounded(path: &Path, limit: usize) -> Result<String, String> {
-    let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+fn read_bounded(path: &Path, limit: usize) -> io::Result<String> {
+    let file = File::open(path)?;
     let mut text = String::new();
     let cap = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
-    file.take(cap)
-        .read_to_string(&mut text)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    file.take(cap).read_to_string(&mut text)?;
     if text.len() > limit {
-        return Err(format!("{} is larger than {limit} bytes", path.display()));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("larger than {limit} bytes"),
+        ));
     }
     Ok(text)
 }
@@ -277,10 +284,10 @@ impl DaemonService for Daemon {
                         None
                     }
                 },
-                Err(message) => {
+                Err(error) => {
                     rejected = Some(UserConfig::Rejected {
                         code: None,
-                        message,
+                        message: format!("{}: {error}", path.display()),
                     });
                     None
                 }
@@ -385,9 +392,11 @@ impl DaemonService for Daemon {
             step: "theme_operation",
             requires: "open_state",
         })?;
-        operations::run(installer, &BUNDLED_DEFAULT_THEME, operation).map_err(|error| match error {
-            DaemonError::State(error) => DaemonError::Operation(error),
-            other => other,
+        operations::run(installer, self.capabilities.snapshot(), operation).map_err(|error| {
+            match error {
+                DaemonError::State(error) => DaemonError::Operation(error),
+                other => other,
+            }
         })
     }
 

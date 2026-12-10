@@ -121,10 +121,14 @@ service and the activation gate. Notes on the current split:
   `crates/glint-core/src/capability_gate.rs`. The gate stays in
   `crates/glint-platform/src/capability_gate.rs` as a pure function plus
   `gate_activation`: `glint-core` (COR-001) only orchestrates, and the
-  daemon, which owns theme selection, calls `evaluate_manifest` in
-  `select_theme` before anything is presented. Keeping it in the platform
-  crate leaves it usable by the installer and the CLI without a dependency
-  on the runtime.
+  daemon calls `evaluate_manifest` when selecting a theme for presentation.
+  A requested activation also passes through `gate_activation` **before**
+  the installer writes profile state. The offline CLI uses the same path
+  with an empty (undiscovered) snapshot. A refusal keeps the previous
+  profile, digest and revision; it does not select the bundled fallback.
+  Import checks are advisory and never activate. The IPC import/activation
+  replies carry registered capability IDs and stable reason codes for human
+  presentation, not native adapter messages or permission grants.
 - **Fallbacks.** The v1 manifest has no fallback field (`integrations` is
   rejected), so manifests declare none; `CapabilityRequirements::with_fallback`
   is the hook for the format version or profile resolver that adds them.

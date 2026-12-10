@@ -121,6 +121,9 @@ pub struct ThemeImportReply {
     pub package: PackageInfo,
     /// The digest was installed already; nothing changed.
     pub already_installed: bool,
+    /// Advisory only. Older v1 replies omit this field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capability_notices: Vec<CapabilityNotice>,
     /// The active profile after the import (imports never activate).
     pub active: Option<ActiveInfo>,
 }
@@ -131,9 +134,69 @@ impl ThemeImportReply {
         Self {
             package,
             already_installed,
+            capability_notices: Vec::new(),
             active,
         }
     }
+}
+
+/// The manifest role, not a permission grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CapabilityNoticeRole {
+    /// Required by the theme.
+    Required,
+    /// Optional for the theme.
+    Optional,
+}
+
+impl CapabilityNoticeRole {
+    /// The wire and human-facing name.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Required => "required",
+            Self::Optional => "optional",
+        }
+    }
+}
+
+/// Action a client should take for a degraded capability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CapabilityNoticeStatus {
+    /// This requirement prevents activation, not import.
+    Blocking,
+    /// The optional control is disabled.
+    Disabled,
+    /// The control is read-only or experimental.
+    Limited,
+    /// A declared fallback provides the capability.
+    Fallback,
+}
+
+impl CapabilityNoticeStatus {
+    /// The stable user-facing status.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Blocking => "blocking",
+            Self::Disabled => "disabled",
+            Self::Limited => "limited",
+            Self::Fallback => "fallback",
+        }
+    }
+}
+
+/// One degraded capability from the activation preflight (CAP-003).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapabilityNotice {
+    /// Manifest capability ID.
+    pub id: String,
+    /// Required or optional in the manifest.
+    pub role: CapabilityNoticeRole,
+    /// What the client should present.
+    pub status: CapabilityNoticeStatus,
+    /// Stable error code, availability limit or fallback capability ID.
+    pub reason: String,
 }
 
 /// The answer to `theme-use` and `safe-mode`.
@@ -148,6 +211,9 @@ pub struct ThemeActivationReply {
     pub previous: Option<ActiveInfo>,
     /// Activated in the `safe-mode` profile.
     pub safe_mode: bool,
+    /// Non-available capabilities; absent on replies from older servers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capability_notices: Vec<CapabilityNotice>,
 }
 
 impl ThemeActivationReply {
@@ -163,6 +229,7 @@ impl ThemeActivationReply {
             active,
             previous,
             safe_mode,
+            capability_notices: Vec::new(),
         }
     }
 }
