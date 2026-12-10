@@ -28,9 +28,9 @@ This model keeps accountability clear while the project moves from its planning 
 
 ## Review Policy and Bootstrap Branch Protection
 
-- **Protected `main` branch:** changes land through Pull Requests using squash merges, linear history, resolved review conversations, and required passing CI checks ([docs/github-setup.md](docs/github-setup.md)).
+- **Merging into `main`:** use a pull request and create a merge commit, not a squash or rebase merge. Resolve review conversations and wait for required CI checks to pass before merging. See [ADR 0012](docs/adr/0012-normal-merge-commits.md) for the merge decision and [GitHub setup](docs/github-setup.md) before applying or changing branch protection.
 - **Dependabot PR triage (`REL-009`):** CI enforces the strict `type(scope): subject [TICKET-ID]` PR title convention without bot bypasses. Because Dependabot cannot add trailing ticket IDs automatically, the maintainer triages automatic dependency PRs and renames the PR title to include `[REL-009]` (or a dedicated security/upgrade ticket ID) before merge, re-running checks on `pull_request` `edited`.
-- **Single-maintainer bootstrap exception:** because GitHub does not permit a sole maintainer to approve their own pull requests, required PR approvals are set to `0` during bootstrap. Every PR must still satisfy `.github/CODEOWNERS` review expectations, the structured PR checklist, and required CI checks. Once additional trusted maintainers hold write access, required approvals and strict `CODEOWNERS` enforcement will increase to `>= 1`.
+- **Single-maintainer bootstrap exception:** because GitHub does not permit a sole maintainer to approve their own pull requests, the bootstrap policy calls for `0` required PR approvals when configuring branch protection. Every PR must still satisfy `.github/CODEOWNERS` review expectations, the structured PR checklist, and required CI checks. Once additional trusted maintainers hold write access, required approvals and strict `CODEOWNERS` enforcement will increase to `>= 1`.
 - **High-scrutiny areas:** changes touching archive extraction, package trust and provenance, the permission bridge and renderer isolation, local IPC, unsafe Rust/FFI, CI workflows, or release/signing logic require explicit security review.
 
 ## Licensing and Repository Separation

@@ -35,7 +35,7 @@ This configures **only** repository-local `core.hooksPath = .githooks`. It does 
 
 ## Commit Messages, PR Titles, and Identity Rules
 
-Pull requests are squash-merged into `main`, so your PR title becomes the commit subject on `main`. Both local commit subjects (`commit-msg`) and PR titles (`scripts/check-conventions.py`) enforce:
+Use **Create a merge commit** for pull requests into `main`, not squash or rebase. The individual commits retain their subjects, so the PR title does not replace them. The opt-in local `commit-msg` hook and the PR title check (`scripts/check-conventions.py`) enforce the same format:
 
 ```text
 type(scope): subject [TICKET-ID]
