@@ -1,6 +1,6 @@
 # ADR 0013: Independent version streams and pre-release labels
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-10
 - **Ticket:** REL-001
 - **Supersedes:** none
@@ -37,7 +37,7 @@ compatibility path or a clear incompatibility warning.
   an optional SemVer prerelease suffix such as `-rc.N` cannot replace
   the release's maturity label.
 
-This proposal records the release documentation policy requested in
+This decision records the release documentation policy requested in
 REL-001. It does not promote any draft interface or platform to supported
 status.
 

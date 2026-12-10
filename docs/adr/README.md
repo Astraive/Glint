@@ -18,7 +18,7 @@ ADRs are the additive change log for decisions about Glint. The planning archive
 | [0010](0010-interprocess-for-local-ipc.md) | `interprocess` for the local IPC transport, with a versioned JSON envelope | Accepted | 2026-11-24 |
 | [0011](0011-manager-ui-stack-tauri-react-ui-sdk.md) | Manager UI stack: Tauri 2, React 19, UI SDK and Vite, with exact pins | Accepted | 2026-11-25 |
 | [0012](0012-normal-merge-commits.md) | Normal merge commits for pull requests | Accepted | 2026-12-10 |
-| [0013](0013-version-streams-and-pre-release-labels.md) | Independent version streams and pre-release labels | Proposed | 2026-12-10 |
+| [0013](0013-version-streams-and-pre-release-labels.md) | Independent version streams and pre-release labels | Accepted | 2026-12-10 |
 
 Every new ADR must add a row to this table in the same change. The original plan-era register of what was decided versus only recommended stays at [`docs/plan/00-history/decisions-and-open-questions.md`](../plan/00-history/decisions-and-open-questions.md); ADRs 0001 to 0005 record the decisions already made at that snapshot.
 
