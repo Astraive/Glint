@@ -21,8 +21,10 @@ use crate::commands::Terminal;
 use crate::error::{CliError, codes};
 
 fn main() -> ExitCode {
-    let parsed = match std::env::args_os()
-        .skip(1)
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let json = cli::wants_json(&args);
+    let parsed = match args
+        .into_iter()
         .map(|arg| {
             arg.into_string().map_err(|arg| {
                 CliError::usage(format!(
@@ -35,7 +37,7 @@ fn main() -> ExitCode {
     {
         Ok(args) => cli::parse(&args),
         Err(error) => cli::Parsed {
-            json: false,
+            json,
             command: None,
             action: Err(error),
         },

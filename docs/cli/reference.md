@@ -322,9 +322,11 @@ validate each command's `data` against its shape.
 
 ## Tests
 
-- `cargo test -p glint-cli --test exit_codes` runs the binary for every
-  reachable failure class and validates each `--json` document against the
-  schema.
+- `cargo test -p glint-cli --test exit_codes` checks usage, unsupported,
+  invalid-package and not-found exits through the binary, including
+  non-Unicode usage errors in JSON mode on Unix. It validates each JSON
+  document against the schema and checks all eight documented failure
+  kind/exit code pairs.
 - Unit tests in `apps/cli/src` cover the parser, the interactive-mode rule
   and the mapping of typed source and installer errors (including
   `permission-denied`) to exit codes.

@@ -1,13 +1,11 @@
-//! Exit code contract (CLI-001): every failure class the binary can reach
-//! today maps to its documented exit code, and every `--json` output
-//! validates against `schemas/glint-cli-output-v1.schema.json`.
+//! Exit code contract (CLI-001): exercise the binary's usage, unsupported,
+//! invalid-package and not-found exits, plus verify the JSON envelope's
+//! complete kind-to-exit mapping.
 //!
 //! The state-changing theme commands (CLI-002) are exercised with a
-//! temporary `GLINT_HOME` in `tests/cli_roundtrip.rs`.
-//!
-//! `permission-denied` (5) is mapped from typed source errors in the unit
-//! tests (`commands::tests`); `daemon-unavailable` (6) and `timeout` (8) are
-//! reserved: no command can produce them until the daemon (COR) exists.
+//! temporary GLINT_HOME in tests/cli_roundtrip.rs. Permission denial is
+//! covered by typed-error unit tests; tests/ipc_client.rs exercises the
+//! daemon-unavailable and timeout exit paths against real processes.
 
 mod support;
 
@@ -119,6 +117,75 @@ fn usage_errors_exit_2() {
         assert_eq!(error_kind(&envelope), "usage", "{args:?}");
     }
     assert_eq!(json(&["frobnicate"], USAGE)["command"], Value::Null);
+}
+
+#[cfg(unix)]
+#[test]
+fn non_unicode_argument_preserves_global_json_output() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let path = OsStr::from_bytes(b"fixture-\xff.glint");
+    let json_flag = OsStr::new("--json");
+    let delimiter = OsStr::new("--");
+    let schema = output_schema();
+
+    for args in [
+        [json_flag, path].as_slice(),
+        [path, json_flag].as_slice(),
+        [json_flag, delimiter, path].as_slice(),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_glint"))
+            .args(["theme", "validate"])
+            .args(args)
+            .output()
+            .expect("run glint");
+        assert_eq!(output.status.code(), Some(USAGE), "{args:?}");
+        assert!(output.stderr.is_empty(), "{args:?}: {:?}", output.stderr);
+        let envelope: Value =
+            serde_json::from_slice(&output.stdout).expect("stdout is one JSON document");
+        let errors = schema::validate(&schema, &envelope);
+        assert!(errors.is_empty(), "{args:?}: {errors:#?}");
+        assert_eq!(envelope["exitCode"], USAGE, "{args:?}");
+        assert_eq!(error_kind(&envelope), "usage", "{args:?}");
+        assert_eq!(envelope["error"]["code"], "GLINT_CLI_USAGE", "{args:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn non_unicode_argument_does_not_enable_json_for_positional_or_inexact_flags() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    for args in [
+        [
+            OsStr::from_bytes(b"fixture-\xff.glint"),
+            OsStr::new("--"),
+            OsStr::new("--json"),
+        ]
+        .as_slice(),
+        [
+            OsStr::new("--"),
+            OsStr::new("--json"),
+            OsStr::from_bytes(b"fixture-\xff.glint"),
+        ]
+        .as_slice(),
+        [OsStr::from_bytes(b"--json\xff")].as_slice(),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_glint"))
+            .args(["theme", "validate"])
+            .args(args)
+            .output()
+            .expect("run glint");
+        assert_eq!(output.status.code(), Some(USAGE), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}: {:?}", output.stdout);
+        assert!(
+            String::from_utf8_lossy(&output.stderr).starts_with("error[usage]:"),
+            "{args:?}: {:?}",
+            output.stderr
+        );
+    }
 }
 
 #[test]
@@ -279,6 +346,33 @@ fn missing_paths_exit_7() {
     let envelope = json(&["theme", "validate", missing.to_str().unwrap()], NOT_FOUND);
     assert_eq!(error_kind(&envelope), "not-found");
     assert_eq!(envelope["error"]["code"], "GLINT_SOURCE_NOT_FOUND");
+}
+
+#[test]
+fn failure_schema_pairs_each_kind_with_its_exit_code() {
+    let schema = output_schema();
+    let mut envelope = json(&["permissions", "list"], UNSUPPORTED);
+    for (expected, kind) in [
+        (1, "failure"),
+        (2, "usage"),
+        (3, "unsupported"),
+        (4, "invalid-package"),
+        (5, "permission-denied"),
+        (6, "daemon-unavailable"),
+        (7, "not-found"),
+        (8, "timeout"),
+    ] {
+        envelope["error"]["kind"] = Value::from(kind);
+        for code in 1..=8 {
+            envelope["exitCode"] = Value::from(code);
+            let errors = schema::validate(&schema, &envelope);
+            assert_eq!(
+                errors.is_empty(),
+                code == expected,
+                "{kind}/{code}: {errors:?}"
+            );
+        }
+    }
 }
 
 #[test]
