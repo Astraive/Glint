@@ -8,6 +8,7 @@ use glint_platform::{CapabilityError, CapabilityErrorCode};
 
 use crate::{Compositor, SessionDiscovery, SessionKind};
 
+pub mod niri;
 pub mod sway;
 
 /// A complete IPC record, or the outcome of trying to observe one.
