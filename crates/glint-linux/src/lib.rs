@@ -1,7 +1,8 @@
-//! Unshipped Linux adapter components: session discovery and read-only Hyprland IPC.
+//! Unshipped Linux adapter components: session discovery and compositor IPC.
 //!
-//! Session discovery does no I/O. The Hyprland client requires an explicitly
-//! selected endpoint and is not wired to an application or capability grant.
+//! Session discovery and the Sway/Niri workspace providers interpret supplied
+//! observations without I/O. The read-only Hyprland client requires an
+//! explicitly selected endpoint. None are wired to an app or capability grant.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
