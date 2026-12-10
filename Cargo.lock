@@ -1232,6 +1232,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "glint-macos"
+version = "0.0.0"
+dependencies = [
+ "glint-platform",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "glint-package"
 version = "0.0.0"
 dependencies = [

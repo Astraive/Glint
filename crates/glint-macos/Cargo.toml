@@ -1,0 +1,19 @@
+[package]
+name = "glint-macos"
+description = "Glint macOS capability discovery boundary."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glint-platform = { path = "../glint-platform" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
