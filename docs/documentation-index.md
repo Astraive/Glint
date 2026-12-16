@@ -1,6 +1,7 @@
 # Glint Documentation Index
 
 - [Glint in the Ferox ecosystem](ecosystem/ferox-integration.md)
+- [Project management](project/management/README.md)
 - [Project plan](plan/README.md) and [plan index](plan/INDEX.md)
 - [Architecture decisions](adr/README.md)
 - [Core runtime](architecture/core-runtime.md) and [module boundaries](architecture/module-boundaries.md)
