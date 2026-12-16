@@ -106,4 +106,4 @@ These are design commitments from [docs/plan/](docs/plan/README.md). See the cur
 
 ## Documentation index
 
-- [Repository documentation](docs/DocumentationIndex.md)
+- [Repository documentation](docs/documentation-index.md)
