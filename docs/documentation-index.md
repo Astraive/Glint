@@ -1,6 +1,6 @@
 # Glint Documentation Index
 
-- [Glint in the Ferox ecosystem](Ecosystem/FeroxIntegration.md)
+- [Glint in the Ferox ecosystem](ecosystem/ferox-integration.md)
 - [Project plan](plan/README.md) and [plan index](plan/INDEX.md)
 - [Architecture decisions](adr/README.md)
 - [Core runtime](architecture/core-runtime.md) and [module boundaries](architecture/module-boundaries.md)
@@ -9,3 +9,4 @@
 - [License policy](legal/license-policy.md)
 
 The existing documentation paths and the frozen project archive are retained so tooling and published links keep working.
+- [Naming conventions](standards/naming-conventions.md)
