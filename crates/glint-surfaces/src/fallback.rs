@@ -53,7 +53,8 @@ fn by_id<'a>(id: &str, definitions: &'a [SurfaceDefinition]) -> Option<&'a Surfa
 /// Select the requested ID from the active theme, then the default theme.
 ///
 /// The definitions must come from separately validated manifests. The caller
-/// supplies a read-only compatibility check for each candidate; this does not
+/// supplies a read-only compatibility check for each candidate and its source;
+/// identical relative paths can belong to different packages. This does not
 /// grant permissions or override the package-level capability gate. Optional
 /// surface absence is distinct from a required surface being unavailable.
 ///
@@ -65,7 +66,7 @@ pub fn select_surface<'a>(
     theme: &'a [SurfaceDefinition],
     defaults: &'a [SurfaceDefinition],
     optional: bool,
-    compatible: impl Fn(&SurfaceDefinition) -> Result<(), BackendError>,
+    compatible: impl Fn(SurfaceSource, &SurfaceDefinition) -> Result<(), BackendError>,
 ) -> Result<SurfaceSelection<'a>, RequiredSurfaceUnavailable> {
     let mut reasons = [None, None];
     for (index, (source, definitions)) in [
@@ -76,7 +77,7 @@ pub fn select_surface<'a>(
     .enumerate()
     {
         if let Some(definition) = by_id(id, definitions) {
-            match compatible(definition) {
+            match compatible(source, definition) {
                 Ok(()) => return Ok(SurfaceSelection::Selected { source, definition }),
                 Err(error) => reasons[index] = Some(error),
             }
@@ -137,7 +138,7 @@ pub fn recover_surface(
     id: &str,
     crashed_source: SurfaceSource,
     defaults: &[SurfaceDefinition],
-    compatible: impl Fn(&SurfaceDefinition) -> Result<(), BackendError>,
+    compatible: impl Fn(SurfaceSource, &SurfaceDefinition) -> Result<(), BackendError>,
 ) -> CrashDiagnostic {
     let outcome = recover(backend, id, crashed_source, defaults, compatible);
     CrashDiagnostic {
@@ -151,7 +152,7 @@ fn recover(
     id: &str,
     crashed_source: SurfaceSource,
     defaults: &[SurfaceDefinition],
-    compatible: impl Fn(&SurfaceDefinition) -> Result<(), BackendError>,
+    compatible: impl Fn(SurfaceSource, &SurfaceDefinition) -> Result<(), BackendError>,
 ) -> RecoveryOutcome {
     if let Err(error) = backend.destroy(id) {
         return RecoveryOutcome::UnmountFailed(error);
@@ -164,7 +165,7 @@ fn recover(
     };
     if let Err(error) = backend
         .check_placement(default.placement.kind)
-        .and_then(|()| compatible(default))
+        .and_then(|()| compatible(SurfaceSource::Default, default))
     {
         return RecoveryOutcome::NoCompatibleDefault(Some(error));
     }

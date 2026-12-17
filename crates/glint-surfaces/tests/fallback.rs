@@ -11,7 +11,7 @@ fn surface(id: &str, entry: &str) -> SurfaceDefinition {
     SurfaceDefinition::parse(id, &json!({"entry": entry})).unwrap()
 }
 
-fn compatible(_: &SurfaceDefinition) -> Result<(), BackendError> {
+fn compatible(_: SurfaceSource, _: &SurfaceDefinition) -> Result<(), BackendError> {
     Ok(())
 }
 
@@ -64,7 +64,7 @@ fn incompatible_theme_uses_only_a_compatible_matching_default() {
         surface("panel", "default/panel.html"),
     ];
     let host = HeadlessBackend::with_placements([PlacementKind::Edge]);
-    let selection = select_surface("panel", &theme, &defaults, false, |definition| {
+    let selection = select_surface("panel", &theme, &defaults, false, |_, definition| {
         host.check_placement(definition.placement.kind)
     })
     .unwrap();
@@ -85,7 +85,7 @@ fn unusable_optional_surface_is_absent_but_required_keeps_typed_rejections() {
         surface("launcher", "default/launcher.html"),
         surface("panel", "default/panel.html"),
     ];
-    let deny = |_definition: &SurfaceDefinition| {
+    let deny = |_source: SurfaceSource, _definition: &SurfaceDefinition| {
         Err(BackendError::new(
             BackendErrorKind::PermissionDenied,
             "synthetic refusal",
@@ -110,6 +110,27 @@ fn unusable_optional_surface_is_absent_but_required_keeps_typed_rejections() {
 }
 
 #[test]
+fn compatibility_can_distinguish_identical_paths_from_different_packages() {
+    let theme = [surface("panel", "index.html")];
+    let defaults = [surface("panel", "index.html")];
+    let selection = select_surface(
+        "panel",
+        &theme,
+        &defaults,
+        false,
+        |source, _| match source {
+            SurfaceSource::Theme => Err(BackendError::new(
+                BackendErrorKind::Unavailable,
+                "synthetic theme renderer incompatibility",
+            )),
+            SurfaceSource::Default => Ok(()),
+        },
+    )
+    .unwrap();
+    assert_eq!(selected(selection), (SurfaceSource::Default, "index.html"));
+}
+
+#[test]
 fn crashed_theme_is_unmounted_before_default_is_created_and_shown() {
     let mut host = HeadlessBackend::with_placements([PlacementKind::Edge, PlacementKind::Floating]);
     let theme = surface("panel", "theme/panel.html");
@@ -127,7 +148,10 @@ fn crashed_theme_is_unmounted_before_default_is_created_and_shown() {
         "panel",
         SurfaceSource::Theme,
         &defaults,
-        compatible,
+        |source, _| {
+            assert_eq!(source, SurfaceSource::Default);
+            Ok(())
+        },
     );
     assert_eq!(event.surface_id, "panel");
     let RecoveryOutcome::Recovered(surface) = event.outcome else {
