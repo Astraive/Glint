@@ -1,6 +1,6 @@
 # Capability registry v1
 
-- **Status:** frozen for SDK v1 by [ADR 0009](../adr/0009-frozen-v1-capability-registry.md) (Proposed; maintainer sign-off pending)
+- **Status:** frozen for SDK v1 by [ADR 0009](../adr/0009-frozen-v1-capability-registry.md) (Accepted 2026-12-17)
 - **Ticket:** CAP-005
 - **Source of truth:** [`crates/glint-platform/src/registry.rs`](../../crates/glint-platform/src/registry.rs) (`glint_platform::registry::REGISTRY`)
 - **Generated from it:** the table below and [`packages/types/src/capabilities.ts`](../../packages/types/src/capabilities.ts), both drift-checked by `cargo test -p glint-platform --test registry`

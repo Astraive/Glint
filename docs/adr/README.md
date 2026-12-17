@@ -14,7 +14,7 @@ ADRs are the additive change log for decisions about Glint. The planning archive
 | [0006](0006-package-identity-and-origin-collisions.md) | Package identity and cross-origin collision policy | Proposed | 2026-11-23 |
 | [0007](0007-dirs-for-os-path-resolution.md) | `dirs` for OS configuration, data and cache paths | Accepted | 2026-11-23 |
 | [0008](0008-rusqlite-with-bundled-sqlite-for-state.md) | rusqlite with bundled SQLite for the state database | Accepted | 2026-11-23 |
-| [0009](0009-frozen-v1-capability-registry.md) | Frozen v1 capability registry | Proposed | 2026-11-24 |
+| [0009](0009-frozen-v1-capability-registry.md) | Frozen v1 capability registry | Accepted | 2026-12-17 |
 | [0010](0010-interprocess-for-local-ipc.md) | `interprocess` for the local IPC transport, with a versioned JSON envelope | Accepted | 2026-11-24 |
 | [0011](0011-manager-ui-stack-tauri-react-ui-sdk.md) | Manager UI stack: Tauri 2, React 19, UI SDK and Vite, with exact pins | Accepted | 2026-11-25 |
 | [0012](0012-normal-merge-commits.md) | Normal merge commits for pull requests | Accepted | 2026-12-10 |
