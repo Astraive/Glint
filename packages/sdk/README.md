@@ -19,6 +19,30 @@ async function inspect(bridge: Bridge) {
 }
 ```
 
+## React binding
+
+`@glint/sdk/react` is an optional React 19 subpath. Supply an existing
+`GlintClient` as `<GlintProvider client={client}>` and use `useGlint()` inside
+that tree. Nested providers can supply another client. Missing a provider
+is a render error rather than a fallback transport. Providing or reading
+the context does not contact the host or confer permission; client
+operations still return the host's typed result. The base `@glint/sdk`
+entry does not import React.
+
+`useClock`, `useAudio`, `useBattery` and `useWorkspaces` each observe one
+of the existing typed event topics. They return a tagged reading and a
+manual `reconnect()` callback. Server rendering and a new subscription
+start at `loading` without a fabricated value. Audio and workspace values
+are read-only; none of the hooks exposes a setter. A missing reading,
+denial, or disconnected port clears the value. Reconnect retires the old
+port and waits for a new snapshot, and cleanup releases current or late
+ports. These values are observations, not capability grants.
+
+An immediate capability-revocation hook still requires a typed host
+invalidation signal. The current bridge has point-in-time capability
+queries, not a capability event topic, and does not expose audio or
+workspace write operations.
+
 ## Host-port contract
 
 - Requests carry `version: 1`, a unique `requestId`, a typed `method`, and
