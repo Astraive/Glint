@@ -233,7 +233,18 @@ and behavior; no existing surface, work area, or OS taskbar changes here.
 Unknown availability and an unavailable alternative defer the reservation.
 A free reservation remains only eligible for the normal attempt.
 
-The `conflicts` tests are portable and synthetic. This policy does not
+Before creating or showing a surface with `reserveWorkArea: true`,
+`Shell::present` asks its backend for a read-only observation. Backends that
+lack an observation report `Unknown` by default; observation errors retain
+their backend error kind. Unknown or conflicting requests never reach
+allocation. When possible, a conflict also returns a typed `ReservationOffer`
+in `PresentReport`, alongside an unavailable result for the original
+placement. It is not applied by the shell. Non-reserving surfaces do not
+query the observation method and follow their existing lifecycle.
+
+The `conflicts` and `shell` tests are portable and use repository-owned
+synthetic observations. The headless backend's reservation accounting is
+in-memory only. Neither this integration nor the planning policy can
 detect platform conflicts, enforce native suppression or window limits, or
 register a panic-disable shortcut.
 

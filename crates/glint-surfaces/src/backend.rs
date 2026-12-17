@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::{PlacementKind, SurfaceDefinition};
+use crate::{PlacementKind, ReservationObservation, SurfaceDefinition};
 
 /// The broad class of a backend failure, matching Glint's error
 /// distinctions.
@@ -104,6 +104,21 @@ pub trait SurfaceBackend {
                 format!("{} does not support {kind} placement", self.name()),
             ))
         }
+    }
+
+    /// Read the availability of a requested work-area reservation without
+    /// creating, moving or displaying any surface. Backends that do not
+    /// observe reservations must leave the default `Unknown` in place.
+    /// An observation is not a grant and does not replace validation by the
+    /// backend when it attempts the reservation.
+    ///
+    /// # Errors
+    /// A typed error if the observation itself fails, such as a timeout.
+    fn observe_reservation(
+        &self,
+        _definition: &SurfaceDefinition,
+    ) -> Result<ReservationObservation, BackendError> {
+        Ok(ReservationObservation::Unknown)
     }
 
     /// Allocate a hidden surface without acquiring a work-area reservation.
@@ -237,6 +252,15 @@ impl SurfaceBackend for HeadlessBackend {
 
     fn supports_placement(&self, kind: PlacementKind) -> bool {
         self.placements.contains(&kind)
+    }
+
+    fn observe_reservation(
+        &self,
+        _definition: &SurfaceDefinition,
+    ) -> Result<ReservationObservation, BackendError> {
+        // This in-memory backend has no external reservation provider. Its
+        // existing logical edge accounting is not an OS availability probe.
+        Ok(ReservationObservation::Free)
     }
 
     fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
