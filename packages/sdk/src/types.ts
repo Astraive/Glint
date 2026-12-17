@@ -1,3 +1,4 @@
+import type { CapabilityAvailability } from "@glint/types";
 import type {
   CapabilityId,
   EventDelivery,
@@ -26,13 +27,7 @@ export type Result<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: BridgeError };
 
-/** The host-projected capability availability, matching Rust's tagged wire shape. */
-export type CapabilityAvailability =
-  | { readonly state: "supported" | "read-only" | "permission-required" | "experimental" }
-  | {
-      readonly state: "unavailable";
-      readonly reason: { readonly kind: string; readonly detail: string };
-    };
+export type { CapabilityAvailability } from "@glint/types";
 
 export interface RequestIdentity {
   readonly version: typeof BRIDGE_VERSION;

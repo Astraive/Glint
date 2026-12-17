@@ -113,3 +113,30 @@ test("custom surface IDs match the canonical segment grammar", async () => {
   }
   assert.equal(requests.length, 1);
 });
+
+test("unavailable reasons are the canonical Rust wire tags", async () => {
+  const known = createGlintClient({
+    request: async (request) =>
+      success(request, {
+        state: "unavailable",
+        reason: { kind: "not-advertised", detail: "synthetic absent device" },
+      }),
+  });
+  const invalid = createGlintClient({
+    request: async (request) =>
+      success(request, {
+        state: "unavailable",
+        reason: { kind: "fake-reason", detail: "never a Rust tag" },
+      }),
+  });
+  assert.deepEqual(await known.capabilities.get("surface.panel"), {
+    ok: true,
+    value: {
+      state: "unavailable",
+      reason: { kind: "not-advertised", detail: "synthetic absent device" },
+    },
+  });
+  const result = await invalid.capabilities.get("surface.panel");
+  if (result.ok) assert.fail("an unrecognized reason tag must not be accepted");
+  assert.equal(result.error.kind, "failure");
+});

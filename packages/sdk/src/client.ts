@@ -1,4 +1,10 @@
-import { CAPABILITY_IDS, STANDARD_SURFACE_KINDS, SURFACE_LIMITS } from "@glint/types";
+import {
+  CAPABILITY_AVAILABILITY_STATES,
+  CAPABILITY_IDS,
+  CAPABILITY_UNAVAILABLE_KINDS,
+  STANDARD_SURFACE_KINDS,
+  SURFACE_LIMITS,
+} from "@glint/types";
 import {
   BRIDGE_VERSION,
   type Bridge,
@@ -16,28 +22,14 @@ const capabilityIds = new Set<string>(CAPABILITY_IDS);
 const standardSurfaces = new Set<string>(STANDARD_SURFACE_KINDS);
 function decodeAvailability(value: unknown): Result<CapabilityAvailability> {
   if (isRecord(value)) {
-    switch (value.state) {
-      case "supported":
-      case "read-only":
-      case "permission-required":
-      case "experimental":
-        return { ok: true, value: { state: value.state } };
-      case "unavailable":
-        if (
-          isRecord(value.reason) &&
-          typeof value.reason.kind === "string" &&
-          value.reason.kind.trim() !== "" &&
-          typeof value.reason.detail === "string" &&
-          value.reason.detail.trim() !== ""
-        ) {
-          return {
-            ok: true,
-            value: {
-              state: value.state,
-              reason: { kind: value.reason.kind, detail: value.reason.detail },
-            },
-          };
-        }
+    const state = CAPABILITY_AVAILABILITY_STATES.find((tag) => tag === value.state);
+    if (state !== undefined) return { ok: true, value: { state } };
+    if (value.state === "unavailable" && isRecord(value.reason)) {
+      const { kind, detail } = value.reason;
+      const known = CAPABILITY_UNAVAILABLE_KINDS.find((tag) => tag === kind);
+      if (known !== undefined && typeof detail === "string" && detail.trim() !== "") {
+        return { ok: true, value: { state: value.state, reason: { kind: known, detail } } };
+      }
     }
   }
   return failed("failure", "Malformed capability availability.");
