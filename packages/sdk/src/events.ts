@@ -99,6 +99,7 @@ interface Lease {
   initializing: boolean;
   port?: BridgeSubscriptionPort;
   sequence?: number;
+  terminal?: ReturnType<typeof failed>;
 }
 
 export async function openSubscription(
@@ -128,14 +129,16 @@ export async function openSubscription(
 
   function release(lease: Lease): void {
     if (active === lease) active = undefined;
-    lease.port?.close();
+    const port = lease.port;
     delete lease.port;
     lease.early.length = 0;
+    port?.close();
   }
 
-  function retire(error: Result<never>, lease: Lease): void {
+  function retire(error: ReturnType<typeof failed>, lease: Lease): void {
+    lease.terminal = error;
     release(lease);
-    emit(error);
+    if (!disposed) emit(error);
   }
 
   function receive(lease: Lease, raw: unknown): void {
@@ -189,7 +192,7 @@ export async function openSubscription(
 
   async function reconnect(): Promise<Result<void>> {
     if (disposed) return failed("unavailable", "Subscription is already released.");
-    if (active) release(active);
+    const previous = active;
     const lease: Lease = {
       request: {
         version: BRIDGE_VERSION,
@@ -201,7 +204,12 @@ export async function openSubscription(
       overflow: false,
       initializing: true,
     };
+    // Claim this generation before the previous port invokes host code.
+    // A nested reconnect or unsubscribe from close() can take it away.
     active = lease;
+    if (previous) release(previous);
+    const ownsLease = () => !disposed && active === lease;
+    if (!ownsLease()) return failed("unavailable", "Subscription was replaced or released.");
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<Result<EventSnapshot>>((resolve) => {
@@ -213,14 +221,14 @@ export async function openSubscription(
     const opening = (async (): Promise<Result<EventSnapshot>> => {
       // Let a synchronous unsubscribe/replacement avoid opening a stale port.
       await Promise.resolve();
-      if (active !== lease) return failed("unavailable", "Subscription was replaced or released.");
+      if (!ownsLease()) return failed("unavailable", "Subscription was replaced or released.");
       let port: BridgeSubscriptionPort;
       try {
         port = await openPort(lease.request, (raw) => receive(lease, raw));
       } catch {
         return failed("unavailable", "Event bridge transport unavailable.");
       }
-      if (active !== lease) {
+      if (!ownsLease()) {
         port.close();
         return failed("unavailable", "Subscription was replaced or released.");
       }
@@ -235,7 +243,7 @@ export async function openSubscription(
     } finally {
       clearTimeout(timer);
     }
-    if (!initial.ok || active !== lease || lease.overflow) {
+    if (!initial.ok || !ownsLease() || lease.overflow) {
       release(lease);
       if (!initial.ok) return initial;
       return lease.overflow
@@ -245,7 +253,7 @@ export async function openSubscription(
     lease.sequence = initial.value.sequence;
     emit({ ok: true, value: { type: "snapshot", snapshot: initial.value } });
     let processed = 0;
-    while (active === lease && !lease.overflow && lease.early.length > 0) {
+    while (ownsLease() && !lease.overflow && lease.early.length > 0) {
       if (processed === maxEarlyMessages) {
         lease.overflow = true;
         break;
@@ -254,12 +262,13 @@ export async function openSubscription(
       forward(lease, lease.early.shift());
     }
     lease.initializing = false;
-    if (active === lease && lease.overflow) {
+    if (lease.terminal) return lease.terminal;
+    if (ownsLease() && lease.overflow) {
       const error = failed("failure", "Too many events before initialization completed.");
       retire(error, lease);
       return error;
     }
-    return active === lease
+    return ownsLease()
       ? { ok: true, value: undefined }
       : failed("unavailable", "Subscription closed before initialization completed.");
   }

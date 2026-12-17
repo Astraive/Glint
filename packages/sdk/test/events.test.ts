@@ -196,3 +196,150 @@ test("a sparse topic list is refused before the bridge can acquire a provider", 
   assert.equal(result.error.kind, "unsupported");
   assert.equal(sent, 0);
 });
+
+test("a close hook can unsubscribe reentrantly without allowing a replacement port", async () => {
+  let onClose: (() => void) | undefined;
+  let opened = 0;
+  let closed = 0;
+  const observed: Result<EventDelivery>[] = [];
+  const sdk = createGlintClient({
+    request: async () => {
+      throw new Error("not expected");
+    },
+    subscribe: async (request) => {
+      opened += 1;
+      return {
+        response: ready(request, snapshot(opened, 10)),
+        close: () => {
+          closed += 1;
+          onClose?.();
+        },
+      };
+    },
+  });
+  const initial = await sdk.events.subscribe(["audio"], (message) => observed.push(message));
+  if (!initial.ok) assert.fail(initial.error.message);
+  onClose = initial.value.unsubscribe;
+  const replacement = await initial.value.reconnect();
+  if (replacement.ok) assert.fail("unsubscribe must win over the in-progress reconnect");
+  assert.equal(replacement.error.kind, "unavailable");
+  assert.equal(opened, 1);
+  assert.equal(closed, 1);
+  assert.equal(observed.length, 1);
+});
+
+test("a nested reconnect in a close hook supersedes the older operation", async () => {
+  let onFirstClose: (() => void) | undefined;
+  let nested: Promise<Result<void>> | undefined;
+  let opened = 0;
+  const closed: number[] = [];
+  const observed: Result<EventDelivery>[] = [];
+  const sdk = createGlintClient({
+    request: async () => {
+      throw new Error("not expected");
+    },
+    subscribe: async (request) => {
+      const count = ++opened;
+      return {
+        response: ready(request, snapshot(count, 10)),
+        close: () => {
+          closed.push(count);
+          if (count === 1) onFirstClose?.();
+        },
+      };
+    },
+  });
+  const initial = await sdk.events.subscribe(["audio"], (message) => observed.push(message));
+  if (!initial.ok) assert.fail(initial.error.message);
+  onFirstClose = () => {
+    nested = initial.value.reconnect();
+  };
+  const outer = await initial.value.reconnect();
+  assert.ok(nested);
+  assert.deepEqual(await nested, { ok: true, value: undefined });
+  if (outer.ok) assert.fail("superseded reconnect cannot publish");
+  assert.equal(outer.error.kind, "unavailable");
+  assert.deepEqual(observed, [
+    { ok: true, value: { type: "snapshot", snapshot: snapshot(1, 10) } },
+    { ok: true, value: { type: "snapshot", snapshot: snapshot(2, 10) } },
+  ]);
+  initial.value.unsubscribe();
+  assert.deepEqual(closed, [1, 2]);
+});
+
+test("an out-of-order older handshake closes without publishing over the newer lease", async () => {
+  let finishOlder: (() => void) | undefined;
+  let opened = 0;
+  const closed: number[] = [];
+  const observed: Result<EventDelivery>[] = [];
+  const sdk = createGlintClient({
+    request: async () => {
+      throw new Error("not expected");
+    },
+    subscribe: (request) => {
+      const count = ++opened;
+      const port = {
+        response: ready(request, snapshot(count, 10)),
+        close: () => {
+          closed.push(count);
+        },
+      };
+      return count === 2
+        ? new Promise((resolve) => {
+            finishOlder = () => resolve(port);
+          })
+        : Promise.resolve(port);
+    },
+  });
+  const initial = await sdk.events.subscribe(["audio"], (message) => observed.push(message));
+  if (!initial.ok) assert.fail(initial.error.message);
+  const older = initial.value.reconnect();
+  await Promise.resolve();
+  assert.ok(finishOlder);
+  assert.deepEqual(await initial.value.reconnect(), { ok: true, value: undefined });
+  finishOlder();
+  const expired = await older;
+  if (expired.ok) assert.fail("late handshake cannot reclaim ownership");
+  assert.equal(expired.error.kind, "unavailable");
+  assert.deepEqual(observed, [
+    { ok: true, value: { type: "snapshot", snapshot: snapshot(1, 10) } },
+    { ok: true, value: { type: "snapshot", snapshot: snapshot(3, 10) } },
+  ]);
+  initial.value.unsubscribe();
+  assert.deepEqual(closed, [1, 2, 3]);
+});
+
+test("a malformed queued update reports the same typed failure to startup or reconnect and listener", async () => {
+  const expected = { ok: false, error: { kind: "failure", message: "Malformed event delivery." } };
+  for (const badAttempt of [1, 2]) {
+    let opened = 0;
+    let closed = 0;
+    const failures: Result<EventDelivery>[] = [];
+    const sdk = createGlintClient({
+      request: async () => {
+        throw new Error("not expected");
+      },
+      subscribe: async (request, deliver) => {
+        if (++opened === badAttempt) deliver(update(request, 5, 101));
+        return {
+          response: ready(request, snapshot(1, 10)),
+          close: () => {
+            closed += 1;
+          },
+        };
+      },
+    });
+    const first = await sdk.events.subscribe(["audio"], (message) => {
+      if (!message.ok) failures.push(message);
+    });
+    let final: Result<unknown> = first;
+    if (badAttempt === 2) {
+      if (!first.ok) assert.fail(first.error.message);
+      final = await first.value.reconnect();
+      first.value.unsubscribe();
+    }
+    assert.deepEqual(failures, [expected]);
+    assert.deepEqual(final, expected);
+    assert.equal(closed, badAttempt);
+  }
+});
