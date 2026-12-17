@@ -208,3 +208,92 @@ fn failed_rollback_is_reported_and_retained_for_cleanup() {
         assert_eq!(close.reservations_released, 0);
     }
 }
+
+/// An owned in-memory backend with a caller-supplied observation, never an OS probe.
+struct ObservedBackend {
+    inner: HeadlessBackend,
+    observation: glint_surfaces::ReservationObservation,
+    observations: std::cell::Cell<usize>,
+    attempts: Vec<(String, &'static str)>,
+}
+
+impl ObservedBackend {
+    fn new(observation: glint_surfaces::ReservationObservation) -> Self {
+        Self {
+            inner: HeadlessBackend::new(),
+            observation,
+            observations: std::cell::Cell::new(0),
+            attempts: Vec::new(),
+        }
+    }
+}
+
+impl glint_shell::SurfaceBackend for ObservedBackend {
+    fn name(&self) -> &str {
+        "observed-fixture"
+    }
+
+    fn supports_placement(&self, kind: glint_surfaces::PlacementKind) -> bool {
+        self.inner.supports_placement(kind)
+    }
+
+    fn observe_reservation(
+        &self,
+        _definition: &SurfaceDefinition,
+    ) -> Result<glint_surfaces::ReservationObservation, BackendError> {
+        self.observations.set(self.observations.get() + 1);
+        Ok(self.observation)
+    }
+
+    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
+        self.attempts.push((definition.id.clone(), "create"));
+        self.inner.create(definition)
+    }
+
+    fn show(&mut self, id: &str) -> Result<glint_shell::BackendSurface, BackendError> {
+        self.attempts.push((id.to_owned(), "show"));
+        self.inner.show(id)
+    }
+
+    fn hide(&mut self, id: &str) -> Result<(), BackendError> {
+        self.inner.hide(id)
+    }
+
+    fn destroy(&mut self, id: &str) -> Result<(), BackendError> {
+        self.inner.destroy(id)
+    }
+}
+
+#[test]
+fn a_witnessed_conflict_is_offered_before_allocating_or_showing_the_panel() {
+    use glint_surfaces::{PlacementKind, ReservationObservation};
+
+    let mut definitions = definitions();
+    definitions
+        .iter_mut()
+        .find(|item| item.id == "panel")
+        .unwrap()
+        .behavior
+        .reserve_work_area = true;
+    let mut shell = Shell::new(ObservedBackend::new(ReservationObservation::Conflict));
+    let report = shell
+        .present(PresentRequest::new("fixture.shell", "0.0.0", definitions))
+        .unwrap();
+
+    assert_eq!(report.opened, ["calendar"]);
+    assert_eq!(report.reservations, 0);
+    assert_eq!(report.reservation_offers.len(), 1);
+    assert_eq!(report.reservation_offers[0].id, "panel");
+    assert_eq!(
+        report.reservation_offers[0].alternative,
+        PlacementKind::Floating
+    );
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].id, "panel");
+    assert_eq!(report.failed[0].error.kind, BackendErrorKind::Unavailable);
+    assert_eq!(shell.backend().observations.get(), 1);
+    assert_eq!(
+        shell.backend().attempts,
+        [("calendar".into(), "create"), ("calendar".into(), "show")]
+    );
+}
