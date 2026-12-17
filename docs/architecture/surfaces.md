@@ -144,6 +144,32 @@ It creates no windows and does not change the desktop or measure native support.
 shell integration is covered by `cargo test -p glint-shell --test shell`.
 No manifest, capability registry, SDK or IPC format changes.
 
+## Portable fallback and crash recovery (SRF-004)
+
+For each requested ID, `glint_surfaces::select_surface` tries the active
+theme's definition, then the bundled default's definition for the same ID.
+Its read-only compatibility check receives the package source as well as
+the definition, because equal relative entry paths can belong to different
+packages. If neither qualifies, an optional surface is omitted; a required
+surface reports any typed rejection reasons. This does not opt out of the
+theme activation capability gate. With those bundled definitions present,
+a launcher-only theme can supply the launcher while requests for panel,
+control center, and notifications select the compatible defaults. The
+current bundled manifest supplies only the panel; the full matrix in the
+tests uses synthetic bundled definitions.
+
+For a crash reported on a mounted surface, `glint_surfaces::recover_surface`
+releases the old allocation (including its reservation) before creating
+and showing a compatible default. If unmount fails, the default is not
+attempted. If show fails, recovery tries to release the hidden allocation
+and reports any cleanup failure separately. A crashed default does not
+immediately restart itself. Every outcome is returned as a typed crash
+diagnostic. The caller still owns renderer event routing, package loading,
+and presentation state; the helpers do not wire themselves into a desktop.
+
+`cargo test -p glint-surfaces --test fallback` covers the portable matrix
+with synthetic definitions and a headless backend, not native windows.
+
 ## Logical geometry (SRF-003)
 
 `SurfacePlacement::resolve(&topology, &request)` resolves a parsed placement
