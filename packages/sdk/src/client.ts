@@ -17,6 +17,7 @@ import {
 } from "./types.ts";
 import { decodeResponse, failed, isRecord, nextRequestId } from "./protocol.ts";
 import { decodeSnapshot, normalizeTopics, openSubscription } from "./events.ts";
+import { createThemeClient } from "./theme.ts";
 
 const capabilityIds = new Set<string>(CAPABILITY_IDS);
 const standardSurfaces = new Set<string>(STANDARD_SURFACE_KINDS);
@@ -78,6 +79,7 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
   }
 
   return {
+    theme: createThemeClient(request),
     events: {
       snapshot: (requested) => {
         const topics = normalizeTopics(requested);

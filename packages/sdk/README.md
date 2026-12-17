@@ -76,6 +76,24 @@ workspace write operations.
   Wire adapters are responsible for scoping subscriptions and actions to
   granted permissions and for not leaking native identifiers or sensitive data.
 
+## Theme settings and context
+
+With a host-bound package bridge, `theme.storage.get(key)` reads a bounded
+scalar setting. `theme.storage.set(key, value)` succeeds only on a host
+acknowledgement; an absent key is `null`. Keys are 1–64 ASCII characters,
+start with a letter and may contain letters, digits, underscores and
+hyphens. Settings are booleans, finite numbers or strings up to 1024 UTF-16
+code units. No package ID, namespace, path, or origin is supplied by a
+theme. A production host must independently bind the verified identity,
+enforce consent and quotas, and refuse unsupported operations. Fake-port
+isolation does not establish deployed renderer or storage isolation.
+
+`theme.context.get()` validates and projects the host's platform, positive
+scale, logical bounds, reduced-motion value and locale into a read-only
+snapshot. A missing or malformed response yields a typed error, never a
+simulated context. No grants, tokens, native values, or cross-surface core
+channels are introduced by this facet. See [proposed ADR 0016](../../docs/adr/0016-scoped-theme-settings-and-context.md).
+
 ## Verification
 
 Run `pnpm --filter @glint/sdk test` and
