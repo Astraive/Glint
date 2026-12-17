@@ -192,6 +192,7 @@ struct DbInspection {
     packages: Option<u64>,
     profiles: Option<u64>,
     pins: Option<u64>,
+    active_profile_locks: ActiveProfileLocks,
     pending_installs: Option<u64>,
     pending_applies: Option<u64>,
     error: Option<String>,
@@ -216,7 +217,38 @@ fn count_rows(conn: &Connection, table: &str) -> Option<u64> {
     .and_then(|n| u64::try_from(n).ok())
 }
 
-fn inspect_database(paths: &GlintPaths) -> DbInspection {
+#[derive(Default)]
+enum ActiveProfileLocks {
+    #[default]
+    Unavailable,
+    NoActiveProfile,
+    Count(u64),
+}
+
+fn inspect_active_profile_locks(conn: &Connection) -> ActiveProfileLocks {
+    // Select only numbers, and read the active profile and its locks in one
+    // query. An active profile without locks still produces a zero count.
+    match conn
+        .query_row(
+            "SELECT COUNT(l.digest)
+             FROM active_profile AS a
+             LEFT JOIN install_locks AS l ON l.profile_id = a.profile_id
+             WHERE a.singleton = 1
+             GROUP BY a.profile_id",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()
+    {
+        Ok(Some(count)) => {
+            u64::try_from(count).map_or(ActiveProfileLocks::Unavailable, ActiveProfileLocks::Count)
+        }
+        Ok(None) => ActiveProfileLocks::NoActiveProfile,
+        Err(_) => ActiveProfileLocks::Unavailable,
+    }
+}
+
+fn inspect_database(paths: &GlintPaths, include_active_profile_locks: bool) -> DbInspection {
     let path = paths.database_file();
     let mut found = DbInspection {
         present: path.is_file(),
@@ -255,6 +287,14 @@ fn inspect_database(paths: &GlintPaths) -> DbInspection {
     found.packages = count_rows(&conn, "packages");
     found.profiles = count_rows(&conn, "profiles");
     found.pins = count_rows(&conn, "install_locks");
+    if include_active_profile_locks
+        && found.quick_check.as_deref() == Some("ok")
+        && found
+            .schema_version
+            .is_some_and(|v| (1..=glint_storage::latest_schema_version()).contains(&v))
+    {
+        found.active_profile_locks = inspect_active_profile_locks(&conn);
+    }
     found.pending_installs = count_rows(&conn, "install_journal");
     found.pending_applies = count_rows(&conn, "apply_journal");
     found
@@ -448,15 +488,21 @@ pub fn doctor(
     });
 
     // Storage (read-only).
-    let db = inspect_database(paths);
+    let db = inspect_database(paths, true);
     let latest = glint_storage::latest_schema_version();
-    checks.push(match (&db.error, db.present, db.schema_version) {
+    let mut database_check = match (&db.error, db.present, db.schema_version) {
         (Some(error), _, _) => check(
             "database",
             "fail",
-            format!("the state database cannot be read: {error}; the next start quarantines and recreates it"),
+            format!(
+                "the state database cannot be read: {error}; the next start quarantines and recreates it"
+            ),
         ),
-        (None, false, _) => check("database", "ok", "no state database yet (nothing installed)"),
+        (None, false, _) => check(
+            "database",
+            "ok",
+            "no state database yet (nothing installed)",
+        ),
         (None, true, _) if db.quick_check.as_deref() != Some("ok") => check(
             "database",
             "fail",
@@ -476,7 +522,16 @@ pub fn doctor(
             format!("schema {version}; migrations to {latest} run at the next start"),
         ),
         _ => check("database", "ok", format!("schema {latest}, quick_check ok")),
-    });
+    };
+    database_check
+        .message
+        .push_str("; active profile install locks: ");
+    match db.active_profile_locks {
+        ActiveProfileLocks::Unavailable => database_check.message.push_str("unavailable"),
+        ActiveProfileLocks::NoActiveProfile => database_check.message.push_str("no active profile"),
+        ActiveProfileLocks::Count(count) => database_check.message.push_str(&count.to_string()),
+    }
+    checks.push(database_check);
 
     // Installer recovery state.
     let staging = entries(&paths.staging_dir());
@@ -759,7 +814,7 @@ pub fn status(
     })?;
     let redactor = Redactor::for_user(Some(&paths));
     let probe = probe_core(&paths);
-    let db = inspect_database(&paths);
+    let db = inspect_database(&paths, false);
     let active = glint_storage::read_active_theme(&paths);
     let installed = probe
         .snapshot

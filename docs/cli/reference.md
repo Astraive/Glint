@@ -204,12 +204,17 @@ output schema, IPC API range, the core's server name, database, manifest
 and entrypoint schema versions); `paths` (config, data and cache roots:
 exists, real directory); `storage` (database present/readable, schema
 version against the latest, quick check, active record, packages, profiles
-and pins, i.e. install locks); `installer` recovery state (journalled
-installs and removals, interrupted applies, staging and trash entries);
+and pins, i.e. install locks across all profiles); `installer` recovery state
+(journalled installs and removals, interrupted applies, staging and trash entries);
 `core`; `capabilities` (adapter, generation, advertised, usable, discovery
 error; from the core); `renderer` (the shipped core's headless backend);
 `protocols` (IPC transport and API range; Wayland protocols not checked
 yet); `theme`; the core's `warnings`; and `privacy`.
+
+The `database` diagnostic also reports the installed-release lock count for
+the active database profile. It distinguishes a zero count, no active
+profile, and unavailable state, and does not disclose lock identities.
+The v1 `storage.pins` field remains the aggregate across profiles.
 
 **Redaction by default.** Two layers:
 
