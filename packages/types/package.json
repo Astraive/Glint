@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./capabilities": "./src/capabilities.ts",
-    "./surfaces": "./src/surfaces.ts"
+    "./surfaces": "./src/surfaces.ts",
+    "./events": "./src/events.ts"
   },
   "engines": {
     "node": ">=24.0.0"

@@ -2,27 +2,18 @@ import { CAPABILITY_IDS, STANDARD_SURFACE_KINDS, SURFACE_LIMITS } from "@glint/t
 import {
   BRIDGE_VERSION,
   type Bridge,
-  type BridgeError,
+  type BridgeOperation,
   type BridgeRequest,
   type CapabilityAvailability,
   type ClientOptions,
   type GlintClient,
   type Result,
-  bridgeErrorKinds,
 } from "./types.ts";
+import { decodeResponse, failed, isRecord, nextRequestId } from "./protocol.ts";
+import { decodeSnapshot, normalizeTopics, openSubscription } from "./events.ts";
 
 const capabilityIds = new Set<string>(CAPABILITY_IDS);
 const standardSurfaces = new Set<string>(STANDARD_SURFACE_KINDS);
-let requestSequence = 0n;
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function failed(kind: BridgeError["kind"], message: string): Result<never> {
-  return { ok: false, error: { kind, message } };
-}
-
 function decodeAvailability(value: unknown): Result<CapabilityAvailability> {
   if (isRecord(value)) {
     switch (value.state) {
@@ -52,27 +43,6 @@ function decodeAvailability(value: unknown): Result<CapabilityAvailability> {
   return failed("failure", "Malformed capability availability.");
 }
 
-function decodeResponse<T>(
-  raw: unknown,
-  id: string,
-  decode: (value: unknown) => Result<T>,
-): Result<T> {
-  if (!isRecord(raw) || raw.version !== BRIDGE_VERSION || raw.requestId !== id) {
-    return failed("failure", "Invalid bridge response envelope.");
-  }
-  if (raw.ok === true && Object.hasOwn(raw, "value") && !Object.hasOwn(raw, "error")) {
-    return decode(raw.value);
-  }
-  if (raw.ok === false && !Object.hasOwn(raw, "value") && isRecord(raw.error)) {
-    const { kind, message } = raw.error;
-    const known = bridgeErrorKinds.find((candidate) => candidate === kind);
-    if (known !== undefined && typeof message === "string" && message.trim() !== "") {
-      return failed(known, message);
-    }
-  }
-  return failed("failure", "Malformed bridge result.");
-}
-
 function validSurface(id: string): boolean {
   if (standardSurfaces.has(id)) return true;
   if (!id.startsWith("custom:") || id.length > SURFACE_LIMITS.maxSurfaceIdLength) return false;
@@ -90,12 +60,10 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
   }
 
   async function request<T>(
-    operation:
-      | Pick<Extract<BridgeRequest, { method: "capabilities.get" }>, "method" | "params">
-      | Pick<Extract<BridgeRequest, { method: "surfaces.toggle" }>, "method" | "params">,
+    operation: BridgeOperation,
     decode: (value: unknown) => Result<T>,
   ): Promise<Result<T>> {
-    const requestId = `sdk-${++requestSequence}`;
+    const requestId = nextRequestId();
     const envelope: BridgeRequest = { version: BRIDGE_VERSION, requestId, ...operation };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<Result<T>>((resolve) => {
@@ -118,6 +86,17 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
   }
 
   return {
+    events: {
+      snapshot: (requested) => {
+        const topics = normalizeTopics(requested);
+        return topics.ok
+          ? request({ method: "events.snapshot", params: { topics: topics.value } }, (raw) =>
+              decodeSnapshot(raw, topics.value),
+            )
+          : Promise.resolve(topics);
+      },
+      subscribe: (topics, listener) => openSubscription(bridge, topics, listener, timeoutMs),
+    },
     capabilities: {
       get: (id) =>
         capabilityIds.has(id)

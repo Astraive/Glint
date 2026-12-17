@@ -5,3 +5,4 @@
 
 export * from "./capabilities.ts";
 export * from "./surfaces.ts";
+export * from "./events.ts";
