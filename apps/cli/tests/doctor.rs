@@ -107,6 +107,68 @@ impl Env {
     }
 }
 
+#[test]
+fn doctor_reports_only_the_active_profiles_lock_count() {
+    let env = Env::new();
+    let (_, empty_report) = env.json(&["doctor"], OK, Some("doctor"));
+    assert!(empty_report.contains("active profile install locks: unavailable"));
+    let paths = glint_storage::GlintPaths::under_root(env.home()).unwrap();
+    drop(glint_storage::Storage::open(&paths).unwrap());
+    let connection = glint_storage::rusqlite::Connection::open(paths.database_file()).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO profiles VALUES
+                ('fixture-active-profile', 'Private A', 'base-a', 0, 0),
+                ('fixture-other-profile', 'Private B', 'base-b', 0, 0);
+             INSERT INTO install_locks VALUES
+                ('fixture-active-profile', 'fixture-private-digest-a'),
+                ('fixture-other-profile', 'fixture-private-digest-b'),
+                ('fixture-other-profile', 'fixture-private-digest-c');",
+        )
+        .unwrap();
+
+    let report = || {
+        let (envelope, stdout) = env.json(&["doctor"], OK, Some("doctor"));
+        let data = &envelope["data"];
+        assert_eq!(data["storage"]["pins"], 3, "v1 aggregate stays intact");
+        let message = data["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|check| check["id"] == "database")
+            .expect("database diagnostic")["message"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for private in ["fixture-active-profile", "fixture-other-profile"] {
+            assert!(
+                !message.contains(private),
+                "lock diagnostic leaked {private}"
+            );
+        }
+        assert!(!stdout.contains("fixture-private-digest"));
+        message
+    };
+
+    assert!(report().contains("active profile install locks: no active profile"));
+    connection
+        .execute(
+            "INSERT INTO active_profile VALUES (1, 'fixture-active-profile', 0)",
+            [],
+        )
+        .unwrap();
+    assert!(report().contains("active profile install locks: 1"));
+
+    connection
+        .execute(
+            "UPDATE install_locks SET profile_id = 'fixture-other-profile'
+             WHERE profile_id = 'fixture-active-profile'",
+            [],
+        )
+        .unwrap();
+    assert!(report().contains("active profile install locks: 0"));
+}
+
 /// Fail if `text` contains any sensitive value, in any spelling a JSON
 /// encoder or a path API could produce.
 fn assert_redacted(env: &Env, text: &str) {
