@@ -19,6 +19,16 @@ async function inspect(bridge: Bridge) {
 }
 ```
 
+## React binding
+
+`@glint/sdk/react` is an optional React 19 subpath. Supply an existing
+`GlintClient` as `<GlintProvider client={client}>` and use `useGlint()` inside
+that tree. Nested providers can supply another client. Missing a provider
+is a render error rather than a fallback transport. Providing or reading
+the context does not contact the host or confer permission; client
+operations still return the host's typed result. The base `@glint/sdk`
+entry does not import React.
+
 ## Host-port contract
 
 - Requests carry `version: 1`, a unique `requestId`, a typed `method`, and
