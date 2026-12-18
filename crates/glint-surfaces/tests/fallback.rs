@@ -13,6 +13,14 @@ fn surface(id: &str, entry: &str) -> SurfaceDefinition {
     SurfaceDefinition::parse(id, &json!({"entry": entry})).unwrap()
 }
 
+fn reserving_theme_panel() -> SurfaceDefinition {
+    SurfaceDefinition::parse(
+        "panel",
+        &json!({"entry": "theme/panel.html", "behavior": {"reserveWorkArea": true}}),
+    )
+    .unwrap()
+}
+
 fn compatible(_: SurfaceSource, _: &SurfaceDefinition) -> Result<(), BackendError> {
     Ok(())
 }
@@ -135,7 +143,7 @@ fn compatibility_can_distinguish_identical_paths_from_different_packages() {
 #[test]
 fn crashed_theme_is_unmounted_before_default_is_created_and_shown() {
     let mut host = HeadlessBackend::with_placements([PlacementKind::Edge, PlacementKind::Floating]);
-    let theme = surface("panel", "theme/panel.html");
+    let theme = reserving_theme_panel();
     let defaults = [SurfaceDefinition::parse(
         "panel",
         &json!({"entry": "default/panel.html", "placement": {"kind": "floating"}}),
@@ -216,7 +224,7 @@ fn recovery_refuses_an_incompatible_default_and_leaves_the_crashed_surface_unmou
 #[test]
 fn failed_unmount_prevents_remount_and_preserves_the_failure() {
     let mut host = HeadlessBackend::new();
-    let theme = surface("panel", "theme/panel.html");
+    let theme = reserving_theme_panel();
     let defaults = [surface("panel", "default/panel.html")];
     host.create(&theme).unwrap();
     host.show("panel").unwrap();
@@ -290,7 +298,7 @@ struct ObservedRecoveryBackend {
 impl ObservedRecoveryBackend {
     fn with_crashed_panel(observation: Result<ReservationObservation, BackendError>) -> Self {
         let mut inner = HeadlessBackend::new();
-        inner.create(&surface("panel", "theme/panel.html")).unwrap();
+        inner.create(&reserving_theme_panel()).unwrap();
         inner.show("panel").unwrap();
         assert_eq!(inner.opened_total(), 1);
         assert_eq!(inner.reservations(), 1);
