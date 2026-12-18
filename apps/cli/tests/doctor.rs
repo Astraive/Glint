@@ -230,6 +230,62 @@ fn offline_doctor_and_status_are_redacted_and_valid() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn doctor_does_not_export_an_unrecognized_desktop_hint() {
+    let env = Env::new();
+    let hint = "FixtureOpaqueDesktop42";
+    let display = "FixtureOpaqueDisplay84";
+    let output = env
+        .command(&["doctor", "--json", "-o", "session-bundle.json"])
+        .env("XDG_CURRENT_DESKTOP", hint)
+        .env("XDG_SESSION_TYPE", "wayland")
+        .env("WAYLAND_DISPLAY", display)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(OK));
+    assert!(output.stderr.is_empty());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let bundle = fs::read_to_string(env.work().join("session-bundle.json")).unwrap();
+    let envelope: Value = serde_json::from_str(&stdout).unwrap();
+    let bundle_json: Value = serde_json::from_str(&bundle).unwrap();
+    let schema = output_schema();
+    assert!(schema::validate(&schema, &envelope).is_empty());
+    assert!(schema::validate_at(&schema, "#/$defs/data/doctor", &bundle_json["report"]).is_empty());
+    for report in [&envelope["data"], &bundle_json["report"]] {
+        assert_eq!(report["system"]["compositor"], Value::Null);
+        assert_eq!(report["system"]["wayland"], "detected");
+        assert_eq!(report["protocols"]["wayland"], "not-checked");
+    }
+    for output in [&stdout, &bundle] {
+        assert!(!output.contains(hint));
+        assert!(!output.contains(display));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn doctor_reduces_recognized_and_conflicting_desktop_hints_to_safe_values() {
+    let env = Env::new();
+    for (hint, expected) in [
+        ("fixture-vendor:GNOME:gnome", Value::from("gnome")),
+        ("Sway:Niri", Value::Null),
+    ] {
+        let output = env
+            .command(&["doctor", "--json"])
+            .env("XDG_CURRENT_DESKTOP", hint)
+            .env("USER", "gnome")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(OK));
+        assert!(output.stderr.is_empty());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let envelope: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(envelope["data"]["system"]["compositor"], expected);
+        assert!(!stdout.contains("fixture-vendor"));
+    }
+}
+
 #[test]
 fn sensitive_output_needs_confirmation() {
     let env = Env::new();
