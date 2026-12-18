@@ -25,6 +25,27 @@ use serde_json::Value;
 /// The shortest value that is replaced.
 const MIN_LEN: usize = 3;
 
+// Only these project-recognized XDG desktop families may enter a report.
+// A hint identifies neither an active compositor process nor protocol support.
+const DESKTOP_HINTS: &[&str] = &["gnome", "hyprland", "kde", "niri", "sway"];
+
+pub(crate) fn desktop_hint(value: &str) -> Option<&'static str> {
+    let mut hint = None;
+    for part in value.split(':').map(str::trim) {
+        if let Some(label) = DESKTOP_HINTS
+            .iter()
+            .copied()
+            .find(|label| part.eq_ignore_ascii_case(label))
+        {
+            if hint.is_some_and(|previous| previous != label) {
+                return None;
+            }
+            hint = Some(label);
+        }
+    }
+    hint
+}
+
 /// Replaces user-identifying substrings with placeholders.
 #[derive(Debug, Default)]
 pub struct Redactor {
@@ -250,6 +271,10 @@ fn machine_value(parent: &str, field: &str, value: &str) -> Machine {
                     | "unknown"
             ),
             Display,
+        ),
+        ("system", "compositor") => (
+            DESKTOP_HINTS.contains(&value) || matches!(value, "dwm" | "quartz"),
+            Omit,
         ),
         ("system", "wayland") => (
             matches!(value, "not-applicable" | "detected" | "not-detected"),
