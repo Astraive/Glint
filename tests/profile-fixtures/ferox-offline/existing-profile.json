@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "existing-fixture",
+  "name": "Synthetic existing user",
+  "tokenOverrides": {
+    "radius.md": "24px"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "ferox-offline-fixture",
+  "name": "Synthetic Ferox defaults",
+  "tokenOverrides": {
+    "radius.md": "12px"
+  }
+}
