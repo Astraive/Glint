@@ -127,9 +127,22 @@ impl Redactor {
 
     /// `text` with every rule applied (case-insensitive).
     pub fn text(&self, text: &str) -> String {
-        let mut out = text.to_owned();
+        let mut parts = vec![Part::Original(text)];
+        let mut next = Vec::new();
         for (needle, placeholder) in &self.rules {
-            out = replace_ignore_case(&out, needle, placeholder);
+            for part in parts.drain(..) {
+                match part {
+                    Part::Original(text) => split_ignore_case(text, needle, placeholder, &mut next),
+                    Part::Placeholder(_) => next.push(part),
+                }
+            }
+            std::mem::swap(&mut parts, &mut next);
+        }
+        let mut out = String::with_capacity(text.len());
+        for part in parts {
+            match part {
+                Part::Original(text) | Part::Placeholder(text) => out.push_str(text),
+            }
         }
         out
     }
@@ -316,10 +329,23 @@ fn fold_scalar(ch: char) -> impl Iterator<Item = char> {
     ch.to_lowercase().flat_map(char::to_uppercase)
 }
 
-/// Replace matches for the already case-mapped needle on original byte spans.
-fn replace_ignore_case(haystack: &str, needle: &str, placeholder: &str) -> String {
+// Only generated placeholders are opaque to later rules. Identical text
+// in the original report must still be redacted.
+enum Part<'a> {
+    Original(&'a str),
+    Placeholder(&'static str),
+}
+
+/// Split original bytes around matches for the already case-mapped needle.
+fn split_ignore_case<'a>(
+    haystack: &'a str,
+    needle: &str,
+    placeholder: &'static str,
+    out: &mut Vec<Part<'a>>,
+) {
     if needle.is_empty() {
-        return haystack.to_owned();
+        out.push(Part::Original(haystack));
+        return;
     }
     let mut offsets = Vec::new();
     let folded = if haystack.is_ascii() {
@@ -335,7 +361,6 @@ fn replace_ignore_case(haystack: &str, needle: &str, placeholder: &str) -> Strin
         offsets.push((folded.len(), haystack.len()));
         folded
     };
-    let mut out = String::with_capacity(haystack.len());
     let mut last = 0;
     for (start, _) in folded.match_indices(needle) {
         let end = start + needle.len();
@@ -347,13 +372,16 @@ fn replace_ignore_case(haystack: &str, needle: &str, placeholder: &str) -> Strin
             (offsets[left].1, offsets[right].1)
         };
         if start >= last {
-            out.push_str(&haystack[last..start]);
-            out.push_str(placeholder);
+            if start > last {
+                out.push(Part::Original(&haystack[last..start]));
+            }
+            out.push(Part::Placeholder(placeholder));
         }
         last = last.max(end);
     }
-    out.push_str(&haystack[last..]);
-    out
+    if last < haystack.len() {
+        out.push(Part::Original(&haystack[last..]));
+    }
 }
 
 #[cfg(test)]
@@ -385,6 +413,32 @@ mod tests {
             r"db at <glint-data>\glint.db by <user>"
         );
         assert_eq!(r.text(r"C:\Users\ALICE\x"), r"<home>\x");
+    }
+
+    #[test]
+    fn emitted_placeholders_are_not_redacted_again() {
+        let r = redactor(&[("/fixture/cache", "<glint-cache>"), ("cache", "<user>")]);
+        assert_eq!(
+            r.text("/fixture/cache via cache"),
+            "<glint-cache> via <user>"
+        );
+        assert_eq!(r.text("İ/fixture/cacheCACHE"), "İ<glint-cache><user>");
+    }
+
+    #[test]
+    fn original_placeholder_like_text_is_still_redacted() {
+        let r = redactor(&[("/fixture/cache", "<glint-cache>"), ("cache", "<user>")]);
+        assert_eq!(r.text("<glint-cache>"), "<glint-<user>>");
+    }
+
+    #[test]
+    fn longer_unicode_rules_win_even_when_a_shorter_rule_starts_earlier() {
+        let r = redactor(&[
+            ("AΣΣcache", "<home>"),
+            ("xAΣΣ", "<host>"),
+            ("cache", "<user>"),
+        ]);
+        assert_eq!(r.text("xaσςCACHEcache"), "x<home><user>");
     }
 
     #[test]

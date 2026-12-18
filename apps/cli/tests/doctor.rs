@@ -340,6 +340,40 @@ fn the_support_bundle_is_redacted() {
 }
 
 #[test]
+fn doctor_and_bundle_keep_placeholder_when_user_name_collides() {
+    let env = Env::new();
+    let output = env
+        .command(&["doctor", "-o", "bundle.json", "--json"])
+        .env_clear()
+        .env("GLINT_HOME", env.home())
+        .env("HOME", env.user_home())
+        .env("USER", "cache")
+        .env("HOSTNAME", HOST)
+        .output()
+        .expect("run glint");
+    assert_eq!(output.status.code(), Some(OK));
+    assert!(output.stderr.is_empty());
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let bundle_text = fs::read_to_string(env.work().join("bundle.json")).unwrap();
+    assert_redacted(&env, &stdout);
+    assert_redacted(&env, &bundle_text);
+    let doctor: Value = serde_json::from_str(&stdout).unwrap();
+    let bundle: Value = serde_json::from_str(&bundle_text).unwrap();
+    for report in [&doctor["data"], &bundle["report"]] {
+        let errors = schema::validate_at(&output_schema(), "#/$defs/data/doctor", report);
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+    assert_eq!(
+        [
+            doctor["data"]["paths"]["cache"]["path"].as_str(),
+            bundle["report"]["paths"]["cache"]["path"].as_str(),
+        ],
+        [Some("<glint-cache>"); 2]
+    );
+}
+
+#[test]
 fn confirmed_stdout_does_not_change_the_exported_report() {
     let env = Env::new();
     let path = env.work().join("bundle.json");
