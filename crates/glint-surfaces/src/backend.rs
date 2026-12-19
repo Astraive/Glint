@@ -151,14 +151,13 @@ pub trait SurfaceBackend {
 
 #[derive(Debug)]
 struct HeadlessSurface {
-    placement: PlacementKind,
+    reserve_work_area: bool,
     visible: bool,
 }
 
 impl HeadlessSurface {
     fn reserves_work_area(&self) -> bool {
-        // Preserve the shell fake's logical edge accounting. Never an OS reservation.
-        self.visible && self.placement == PlacementKind::Edge
+        self.visible && self.reserve_work_area
     }
 }
 
@@ -208,7 +207,7 @@ impl HeadlessBackend {
         self.state().open.keys().cloned().collect()
     }
 
-    /// Logical reservations: one per visible edge in this fake. No OS mutation.
+    /// Logical reservations: one per visible edge that opted in. No OS mutation.
     pub fn reservations(&self) -> usize {
         self.state()
             .open
@@ -259,7 +258,7 @@ impl SurfaceBackend for HeadlessBackend {
         _definition: &SurfaceDefinition,
     ) -> Result<ReservationObservation, BackendError> {
         // This in-memory backend has no external reservation provider. Its
-        // existing logical edge accounting is not an OS availability probe.
+        // logical accounting is not an OS availability probe.
         Ok(ReservationObservation::Free)
     }
 
@@ -279,7 +278,8 @@ impl SurfaceBackend for HeadlessBackend {
         state.open.insert(
             definition.id.clone(),
             HeadlessSurface {
-                placement,
+                reserve_work_area: placement == PlacementKind::Edge
+                    && definition.behavior.reserve_work_area,
                 visible: false,
             },
         );

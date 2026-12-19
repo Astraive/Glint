@@ -25,7 +25,7 @@ fn definitions() -> Vec<SurfaceDefinition> {
   "renderer": { "kind": "glint-web", "entrypointVersion": 1 },
   "optionalCapabilities": ["surface.panel", "surface.calendar"],
   "surfaces": {
-    "panel": { "entry": "panel/index.html" },
+    "panel": { "entry": "panel/index.html", "behavior": { "reserveWorkArea": true } },
     "calendar": { "entry": "calendar/index.html" }
   }
 }"#,
@@ -299,6 +299,13 @@ fn a_witnessed_conflict_is_offered_before_allocating_or_showing_the_panel() {
 }
 
 fn reserving_edge(id: &str) -> SurfaceDefinition {
+    edge_with_reservation(id, Some(true))
+}
+
+fn edge_with_reservation(id: &str, reserve: Option<bool>) -> SurfaceDefinition {
+    let setting = reserve
+        .map(|value| format!(r#", "reserveWorkArea": {value}"#))
+        .unwrap_or_default();
     let raw = r#"{
   "schemaVersion": 1,
   "kind": "theme",
@@ -313,13 +320,39 @@ fn reserving_edge(id: &str) -> SurfaceDefinition {
     "FIXTURE_SURFACE_ID": {
       "entry": "dist/index.html",
       "placement": { "kind": "edge", "anchor": "top", "height": 44 },
-      "behavior": { "focus": "none", "reserveWorkArea": true }
+      "behavior": { "focus": "none"FIXTURE_RESERVATION }
     }
   }
 }"#
-    .replace("FIXTURE_SURFACE_ID", id);
+    .replace("FIXTURE_SURFACE_ID", id)
+    .replace("FIXTURE_RESERVATION", &setting);
     let manifest = glint_schema::parse_theme_manifest(&raw).unwrap();
     surface_definitions(&manifest).unwrap().pop().unwrap()
+}
+
+#[test]
+fn edge_reservation_counts_and_preflight_follow_the_explicit_opt_in() {
+    for (value, expected) in [(None, 0), (Some(false), 0), (Some(true), 1)] {
+        let mut shell = Shell::new(ObservedBackend::new(ReservationObservation::Free));
+        let report = shell
+            .present(PresentRequest::new(
+                "fixture.shell",
+                "0.0.0",
+                vec![edge_with_reservation("panel", value)],
+            ))
+            .unwrap();
+        assert_eq!(report.opened, ["panel"], "{value:?}");
+        assert!(report.failed.is_empty(), "{value:?}");
+        assert_eq!(report.reservations, expected, "{value:?}");
+        assert_eq!(shell.backend().observations.get(), expected, "{value:?}");
+        assert_eq!(shell.backend().inner.reservations(), expected, "{value:?}");
+        assert_eq!(
+            shell.close_all().unwrap().reservations_released,
+            expected,
+            "{value:?}"
+        );
+        assert_eq!(shell.backend().inner.reservations(), 0);
+    }
 }
 
 #[test]
