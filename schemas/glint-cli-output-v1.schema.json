@@ -640,7 +640,7 @@
                 "type": "integer"
               },
               "refusedUser": {
-                "description": "The client acted as another user.",
+                "description": "The client acted as another user, or the OS did not say which (it may have died meanwhile).",
                 "type": "integer"
               },
               "timedOut": {
