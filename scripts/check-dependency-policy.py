@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # (ecosystem, directory) pairs Dependabot must watch.
 WATCHED = {("github-actions", "/"), ("cargo", "/"), ("cargo", "/fuzz"), ("npm", "/"), ("pip", "/.github")}
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)[ \t]*(.*)$", re.MULTILINE)
+# The same key in any other YAML form, which USES would miss.
+ANY_USES = re.compile(r"""(?:^|[\s{,])(["']?)uses\1\s*:(?=\s|$)""")
 PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 VERSION_COMMENT = re.compile(r"^# v\d+(\.\d+)*$")
 EXACT = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
@@ -29,6 +31,9 @@ EXACT = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
 
 def check_actions(name: str, workflow: str) -> list[str]:
     problems = []
+    for line in workflow.splitlines():
+        if ANY_USES.search(re.sub(r"(^|\s)#.*", "", line)) and not USES.match(line):
+            problems.append(f"{name}: write `{line.strip()}` as a plain `uses: owner/action@sha # vX.Y.Z` line")
     for action, comment in USES.findall(workflow):
         if action.startswith("./"):
             continue

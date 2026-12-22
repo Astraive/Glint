@@ -21,6 +21,7 @@ updates:
     groups:
       rust-minor-and-patch:
         update-types: [minor, patch]
+  # Not watched: the pnpm lockfile of the finished WebView2 spike.
   - package-ecosystem: npm
     directory: /
     schedule:
