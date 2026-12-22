@@ -27,6 +27,12 @@
 //! theme and report exactly which settings could not be restored
 //! ([`RollbackReport`], `GLINT_APPLY_ROLLBACK_INCOMPLETE`).
 //!
+//! Every activation writes the profile's `profile.json` and `profile.lock`
+//! and mirrors the lock's pins into the install locks (PRF-002, COR-011).
+//! [`Installer::profile_state`] returns the profile and lock to resolve, or
+//! the last known-good profile when a file is damaged, and
+//! [`Installer::verify`] checks a release against its content address.
+//!
 //! # Errors
 //!
 //! Every failure is an [`InstallError`] with a stable [`ErrorCode`]
@@ -56,6 +62,7 @@ mod export;
 mod fault;
 mod fsutil;
 mod install;
+mod profile;
 mod provenance;
 mod record;
 mod recover;
@@ -69,6 +76,9 @@ pub use error::{ErrorCode, InstallError};
 pub use export::ExportedPackage;
 pub use fault::{FaultInjector, FaultPoint};
 pub use install::{InstallOptions, InstalledPackage, Installer};
+pub use profile::{
+    PROFILE_FILE, PROFILE_LOCK_FILE, ProfileNotice, ProfileNoticeCode, ProfileState, store_digest,
+};
 pub use provenance::package_origin;
 pub use recover::RecoveryReport;
 pub use rollback::{

@@ -33,6 +33,9 @@ pub enum FaultPoint {
     RemoveBeforeCommit,
     /// Remove: committed; the trash entry is not deleted yet.
     RemoveAfterCommit,
+    /// Activation: committed; `profile.json` and `profile.lock` are not
+    /// written yet.
+    ActivateBeforeFiles,
     /// Apply: the journal (prior state and native snapshots) is committed.
     ApplyAfterJournal,
     /// Apply: new surfaces are staged beside the old ones.
