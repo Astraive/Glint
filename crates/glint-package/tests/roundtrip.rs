@@ -216,6 +216,55 @@ fn excluded_paths_are_absent_and_reported() {
     );
 }
 
+/// Source build tooling is skipped whatever its spelling, and files that only
+/// look like it are packed: the excluded list is the whole answer.
+#[test]
+fn build_tooling_is_never_packed() {
+    let tooling = [
+        "Cargo.toml",
+        "Makefile",
+        "PNPM-Workspace.yaml",
+        "Package.json",
+        "babel.config.json",
+        "bun.lock",
+        "deno.lock",
+        "dist/tsconfig.build.json",
+        "eslint.config.js",
+        "gulpfile.babel.js",
+        "jsconfig.json",
+        "postcss.config.cjs",
+        "theme/my-own.config.ts",
+        "tsconfig.app.json",
+        "tsconfig.node.json",
+        "tsconfig.tsbuildinfo",
+        "turbo.json",
+        "vitest.config.ts",
+        "webpack.prod.config.js",
+    ];
+    // Runtime data a theme may load; none of it configures a build.
+    let kept = [
+        "dist/panel.config.json",
+        "dist/vite.js",
+        "theme/config.json",
+        "theme/makers.txt",
+    ];
+    let ws = Workspace::new();
+    let mut files = THEME_FILES.to_vec();
+    files.extend(kept.map(|name| (name, "{}")));
+    let clean = ws.theme("clean", &files);
+    files.extend(tooling.map(|name| (name, "{}")));
+    files.push(("Node_Modules/react/index.js", "module.exports = {};"));
+    let noisy = ws.theme("noisy", &files);
+    let clean = pack_directory(&clean, &ws.out("clean.glint")).unwrap();
+    let noisy = pack_directory(&noisy, &ws.out("noisy.glint")).unwrap();
+    assert!(clean.excluded.is_empty(), "{:?}", clean.excluded);
+    let mut expected = tooling.map(str::to_owned).to_vec();
+    expected.push("Node_Modules".to_owned());
+    expected.sort();
+    assert_eq!(noisy.excluded, expected);
+    assert_eq!(noisy.sha256, clean.sha256);
+}
+
 #[test]
 fn missing_source_is_refused() {
     let ws = Workspace::new();
