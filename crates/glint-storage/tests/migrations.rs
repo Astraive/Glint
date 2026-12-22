@@ -198,6 +198,88 @@ fn a_newer_schema_is_left_untouched() {
     assert_eq!(fs::read(paths.database_file()).unwrap(), before);
 }
 
+/// Every database file beside the live one.
+fn databases_aside(paths: &GlintPaths) -> Vec<std::path::PathBuf> {
+    fs::read_dir(paths.data_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("glint.sqlite3."))
+        })
+        .collect()
+}
+
+/// Safe mode gets a database even when this build cannot use the one that is
+/// there, and the user loses neither the file nor the active theme.
+#[test]
+fn an_unusable_database_is_set_aside_only_on_request() {
+    for (case, sql, code) in [
+        (
+            "written by a newer Glint",
+            "PRAGMA user_version = 9999;",
+            ErrorCode::SchemaTooNew,
+        ),
+        (
+            "migration fails on its content",
+            "PRAGMA user_version = 5;",
+            ErrorCode::MigrationFailed,
+        ),
+    ] {
+        let (_tmp, paths) = temp_paths();
+        let mut storage = Storage::open(&paths).unwrap();
+        storage.set_active_theme("default", DIGEST_A).unwrap();
+        let theme = storage.active_theme().unwrap();
+        drop(storage);
+        let conn = Connection::open(paths.database_file()).unwrap();
+        conn.execute_batch(sql).unwrap();
+        drop(conn);
+        // The database is asked, not only the record beside it.
+        fs::remove_file(paths.active_record_file()).unwrap();
+        let version = user_version(&paths);
+
+        let error = Storage::open(&paths).unwrap_err();
+        assert_eq!(error.code(), code, "{case}: {error}");
+        assert_eq!(user_version(&paths), version, "{case}");
+        assert!(databases_aside(&paths).is_empty(), "{case}");
+
+        let storage = Storage::open_or_set_aside(&paths).unwrap();
+        assert_eq!(storage.schema_version(), latest_schema_version());
+        assert_eq!(storage.active_theme().unwrap(), theme, "{case}");
+        let recovery = storage.recovery().unwrap().clone();
+        assert!(recovery.reason.starts_with(code.as_str()), "{recovery:?}");
+        assert_eq!(recovery.restored_active, theme);
+        assert_eq!(databases_aside(&paths), [recovery.quarantined.clone()]);
+        let kept = Connection::open(&recovery.quarantined).unwrap();
+        let kept: i64 = kept
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept, version, "{case}: kept as it was");
+        drop(storage);
+        assert!(
+            Storage::open_or_set_aside(&paths)
+                .unwrap()
+                .recovery()
+                .is_none()
+        );
+    }
+}
+
+/// A busy database is not unusable: it stays where it is.
+#[test]
+fn a_busy_database_is_not_set_aside() {
+    let (_tmp, paths) = temp_paths();
+    drop(Storage::open(&paths).unwrap());
+    let holder = Connection::open(paths.database_file()).unwrap();
+    holder
+        .execute_batch("DROP TABLE profile_documents; PRAGMA user_version = 5; BEGIN IMMEDIATE;")
+        .unwrap();
+    let error = Storage::open_or_set_aside(&paths).unwrap_err();
+    assert_eq!(error.category(), ErrorCategory::Timeout, "{error}");
+    assert!(databases_aside(&paths).is_empty());
+}
+
 #[test]
 fn a_garbage_database_is_quarantined_and_the_active_theme_restored() {
     let (_tmp, paths) = temp_paths();
