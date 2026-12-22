@@ -9,40 +9,89 @@
 //!   XML entity declarations (`GLINT_PACKAGE_ACTIVE_CONTENT`).
 //!
 //! The real control is the renderer's Content Security Policy (RND epic): a
-//! scanner cannot see `eval`, string-built URLs, character references or
-//! `fetch(variable)`. The scans exist so obviously networked or scripted
-//! packages fail at import with a clear message instead of failing silently
-//! offline. Matching is ASCII case-insensitive.
+//! scanner cannot see `eval`, string-built URLs or `fetch(variable)`. The
+//! scans exist so obviously networked or scripted packages fail at import
+//! with a clear message instead of failing silently offline.
+//!
+//! What a browser reads the same is compared the same: matching is ASCII
+//! case-insensitive, attribute quotes are honoured (a `>` inside one does not
+//! end the tag), character references and CSS escapes are decoded, and URLs
+//! are normalized as the URL standard does before their scheme is compared.
+//!
+//! Every `<` is tried as the start of a tag, also inside comments, scripts
+//! and other attributes. A scanner that disagreed with the browser about
+//! where those end could be made to skip a real tag; this one cannot.
 //!
 //! Started from the SPK-007 spike (`spikes/package-security`); PKG-004 added
-//! `/` and quote attribute separators, more loading attributes, `<a ping>`,
-//! CSS `image-set()`, more JavaScript network APIs and the SVG scan.
+//! more attribute separators, loading attributes and network APIs, the SVG
+//! scan, and the tokenizer.
 
-/// URL prefixes that reach the network or a share.
+use std::collections::HashSet;
+
+/// URL prefixes that reach the network or a share, after [`url_prefix`].
 const REMOTE_PREFIXES: &[&str] = &[
-    "http:", "https:", "//", "\\\\", "ftp:", "ftps:", "sftp:", "smb:", "ws:", "wss:", "file:",
+    "http:", "https:", "//", "ftp:", "ftps:", "sftp:", "smb:", "ws:", "wss:", "file:",
 ];
 
+/// Attributes that load content, on any element but `<a>`. A namespace prefix
+/// (`xlink:href`) is ignored.
+const LOADING_ATTRIBUTES: &[&str] = &[
+    "src",
+    "href",
+    "data",
+    "action",
+    "poster",
+    "formaction",
+    "background",
+    "manifest",
+    "codebase",
+    "archive",
+    "ping",
+    "base",
+    "srcset",
+    "imagesrcset",
+];
+
+/// The first characters of `value` that decide where a URL points. Like the
+/// URL standard, tabs and line breaks are dropped wherever they are, leading
+/// spaces and control characters are ignored and `\` reads as `/`. Leading
+/// quotes are ignored too, for values taken from CSS.
+fn url_prefix(value: &str) -> String {
+    const LONGEST: usize = "javascript:".len();
+    value
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .skip_while(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\''))
+        .take(LONGEST)
+        .map(|c| {
+            if c == '\\' {
+                '/'
+            } else {
+                c.to_ascii_lowercase()
+            }
+        })
+        .collect()
+}
+
 /// True for values that would make the renderer reach the network or a share.
-pub fn is_remote(value: &str) -> bool {
-    let value = value
-        .trim()
-        .trim_matches(|c| c == '"' || c == '\'')
-        .trim()
-        .to_ascii_lowercase();
+fn is_remote(value: &str) -> bool {
+    let start = url_prefix(value);
     REMOTE_PREFIXES
         .iter()
-        .any(|prefix| value.starts_with(prefix))
+        .any(|prefix| start.starts_with(prefix))
 }
 
 /// Return the first remote reference found in a scanned text file.
 pub fn find_remote_reference(name: &str, bytes: &[u8]) -> Option<String> {
+    // A byte order mark overrides every other encoding declaration, and the
+    // scans below read UTF-8.
+    if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
+        return Some("UTF-16 text, which cannot be checked".to_owned());
+    }
     let text = String::from_utf8_lossy(bytes);
     let lower = text.to_ascii_lowercase();
     match extension(name).as_str() {
-        "html" | "htm" | "xhtml" | "svg" => {
-            scan_markup(&lower).or_else(|| scan_css(&lower).or_else(|| scan_js(&lower)))
-        }
+        "html" | "htm" | "xhtml" | "svg" => scan_document(&lower),
         "css" => scan_css(&lower),
         "js" | "mjs" | "cjs" => scan_js(&lower),
         _ => None,
@@ -66,23 +115,23 @@ pub fn find_active_content(name: &str, bytes: &[u8]) -> Option<String> {
     if lower.contains("javascript:") {
         return Some("javascript:".to_owned());
     }
-    let mut rest = lower.as_str();
-    while let Some(start) = rest.find('<') {
-        rest = &rest[start + 1..];
-        let end = rest.find('>').unwrap_or(rest.len());
-        let tag = &rest[..end];
-        let name = tag_name(tag);
-        // `svg:script` and other prefixed names: compare the local name.
-        let local = name.rsplit(':').next().unwrap_or("");
-        if matches!(local, "script" | "foreignobject" | "handler" | "listener") {
-            return Some(format!("<{name}"));
+    visit_tags(&lower, &mut |element, attribute| match attribute {
+        None => matches!(
+            local_name(element),
+            "script" | "foreignobject" | "handler" | "listener"
+        )
+        .then(|| format!("<{element}")),
+        Some((name, value)) => {
+            let event = name.strip_prefix("on").unwrap_or("");
+            if event.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+                Some(name.to_owned())
+            } else if url_prefix(&decode_references(value)).starts_with("javascript:") {
+                Some("javascript:".to_owned())
+            } else {
+                None
+            }
         }
-        if let Some(handler) = event_handler(tag) {
-            return Some(handler);
-        }
-        rest = &rest[end..];
-    }
-    None
+    })
 }
 
 fn extension(name: &str) -> String {
@@ -91,128 +140,265 @@ fn extension(name: &str) -> String {
         .unwrap_or_default()
 }
 
-fn tag_name(tag: &str) -> String {
-    tag.chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == ':')
-        .collect()
+/// `svg:script` and other prefixed names, without the prefix.
+fn local_name(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
 }
 
-/// True for the characters that may precede an attribute name: whitespace,
-/// `/` (`<script/src=...>`) and a closing quote (`alt="x"src=...`), all of
-/// which browsers accept as separators.
-fn is_attribute_separator(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '/' | '"' | '\'')
-}
-
-/// An `on<event>=` attribute inside one tag.
-fn event_handler(tag: &str) -> Option<String> {
-    let mut search = tag;
-    while let Some(pos) = search.find("on") {
-        let before = search[..pos].chars().last();
-        let after = &search[pos + 2..];
-        search = after;
-        if !before.is_some_and(is_attribute_separator) {
+/// Call `check` for every tag in lowercase `text` (with no attribute) and for
+/// each of its attributes, as `(name, raw value)`; stop at the first finding.
+///
+/// Tags are split like the HTML tokenizer does. Every `<` starts one, so tags
+/// overlap; a tail that was already checked for the same kind of element is
+/// not read again, and a file that would still take disproportionate work is
+/// reported instead of being passed unchecked.
+fn visit_tags(
+    text: &str,
+    check: &mut dyn FnMut(&str, Option<(&str, &str)>) -> Option<String>,
+) -> Option<String> {
+    let bytes = text.as_bytes();
+    let until = |from: usize, stop: &dyn Fn(u8) -> bool| {
+        bytes[from..]
+            .iter()
+            .position(|b| stop(*b))
+            .map_or(bytes.len(), |offset| from + offset)
+    };
+    let space = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0c);
+    let mut budget = bytes.len().saturating_mul(16);
+    let mut checked = HashSet::new();
+    for (start, _) in text.match_indices('<') {
+        // Closing tags and comments load nothing.
+        if matches!(bytes.get(start + 1), None | Some(b'/' | b'!')) {
             continue;
         }
-        let event: String = after
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .collect();
-        if event.is_empty() {
-            continue;
+        let mut at = until(start + 1, &|b| space(b) || matches!(b, b'/' | b'>'));
+        let element = &text[start + 1..at];
+        let mut read = element.len();
+        if let Some(found) = check(element, None) {
+            return Some(found);
         }
-        if after[event.len()..].trim_start().starts_with('=') {
-            return Some(format!("on{event}"));
-        }
-    }
-    None
-}
-
-/// Attributes on any tag except `<a>` that load content.
-fn scan_markup(lower: &str) -> Option<String> {
-    const ATTRS: &[&str] = &[
-        "src",
-        "href",
-        "data",
-        "action",
-        "poster",
-        "srcset",
-        "imagesrcset",
-        "xlink:href",
-        "formaction",
-        "background",
-        "manifest",
-        "codebase",
-        "archive",
-        "ping",
-    ];
-    let mut rest = lower;
-    while let Some(start) = rest.find('<') {
-        rest = &rest[start + 1..];
-        let end = rest.find('>').unwrap_or(rest.len());
-        let tag = &rest[..end];
-        let tag_name = tag_name(tag);
-        // An `<a href>` is navigation, not a dependency, but `<a ping>`
-        // sends a request when the link is followed.
-        let attrs: &[&str] = if tag_name == "a" { &["ping"] } else { ATTRS };
-        for attr in attrs {
-            if let Some(value) = attribute_value(tag, attr)
-                && value.split([',', ' ']).any(is_remote)
+        // What an attribute means depends on these two elements only.
+        let kind = match local_name(element) {
+            "a" => 1u8,
+            "meta" => 2,
+            _ => 0,
+        };
+        loop {
+            match budget.checked_sub(read) {
+                Some(left) => budget = left,
+                None => return Some("markup too tangled to check".to_owned()),
+            }
+            let name_start = until(at, &|b| !space(b) && b != b'/');
+            if name_start == bytes.len()
+                || bytes[name_start] == b'>'
+                || !checked.insert((name_start, kind))
             {
-                return Some(value);
+                break;
+            }
+            // An `=` here belongs to the name.
+            let name_end = until(name_start + 1, &|b| {
+                space(b) || matches!(b, b'/' | b'>' | b'=')
+            });
+            at = until(name_end, &|b| !space(b));
+            let mut value = "";
+            if bytes.get(at) == Some(&b'=') {
+                at = until(at + 1, &|b| !space(b));
+                match bytes.get(at) {
+                    Some(&quote @ (b'"' | b'\'')) => {
+                        let end = until(at + 1, &|b| b == quote);
+                        value = &text[at + 1..end];
+                        at = bytes.len().min(end + 1);
+                    }
+                    _ => {
+                        let end = until(at, &|b| space(b) || b == b'>');
+                        value = &text[at..end];
+                        at = end;
+                    }
+                }
+            }
+            read = at - name_start;
+            if let Some(found) = check(element, Some((&text[name_start..name_end], value))) {
+                return Some(found);
             }
         }
-        // <meta http-equiv="refresh" content="0;url=https://...">
-        if tag_name == "meta"
-            && let Some(content) = attribute_value(tag, "content")
-            && let Some((_, url)) = content.split_once("url=")
-            && is_remote(url)
-        {
-            return Some(content);
-        }
-        rest = &rest[end..];
     }
     None
 }
 
-/// Find `attr=value` inside one tag (a separator before the attribute name).
-fn attribute_value(tag: &str, attr: &str) -> Option<String> {
-    let mut search = tag;
-    while let Some(pos) = search.find(attr) {
-        let before = search[..pos].chars().last();
-        let after = search[pos + attr.len()..].trim_start();
-        search = &search[pos + attr.len()..];
-        if !before.is_some_and(is_attribute_separator) {
-            continue;
+/// Decode the character references that can spell a URL or a tag: numeric
+/// ones and the names of the punctuation involved. `value` is lowercase, so
+/// names match without case.
+fn decode_references(value: &str) -> String {
+    const NAMED: &[(&str, char)] = &[
+        ("tab", '\t'),
+        ("newline", '\n'),
+        ("colon", ':'),
+        ("sol", '/'),
+        ("bsol", '\\'),
+        ("lt", '<'),
+        ("gt", '>'),
+        ("quot", '"'),
+        ("apos", '\''),
+        ("equals", '='),
+        ("lpar", '('),
+        ("rpar", ')'),
+        ("comma", ','),
+        ("period", '.'),
+        ("amp", '&'),
+    ];
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(start) = rest.find('&') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start + 1..];
+        let decoded = if let Some(number) = rest.strip_prefix('#') {
+            let (digits, radix) = match number.strip_prefix('x') {
+                Some(hex) => (hex, 16),
+                None => (number, 10),
+            };
+            let len = digits
+                .find(|c: char| !c.is_digit(radix))
+                .unwrap_or(digits.len());
+            let code = u32::from_str_radix(&digits[..len], radix).ok();
+            (len > 0).then(|| {
+                let c = code.and_then(char::from_u32).unwrap_or('\u{fffd}');
+                (c.to_ascii_lowercase(), &digits[len..])
+            })
+        } else {
+            NAMED
+                .iter()
+                .find_map(|(name, c)| Some((*c, rest.strip_prefix(name)?)))
+        };
+        match decoded {
+            Some((c, tail)) => {
+                out.push(c);
+                rest = tail.strip_prefix(';').unwrap_or(tail);
+            }
+            None => out.push('&'),
         }
-        let Some(after) = after.strip_prefix('=') else {
-            continue;
-        };
-        let after = after.trim_start();
-        let value = match after.chars().next() {
-            Some(q @ ('"' | '\'')) => after[1..].split(q).next().unwrap_or(""),
-            _ => after
-                .split(|c: char| c.is_whitespace() || c == '>')
-                .next()
-                .unwrap_or(""),
-        };
-        return Some(value.to_owned());
     }
-    None
+    out.push_str(rest);
+    out
 }
 
+/// Markup with the CSS and JavaScript it may embed.
+fn scan_document(lower: &str) -> Option<String> {
+    scan_markup(lower)
+        .or_else(|| scan_css(lower))
+        .or_else(|| scan_js(lower))
+}
+
+fn scan_markup(lower: &str) -> Option<String> {
+    visit_tags(lower, &mut |element, attribute| {
+        let (name, value) = attribute?;
+        let name = local_name(name);
+        let decoded = decode_references(value);
+        match name {
+            // A whole document, and a declaration list.
+            "srcdoc" => scan_document(&decoded),
+            "style" => scan_css(&decoded),
+            // <meta http-equiv="refresh" content="0;url=https://...">
+            "content" if local_name(element) == "meta" => {
+                refresh_target(&decoded).filter(|url| is_remote(url))
+            }
+            // An `<a href>` is navigation, not a dependency, but `<a ping>`
+            // sends a request when the link is followed.
+            _ if local_name(element) == "a" && name != "ping" => None,
+            // Lists of URLs.
+            "srcset" | "imagesrcset" | "ping" | "archive" => decoded
+                .split(|c: char| c == ',' || c.is_ascii_whitespace())
+                .any(is_remote)
+                .then_some(decoded),
+            _ if LOADING_ATTRIBUTES.contains(&name) && is_remote(&decoded) => Some(decoded),
+            _ => None,
+        }
+    })
+}
+
+/// The URL of a `<meta http-equiv="refresh">` value such as `0; url='x'`.
+/// `None` for any other `content`, which never starts with a number and a
+/// separator followed by a URL.
+fn refresh_target(content: &str) -> Option<String> {
+    let after = content
+        .trim_start()
+        .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+    if after.len() == content.trim_start().len() {
+        return None;
+    }
+    let target = after.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ';' | ','));
+    let url = target
+        .strip_prefix("url")
+        .and_then(|rest| rest.trim_start().strip_prefix('='));
+    Some(url.unwrap_or(target).to_owned())
+}
+
+/// Scan CSS as written, with escapes decoded, and with comments removed too.
+/// Each reading can hide a reference from the others: a comment may split
+/// `@import/**/"..."`, and a string may contain `/*`.
 fn scan_css(lower: &str) -> Option<String> {
+    let decoded = decode_css_escapes(lower);
+    scan_css_text(lower)
+        .or_else(|| scan_css_text(&decoded))
+        .or_else(|| scan_css_text(&without_comments(lower)))
+        .or_else(|| scan_css_text(&decode_css_escapes(&without_comments(lower))))
+}
+
+/// `\68 ttps:` and `\h` (with a one-character non-hex escape) as the CSS
+/// tokenizer reads them; an escaped line break disappears.
+fn decode_css_escapes(lower: &str) -> String {
+    let mut out = String::with_capacity(lower.len());
+    let mut chars = lower.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let mut code = 0u32;
+        let mut digits = 0;
+        while digits < 6
+            && let Some(digit) = chars.peek().and_then(|c| c.to_digit(16))
+        {
+            code = code * 16 + digit;
+            digits += 1;
+            chars.next();
+        }
+        if digits > 0 {
+            chars.next_if(char::is_ascii_whitespace);
+            let c = char::from_u32(code).unwrap_or('\u{fffd}');
+            out.push(c.to_ascii_lowercase());
+        } else if let Some(c) = chars.next()
+            && c != '\n'
+        {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Replace every `/* ... */` with a space.
+fn without_comments(lower: &str) -> String {
+    let mut out = String::with_capacity(lower.len());
+    let mut rest = lower;
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        out.push(' ');
+        rest = rest[start + 2..]
+            .split_once("*/")
+            .map_or("", |(_, tail)| tail);
+    }
+    out.push_str(rest);
+    out
+}
+
+fn scan_css_text(lower: &str) -> Option<String> {
     for marker in ["url(", "@import"] {
         let mut rest = lower;
         while let Some(pos) = rest.find(marker) {
             rest = &rest[pos + marker.len()..];
             let candidate = rest.trim_start().trim_start_matches("url(");
-            let value: String = candidate
-                .chars()
-                .take_while(|c| *c != ')' && *c != ';' && *c != '\n')
-                .collect();
-            if is_remote(&value) {
-                return Some(value.trim().to_owned());
+            if is_remote(candidate) {
+                let end = candidate.find([')', ';', '\n']).unwrap_or(candidate.len());
+                return Some(candidate[..end].trim().to_owned());
             }
         }
     }
@@ -220,8 +406,18 @@ fn scan_css(lower: &str) -> Option<String> {
     let mut rest = lower;
     while let Some(pos) = rest.find("image-set(") {
         rest = &rest[pos + "image-set(".len()..];
-        let body = rest.split([')', ';']).next().unwrap_or("");
-        for (index, part) in body.split(['"', '\'']).enumerate() {
+        let mut depth = 1u32;
+        let end = rest
+            .find(|c| {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0 || matches!(c, ';' | '}')
+            })
+            .unwrap_or(rest.len());
+        for (index, part) in rest[..end].split(['"', '\'']).enumerate() {
             if index % 2 == 1 && is_remote(part) {
                 return Some(part.to_owned());
             }
@@ -230,7 +426,13 @@ fn scan_css(lower: &str) -> Option<String> {
     None
 }
 
+/// Scan JavaScript as written and with block comments removed
+/// (`import/**/"https://..."`).
 fn scan_js(lower: &str) -> Option<String> {
+    scan_js_text(lower).or_else(|| scan_js_text(&without_comments(lower)))
+}
+
+fn scan_js_text(lower: &str) -> Option<String> {
     for marker in [
         "import(",
         "from",
@@ -362,5 +564,137 @@ mod tests {
             <text x="1" y="2" content="one two">Done</text></svg>"##;
         assert_eq!(active(svg), None);
         assert_eq!(find_active_content("i.html", b"<script></script>"), None);
+    }
+
+    #[test]
+    fn a_quoted_bracket_does_not_end_the_tag() {
+        for text in [
+            "<script data-when=\"a>b\" src=\"https://x.example/a.js\"></script>",
+            "<link title='x>y' rel=\"stylesheet\" href=\"https://x.example/a.css\">",
+            "<script title=\" src='./x' \" src=\"https://x.example/a.js\">",
+            "<img alt=\"'>\" src='https://x.example/a.png'>",
+            "<img alt= '\">' src=https://x.example/a.png>",
+        ] {
+            assert!(remote("i.html", text).is_some(), "{text}");
+        }
+        assert_eq!(
+            active("<svg><g data=\"a>b\" onload=\"x()\"/></svg>").as_deref(),
+            Some("onload")
+        );
+        assert!(remote("i.html", "<p title=\"a>b\">src=\"./x\"</p>").is_none());
+    }
+
+    /// Text that makes a tokenizer lose its place must not hide what follows.
+    #[test]
+    fn unbalanced_quotes_and_comments_hide_nothing() {
+        for before in [
+            "<!-- <a title=\" -->",
+            "<!--> <p title=\">",
+            "<p title=\"",
+            "<script>if (a <b) x = '</script>",
+            "<title><a \"</title>",
+            "<style>a::after{content:'<b title=\"'}</style>",
+        ] {
+            let text = format!("{before}<script src=\"https://x.example/a.js\"></script>");
+            assert!(remote("i.html", &text).is_some(), "{text}");
+        }
+    }
+
+    #[test]
+    fn urls_are_normalized_before_they_are_compared() {
+        for url in [
+            "/\\x.example/a.js",
+            "\\/x.example/a.js",
+            "\\\\x.example\\a.js",
+            "ht\ntps://x.example/a.js",
+            "\thttps:x.example/a.js",
+            "/\t/x.example/a.js",
+            " \u{1}https://x.example/a.js",
+            "&#104;ttps://x.example/a.js",
+            "&#x68ttps&colon;//x.example/a.js",
+            "https&#58//x.example/a.js",
+            "&sol;&sol;x.example/a.js",
+            "HTTPS&Tab;://x.example/a.js",
+        ] {
+            let text = format!("<script src=\"{url}\"></script>");
+            assert!(remote("i.html", &text).is_some(), "{text:?}");
+        }
+        for url in [
+            "/a.js",
+            "./https:/a.js",
+            "a.js?u=https://x",
+            "&amp;#104;ttps:",
+        ] {
+            let text = format!("<script src=\"{url}\"></script>");
+            assert!(remote("i.html", &text).is_none(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn nested_documents_styles_and_refreshes_are_read() {
+        for text in [
+            "<iframe srcdoc=\"&lt;script src='https://x.example/a.js'&gt;\"></iframe>",
+            "<p style=\"background:url(&#104;ttps://x.example/a.png)\">",
+            "<meta http-equiv=refresh content=\"0; URL = 'https://x.example'\">",
+            "<meta http-equiv=refresh content=\"0;https://x.example\">",
+        ] {
+            assert!(remote("i.html", text).is_some(), "{text}");
+        }
+        for text in [
+            "<meta name=viewport content=\"width=device-width, initial-scale=1\">",
+            "<meta property=\"og:url\" content=\"https://example.org\">",
+            "<meta http-equiv=refresh content=\"5;url=./next.html\">",
+        ] {
+            assert!(remote("i.html", text).is_none(), "{text}");
+        }
+        let svg =
+            "<svg xmlns:x=\"http://www.w3.org/1999/xlink\"><image x:href=\"https://x\"/></svg>";
+        assert!(remote("a.svg", svg).is_some());
+        assert_eq!(
+            active("<svg><set to=\"java&#115;cript:x()\"/></svg>").as_deref(),
+            Some("javascript:")
+        );
+    }
+
+    #[test]
+    fn css_comments_and_escapes_hide_nothing() {
+        for text in [
+            "@import/**/\"https://x.example/a.css\";",
+            "@import /* a */ url( /* b */ 'https://x.example/a.css');",
+            "@\\69mport '\\68 ttps://x.example/a.css';",
+            "a{background:u\\72l(//x.example/a.png)}",
+            "a{background:url(\"ht\\\ntps://x.example/a.png\")}",
+            "a{content:\"/*\";background:url(https://x.example/a.png);content:\"*/\"}",
+            "a{background:image-set(url(a.png) 1x, \"https://x.example/a.png\" 2x)}",
+        ] {
+            assert!(remote("s.css", text).is_some(), "{text}");
+        }
+        assert!(remote("s.css", "a{content:'\\201C';background:url(a.png)}").is_none());
+        assert!(remote("m.js", "import/**/\"https://x.example/a.js\"").is_some());
+    }
+
+    #[test]
+    fn text_that_cannot_be_checked_is_reported() {
+        let utf16: Vec<u8> = "\u{feff}<script src=\"https://x.example/a.js\">"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert!(find_remote_reference("i.html", &utf16).is_some());
+
+        // Overlapping tags that share one endless attribute value: the answer
+        // must come from the budget, not after quadratic work.
+        for piece in ["<a/b=x", "<a b='\"", "<a", "<a \"", "<"] {
+            let text = piece.repeat(4 * 1024 * 1024 / piece.len());
+            let started = std::time::Instant::now();
+            let _ = remote("i.html", &text);
+            assert!(started.elapsed().as_secs() < 20, "{piece}");
+        }
+        assert!(remote("i.html", &"<a/b=x".repeat(100_000)).is_some());
+        // Ordinary minified code stays well inside it.
+        let script = format!(
+            "<script>{}</script>",
+            "if(a<b&&c>d){e=\"<i>\"}".repeat(50_000)
+        );
+        assert_eq!(remote("i.html", &script), None);
     }
 }
