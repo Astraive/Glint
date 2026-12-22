@@ -131,6 +131,25 @@ fn show(options: &Options) -> Result<bool, SpikeError> {
     }
     observe("first_load_ms", started.elapsed().as_millis());
     deliver_workspaces(&view, &session);
+    // What brings the picture back after a scale change; see the report.
+    if let (Ok(cure), Some(surface)) = (std::env::var("GLINT_SPIKE_ON_SCALE"), window.surface()) {
+        let (window, view) = (window.clone(), view.clone());
+        surface.connect_scale_notify(move |_| match cure.as_str() {
+            "reload" => view.reload(),
+            "new-process" => {
+                view.terminate_web_process();
+                view.reload();
+            }
+            "remap" => {
+                window.set_visible(false);
+                window.present();
+            }
+            _ => {
+                window.set_child(gtk4::Widget::NONE);
+                window.set_child(Some(&view));
+            }
+        });
+    }
     {
         // Polling is good enough for a spike; the product subscribes.
         let view = view.clone();

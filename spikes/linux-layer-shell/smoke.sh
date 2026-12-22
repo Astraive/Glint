@@ -21,13 +21,24 @@ check() { # check <name> <actual> <expected>
   if [ "$2" = "$3" ]; then echo "check.$1 = pass ($2)"; else echo "check.$1 = FAIL ($2, expected $3)"; failures=$((failures + 1)); fi
 }
 usable() { swaymsg -r -t get_workspaces | jq -r --arg o "$1" '.[] | select(.output == $o and .visible) | .rect | "\(.x),\(.y) \(.width)x\(.height)"'; }
-layers() { swaymsg -r -t get_tree | jq -c '[.nodes[] | {name, layers: [.layer_shell_surfaces[]? | {namespace, layer, extent}]}]'; }
+# How much of the panel is drawn: near-white pixels are text, the background is dark.
+text_pixels() { # text_pixels <output> <file>
+  grim -o "$1" "$out/$2.png"
+  grim -o "$1" -t ppm - | python3 -I -c '
+import sys
+data = sys.stdin.buffer.read()
+_, size, _, pixels = data.split(b"\n", 3)
+width, height = map(int, size.split())
+rows = pixels[: width * 3 * (height * 44 // 1080)]
+print(sum(1 for i in range(0, len(rows), 3) if min(rows[i : i + 3]) > 180))'
+}
 focused() { swaymsg -r -t get_tree | jq -r '[.. | objects | select(.focused? == true) | .app_id // .type] | first'; }
 wait_for() { # wait_for <command...>: up to 30 s
   for _ in $(seq 150); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 0.2; done
   echo "timed out: $*" >&2; return 1
 }
 panel_shown() { [ "$(usable HEADLESS-1)" = "0,44 1920x1036" ]; }
+panel_gone_scaled() { [ "$(usable HEADLESS-1)" = "0,0 1536x864" ]; }
 panel_gone() { [ "$(usable HEADLESS-1)" = "0,0 1920x1080" ]; }
 
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
@@ -69,10 +80,9 @@ section "the compositor's view while the panel runs"
 "$spike" 2>/dev/null & panel=$!
 wait_for panel_shown || true
 sleep 3
-layers
 check work_area_reserved "$(usable HEADLESS-1)" "0,44 1920x1036"
 check focus_not_taken "$(focused)" "$focus_before"
-grim -o HEADLESS-1 "$out/scale-1.png"
+echo "text pixels: $(text_pixels HEADLESS-1 scale-1)"
 grim -g "0,0 1920x60" "$out/panel.png"
 
 section "event loop at rest, 10 s"
@@ -88,10 +98,35 @@ swaymsg -q 'fullscreen disable'
 
 section "scale 1.25"
 swaymsg -q 'output HEADLESS-1 scale 1.25'; sleep 5
-layers
 check work_area_scale_1.25 "$(usable HEADLESS-1)" "0,44 1536x820"
-grim -g "0,0 1536x60" "$out/scale-1.25.png"
-swaymsg -q 'output HEADLESS-1 scale 1'; sleep 1
+echo "text pixels 5 s after the change: $(text_pixels HEADLESS-1 scale-1.25-changed)"
+sleep 20 # the clock repaints every 15 s
+echo "text pixels 25 s after the change: $(text_pixels HEADLESS-1 scale-1.25-later)"
+kill "$panel"; wait "$panel" 2>/dev/null || true
+wait_for panel_gone_scaled || true
+"$spike" 2>/dev/null & panel=$!
+sleep 6
+echo "text pixels of a panel started at 1.25: $(text_pixels HEADLESS-1 scale-1.25-started)"
+swaymsg -q 'output HEADLESS-1 scale 1'; sleep 5
+echo "text pixels after going back to 1: $(text_pixels HEADLESS-1 scale-1-again)"
+kill "$panel"; wait "$panel" 2>/dev/null || true
+wait_for panel_gone || true
+# The same change with other renderers, and with cures inside the process.
+for variant in "GSK_RENDERER=cairo WEBKIT_DISABLE_DMABUF_RENDERER=1" GLINT_SPIKE_ON_SCALE=reload \
+  GLINT_SPIKE_ON_SCALE=reattach GLINT_SPIKE_ON_SCALE=remap GLINT_SPIKE_ON_SCALE=new-process; do
+  # shellcheck disable=SC2086 # the variants are lists of assignments
+  env $variant "$spike" 2>/dev/null & panel=$!
+  sleep 6
+  before=$(text_pixels HEADLESS-1 variant)
+  swaymsg -q 'output HEADLESS-1 scale 1.25'; sleep 5
+  echo "text pixels with $variant: $before, after the change: $(text_pixels HEADLESS-1 variant)"
+  swaymsg -q 'output HEADLESS-1 scale 1'
+  kill "$panel"; wait "$panel" 2>/dev/null || true
+  wait_for panel_gone || true
+done
+"$spike" 2>/dev/null & panel=$!
+wait_for panel_shown || true
+sleep 2
 
 section "killed without cleanup"
 kill -9 "$panel"; wait "$panel" 2>/dev/null || true
@@ -106,13 +141,11 @@ swaymsg -q 'output HEADLESS-2 resolution 1280x720 position 1920 0'
 sleep 1
 "$spike" --output HEADLESS-2 2>/dev/null & panel=$!
 sleep 6
-layers
 check first_output_untouched "$(usable HEADLESS-1)" "0,0 1920x1080"
 check second_output_reserved "$(usable HEADLESS-2)" "1920,44 1280x676"
 swaymsg -q 'output HEADLESS-2 unplug' || true
 sleep 2
 if kill -0 "$panel" 2>/dev/null; then echo "after unplug: the panel process still runs"; else echo "after unplug: the panel process ended"; fi
-layers
 kill "$panel" 2>/dev/null || true
 
 section "result"
