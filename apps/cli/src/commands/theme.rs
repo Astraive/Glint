@@ -376,7 +376,8 @@ pub fn safe_mode() -> Result<Success, CliError> {
             let reply = offline_activation(&mut installer, ActivationTarget::SafeMode)?;
             let mut success = activation(&reply, route_name);
             if let Some(recovery) = installer.storage().recovery() {
-                report_replaced_database(&mut success, recovery);
+                let kept = &installer.startup_recovery().set_aside;
+                report_replaced_database(&mut success, recovery, kept);
             }
             return Ok(success);
         }
@@ -384,17 +385,40 @@ pub fn safe_mode() -> Result<Success, CliError> {
     Ok(activation(&reply, route_name))
 }
 
-fn report_replaced_database(success: &mut Success, recovery: &DatabaseRecovery) {
+/// Say that the state database was replaced, where the old one is, and what
+/// did not come along: `kept` holds the package entries this build cannot read.
+fn report_replaced_database(success: &mut Success, recovery: &DatabaseRecovery, kept: &[PathBuf]) {
     let kept_as = recovery.quarantined.display().to_string();
-    success.text.push_str(&format!(
+    let mut text = format!(
         "\n  The state database could not be used ({}).\n  It was kept as {kept_as} and a new one was started; \
          installed themes are still there.",
         recovery.reason,
-    ));
-    success.data["databaseReplaced"] = json!({
+    );
+    let mut data = json!({
         "reason": recovery.reason,
         "keptAs": kept_as,
     });
+    if !kept.is_empty() {
+        let kept: Vec<String> = kept.iter().map(|p| p.display().to_string()).collect();
+        text.push_str(&format!(
+            "\n  Except for what this version cannot read, which was moved, not deleted: {}",
+            kept.join(", "),
+        ));
+        data["keptEntries"] = json!(kept);
+    }
+    if let Some(settings) = &recovery.interrupted_apply {
+        let settings_text = if settings.is_empty() {
+            "it had changed no native setting".to_owned()
+        } else {
+            format!("it may have changed {}", settings.join(", "))
+        };
+        text.push_str(&format!(
+            "\n  A change was interrupted before this, and `glint recover` cannot undo it any more: {settings_text}.",
+        ));
+        data["interruptedChange"] = json!(settings);
+    }
+    success.text.push_str(&text);
+    success.data["databaseReplaced"] = data;
 }
 
 /// `glint recover`: accept the recovery offered for a change that was
