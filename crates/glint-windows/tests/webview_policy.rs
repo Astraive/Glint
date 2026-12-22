@@ -17,12 +17,14 @@ use std::{
 use glint_renderer::{RefusalReason, RendererPolicy, RequestKind, SCHEME, VIOLATION_REPORTER};
 use support::{ENTRY, Home, open};
 use webview2_com::{
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler, CoreWebView2CustomSchemeRegistration,
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler,
+    CallDevToolsProtocolMethodCompletedHandler, CoreWebView2CustomSchemeRegistration,
     CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
-    CreateCoreWebView2EnvironmentCompletedHandler, ExecuteScriptCompletedHandler,
-    Microsoft::Web::WebView2::Win32::*, NavigationStartingEventHandler,
-    NewWindowRequestedEventHandler, PermissionRequestedEventHandler,
-    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+    CreateCoreWebView2EnvironmentCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
+    ExecuteScriptCompletedHandler, Microsoft::Web::WebView2::Win32::*,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+    PermissionRequestedEventHandler, WebMessageReceivedEventHandler,
+    WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::{
     Win32::{
@@ -83,10 +85,12 @@ const ATTEMPTS: &str = r#"(async () => {
     socket.onopen = () => done('allowed');
     socket.onerror = () => done('blocked');
   }));
-  await attempt('worker', async () => {
-    new Worker(URL.createObjectURL(new Blob(['1'], { type: 'text/javascript' })));
-    return 'allowed';
-  });
+  await attempt('worker', () => new Promise((done) => {
+    const code = new Blob(["postMessage('ran')"], { type: 'text/javascript' });
+    const worker = new Worker(URL.createObjectURL(code));
+    worker.onmessage = () => done('allowed');
+    worker.onerror = () => done('blocked');
+  }));
   await attempt('form', async () => {
     const form = Object.assign(document.createElement('form'), { action: 'https://example.com/form' });
     document.body.append(form);
@@ -290,6 +294,28 @@ impl View {
         }));
         unsafe { webview.add_WebMessageReceived(&handler, &mut token)? };
 
+        // Chromium refuses a page's own `file:` and top-level `data:`
+        // navigations before it raises NavigationStarting. Its security log is
+        // the only place that tells the host.
+        let policy = self.policy.clone();
+        let handler =
+            DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let event = text(|out| unsafe { args.ParameterObjectAsJson(out) })?;
+                if let Some(url) = refused_by_engine(&event) {
+                    let _ = policy.borrow_mut().check(RequestKind::Navigation, &url);
+                }
+                Ok(())
+            }));
+        unsafe {
+            webview
+                .GetDevToolsProtocolEventReceiver(w!("Log.entryAdded"))?
+                .add_DevToolsProtocolEventReceived(&handler, &mut token)?;
+            let enabled =
+                CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|result, _| result));
+            webview.CallDevToolsProtocolMethod(w!("Log.enable"), w!("{}"), &enabled)?;
+        }
+
         let webview = webview.clone();
         AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
             Box::new(move |handler| unsafe {
@@ -336,6 +362,17 @@ impl View {
             .entries()
             .any(|entry| entry.kind == kind && entry.reason == reason && entry.target == target)
     }
+}
+
+/// The URL in a `Log.entryAdded` event about a navigation that the engine
+/// refused by itself, such as "Not allowed to load local resource: file:///...".
+fn refused_by_engine(event: &str) -> Option<String> {
+    let event: serde_json::Value = serde_json::from_str(event).ok()?;
+    let entry = &event["entry"];
+    println!("engine log: {} {}", entry["source"], entry["text"]);
+    let (_, url) = entry["text"].as_str()?.rsplit_once(": ")?;
+    (entry["source"] == "security" && (url.starts_with("file:") || url.starts_with("data:")))
+        .then(|| url.to_owned())
 }
 
 fn pump(limit: Duration, mut done: impl FnMut() -> bool) {
@@ -402,6 +439,14 @@ fn a_theme_page_cannot_leave_its_package() {
         pump(Duration::from_millis(700), || false);
         assert_eq!(view.url(), page, "{script}");
     }
+    let logged = |view: &View, reason, target: &str| {
+        view.has_logged(RequestKind::Navigation, reason, target)
+    };
+    assert!(
+        logged(&view, RefusalReason::LocalFile, "file://"),
+        "{:?}",
+        view.policy.borrow().log()
+    );
     // What a host bug would do: the policy stops it as well.
     let _ = unsafe { view.webview.Navigate(w!("file:///C:/Windows/win.ini")) };
     pump(Duration::from_millis(700), || false);
@@ -429,14 +474,16 @@ fn a_theme_page_cannot_leave_its_package() {
         (CspViolation, Csp, "img-src http://example.com"),
         (CspViolation, Csp, "connect-src https://example.com"),
         (CspViolation, Csp, "connect-src wss://example.com"),
-        (CspViolation, Csp, "worker-src blob:"),
+        (CspViolation, Csp, "worker-src blob"),
         (CspViolation, Csp, "form-action https://example.com"),
         (CspViolation, Csp, "frame-src https://example.com"),
-        (CspViolation, Csp, &format!("img-src {other}")),
+        // For its own scheme the engine reports no host.
+        (CspViolation, Csp, "img-src glint"),
         (Navigation, Remote, "https://example.com"),
         (Navigation, LocalFile, "file://"),
         (Navigation, OtherPackage, other),
         (Navigation, OtherScheme, "mailto:"),
+        (Navigation, OtherScheme, "data:"),
         (NewWindow, Remote, "https://example.com"),
     ] {
         assert!(
