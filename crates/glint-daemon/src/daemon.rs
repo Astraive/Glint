@@ -4,24 +4,24 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
-use glint_installer::Installer;
+use glint_installer::{Installer, NativeAdapter, SurfaceHost};
 use glint_platform::mock::MockAdapter;
 use glint_platform::{
     Capability, CapabilityAdapter, CapabilityError, CapabilityService, CapabilitySnapshot,
-    evaluate_manifest,
 };
 use glint_schema::{
     AppConfig, ConfigSource, MAX_CONFIG_BYTES, MAX_MANIFEST_BYTES, ThemeManifest, bundled_defaults,
     parse_config_layer, parse_theme_manifest, resolve_config,
 };
-use glint_storage::{ActiveTheme, GlintPaths};
-use glint_surfaces::{SurfaceDefinition, surface_definitions};
+use glint_storage::GlintPaths;
 
+use crate::apply::{self, ApplyRequest, DesiredState};
 use crate::error::DaemonError;
 use crate::operations::{self, ThemeOperation, ThemeOutcome};
+use crate::resolution::select_active;
 use crate::service::{
-    CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FallbackReason, FlushReport,
-    SkippedSurface, StateReport, ThemeOrigin, ThemeSelection, UserConfig,
+    CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FlushReport, StateReport,
+    ThemeOrigin, ThemeSelection, UserConfig,
 };
 
 /// The bundled default theme's manifest (`themes/default/glint.json`),
@@ -52,6 +52,7 @@ impl CapabilityAdapter for BoxedAdapter {
 /// [`DaemonService`] is owned, read-only data.
 pub struct Daemon {
     capabilities: CapabilityService<BoxedAdapter>,
+    native: Vec<Box<dyn NativeAdapter>>,
     installer: Option<Installer>,
     config: Option<AppConfig>,
     status: DaemonStatus,
@@ -73,6 +74,7 @@ impl Daemon {
     pub fn new(adapter: impl CapabilityAdapter + Send + 'static) -> Self {
         Self {
             capabilities: CapabilityService::new(BoxedAdapter(Box::new(adapter))),
+            native: Vec::new(),
             installer: None,
             config: None,
             status: DaemonStatus::Created,
@@ -85,6 +87,14 @@ impl Daemon {
     /// until the native adapters exist.
     pub fn headless() -> Self {
         Self::new(MockAdapter::new(HEADLESS_ADAPTER))
+    }
+
+    /// Also change native preferences through `adapter` when an apply asks
+    /// for it (COR-006), and restore them after an interrupted one.
+    #[must_use]
+    pub fn with_native_adapter(mut self, adapter: impl NativeAdapter + 'static) -> Self {
+        self.native.push(Box::new(adapter));
+        self
     }
 
     /// The installer, read-only, while state is open. Mutating calls need
@@ -130,95 +140,6 @@ impl Daemon {
             requires: "open_state",
         })
     }
-
-    /// The installed active theme, or why it cannot be used.
-    fn load_installed(
-        &self,
-        installer: &Installer,
-        active: &ActiveTheme,
-    ) -> Result<Result<ThemeSelection, FallbackReason>, DaemonError> {
-        let digest = active.package_digest.clone();
-        let Some(package) = installer.package(&digest)? else {
-            return Ok(Err(FallbackReason::NotInstalled { digest }));
-        };
-        let path = package.path.join("glint.json");
-        let manifest = match read_manifest(&path) {
-            Ok(manifest) => manifest,
-            Err(error) => {
-                return Ok(Err(FallbackReason::ManifestUnusable {
-                    digest,
-                    detail: format!("{}: {error}", path.display()),
-                }));
-            }
-        };
-        let origin = ThemeOrigin::Installed {
-            profile_id: active.profile_id.clone(),
-            digest: digest.clone(),
-            revision: active.revision,
-            root: package.path.clone(),
-        };
-        match self.selection(origin, &manifest) {
-            Ok(selection) => Ok(Ok(selection)),
-            Err(SelectionError::Surfaces(detail)) => {
-                Ok(Err(FallbackReason::ManifestUnusable { digest, detail }))
-            }
-            Err(SelectionError::Refused(refusal)) => Ok(Err(FallbackReason::Refused {
-                digest,
-                refusal: Box::new(refusal),
-            })),
-        }
-    }
-
-    fn selection(
-        &self,
-        origin: ThemeOrigin,
-        manifest: &ThemeManifest,
-    ) -> Result<ThemeSelection, SelectionError> {
-        let snapshot = self.capabilities.snapshot();
-        let definitions = surface_definitions(manifest)
-            .map_err(|error| SelectionError::Surfaces(error.to_string()))?;
-        let activation = evaluate_manifest(manifest, snapshot).map_err(SelectionError::Refused)?;
-        let (surfaces, skipped) = partition_surfaces(definitions, snapshot);
-        Ok(ThemeSelection {
-            origin,
-            theme_id: manifest.id.clone(),
-            version: manifest.version.to_string(),
-            activation,
-            surfaces,
-            skipped,
-        })
-    }
-}
-
-enum SelectionError {
-    Surfaces(String),
-    Refused(glint_platform::ActivationRefusal),
-}
-
-/// Split surfaces into those whose required capabilities are usable now and
-/// those that must stay hidden.
-fn partition_surfaces(
-    definitions: Vec<SurfaceDefinition>,
-    snapshot: &CapabilitySnapshot,
-) -> (Vec<SurfaceDefinition>, Vec<SkippedSurface>) {
-    let mut shown = Vec::new();
-    let mut skipped = Vec::new();
-    for definition in definitions {
-        let blocker = definition
-            .capabilities
-            .required
-            .iter()
-            .find_map(|id| snapshot.require(id).err().map(|error| (id.clone(), error)));
-        match blocker {
-            None => shown.push(definition),
-            Some((capability, error)) => skipped.push(SkippedSurface {
-                id: definition.id,
-                capability,
-                error,
-            }),
-        }
-    }
-    (shown, skipped)
 }
 
 /// Read and validate an installed `glint.json`, bounded by
@@ -228,7 +149,7 @@ pub(crate) fn read_manifest(path: &Path) -> io::Result<ThemeManifest> {
     parse_theme_manifest(&text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-fn read_bounded(path: &Path, limit: usize) -> io::Result<String> {
+pub(crate) fn read_bounded(path: &Path, limit: usize) -> io::Result<String> {
     let file = File::open(path)?;
     let mut text = String::new();
     let cap = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
@@ -242,6 +163,15 @@ fn read_bounded(path: &Path, limit: usize) -> io::Result<String> {
     Ok(text)
 }
 
+/// An installer error while serving is the operation's failure, not the
+/// state's.
+fn as_operation(error: DaemonError) -> DaemonError {
+    match error {
+        DaemonError::State(error) => DaemonError::Operation(error),
+        other => other,
+    }
+}
+
 impl DaemonService for Daemon {
     fn open_state(&mut self, paths: &GlintPaths) -> Result<StateReport, DaemonError> {
         if self.status != DaemonStatus::Created {
@@ -250,7 +180,26 @@ impl DaemonService for Daemon {
                 requires: "a new daemon",
             });
         }
-        let installer = Installer::open(paths)?;
+        let mut installer = Installer::open(paths)?;
+        // An interrupted apply is rolled back when every preference it may
+        // have changed has its adapter; otherwise it stays journalled with
+        // its snapshots.
+        let recoverable = installer
+            .startup_recovery()
+            .pending_apply
+            .as_ref()
+            .is_some_and(|pending| {
+                pending.touched().all(|touched| {
+                    self.native
+                        .iter()
+                        .any(|adapter| adapter.id() == touched.setting.adapter)
+                })
+            });
+        let rolled_back_apply = if recoverable {
+            installer.recover_apply(&mut self.native)?
+        } else {
+            None
+        };
         let report = StateReport {
             data_dir: paths.data_dir().to_path_buf(),
             schema_version: installer.storage().schema_version(),
@@ -259,6 +208,7 @@ impl DaemonService for Daemon {
                 .recovery()
                 .map(|recovery| recovery.reason.clone()),
             recovery: installer.startup_recovery().clone(),
+            rolled_back_apply,
             installed_packages: installer.installed()?.len(),
             active: installer.active_theme()?,
         };
@@ -350,34 +300,16 @@ impl DaemonService for Daemon {
 
     fn select_theme(&mut self) -> Result<ThemeSelection, DaemonError> {
         self.require("select_theme", DaemonStatus::CapabilitiesKnown)?;
-        let installer = self.open_installer()?;
-        let reason = match installer.active_theme()? {
-            None => FallbackReason::NoActiveTheme,
-            Some(active) => match self.load_installed(installer, &active)? {
-                Ok(selection) => {
-                    self.status = DaemonStatus::Serving;
-                    return Ok(selection);
-                }
-                Err(reason) => reason,
-            },
-        };
+        let selection = select_active(self.open_installer()?, self.capabilities.snapshot())?;
         let use_fallback = self
             .config
             .as_ref()
             .is_none_or(|config| config.shell.use_default_fallback);
-        if !use_fallback {
-            return Err(DaemonError::FallbackDisabled(reason));
+        if let ThemeOrigin::BundledDefault { reason } = &selection.origin
+            && !use_fallback
+        {
+            return Err(DaemonError::FallbackDisabled(reason.clone()));
         }
-        let manifest = parse_theme_manifest(BUNDLED_DEFAULT_MANIFEST)
-            .map_err(|error| DaemonError::DefaultThemeInvalid(error.to_string()))?;
-        let selection = self
-            .selection(ThemeOrigin::BundledDefault { reason }, &manifest)
-            .map_err(|error| match error {
-                SelectionError::Surfaces(detail) => DaemonError::DefaultThemeInvalid(detail),
-                SelectionError::Refused(refusal) => {
-                    DaemonError::DefaultThemeInvalid(refusal.to_string())
-                }
-            })?;
         self.status = DaemonStatus::Serving;
         Ok(selection)
     }
@@ -392,12 +324,37 @@ impl DaemonService for Daemon {
             step: "theme_operation",
             requires: "open_state",
         })?;
-        operations::run(installer, self.capabilities.snapshot(), operation).map_err(|error| {
-            match error {
-                DaemonError::State(error) => DaemonError::Operation(error),
-                other => other,
-            }
-        })
+        operations::run(installer, self.capabilities.snapshot(), operation).map_err(as_operation)
+    }
+
+    fn plan_apply(&mut self, request: ApplyRequest) -> Result<DesiredState, DaemonError> {
+        self.require("plan_apply", DaemonStatus::Serving)?;
+        let installer = self.installer.as_mut().ok_or(DaemonError::InvalidState {
+            step: "plan_apply",
+            requires: "open_state",
+        })?;
+        apply::plan(
+            installer,
+            self.capabilities.snapshot(),
+            &mut self.native,
+            request,
+        )
+        .map_err(as_operation)
+    }
+
+    fn apply(
+        &mut self,
+        desired: DesiredState,
+        approved: bool,
+        surfaces: &mut dyn SurfaceHost,
+    ) -> Result<ThemeOutcome, DaemonError> {
+        self.require("apply", DaemonStatus::Serving)?;
+        let installer = self.installer.as_mut().ok_or(DaemonError::InvalidState {
+            step: "apply",
+            requires: "open_state",
+        })?;
+        apply::commit(installer, &mut self.native, desired, approved, surfaces)
+            .map_err(as_operation)
     }
 
     fn shutdown(&mut self) -> Result<FlushReport, DaemonError> {

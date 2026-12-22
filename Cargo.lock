@@ -1062,6 +1062,7 @@ dependencies = [
  "glint-installer",
  "glint-package",
  "glint-platform",
+ "glint-profiles",
  "glint-schema",
  "glint-sources",
  "glint-storage",
