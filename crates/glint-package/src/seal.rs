@@ -45,6 +45,21 @@ pub(crate) fn seal_file(path: &Path) -> io::Result<()> {
     set_read_only(path, &fs::symlink_metadata(path)?, true)
 }
 
+/// Make a staging directory or store entry writable again, its package tree
+/// included. Links are never followed.
+///
+/// # Errors
+///
+/// An I/O error.
+pub fn unseal_package_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    if is_real_dir(&dir.join(EXTRACTED_DIR_NAME)) {
+        windows::allow_changes(&dir.join(EXTRACTED_DIR_NAME))?;
+    }
+    make_writable(dir);
+    Ok(())
+}
+
 /// Remove a staging directory, or a store entry that was moved out of
 /// staging, together with its sealed package tree.
 ///
@@ -65,11 +80,7 @@ pub fn remove_package_dir(dir: &Path) -> io::Result<()> {
         make_writable(dir);
         return fs::remove_file(dir);
     }
-    #[cfg(windows)]
-    if is_real_dir(&dir.join(EXTRACTED_DIR_NAME)) {
-        windows::allow_changes(&dir.join(EXTRACTED_DIR_NAME))?;
-    }
-    make_writable(dir);
+    unseal_package_dir(dir)?;
     fs::remove_dir_all(dir)
 }
 

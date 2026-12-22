@@ -70,10 +70,7 @@ fn safe_mode_repairs_a_bundled_theme_that_cannot_even_be_read() {
     let package = installer.ensure_bundled(&theme).unwrap();
     // A directory in place of the archive: reading it is an I/O error, not a
     // digest that differs.
-    let mut permissions = fs::metadata(&package.archive_path).unwrap().permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    permissions.set_readonly(false);
-    fs::set_permissions(&package.archive_path, permissions).unwrap();
+    glint_package::unseal_package_dir(package.path.parent().unwrap()).unwrap();
     fs::remove_file(&package.archive_path).unwrap();
     fs::create_dir(&package.archive_path).unwrap();
     let error = installer.verify(&package.digest).unwrap_err();
