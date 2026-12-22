@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "colorSchemes": {
+    "dark": {
+      "background.default": "#101010",
+      "background.subtle": "#181818",
+      "surface.default": "#1a1a1a",
+      "surface.raised": "#222222",
+      "surface.overlay": "#2a2a2a",
+      "text.primary": "#fafafa",
+      "text.secondary": "#cccccc",
+      "text.muted": "#aaaaaa",
+      "text.on-accent": "#111111",
+      "border.subtle": "#303030",
+      "border.default": "#404040",
+      "accent.default": "#d0d0d0",
+      "accent.subtle": "#383838",
+      "focus.ring": "#e0e0e0"
+    }
+  },
+  "tokens": {
+    "font.family.base": "system-ui, sans-serif",
+    "font.family.mono": "ui-monospace, monospace",
+    "font.size.small": "11px",
+    "font.size.base": "13px",
+    "font.size.large": "15px",
+    "font.weight.regular": 400,
+    "font.weight.strong": 600,
+    "font.line-height.base": 1.5,
+    "space.xs": "2px",
+    "space.sm": "6px",
+    "space.md": "10px",
+    "space.lg": "14px",
+    "space.xl": "22px",
+    "radius.sm": "3px",
+    "radius.md": "7px",
+    "radius.lg": "9px",
+    "border.width": "1px",
+    "focus.width": "2px",
+    "focus.offset": "0",
+    "elevation.low": "0 1px 2px #00000066",
+    "elevation.medium": "0 4px 12px #00000073",
+    "elevation.high": "none",
+    "motion.duration.fast": "90ms",
+    "motion.duration.normal": "0.15s",
+    "motion.duration.slow": "300ms",
+    "motion.easing.standard": "ease-out",
+    "motion.easing.emphasized": "cubic-bezier(0.3, 0, 0, 1)",
+    "panel.height": "34px"
+  }
+}
