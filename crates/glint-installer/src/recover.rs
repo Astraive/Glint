@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use glint_package::remove_package_dir;
 use glint_storage::rusqlite::OptionalExtension;
 use glint_storage::validate_digest;
 
@@ -184,7 +185,7 @@ impl Installer {
     /// Delete a Glint-owned path after checking it lies inside the roots.
     fn remove_owned(&self, path: PathBuf) -> Result<(), InstallError> {
         self.paths.check_within(&path)?;
-        fsutil::remove_tree(&path).map_err(InstallError::io("remove leftover", &path))
+        remove_package_dir(&path).map_err(InstallError::io("remove leftover", &path))
     }
 
     /// Delete every entry in a Glint-owned directory; returns how many.
