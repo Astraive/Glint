@@ -25,8 +25,10 @@
 //! 4. `resolve-config`: bundled defaults merged with the user config.
 //! 5. `discover-capabilities`: through the daemon's capability adapter
 //!    (an adapter that advertises nothing when headless).
-//! 6. `select-theme`: the active profile's theme through the capability
-//!    gate, or the bundled default theme.
+//! 6. `select-theme`: the active profile through its lock: every release
+//!    it names is verified against its content address, passes the
+//!    capability gate and is resolved per surface, or the bundled default
+//!    theme takes over with a reason.
 //! 7. `start-shell`: the shell presents the selected surfaces.
 //!
 //! Once ready, the host can serve the runtime's state over local IPC
@@ -36,6 +38,12 @@
 //! [`CoreIpc::serve_with_operations`] and [`Runtime::run_serving`] it also
 //! performs the typed theme operations clients send (CLI-006) on the
 //! runtime's thread, through the daemon: the single writer.
+//!
+//! Activations, whether a client's `theme-use` or
+//! [`Runtime::apply_profile`], are one transaction (COR-006): plan and check
+//! hard capabilities, ask for approval of native changes, open the new
+//! surfaces beside the current ones, change native preferences, commit. A
+//! failed step restores the preferences and keeps the current surfaces.
 //!
 //! Degraded outcomes (recovered database, rejected config, fallback theme,
 //! skipped surface) are reported as [`LifecycleEvent::Warning`]s with stable
@@ -71,7 +79,10 @@ mod runtime;
 mod signal;
 
 pub use error::{CoreError, ErrorCode};
-pub use glint_daemon::{ActivationTarget, Daemon, DaemonService, ThemeOperation, ThemeOutcome};
+pub use glint_daemon::{
+    ActivationTarget, ApplyRequest, ApplyTarget, Daemon, DaemonService, DesiredState,
+    ThemeOperation, ThemeOutcome,
+};
 pub use glint_ipc::{IpcError, ServerHandle as IpcServer, StatusReply as IpcStatus};
 pub use glint_shell::{HeadlessBackend, Shell, ShellService};
 pub use glint_storage::GlintPaths;
