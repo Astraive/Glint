@@ -55,8 +55,8 @@ OS_BINDING = re.compile(
 #   ("glint-storage", "windows-sys"): "STO-123: needs LockFileEx; no portable crate",
 ALLOW: dict[tuple[str, str], str] = {
     ("glint-ipc", "windows-sys"): (
-        "COR-009 (ADR 0010): named pipe I/O with a deadline, which interprocess does not "
-        "offer; confined to src/windows.rs"
+        "COR-009, SEC-002 (ADR 0010): named pipe I/O with a deadline and the user at the "
+        "other end of a pipe, which interprocess does not offer; confined to src/windows.rs"
     ),
 }
 

@@ -13,6 +13,7 @@
         "connections": {
           "refused_busy": 1,
           "refused_client_limit": 2,
+          "refused_user": 3,
           "timed_out": 4
         }
       }

@@ -1,11 +1,12 @@
 //! One connection's byte stream, on either side: reads and writes with a
-//! deadline, and which client process it belongs to.
+//! deadline, and who is at the other end.
 
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
 use interprocess::local_socket::prelude::*;
 
+use crate::error::{ErrorCode, IpcError};
 #[cfg(windows)]
 use crate::windows;
 
@@ -86,6 +87,50 @@ impl Stream {
             .filter(|pid| *pid != 0)
             .map_or(ClientId::Unidentified, ClientId::Process)
     }
+
+    /// Refuse a client that acts as another user than this process. The
+    /// endpoint's permissions keep other users out already; this also stops
+    /// one that gets past them, such as root on Unix. Call it once a frame
+    /// was read (Windows knows the client's user only then) and before
+    /// acting on that frame.
+    ///
+    /// # Errors
+    ///
+    /// `GLINT_IPC_PERMISSION_DENIED`, also when the user cannot be told.
+    pub(crate) fn verify_client(&self) -> Result<(), IpcError> {
+        match self.client_is_current_user() {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(IpcError::new(
+                ErrorCode::PermissionDenied,
+                "the core serves only the user it runs as",
+            )),
+            Err(error) => Err(IpcError::new(
+                ErrorCode::PermissionDenied,
+                format!("the core could not tell which user is asking: {error}"),
+            )),
+        }
+    }
+
+    /// Refuse a server that runs as another user than this process, before
+    /// anything is sent to it.
+    ///
+    /// # Errors
+    ///
+    /// `GLINT_IPC_PERMISSION_DENIED` for another user's server,
+    /// `GLINT_IPC_UNAVAILABLE` when its user cannot be told (it is gone).
+    pub(crate) fn verify_server(&self) -> Result<(), IpcError> {
+        match self.server_is_current_user() {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(IpcError::new(
+                ErrorCode::PermissionDenied,
+                "the endpoint is served by another user",
+            )),
+            Err(error) => Err(IpcError::new(
+                ErrorCode::Unavailable,
+                format!("could not tell which user serves the endpoint: {error}"),
+            )),
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -99,6 +144,14 @@ impl Stream {
 
     fn client_pid(&self) -> Option<u32> {
         self.0.peer_creds().ok()?.pid()
+    }
+
+    fn client_is_current_user(&self) -> io::Result<bool> {
+        Ok(windows::client_user(self.handle())? == windows::current_user()?)
+    }
+
+    fn server_is_current_user(&self) -> io::Result<bool> {
+        Ok(windows::owner(self.handle())? == windows::current_user()?)
     }
 }
 
@@ -115,6 +168,20 @@ impl Stream {
     #[cfg(not(target_os = "macos"))]
     fn client_pid(&self) -> Option<u32> {
         u32::try_from(self.0.peer_creds().ok()?.pid()?).ok()
+    }
+
+    /// Both ends' credentials are the ones they connected or listened with.
+    fn peer_is_current_user(&self) -> io::Result<bool> {
+        let peer = self.0.peer_creds()?.euid();
+        Ok(peer == Some(nix::unistd::geteuid().as_raw()))
+    }
+
+    fn client_is_current_user(&self) -> io::Result<bool> {
+        self.peer_is_current_user()
+    }
+
+    fn server_is_current_user(&self) -> io::Result<bool> {
+        self.peer_is_current_user()
     }
 }
 
@@ -212,5 +279,52 @@ impl Write for DeadlineWriter<'_> {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(all(test, windows))]
+#[allow(unsafe_code)]
+#[path = "../tests/support/impersonate.rs"]
+mod impersonate;
+
+/// The endpoint's permissions keep other users out, so the server's own
+/// check is tested on a pipe that lets them in.
+#[cfg(all(test, windows))]
+mod tests {
+    use interprocess::local_socket::{GenericNamespaced, ListenerOptions};
+    use interprocess::os::windows::local_socket::ListenerOptionsExt;
+    use interprocess::os::windows::security_descriptor::SecurityDescriptor;
+
+    use super::*;
+    use crate::stream::impersonate::{Identity, OPEN_TO_ALL};
+
+    #[test]
+    #[ignore = "needs a second account in GLINT_TEST_OTHER_USER and GLINT_TEST_OTHER_PASSWORD"]
+    fn a_client_acting_as_another_user_is_refused() {
+        let pipe = format!("glint-ipc-test-{}", std::process::id());
+        let name = || pipe.as_str().to_ns_name::<GenericNamespaced>().unwrap();
+        let sddl = widestring::U16CString::from_str(OPEN_TO_ALL).unwrap();
+        let listener = ListenerOptions::new()
+            .name(name())
+            .security_descriptor(SecurityDescriptor::deserialize(&sddl).unwrap())
+            .create_sync()
+            .unwrap();
+        let connect = || {
+            let client = Stream::new(LocalSocketStream::connect(name()).unwrap());
+            (&client).write_all(b"x").unwrap();
+            client
+        };
+        let verified = |client: Stream| {
+            let server = Stream::new(listener.accept().unwrap());
+            (&server).read_exact(&mut [0]).unwrap();
+            let result = server.verify_client();
+            drop(client);
+            result
+        };
+        verified(connect()).unwrap();
+        let error = verified(Identity::other_user().run(connect)).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::PermissionDenied);
+        // Refused for who it is, not because Windows would not tell.
+        assert_eq!(error.message(), "the core serves only the user it runs as");
     }
 }

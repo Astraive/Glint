@@ -4,10 +4,15 @@
 //!   random per server start, so another user cannot predict and squat the
 //!   name before the core starts (threat model B7.2). The pipe is created
 //!   with `FILE_FLAG_FIRST_PIPE_INSTANCE` and `PIPE_REJECT_REMOTE_CLIENTS`
-//!   (both set by `interprocess`) and a protected DACL that grants access
-//!   only to the pipe's owner, the user running the core ([`PIPE_SDDL`]).
+//!   (both set by `interprocess`), is owned by the user running the core and
+//!   has a protected DACL that grants access to that user alone. Its
+//!   integrity label keeps out sandboxed processes of the same user, such as
+//!   a webview's renderers.
 //! - **Unix:** a socket at `<data>/ipc.sock` inside the `0700` data root,
 //!   created with mode `0600`.
+//!
+//! Once connected, the server also checks which user the client acts as, and
+//! the client which user serves the endpoint (SEC-002).
 //!
 //! The server writes the endpoint into `<data>/ipc.endpoint` (write and
 //! rename) after it binds and removes the record when it stops. Clients
@@ -32,13 +37,17 @@ const RECORD_HEADER: &str = "glint-ipc-endpoint 1";
 const MAX_RECORD_BYTES: u64 = 4096;
 const PIPE_PREFIX: &str = "glint-ipc-";
 
-/// The named pipe's security descriptor (SDDL): a protected DACL with one
-/// entry granting generic all to `OW`, the owner rights of the pipe, which
-/// is the user that created it. Everyone else, including other users,
-/// anonymous logons and AppContainer processes, gets no access. The
-/// default (unlabelled, medium) integrity level is kept, so lower-integrity
-/// processes cannot write to it either.
-pub const PIPE_SDDL: &str = "D:P(A;;GA;;;OW)";
+/// The named pipe's security descriptor (SDDL) for the user with this SID:
+/// that user as the owner, a protected DACL with one entry granting them
+/// generic all, and a medium integrity label that also refuses reads from
+/// below. Everyone else, including other users, anonymous logons and
+/// AppContainer or low-integrity processes, gets no access. The SID is
+/// spelled out because an elevated core's objects are otherwise owned by the
+/// Administrators group.
+#[cfg(windows)]
+fn pipe_sddl(user: &str) -> String {
+    format!("O:{user}D:P(A;;GA;;;{user})S:(ML;;NWNR;;;ME)")
+}
 
 /// The kind of local transport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -296,7 +305,9 @@ fn restrict_to_current_user(options: ListenerOptions<'_>) -> Result<ListenerOpti
     use interprocess::os::windows::local_socket::ListenerOptionsExt;
     use interprocess::os::windows::security_descriptor::SecurityDescriptor;
 
-    let sddl = widestring::U16CString::from_str(PIPE_SDDL)
+    let user = crate::windows::current_user()
+        .map_err(|error| IpcError::from_io("current user", &error))?;
+    let sddl = widestring::U16CString::from_str(pipe_sddl(&user))
         .map_err(|error| IpcError::new(ErrorCode::Internal, format!("pipe SDDL: {error}")))?;
     let descriptor = SecurityDescriptor::deserialize(&sddl)
         .map_err(|error| IpcError::from_io("pipe security descriptor", &error))?;

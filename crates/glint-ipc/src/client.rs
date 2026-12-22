@@ -156,14 +156,18 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// The connect error (`GLINT_IPC_UNAVAILABLE`,
-    /// `GLINT_IPC_PERMISSION_DENIED`), `GLINT_IPC_VERSION_UNSUPPORTED`,
+    /// The connect error (`GLINT_IPC_UNAVAILABLE`, or
+    /// `GLINT_IPC_PERMISSION_DENIED`, also when another user serves the
+    /// endpoint), `GLINT_IPC_VERSION_UNSUPPORTED`,
     /// `GLINT_IPC_BUSY`, `GLINT_IPC_TIMEOUT` or a protocol error.
     pub fn connect_with(endpoint: &Endpoint, options: ClientOptions) -> Result<Self, IpcError> {
         let stream = Arc::new(endpoint.connect()?);
         let frames = spawn_reader(Arc::clone(&stream));
         let hello = ClientFrame::Hello(Hello::new(options.versions, options.client_name.clone()));
-        write(&stream, &hello).map_err(|error| parting_error(&frames, options.timeout, error))?;
+        stream
+            .verify_server()
+            .and_then(|()| write(&stream, &hello))
+            .map_err(|error| parting_error(&frames, options.timeout, error))?;
         let welcome = match receive(&frames, options.timeout)? {
             ServerFrame::Welcome(welcome) => welcome,
             ServerFrame::Response(response) => {

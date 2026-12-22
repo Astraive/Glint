@@ -154,7 +154,7 @@ fn turned_away(connections: Option<ConnectionCounts>) -> String {
     let Some(counts) = connections else {
         return String::new();
     };
-    let refused = counts.refused_busy + counts.refused_client_limit;
+    let refused = counts.refused_busy + counts.refused_client_limit + counts.refused_user;
     if refused + counts.timed_out == 0 {
         return String::new();
     }
@@ -177,6 +177,7 @@ fn core_json(probe: &CoreProbe) -> Value {
         "connections": probe.connections.map(|counts| json!({
             "refusedBusy": counts.refused_busy,
             "refusedClientLimit": counts.refused_client_limit,
+            "refusedUser": counts.refused_user,
             "timedOut": counts.timed_out,
         })),
         "staleEndpointRecord": probe.stale_record,
