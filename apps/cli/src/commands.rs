@@ -5,11 +5,15 @@ mod theme;
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::PathBuf;
 
-use glint_package::{ErrorCode as PackageCode, PackageError, default_staging_root};
+use glint_installer::InstallerFailure;
+use glint_package::default_staging_root;
 use glint_schema::Platform;
-use glint_sources::{LocalSource, PackageSource, SourceError, SourceErrorCode, ThemeSource};
+use glint_sources::{
+    LocalSource, PackageSource, ParseOptions, SourceError, SourceUrlErrorCode, ThemeSource,
+    parse_theme_source_with,
+};
 use serde_json::{Value, json};
 
 use crate::cli::{Action, COMMANDS, Command, GROUPS, Invocation, Status};
@@ -38,14 +42,15 @@ fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Succes
         ["version"] => Ok(version()),
         ["theme", "validate"] => {
             let path = invocation.args.first().map_or(".", String::as_str);
-            theme_validate(Path::new(path))
+            theme_validate(path)
         }
-        ["theme", "import"] => theme::import(Path::new(&invocation.args[0])),
+        ["theme", "import"] => theme::import(&invocation.args[0]),
         ["theme", "list"] => theme::list(),
         ["theme", "export"] => theme::export(&invocation.args[0], invocation.option("output")),
         ["theme", "remove"] => theme::remove(&invocation.args[0]),
         ["theme", "use"] => theme::use_theme(&invocation.args[0]),
         ["safe-mode"] => theme::safe_mode(),
+        ["recover"] => theme::recover(),
         ["doctor"] => doctor::doctor(invocation, json, terminal),
         ["status"] => doctor::status(invocation, json, terminal),
         // The bare `theme` command is the interactive chooser: terminals
@@ -205,19 +210,67 @@ fn platform_name(platform: Platform) -> &'static str {
     }
 }
 
+/// The local theme that the argument `input` names, read with the theme source
+/// grammar (SRC-002): `~/` is the home directory, and URLs, SSH forms and
+/// network paths are refused before anything is opened, so a pasted source is
+/// never mistaken for a file. Any other text is a path, as in every shell
+/// command; a name without `./` in front needs no prefix here, because
+/// registry names have their own command.
+///
+/// # Errors
+///
+/// Exit 2 with the `GLINT_SOURCE_URL_*` code for a refused form, exit 3 for a
+/// remote source, which these commands do not fetch.
+fn local_source(input: &str) -> Result<ThemeSource, CliError> {
+    let mut options = ParseOptions::new();
+    if let Some(home) = std::env::home_dir().filter(|home| home.is_absolute()) {
+        options = options.with_home_dir(home);
+    }
+    let path = match parse_theme_source_with(input, &options) {
+        Ok(ThemeSource::LocalArchive { path } | ThemeSource::LocalDirectory { path }) => path,
+        Ok(ThemeSource::Registry { .. }) => PathBuf::from(input),
+        Ok(remote) => {
+            return Err(source_error(&SourceError::Unsupported {
+                kind: remote.kind(),
+                planned: "M4",
+            }));
+        }
+        Err(error) => {
+            let plain_name = matches!(
+                error.code(),
+                SourceUrlErrorCode::AmbiguousSource
+                    | SourceUrlErrorCode::InvalidRegistryName
+                    | SourceUrlErrorCode::InvalidVersion
+                    | SourceUrlErrorCode::OptionLike
+                    | SourceUrlErrorCode::SurroundingWhitespace
+            );
+            // Opening a network path is already the harm.
+            let exists = error.code() != SourceUrlErrorCode::NetworkPath
+                && fs::symlink_metadata(input).is_ok();
+            if !plain_name && !exists {
+                let code = error.code().as_str();
+                let display = error.to_string();
+                let message = display
+                    .strip_prefix(code)
+                    .and_then(|rest| rest.strip_prefix(": "))
+                    .unwrap_or(&display);
+                return Err(CliError::new(ErrorKind::Usage, code, message));
+            }
+            PathBuf::from(input)
+        }
+    };
+    Ok(if path.is_dir() {
+        ThemeSource::LocalDirectory { path }
+    } else {
+        ThemeSource::LocalArchive { path }
+    })
+}
+
 /// `glint theme validate [PATH]`: stage a theme directory or `.glint`
 /// archive through the same `glint-sources` / `glint-package` pipeline the
 /// installer uses, then discard the staging copy.
-fn theme_validate(path: &Path) -> Result<Success, CliError> {
-    let source = if path.is_dir() {
-        ThemeSource::LocalDirectory {
-            path: path.to_path_buf(),
-        }
-    } else {
-        ThemeSource::LocalArchive {
-            path: path.to_path_buf(),
-        }
-    };
+fn theme_validate(input: &str) -> Result<Success, CliError> {
+    let source = local_source(input)?;
     let staging_root = default_staging_root();
     fs::create_dir_all(&staging_root).map_err(|error| {
         io_error(&error, "create the staging directory")
@@ -291,19 +344,9 @@ fn io_error(error: &io::Error, what: &str) -> CliError {
 /// underlying code and the whole code chain in `details`.
 pub fn source_error(error: &SourceError) -> CliError {
     let source_code = error.code();
-    let mut kind = match source_code {
-        SourceErrorCode::NotFound => ErrorKind::NotFound,
-        SourceErrorCode::PermissionDenied => ErrorKind::PermissionDenied,
-        SourceErrorCode::Unsupported => ErrorKind::Unsupported,
-        SourceErrorCode::NotAFile
-        | SourceErrorCode::NotADirectory
-        | SourceErrorCode::PackageRejected => ErrorKind::InvalidPackage,
-        _ => ErrorKind::Failure,
-    };
     let mut code = source_code.as_str().to_owned();
     let mut cli_error_details = vec![("sourceCode", Value::from(source_code.as_str()))];
     if let Some(package) = error.package_error() {
-        kind = package_kind(package);
         code = package.code().as_str().to_owned();
         cli_error_details.push(("packageCode", Value::from(code.clone())));
         if let Some(manifest) = package.manifest_error() {
@@ -337,25 +380,11 @@ pub fn source_error(error: &SourceError) -> CliError {
         .strip_prefix(source_code.as_str())
         .and_then(|rest| rest.strip_prefix(": "))
         .unwrap_or(&display);
-    let mut cli_error = CliError::new(kind, &code, message);
+    let mut cli_error = CliError::new(ErrorKind::Failure, &code, message);
     for (key, value) in cli_error_details {
         cli_error = cli_error.with_detail(key, value);
     }
-    cli_error
-}
-
-fn package_kind(error: &PackageError) -> ErrorKind {
-    match error {
-        PackageError::Io { source, .. } if source.kind() == io::ErrorKind::PermissionDenied => {
-            ErrorKind::PermissionDenied
-        }
-        _ => match error.code() {
-            PackageCode::Io | PackageCode::StagingRootInvalid | PackageCode::StagingConflict => {
-                ErrorKind::Failure
-            }
-            _ => ErrorKind::InvalidPackage,
-        },
-    }
+    cli_error.with_failure(InstallerFailure::of_source(error))
 }
 
 #[cfg(test)]
@@ -366,7 +395,7 @@ mod tests {
     use glint_package::PackageError;
     use glint_sources::{SourceError, SourceKind};
 
-    use super::{Terminal, execute, source_error};
+    use super::{Terminal, execute, local_source, source_error};
     use crate::cli::{Action, parse};
     use crate::error::{ErrorKind, codes};
 
@@ -413,6 +442,17 @@ mod tests {
                 ErrorKind::PermissionDenied,
             ),
             (
+                SourceError::PackageRejected(PackageError::Io {
+                    context: "copy",
+                    source: io::Error::from(io::ErrorKind::StorageFull),
+                }),
+                ErrorKind::FilesystemFull,
+            ),
+            (
+                SourceError::PackageRejected(PackageError::MissingManifest),
+                ErrorKind::InvalidManifest,
+            ),
+            (
                 SourceError::Io {
                     context: "read",
                     source: io::Error::other("disk"),
@@ -429,6 +469,55 @@ mod tests {
             not_zip.details["sourceCode"],
             "GLINT_SOURCE_PACKAGE_REJECTED"
         );
+    }
+
+    #[test]
+    fn path_arguments_follow_the_source_grammar() {
+        let path = |input: &str| {
+            local_source(input)
+                .unwrap()
+                .local_path()
+                .unwrap()
+                .to_path_buf()
+        };
+        // Plain names need no `./`, and a missing one is reported as missing.
+        for input in [
+            "./a.glint",
+            "a.glint",
+            "themes/a",
+            "a/b/c.glint",
+            ".",
+            "-a.glint",
+        ] {
+            assert_eq!(path(input), PathBuf::from(input));
+        }
+        let home = std::env::home_dir().unwrap();
+        assert_eq!(path("~/a.glint"), home.join("a.glint"));
+
+        let refused = [
+            ("file:///etc/passwd", "GLINT_SOURCE_URL_DISALLOWED_SCHEME"),
+            ("javascript:alert(1)", "GLINT_SOURCE_URL_DISALLOWED_SCHEME"),
+            ("ext::sh -c id", "GLINT_SOURCE_URL_DISALLOWED_SCHEME"),
+            ("git@github.com:a/b.git", "GLINT_SOURCE_URL_SSH_SHORTHAND"),
+            (
+                "https://u:t@x.example/a.git",
+                "GLINT_SOURCE_URL_CREDENTIALS",
+            ),
+            (r"\\server\share\a.glint", "GLINT_SOURCE_URL_NETWORK_PATH"),
+            ("//server/share/a.glint", "GLINT_SOURCE_URL_NETWORK_PATH"),
+            ("~//etc/a.glint", "GLINT_SOURCE_URL_INVALID_LOCAL_PATH"),
+            ("", "GLINT_SOURCE_URL_EMPTY"),
+        ];
+        for (input, code) in refused {
+            let error = local_source(input).unwrap_err();
+            assert_eq!((error.kind, error.code.as_str()), (ErrorKind::Usage, code));
+            assert!(!error.message.contains(code), "{}", error.message);
+        }
+        for input in ["https://x.example/a.git", "https://x.example/a.glint"] {
+            let error = local_source(input).unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Unsupported, "{input}");
+            assert_eq!(error.code, "GLINT_SOURCE_UNSUPPORTED");
+        }
     }
 
     #[test]

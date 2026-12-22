@@ -30,10 +30,10 @@ use support::daemon::Daemon;
 use support::schema;
 
 const OK: i32 = 0;
-const FAILURE: i32 = 1;
 const DAEMON_UNAVAILABLE: i32 = 6;
 const NOT_FOUND: i32 = 7;
 const TIMEOUT: i32 = 8;
+const DEPENDENCY_CONFLICT: i32 = 14;
 
 fn output_schema() -> Value {
     let path =
@@ -236,7 +236,11 @@ fn state_commands_go_through_a_running_core_and_reach_a_second_client() {
     assert!(leftovers.is_empty(), "{leftovers:?}");
 
     // Typed failures keep their exit codes and component codes.
-    let in_use = env.json(&["theme", "remove", "dev.example.routed"], FAILURE, None);
+    let in_use = env.json(
+        &["theme", "remove", "dev.example.routed"],
+        DEPENDENCY_CONFLICT,
+        None,
+    );
     assert_eq!(in_use["error"]["code"], "GLINT_INSTALL_IN_USE");
     assert_eq!(route(&in_use), "daemon");
     let missing = env.json(&["theme", "use", "dev.example.missing"], NOT_FOUND, None);
