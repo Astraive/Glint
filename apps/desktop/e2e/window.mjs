@@ -441,7 +441,7 @@ async function main() {
   if (mode === "drawn") assertMonochrome(dark);
   await page.send("Emulation.clearDeviceMetricsOverride");
   await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-  assert.equal(await page.run(`getComputedStyle(document.documentElement).getPropertyValue("--glint-motion-duration-slow").trim()`), "0ms");
+  assert.equal(await page.run(`parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--glint-motion-duration-slow"))`), 0);
   await until("the motion switch to follow", async () => (await page.text(".motion-switch")).includes("off in system settings"));
   await page.send("Emulation.setEmulatedMedia", { features: [] });
 
