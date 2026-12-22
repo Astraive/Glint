@@ -152,4 +152,4 @@ decision 2 stays as the pins at decision time.
 
 | Date | Pin | Checked | Not checked |
 |---|---|---|---|
-| 2026-12-22 | `@ui-sdk/react` and `@ui-sdk/core` `0.1.0-beta.18` | UI SDK publishes no per-beta changelog, so the beta.13 and beta.18 packages were compared for the parts the manager uses (button, tabs, segmented control, preferences, colour scheme and local storage): no removed or renamed export, prop, data attribute or CSS variable. `LICENSE` is unchanged and there is still no `NOTICE` file. | Hands-on launch on the Windows host |
+| 2026-12-22 | `@ui-sdk/react` and `@ui-sdk/core` `0.1.0-beta.18` | The changelog entries for beta.14 to beta.18 and the beta.13 and beta.18 packages were compared for the parts the manager uses (button, tabs, segmented control, preferences, colour scheme and local storage): no breaking entry, and no removed or renamed export, data attribute or CSS variable. Behaviour changes: arrow keys skip hidden tabs, a selected tab scrolls fully into view, and an indicator keeps its last box while hidden. `LICENSE` is unchanged and there is still no `NOTICE` file. | Hands-on launch on the Windows host |
