@@ -21,6 +21,9 @@
 .githooks/* text eol=lf
 .github/CODEOWNERS text eol=lf
 
+# Fuzz input must stay byte for byte what the fuzzer found.
+tests/fuzz-regressions/*/* -text
+
 *.png binary
 *.jpg binary
 *.jpeg binary

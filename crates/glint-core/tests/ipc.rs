@@ -2,6 +2,9 @@
 //! the lifecycle, reads come from the published snapshot and an IPC
 //! `shutdown` takes the runtime's clean shutdown path.
 
+#[path = "../../glint-package/tests/support/remove_packages.rs"]
+mod remove_packages;
+
 use std::thread;
 
 use glint_core::{
@@ -9,6 +12,7 @@ use glint_core::{
     headless_runtime, probe_ipc,
 };
 use glint_ipc::{Client, GlintRequest, ResponseBody};
+use remove_packages::remove_packages;
 
 #[test]
 fn an_ipc_shutdown_request_runs_the_clean_shutdown() {
@@ -150,6 +154,7 @@ fn operations_run_on_the_runtime_and_reach_a_second_client() {
 
     ipc.close("stopped");
     server.stop();
+    remove_packages(paths.data_dir());
 }
 
 /// A core served without an operation channel refuses operations: nothing
