@@ -1049,6 +1049,7 @@ dependencies = [
  "glint-daemon",
  "glint-installer",
  "glint-ipc",
+ "glint-package",
  "glint-platform",
  "glint-schema",
  "glint-shell",
@@ -1117,10 +1118,12 @@ version = "0.0.0"
 dependencies = [
  "glint-storage",
  "interprocess",
+ "nix",
  "serde",
  "serde_json",
  "tempfile",
  "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1255,6 +1258,19 @@ name = "glint-system"
 version = "0.0.0"
 dependencies = [
  "glint-events",
+]
+
+[[package]]
+name = "glint-tests"
+version = "0.0.0"
+dependencies = [
+ "glint-core",
+ "glint-package",
+ "glint-platform",
+ "glint-schema",
+ "glint-storage",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -1904,6 +1920,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]

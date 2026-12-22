@@ -36,19 +36,21 @@ pub enum ErrorCode {
     /// request connection).
     #[serde(rename = "GLINT_IPC_PROTOCOL_VIOLATION")]
     ProtocolViolation,
-    /// The OS refused access to the endpoint (another user's core, or a
-    /// restricted caller).
+    /// The OS refused access to the endpoint, or the other end runs as
+    /// another user (another user's core or client, or a restricted caller).
     #[serde(rename = "GLINT_IPC_PERMISSION_DENIED")]
     PermissionDenied,
     /// No core is reachable: no endpoint record, nothing listening, or the
     /// connection closed.
     #[serde(rename = "GLINT_IPC_UNAVAILABLE")]
     Unavailable,
-    /// No answer within the client's deadline. The connection is then
-    /// unusable; reconnect.
+    /// No answer within the client's deadline, or the server gave up on a
+    /// client that stalled inside a frame or stayed silent. The connection
+    /// is then unusable; reconnect.
     #[serde(rename = "GLINT_IPC_TIMEOUT")]
     Timeout,
-    /// The server is at its connection limit.
+    /// The server is at its connection limit, or this client process is at
+    /// its own.
     #[serde(rename = "GLINT_IPC_BUSY")]
     Busy,
     /// The requested data does not exist yet (the core has not finished

@@ -127,6 +127,19 @@ fn closes(raw: &mut RawConnection) -> bool {
     }
 }
 
+/// Whether a new client gets a connection slot (retried for a while: the
+/// server notices a closed connection a moment later).
+fn admitted(fx: &Fixture) -> bool {
+    for _ in 0..100 {
+        if let Ok(mut client) = Client::connect(&fx.paths) {
+            client.ping().unwrap();
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
 #[test]
 fn requests_are_answered_from_the_published_snapshot() {
     let fx = Fixture::new();
@@ -360,16 +373,21 @@ fn connections_over_the_limit_are_refused_as_busy() {
     assert_eq!(error.code(), ErrorCode::Busy);
     // Once the first leaves, a new client gets in.
     drop(first);
-    let mut admitted = false;
-    for _ in 0..100 {
-        if let Ok(mut client) = Client::connect(&fx.paths) {
-            client.ping().unwrap();
-            admitted = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(admitted);
+    assert!(admitted(&fx));
+}
+
+/// The server never reads the `goodbye` of a dropped subscription. The
+/// stream must close all the same: it used to stay open on Windows, holding
+/// its connection slot and keeping every stream the process dropped after
+/// it open too, so a peer waiting for one of them to close hung.
+#[test]
+fn a_dropped_subscription_closes_and_holds_up_no_other_connection() {
+    let mut options = ServerOptions::named("glint-test/0");
+    options.heartbeat = Duration::from_millis(20);
+    options.max_connections = 1;
+    let fx = Fixture::with(options, Recorder::default());
+    drop(fx.client().subscribe().unwrap());
+    assert!(admitted(&fx));
 }
 
 #[test]
