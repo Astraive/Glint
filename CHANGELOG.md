@@ -70,6 +70,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The extracted package tree is immutable on Windows too (`[PKG-001]`): an inheritable deny entry on its root covers adding, changing and deleting files and directories, and staging fails if the volume does not enforce it. Before, only the files were marked read-only. `glint_package::remove_package_dir` lifts the seal; the installer uses it for the store, staging and trash.
 - Package paths are ASCII only, without an opt-out: `PackageLimits::ascii_paths_only` is removed, because the opt-in mode did not detect NFC/NFD or full case-fold collisions (`[PKG-008]`).
+- `glint theme export` refuses an installed theme whose tokens file does not pass validation (`GLINT_INSTALL_EXPORT_FAILED`), because the packer checks tokens too (`[PKG-009]`). This affects only themes installed before the check existed; they still work and can be removed.
 
 ### Fixed
 
