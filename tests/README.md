@@ -16,7 +16,7 @@ Run them with `cargo test --workspace --locked`, as CI does on Linux, Windows an
 ## Isolation
 
 - **Files.** Each test makes its own `Sandbox`: a temporary directory with `home/` (`GLINT_HOME`), `work/` (the current directory of commands) and `user/` (where every variable naming a user directory points). It is removed at the end. Finish with `assert_contained()`, which fails if anything was written outside `home/` and `work/`.
-- **Time.** `FakeClock::at` stops the clock behind Glint's own timestamps on the current thread; `advance` moves it. Do not sleep to make time pass. The clock is a test-only feature of `glint-storage` that no shipped package enables. It does not cover deadlines, which use the monotonic clock, or other processes, so end-to-end tests run on real time.
+- **Time.** `FakeClock::at` stops the clock behind Glint's own timestamps on the current thread; `advance` moves it. Do not sleep to make time pass. The clock is a test-only feature of `glint-storage` that no shipped package enables. Cargo merges features across a build, so `cargo build --workspace` also turns it on in `glint` and `glint-daemon`: build programs for release by package, as in `cargo build --release -p glint-cli -p glint-daemon-app`. It does not cover deadlines, which use the monotonic clock, or other processes, so end-to-end tests run on real time.
 - **Host.** `FakeHost` stands in for the desktop: it advertises exactly the capabilities a test names and records the surfaces Glint opens. For system readings such as battery and volume, use `glint_system::mock`.
 - **Network.** Tests use none.
 

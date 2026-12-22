@@ -21,7 +21,8 @@ rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"
 
 [features]
 # Test-only: lets a test stop `unix_now` on its own thread (QA-001). Enabled by
-# the glint-tests package and by nothing that ships.
+# the glint-tests package and by nothing that ships. A `--workspace` build turns
+# it on for every member, so build release programs by package (`-p`).
 fake-clock = []
 
 [dev-dependencies]

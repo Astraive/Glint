@@ -7,7 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -17,23 +17,22 @@ const READY: &str = "glint-daemon: ipc listening";
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Cargo exposes a binary's path only to its own package, so find it beside
-/// this test (`target/<profile>/deps/`). `cargo test --workspace` has built
-/// both; `cargo test -p glint-tests` alone builds them here once.
+/// this test (`target/<profile>/deps/`). Cargo builds both first: they may be
+/// missing or stale, and `cargo test --workspace` builds them with the
+/// test-only `fake-clock` feature.
 fn program(name: &str) -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     let dir = DIR.get_or_init(|| {
         let test = std::env::current_exe().unwrap();
         let dir = test.parent().unwrap().parent().unwrap().to_owned();
-        let built = |name: &str| dir.join(format!("{name}{EXE_SUFFIX}")).is_file();
-        if !(built("glint") && built("glint-daemon")) {
-            let status = Command::new(env!("CARGO"))
-                .args(["build", "--locked", "-p", "glint-cli"])
-                .args(["-p", "glint-daemon-app"])
-                .current_dir(crate::tests_dir())
-                .status()
-                .unwrap();
-            assert!(status.success(), "building the Glint programs failed");
-        }
+        let status = Command::new(env!("CARGO"))
+            .args(["build", "--locked", "-p", "glint-cli"])
+            .args(["-p", "glint-daemon-app"])
+            .args(dir.ends_with("release").then_some("--release"))
+            .current_dir(crate::tests_dir())
+            .status()
+            .unwrap();
+        assert!(status.success(), "building the Glint programs failed");
         dir
     });
     let program = dir.join(format!("{name}{EXE_SUFFIX}"));
@@ -122,7 +121,14 @@ impl Core {
     /// Ask for a clean shutdown and check that it was one.
     pub fn stop(mut self) {
         writeln!(self.child.stdin.take().unwrap(), "shutdown").unwrap();
-        let status = self.child.wait().unwrap();
+        let deadline = Instant::now() + TIMEOUT;
+        let status = loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "the core did not shut down");
+            thread::sleep(Duration::from_millis(20));
+        };
         assert!(status.success(), "glint-daemon: {status}");
     }
 }
