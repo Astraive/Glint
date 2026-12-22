@@ -182,7 +182,7 @@ fn a_changed_file_is_never_served() {
     );
     let origin = open(&package);
     // What a same-user process could do: lift the seal and edit the store.
-    glint_package::unseal_package_dir(&package.path).unwrap();
+    glint_package::unseal_package_dir(package.path.parent().unwrap()).unwrap();
     fs::write(
         package.path.join("dist/panel/main.js"),
         "export const a = 2;",
