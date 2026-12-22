@@ -1,0 +1,38 @@
+name: UI SDK launch check (temporary)
+# Throwaway branch only, never merged: launches the real manager window on a
+# hosted Windows runner for PR #38 and records what it shows.
+on:
+  push:
+    branches: [codex/ui-sdk-launch-baseline]
+permissions:
+  contents: read
+concurrency:
+  group: ui-sdk-launch-baseline
+  cancel-in-progress: true
+jobs:
+  launch:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.node-version'
+      - name: Build the manager UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @glint/desktop build
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - name: Build the daemon and the manager
+        run: cargo build --locked -p glint-daemon-app -p glint-desktop
+      - name: Launch and inspect the window
+        run: node scripts/tmp-launch-check.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-check
+          path: launch-check
+          retention-days: 7
