@@ -5,7 +5,7 @@
 //! ```text
 //! <data>/store/<sha256>/          one immutable entry per release
 //!     source.glint                the validated archive (read-only)
-//!     root/                       the extracted tree (read-only files)
+//!     root/                       the extracted, immutable tree
 //!     install.record              metadata for rebuilding the index
 //! <data>/staging/<pkg-...>/       private staging (same volume as store)
 //! <data>/trash/<sha256>-<n>/      removed entries awaiting deletion
@@ -31,14 +31,13 @@
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 
-use glint_package::PackageCandidate;
+use glint_package::{PackageCandidate, remove_package_dir};
 use glint_sources::SourceOrigin;
 use glint_storage::rusqlite::{OptionalExtension, Row, TransactionBehavior, params};
 use glint_storage::{ActiveTheme, GlintPaths, Storage, activate_in, unix_now};
 
 use crate::error::InstallError;
 use crate::fault::{FaultInjector, FaultPoint};
-use crate::fsutil;
 use crate::profile::store_documents;
 use crate::record::StoreRecord;
 use crate::recover::RecoveryReport;
@@ -297,7 +296,7 @@ impl Installer {
         self.fault(FaultPoint::InstallAfterJournal)?;
 
         if let Err(source) = fs::rename(&staging_dir, &store_entry) {
-            let _ = fsutil::remove_tree(&staging_dir);
+            let _ = remove_package_dir(&staging_dir);
             self.journal_delete(txn)?;
             return Err(InstallError::Io {
                 context: "move package into store",
@@ -400,7 +399,7 @@ impl Installer {
         }
         self.fault(FaultPoint::RemoveAfterCommit)?;
         // Committed; a failure here only leaves trash for the next recovery.
-        let _ = fsutil::remove_tree(&trash_entry);
+        let _ = remove_package_dir(&trash_entry);
         Ok(())
     }
 

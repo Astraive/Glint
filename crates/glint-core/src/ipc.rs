@@ -669,6 +669,25 @@ fn operation_failure(error: &DaemonError) -> (OperationFailure, String) {
                     details.insert("surfaceCode".to_owned(), Value::from(code.clone()));
                     details.insert("pointer".to_owned(), Value::from(surface.pointer()));
                 }
+                if let [first, ..] = package.token_errors() {
+                    code = first.code().as_str().to_owned();
+                    details.insert("tokenCode".to_owned(), Value::from(code.clone()));
+                    details.insert("pointer".to_owned(), Value::from(first.pointer()));
+                    details.insert(
+                        "tokenProblems".to_owned(),
+                        package
+                            .token_errors()
+                            .iter()
+                            .map(|problem| {
+                                serde_json::json!({
+                                    "code": problem.code().as_str(),
+                                    "pointer": problem.pointer(),
+                                    "message": problem.message(),
+                                })
+                            })
+                            .collect(),
+                    );
+                }
             }
             let mut failure = OperationFailure::new(code, kind);
             failure.details = details;

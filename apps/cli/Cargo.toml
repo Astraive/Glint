@@ -36,6 +36,9 @@ glint-package = { path = "../../crates/glint-package" }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+# The hostile archive builder shared with the glint-package suite (PKG-002).
+crc32fast = "1.5.5"
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 
 [lints]
 workspace = true

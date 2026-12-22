@@ -28,7 +28,8 @@
 //! `GLINT_MANIFEST_*` diagnostic from `glint-schema`
 //! ([`PackageError::manifest_error`]); surface problems carry the
 //! `GLINT_SURFACE_*` diagnostic from `glint-surfaces`
-//! ([`PackageError::surface_error`]).
+//! ([`PackageError::surface_error`]); tokens problems carry their
+//! `GLINT_TOKENS_*` diagnostics ([`PackageError::token_errors`]).
 //!
 //! # Example
 //!
@@ -49,6 +50,7 @@ mod limits;
 mod path;
 mod reader;
 mod scan;
+mod seal;
 mod staging;
 mod validate;
 mod writer;
@@ -64,6 +66,7 @@ pub use reader::{
     PackageCandidate, PackageFile, VerifiedPackageMetadata, default_staging_root, inspect_archive,
     inspect_archive_in,
 };
+pub use seal::remove_package_dir;
 pub use validate::{is_known_capability, known_capabilities};
 pub use writer::{
     EXCLUDED_DIR_NAMES, EXCLUDED_FILE_NAMES, EXCLUDED_FILE_PREFIXES, PackageDigest,
