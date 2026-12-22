@@ -128,16 +128,20 @@ export function listNpmPackages({ prodOnly }) {
 // Some tools ship one optional native binary package per OS, CPU and libc
 // (Biome, and Rolldown and Lightning CSS under Vite) and pnpm installs only
 // the host's. Collapse each family into one `<base>-<platform>` row so the
-// inventory is identical on every OS. `fsevents` (an optional, macOS-only
-// file watcher) is left out for the same reason.
+// inventory is identical on every OS. Optional packages that exist for a single
+// OS (SINGLE_OS_PACKAGES) are left out for the same reason.
 const PLATFORM_PACKAGE =
   /^(@biomejs\/cli|@rolldown\/binding|lightningcss)-(?:win32|linux|darwin|android|freebsd|openharmony|wasm32)(?:-.+)?$/;
+
+// Both are MIT and optional dependencies of Vite: a macOS file watcher and a
+// Windows process start time helper.
+const SINGLE_OS_PACKAGES = new Set(["fsevents", "napi-windows-process-start-time"]);
 
 function collapsePlatformBinaries(rows) {
   const out = [];
   const families = new Map();
   for (const row of rows) {
-    if (row.name === "fsevents") continue;
+    if (SINGLE_OS_PACKAGES.has(row.name)) continue;
     const match = PLATFORM_PACKAGE.exec(row.name);
     if (match) {
       const name = `${match[1]}-<platform>`;
