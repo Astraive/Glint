@@ -224,5 +224,5 @@ displays, and Spaces or fullscreen transitions.
 
 - Rust `1.95.0` via [`rust-toolchain.toml`](../../rust-toolchain.toml) (edition 2024, resolver 3).
 - Node.js `24.24.0` is pinned for CI via [`.node-version`](../../.node-version). [`package.json`](../../package.json) declares Node.js `>=24.0.0` and pins pnpm `10.18.0` via `packageManager` (run through Corepack).
-- Manager: Tauri `2.12.7` / `tauri-build` `2.7.6`, React `19.3.1`, UI SDK `0.1.0-beta.13`, Vite `8.3.8` ([ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md)).
+- Manager: Tauri `2.12.7` / `tauri-build` `2.7.6`, React `19.3.1`, UI SDK `0.1.0-beta.13`, Vite `8.4.4` ([ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md)).
 - The workspace build and test results for [PRJ-002 (#13)](https://github.com/Astraive/Glint/issues/13) are from hosted CI. A clean-clone build on a physical Windows 11 host was not run and is deferred.
