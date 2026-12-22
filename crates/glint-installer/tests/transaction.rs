@@ -12,7 +12,7 @@ mod support;
 
 use std::fs;
 
-use glint_installer::{ErrorCode, FaultPoint, InstallOptions, Installer};
+use glint_installer::{ErrorCode, FaultPoint, InstallOptions, InstalledPackage, Installer};
 use support::Home;
 
 const ID: &str = "dev.example.midnight";
@@ -40,18 +40,56 @@ fn install_moves_the_package_into_an_immutable_content_addressed_entry() {
     );
     assert!(installed.path.join("glint.json").is_file());
     assert!(installed.archive_path.is_file());
-    assert!(
-        fs::metadata(installed.path.join("glint.json"))
-            .unwrap()
-            .permissions()
-            .readonly()
-    );
+    assert_sealed(&installed);
     assert_eq!(home.store_entries(), vec![digest.clone()]);
     assert!(
         home.staging_entries().is_empty(),
         "staging was moved, not copied"
     );
     assert_eq!(installer.installed().unwrap(), vec![installed]);
+}
+
+/// Nothing in a store entry can be added, changed, renamed or deleted, in the
+/// entry itself or in its package tree.
+fn assert_sealed(package: &InstalledPackage) {
+    let entry = package.path.parent().unwrap();
+    let record = entry.join("install.record");
+    let manifest = package.path.join("glint.json");
+    for (what, result) in [
+        ("adding to the entry", fs::write(entry.join("new"), "x")),
+        ("adding a directory", fs::create_dir(entry.join("new"))),
+        (
+            "changing the archive",
+            fs::write(&package.archive_path, "x"),
+        ),
+        (
+            "deleting the archive",
+            fs::remove_file(&package.archive_path),
+        ),
+        ("changing the record", fs::write(&record, "x")),
+        ("deleting the record", fs::remove_file(&record)),
+        (
+            "renaming the tree",
+            fs::rename(&package.path, entry.join("x")),
+        ),
+        (
+            "adding to the tree",
+            fs::write(package.path.join("new"), "x"),
+        ),
+        ("changing a file", fs::write(&manifest, "{}")),
+        ("deleting a file", fs::remove_file(&manifest)),
+        (
+            "emptying a directory",
+            fs::remove_dir_all(package.path.join("dist")),
+        ),
+    ] {
+        let error = result.expect_err(what);
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "{what}: {error}"
+        );
+    }
 }
 
 #[test]
@@ -264,6 +302,8 @@ fn a_crash_during_removal_is_undone_before_commit_and_finished_after() {
         if survives {
             assert_eq!(report.restored_removals, vec![package.digest.clone()]);
             assert!(package.path.join("glint.json").is_file(), "{point:?}");
+            installer.verify(&package.digest).unwrap();
+            assert_sealed(&package);
             assert_eq!(home.store_entries(), vec![package.digest.clone()]);
         } else {
             assert!(home.store_entries().is_empty(), "{point:?}");
@@ -352,12 +392,7 @@ fn a_tampered_store_entry_is_not_reindexed() {
     let a = installer.install(a.candidate, a.origin).unwrap();
     drop(installer);
     // Replace the archive bytes; the entry no longer matches its address.
-    let archive = &a.archive_path;
-    let mut permissions = fs::metadata(archive).unwrap().permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    permissions.set_readonly(false);
-    fs::set_permissions(archive, permissions).unwrap();
-    fs::write(archive, b"tampered").unwrap();
+    home.damage_archive(&a.digest);
     fs::write(home.paths.database_file(), b"garbage garbage garbage").unwrap();
 
     let installer = home.open();
@@ -366,6 +401,116 @@ fn a_tampered_store_entry_is_not_reindexed() {
     assert_eq!(report.discarded.len(), 1);
     assert!(installer.installed().unwrap().is_empty());
     assert!(home.store_entries().is_empty());
+}
+
+/// How a store entry can be damaged, by the name of the case.
+fn damage(home: &Home, package: &InstalledPackage, how: &str) {
+    let entry = home.paths.store_dir().join(&package.digest);
+    if how == "changed archive" {
+        return home.damage_archive(&package.digest);
+    }
+    glint_package::unseal_package_dir(&entry).unwrap();
+    match how {
+        "changed file" => fs::write(package.path.join("dist/panel/main.js"), "x").unwrap(),
+        "added file" => fs::write(package.path.join("extra.js"), "x").unwrap(),
+        "missing tree" => fs::remove_dir_all(&package.path).unwrap(),
+        "missing entry" => fs::remove_dir_all(&entry).unwrap(),
+        other => panic!("unknown case {other}"),
+    }
+}
+
+/// Reinstalling a damaged release is what every error message about one tells
+/// the user to do, so it must really repair it.
+#[test]
+fn reinstalling_repairs_a_damaged_entry_and_keeps_its_references() {
+    for how in [
+        "changed archive",
+        "changed file",
+        "added file",
+        "missing tree",
+        "missing entry",
+    ] {
+        let home = Home::new();
+        let mut installer = home.open();
+        let staged = home.stage(&installer, ID, "1.0.0");
+        let package = installer
+            .install_with(
+                staged.candidate,
+                staged.origin,
+                &InstallOptions::activate("default"),
+            )
+            .unwrap();
+        installer
+            .storage()
+            .connection()
+            .execute(
+                "INSERT INTO grants (digest, capability, granted_at) VALUES (?1, 'surface.panel', 1)",
+                [&package.digest],
+            )
+            .unwrap();
+        damage(&home, &package, how);
+        assert_eq!(
+            installer.verify(&package.digest).unwrap_err().code(),
+            ErrorCode::StoreCorrupt,
+            "{how}"
+        );
+
+        let staged = home.stage(&installer, ID, "1.0.0");
+        let repaired = installer.install(staged.candidate, staged.origin).unwrap();
+        assert_eq!(repaired, package, "{how}: the record is kept");
+        installer.verify(&package.digest).unwrap();
+        assert_sealed(&package);
+        assert_eq!(home.store_entries(), vec![package.digest.clone()]);
+        assert!(home.staging_entries().is_empty(), "{how}");
+        let active = installer.active_theme().unwrap().unwrap();
+        assert_eq!(active.package_digest, package.digest, "{how}");
+        assert_eq!(active.revision, 1, "{how}: nothing was activated again");
+        let grants: i64 = installer
+            .storage()
+            .connection()
+            .query_row("SELECT count(*) FROM grants", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(grants, 1, "{how}: grants survive the repair");
+
+        // The repaired entry carries its record, so it can be re-indexed.
+        drop(installer);
+        fs::write(home.paths.database_file(), b"not a database at all").unwrap();
+        let installer = home.open();
+        assert_eq!(
+            installer.startup_recovery().reindexed,
+            vec![package.digest.clone()],
+            "{how}"
+        );
+    }
+}
+
+#[test]
+fn an_interrupted_repair_can_be_repeated() {
+    for point in [
+        FaultPoint::InstallAfterJournal,
+        FaultPoint::InstallAfterMove,
+    ] {
+        let home = Home::new();
+        let mut installer = home.open();
+        let staged = home.stage(&installer, ID, "1.0.0");
+        let package = installer.install(staged.candidate, staged.origin).unwrap();
+        damage(&home, &package, "changed file");
+        installer.set_fault_injector(crash_at(point));
+        let staged = home.stage(&installer, ID, "1.0.0");
+        let error = installer
+            .install(staged.candidate, staged.origin)
+            .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Interrupted, "{point:?}");
+        drop(installer);
+
+        let mut installer = home.open();
+        assert!(home.staging_entries().is_empty(), "{point:?}");
+        assert_eq!(installer.installed().unwrap(), vec![package.clone()]);
+        let staged = home.stage(&installer, ID, "1.0.0");
+        installer.install(staged.candidate, staged.origin).unwrap();
+        installer.verify(&package.digest).unwrap();
+        assert_sealed(&package);
+    }
 }
 
 /// Threat model B2.6: store entries whose paths exceed Windows `MAX_PATH`

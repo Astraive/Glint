@@ -307,13 +307,6 @@ fn a_recreated_database_takes_the_lock_back_with_its_pins() {
     }
 }
 
-fn make_writable(path: &Path) {
-    let mut permissions = fs::metadata(path).unwrap().permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    permissions.set_readonly(false);
-    fs::set_permissions(path, permissions).unwrap();
-}
-
 #[test]
 fn verification_finds_every_kind_of_change_to_a_store_entry() {
     let home = Home::new();
@@ -328,20 +321,18 @@ fn verification_finds_every_kind_of_change_to_a_store_entry() {
 
     let panel = package.path.join("dist").join("panel").join("index.html");
     let original = fs::read(&panel).unwrap();
-    make_writable(&panel);
+    glint_package::unseal_package_dir(package.path.parent().unwrap()).unwrap();
     fs::write(&panel, "<!doctype html><html><body>evil</body></html>").unwrap();
     corrupt(&installer, "changed file");
     fs::write(&panel, original).unwrap();
     installer.verify(&digest).unwrap();
 
     let extra = package.path.join("dist").join("extra.js");
-    make_writable(extra.parent().unwrap());
     fs::write(&extra, "1").unwrap();
     corrupt(&installer, "added file");
     fs::remove_file(&extra).unwrap();
     installer.verify(&digest).unwrap();
 
-    make_writable(&package.archive_path);
     fs::write(&package.archive_path, b"other bytes").unwrap();
     corrupt(&installer, "changed archive");
 
