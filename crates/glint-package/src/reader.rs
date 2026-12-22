@@ -9,7 +9,7 @@
 //!    staging directory while it is hashed (SHA-256). Every later step reads
 //!    only this copy, so the caller's file can change without effect.
 //! 3. **Directory pre-read**: the end-of-central-directory record and every
-//!    central record are parsed by hand. ZIP64, multiple disks, archive
+//!    central record are parsed by hand. ZIP64, multiple disks, archive and entry
 //!    comments, trailing data, data descriptors, masked headers and names
 //!    with a NUL byte are refused, and the entry budget is enforced *before*
 //!    the `zip` crate materializes the directory. ZIP64 is refused in the
@@ -540,6 +540,9 @@ fn precheck_directory<R: Read + Seek>(
         }
         if flags & 0x0008 != 0 {
             return Err(PackageError::UnsupportedArchiveFeature("data descriptor"));
+        }
+        if !comment.is_empty() {
+            return Err(PackageError::UnsupportedArchiveFeature("entry comment"));
         }
         if flags & 0x2000 != 0 {
             return Err(PackageError::UnsupportedArchiveFeature(
