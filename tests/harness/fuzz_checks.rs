@@ -16,8 +16,11 @@ use glint_schema::{
     parse_theme_manifest,
 };
 
+/// Panics if an invariant does not hold for the input.
+pub type Check = fn(&[u8]);
+
 /// The checks by corpus directory name, which is also the fuzz target name.
-pub const TARGETS: [(&str, fn(&[u8])); 4] = [
+pub const TARGETS: [(&str, Check); 4] = [
     ("manifest", manifest),
     ("profile", profile),
     ("profile_lock", profile_lock),

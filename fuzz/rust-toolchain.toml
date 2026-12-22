@@ -1,4 +1,0 @@
-[toolchain]
-# libFuzzer instrumentation needs nightly. Product code never builds with it.
-channel = "nightly-2026-12-15"
-profile = "minimal"

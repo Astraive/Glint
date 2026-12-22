@@ -46,7 +46,7 @@ A pending row stays `not-run` until someone runs it on real hardware and attache
 | Tool | Pin | Where it is pinned |
 |---|---|---|
 | Rust | 1.95.0, components `rustfmt` and `clippy`, minimal profile | [rust-toolchain.toml](../../rust-toolchain.toml); applied on CI by the Rust setup action |
-| Rust for fuzzing | nightly-2026-12-15, with `cargo-fuzz` 0.13.2 | [fuzz/rust-toolchain.toml](../../fuzz/rust-toolchain.toml), [fuzz.yml](../../.github/workflows/fuzz.yml) |
+| Rust for fuzzing | nightly-2026-12-15, with `cargo-fuzz` 0.13.2 | [scripts/fuzz.sh](../../scripts/fuzz.sh), [fuzz.yml](../../.github/workflows/fuzz.yml) |
 | Node.js | 24.24.0 on CI; `>=24.0.0` accepted | [.node-version](../../.node-version); `engines` in [package.json](../../package.json) |
 | pnpm | 10.18.0 | `packageManager` in [package.json](../../package.json) |
 | Biome (TypeScript lint) | 2.6.11, exact | `devDependencies` in [package.json](../../package.json) and [biome.json](../../biome.json); run with `pnpm lint` |
