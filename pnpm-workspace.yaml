@@ -3,3 +3,11 @@ packages:
   - "packages/*"
   - "apps/*"
   - "themes/*"
+
+# json-schema-to-typescript 16 accepts js-yaml ^5.2.3. From 5.5.0 on, js-yaml
+# depends on argparse 3 (PSF-2.0), which the npm license allow-list denies;
+# 5.4.3 is the newest release that uses argparse 2 (Python-2.0, allowed).
+# Development-only: the type generator passes a parsed schema, so js-yaml never
+# reads a file here. Drop this if docs/legal/license-policy.md ever accepts PSF-2.0.
+overrides:
+  "json-schema-to-typescript>js-yaml": 5.4.3
