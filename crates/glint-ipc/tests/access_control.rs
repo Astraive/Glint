@@ -6,6 +6,9 @@
 #[cfg(windows)]
 #[path = "support/impersonate.rs"]
 mod impersonate;
+#[cfg(unix)]
+#[path = "support/raw.rs"]
+mod raw;
 mod support;
 
 use std::time::Duration;
@@ -46,7 +49,7 @@ mod unix {
     use glint_ipc::{Client, ClientOptions, Endpoint, ErrorCode, RawConnection};
     use glint_storage::GlintPaths;
 
-    use super::support::{parting_error, send_hello};
+    use super::raw::{parting_error, send_hello};
     use super::{fixture, refused_users};
 
     /// The data root for the two helpers below.

@@ -2,6 +2,8 @@
 //! connection is dropped after a deadline, and one client process gets only
 //! part of the slots. Over the real transport of the OS running the tests.
 
+#[path = "support/raw.rs"]
+mod raw;
 mod support;
 
 use std::io::Write;
@@ -14,7 +16,8 @@ use glint_ipc::{
     RawConnection, RequestEnvelope, ServerFrame, ServerOptions, WarningInfo,
 };
 use glint_storage::GlintPaths;
-use support::{Fixture, parting_error, send, send_hello};
+use raw::{parting_error, send, send_hello};
+use support::Fixture;
 
 /// The data root for `child_process_is_served`.
 const CHILD_ENV: &str = "GLINT_IPC_TEST_ROOT";
