@@ -98,8 +98,10 @@ export class CustomizeModel extends Store<CustomizeState> {
 
   async #change<T extends ProfileChange | ActivationReply>(action: Promise<Result<T>>, failed: string, done: (value: T) => string): Promise<void> {
     const { question } = this.snapshot();
-    this.report(await action, failed, (value) => [done(value), ...(value.warnings ?? [])].join(" "));
+    const answer = await action;
+    // First the lists, so that nothing on the page contradicts the notice.
     await this.load();
+    this.report(answer, failed, (value) => [done(value), ...(value.warnings ?? [])].join(" "));
     if (question !== null && this.snapshot().question === question) this.dismiss();
   }
 }
