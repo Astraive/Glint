@@ -480,9 +480,8 @@ async function main() {
   await page.waitWords("Ready, offline");
   const welcomeText = await page.words();
   console.log(welcomeText);
-  const doctor = glint(home, "doctor");
-  const doctorSays = (id) => doctor.checks.find((check) => check.id === id).message;
-  const { capabilities } = doctor;
+  const doctorSays = (id) => glint(home, "doctor").checks.find((check) => check.id === id).message;
+  const { capabilities, versions } = glint(home, "doctor");
   const before = desktop();
   console.log(`Windows says: ${JSON.stringify(before)}`);
   for (const text of [
@@ -554,7 +553,7 @@ async function main() {
   await page.waitWords(doctorSays("database"));
   const settings = await page.words();
   console.log(settings);
-  for (const text of ["Glint has no telemetry", "a placeholder: it has no real address yet", "every 1 day", doctor.versions.glint]) {
+  for (const text of ["Glint has no telemetry", "a placeholder: it has no real address yet", "every 1 day", versions.glint]) {
     assert.ok(settings.includes(text), `the settings say "${text}"`);
   }
   assert.ok(await page.run(`[...document.querySelectorAll(".page:not([hidden]) button")].find((e) => e.innerText === "Undo interrupted change").matches(":disabled")`), "there is nothing to undo");
