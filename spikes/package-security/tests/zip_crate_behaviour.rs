@@ -1,5 +1,6 @@
-//! Observed behaviour of `zip` 9.8.1 (default-features = false,
-//! features = ["deflate-flate2-zlib-rs"]) on hostile input.
+//! Observed behaviour of the pinned `zip` release (default-features = false,
+//! features = ["deflate-flate2-zlib-rs"]) on hostile input. First measured on
+//! 9.8.1; the manifest holds the current pin.
 //!
 //! These tests exercise the crate directly, not the validator, and pin what
 //! the research doc claims. If a `zip` upgrade changes a behaviour, the test
@@ -308,6 +309,16 @@ fn local_header_mismatch_is_not_checked_by_default() {
         .unwrap();
     assert_eq!(content, "x", "default by_index ignores the local name");
     assert!(archive.validate_header_consistency().is_err());
+}
+
+#[test]
+fn nul_byte_in_name_is_refused_only_by_the_consistency_check() {
+    // New after 9.8.1. The error is generic, so a validator that wants to name
+    // the broken path rule must look at the raw name before this check.
+    let mut archive = single(b"x.txt\0.png");
+    assert_eq!(archive.by_index_raw(0).unwrap().name_raw(), b"x.txt\0.png");
+    let error = archive.validate_header_consistency().unwrap_err();
+    assert!(error.to_string().contains("null byte"), "{error}");
 }
 
 #[test]
