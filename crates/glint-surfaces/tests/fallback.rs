@@ -1,14 +1,24 @@
 //! Repository-owned synthetic surfaces; no theme code or native windows are used.
 
+use std::cell::RefCell;
+
 use glint_surfaces::{
-    BackendError, BackendErrorKind, HeadlessBackend, PlacementKind, RecoveryOutcome,
-    SurfaceBackend, SurfaceDefinition, SurfaceSelection, SurfaceSource, recover_surface,
-    select_surface,
+    BackendError, BackendErrorKind, BackendSurface, HeadlessBackend, PlacementKind,
+    RecoveryOutcome, ReservationObservation, SurfaceBackend, SurfaceDefinition, SurfaceSelection,
+    SurfaceSource, recover_surface, select_surface,
 };
 use serde_json::json;
 
 fn surface(id: &str, entry: &str) -> SurfaceDefinition {
     SurfaceDefinition::parse(id, &json!({"entry": entry})).unwrap()
+}
+
+fn reserving_theme_panel() -> SurfaceDefinition {
+    SurfaceDefinition::parse(
+        "panel",
+        &json!({"entry": "theme/panel.html", "behavior": {"reserveWorkArea": true}}),
+    )
+    .unwrap()
 }
 
 fn compatible(_: SurfaceSource, _: &SurfaceDefinition) -> Result<(), BackendError> {
@@ -133,7 +143,7 @@ fn compatibility_can_distinguish_identical_paths_from_different_packages() {
 #[test]
 fn crashed_theme_is_unmounted_before_default_is_created_and_shown() {
     let mut host = HeadlessBackend::with_placements([PlacementKind::Edge, PlacementKind::Floating]);
-    let theme = surface("panel", "theme/panel.html");
+    let theme = reserving_theme_panel();
     let defaults = [SurfaceDefinition::parse(
         "panel",
         &json!({"entry": "default/panel.html", "placement": {"kind": "floating"}}),
@@ -214,7 +224,7 @@ fn recovery_refuses_an_incompatible_default_and_leaves_the_crashed_surface_unmou
 #[test]
 fn failed_unmount_prevents_remount_and_preserves_the_failure() {
     let mut host = HeadlessBackend::new();
-    let theme = surface("panel", "theme/panel.html");
+    let theme = reserving_theme_panel();
     let defaults = [surface("panel", "default/panel.html")];
     host.create(&theme).unwrap();
     host.show("panel").unwrap();
@@ -269,4 +279,188 @@ fn failed_default_show_cleans_up_the_hidden_allocation() {
     assert!(cleanup_error.is_none());
     assert!(host.open_surfaces().is_empty());
     assert_eq!(host.reservations(), 0);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RecoveryCall {
+    Destroy,
+    Observe,
+    Create,
+    Show,
+}
+
+struct ObservedRecoveryBackend {
+    inner: HeadlessBackend,
+    observation: Result<ReservationObservation, BackendError>,
+    calls: RefCell<Vec<RecoveryCall>>,
+}
+
+impl ObservedRecoveryBackend {
+    fn with_crashed_panel(observation: Result<ReservationObservation, BackendError>) -> Self {
+        let mut inner = HeadlessBackend::new();
+        inner.create(&reserving_theme_panel()).unwrap();
+        inner.show("panel").unwrap();
+        assert_eq!(inner.opened_total(), 1);
+        assert_eq!(inner.reservations(), 1);
+        Self {
+            inner,
+            observation,
+            calls: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl SurfaceBackend for ObservedRecoveryBackend {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn supports_placement(&self, kind: PlacementKind) -> bool {
+        self.inner.supports_placement(kind)
+    }
+
+    fn observe_reservation(
+        &self,
+        definition: &SurfaceDefinition,
+    ) -> Result<ReservationObservation, BackendError> {
+        assert_eq!(definition.entrypoint.as_str(), "default/panel.html");
+        assert!(definition.behavior.reserve_work_area);
+        assert!(self.inner.open_surfaces().is_empty());
+        assert_eq!(self.inner.reservations(), 0);
+        self.calls.borrow_mut().push(RecoveryCall::Observe);
+        self.observation.clone()
+    }
+
+    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
+        self.calls.get_mut().push(RecoveryCall::Create);
+        self.inner.create(definition)
+    }
+
+    fn show(&mut self, id: &str) -> Result<BackendSurface, BackendError> {
+        self.calls.get_mut().push(RecoveryCall::Show);
+        self.inner.show(id)
+    }
+
+    fn hide(&mut self, id: &str) -> Result<(), BackendError> {
+        self.inner.hide(id)
+    }
+
+    fn destroy(&mut self, id: &str) -> Result<(), BackendError> {
+        self.calls.get_mut().push(RecoveryCall::Destroy);
+        self.inner.destroy(id)
+    }
+}
+
+fn reserving_panel() -> SurfaceDefinition {
+    SurfaceDefinition::parse(
+        "panel",
+        &json!({
+            "entry": "default/panel.html",
+            "placement": {"kind": "edge", "anchor": "top", "height": 44},
+            "behavior": {"focus": "none", "reserveWorkArea": true}
+        }),
+    )
+    .unwrap()
+}
+
+fn recover_observed_panel(
+    host: &mut ObservedRecoveryBackend,
+    default: SurfaceDefinition,
+) -> RecoveryOutcome {
+    recover_surface(host, "panel", SurfaceSource::Theme, &[default], compatible).outcome
+}
+
+fn assert_recovery_did_not_replace_panel(host: &ObservedRecoveryBackend) {
+    assert_eq!(
+        *host.calls.borrow(),
+        [RecoveryCall::Destroy, RecoveryCall::Observe]
+    );
+    assert!(host.inner.open_surfaces().is_empty());
+    assert_eq!(host.inner.reservations(), 0);
+    assert_eq!(host.inner.opened_total(), 1);
+}
+
+#[test]
+fn recovery_does_not_apply_a_reservation_conflict_alternative() {
+    let mut host =
+        ObservedRecoveryBackend::with_crashed_panel(Ok(ReservationObservation::Conflict));
+    let outcome = recover_observed_panel(&mut host, reserving_panel());
+    assert_recovery_did_not_replace_panel(&host);
+    let RecoveryOutcome::NoCompatibleDefault(Some(error)) = outcome else {
+        panic!("reservation conflict should leave the crashed allocation released");
+    };
+    assert_eq!(error.kind, BackendErrorKind::Unavailable);
+}
+
+#[test]
+fn recovery_does_not_assume_an_unknown_reservation_is_free() {
+    let mut host = ObservedRecoveryBackend::with_crashed_panel(Ok(ReservationObservation::Unknown));
+    let outcome = recover_observed_panel(&mut host, reserving_panel());
+    assert_recovery_did_not_replace_panel(&host);
+    let RecoveryOutcome::NoCompatibleDefault(Some(error)) = outcome else {
+        panic!("unknown availability should leave the crashed allocation released");
+    };
+    assert_eq!(error.kind, BackendErrorKind::Unavailable);
+}
+
+#[test]
+fn recovery_preserves_a_typed_observation_failure() {
+    for kind in [
+        BackendErrorKind::Timeout,
+        BackendErrorKind::PermissionDenied,
+    ] {
+        let error = BackendError::new(kind, "synthetic reservation observation failed");
+        let mut host = ObservedRecoveryBackend::with_crashed_panel(Err(error.clone()));
+        let outcome = recover_observed_panel(&mut host, reserving_panel());
+        assert_recovery_did_not_replace_panel(&host);
+        assert_eq!(outcome, RecoveryOutcome::NoCompatibleDefault(Some(error)));
+    }
+}
+
+#[test]
+fn recovery_with_a_free_reservation_can_create_and_show_the_default() {
+    let mut host = ObservedRecoveryBackend::with_crashed_panel(Ok(ReservationObservation::Free));
+    let outcome = recover_observed_panel(&mut host, reserving_panel());
+    assert_eq!(
+        *host.calls.borrow(),
+        [
+            RecoveryCall::Destroy,
+            RecoveryCall::Observe,
+            RecoveryCall::Create,
+            RecoveryCall::Show
+        ]
+    );
+    assert_eq!(
+        outcome,
+        RecoveryOutcome::Recovered(BackendSurface::new(true))
+    );
+    assert_eq!(host.inner.open_surfaces(), ["panel"]);
+    assert_eq!(host.inner.reservations(), 1);
+    assert_eq!(host.inner.opened_total(), 2);
+}
+
+#[test]
+fn recovery_of_a_nonreserving_default_does_not_observe_reservations() {
+    let mut host = ObservedRecoveryBackend::with_crashed_panel(Ok(ReservationObservation::Unknown));
+    let default = SurfaceDefinition::parse(
+        "panel",
+        &json!({"entry": "default/panel.html", "placement": {"kind": "floating"}}),
+    )
+    .unwrap();
+    let outcome = recover_observed_panel(&mut host, default);
+    assert_eq!(
+        *host.calls.borrow(),
+        [
+            RecoveryCall::Destroy,
+            RecoveryCall::Create,
+            RecoveryCall::Show
+        ]
+    );
+    assert_eq!(
+        outcome,
+        RecoveryOutcome::Recovered(BackendSurface::new(false))
+    );
+    assert_eq!(host.inner.open_surfaces(), ["panel"]);
+    assert_eq!(host.inner.reservations(), 0);
+    assert_eq!(host.inner.opened_total(), 2);
 }

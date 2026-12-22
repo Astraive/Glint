@@ -199,7 +199,7 @@ number of core warnings.
 `glint doctor` (`data` shape `doctor`) adds `checks` (`paths`, `database`,
 `recovery`, `core`, `capabilities`, `theme`, each `ok`/`warn`/`fail`) and
 `overall`; `system` (OS, family, architecture, session type reduced to a
-fixed vocabulary, compositor, Wayland detection); `versions` (Glint, CLI
+fixed vocabulary, desktop/compositor hint, Wayland detection); `versions` (Glint, CLI
 output schema, IPC API range, the core's server name, database, manifest
 and entrypoint schema versions); `paths` (config, data and cache roots:
 exists, real directory); `storage` (database present/readable, schema
@@ -221,8 +221,12 @@ The v1 `storage.pins` field remains the aggregate across profiles.
 1. Never collected, so never printed: Wi-Fi SSIDs, window titles, access
    tokens, environment variables (only `SESSIONNAME`, `XDG_SESSION_TYPE`,
    `XDG_CURRENT_DESKTOP` and the presence of `WAYLAND_DISPLAY` are read, and
-   reduced to a fixed vocabulary or a short identifier) and package
-   contents. `privacy.notCollected` lists them.
+   reduced to a fixed vocabulary) and package contents. `privacy.notCollected`
+   lists the uncollected categories. On Linux, `system.compositor` reports a
+   recognized desktop hint (`gnome`, `hyprland`, `kde`, `niri` or `sway`) or
+   `null` for missing, unknown or conflicting hints. It does not identify a
+   running compositor or verify Wayland protocols. Unrecognized hint text is
+   omitted even with `--include-sensitive`.
 2. Replaced in free-form JSON values, the human text and the support
    bundle, longest match first and case-insensitively, with either slash:
    the Glint roots (`<glint-config>`, `<glint-data>`, `<glint-cache>`,

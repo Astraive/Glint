@@ -114,6 +114,7 @@ macro_rules! vocab {
 mod backend;
 mod behavior;
 mod catalog;
+mod conflicts;
 mod definition;
 mod entrypoint;
 mod error;
@@ -133,6 +134,9 @@ pub use behavior::{
 pub use catalog::{
     CATALOG, CUSTOM_PREFIX, CUSTOM_SURFACE_CAPABILITY, CatalogEntry, CustomSurfaceId,
     MAX_SURFACE_ID_LEN, StandardSurface, SurfaceKind,
+};
+pub use conflicts::{
+    ReservationDecision, ReservationDeferral, ReservationObservation, plan_reservation,
 };
 pub use definition::{
     DEFINITION_FIELDS, SurfaceCapabilities, SurfaceDefinition, parse_surface_id,

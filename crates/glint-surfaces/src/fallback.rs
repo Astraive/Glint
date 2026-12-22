@@ -2,7 +2,10 @@
 
 use std::fmt;
 
-use crate::{BackendError, BackendSurface, SurfaceBackend, SurfaceDefinition};
+use crate::{
+    BackendError, BackendErrorKind, BackendSurface, ReservationDecision, ReservationDeferral,
+    SurfaceBackend, SurfaceDefinition, plan_reservation,
+};
 
 /// The package supplying a selected surface, kept separate from its entry path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,6 +136,8 @@ pub enum RecoveryOutcome {
 /// Call with the source recorded at selection time and the validated bundled
 /// definitions. The caller owns renderer/package handling and diagnostic
 /// routing; this function only drives the backend's surface lifecycle.
+/// A default that reserves work area must pass reservation preflight before
+/// allocation. Recovery never applies a non-reserving alternative on its own.
 pub fn recover_surface(
     backend: &mut impl SurfaceBackend,
     id: &str,
@@ -166,6 +171,7 @@ fn recover(
     if let Err(error) = backend
         .check_placement(default.placement.kind)
         .and_then(|()| compatible(SurfaceSource::Default, default))
+        .and_then(|()| check_recovery_reservation(backend, default))
     {
         return RecoveryOutcome::NoCompatibleDefault(Some(error));
     }
@@ -182,4 +188,42 @@ fn recover(
             cleanup_error: backend.destroy(id).err(),
         },
     }
+}
+
+fn check_recovery_reservation(
+    backend: &dyn SurfaceBackend,
+    default: &SurfaceDefinition,
+) -> Result<(), BackendError> {
+    if !default.behavior.reserve_work_area {
+        return Ok(());
+    }
+    let observation = backend.observe_reservation(default)?;
+    let (kind, detail) = match plan_reservation(default, observation, backend) {
+        ReservationDecision::MayAttempt => return Ok(()),
+        ReservationDecision::Offer(alternative) => {
+            return Err(BackendError::new(
+                BackendErrorKind::Unavailable,
+                format!(
+                    "work-area conflict; non-reserving {alternative} requires explicit selection"
+                ),
+            ));
+        }
+        ReservationDecision::Deferred(ReservationDeferral::ObservationUnavailable) => (
+            BackendErrorKind::Unavailable,
+            "work-area reservation availability could not be observed",
+        ),
+        ReservationDecision::Deferred(ReservationDeferral::RequestedPlacementUnsupported) => (
+            BackendErrorKind::Unsupported,
+            "requested reserving placement is unsupported",
+        ),
+        ReservationDecision::Deferred(ReservationDeferral::NoSafeAlternative) => (
+            BackendErrorKind::Unavailable,
+            "work-area conflict; no non-reserving alternative is available",
+        ),
+        ReservationDecision::NotRequested => (
+            BackendErrorKind::Unavailable,
+            "work-area policy did not permit a reservation attempt",
+        ),
+    };
+    Err(BackendError::new(kind, detail))
 }

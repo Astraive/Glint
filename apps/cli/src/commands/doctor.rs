@@ -27,7 +27,7 @@ use crate::cli::Invocation;
 use crate::error::{CliError, ErrorKind, codes};
 use crate::ipc;
 use crate::output::{OUTPUT_SCHEMA_VERSION, Success};
-use crate::redact::{Redactor, known_discovery_code, known_lifecycle, known_origin};
+use crate::redact::{Redactor, desktop_hint, known_discovery_code, known_lifecycle, known_origin};
 
 /// What diagnostics never collect, so they cannot leak it.
 const NOT_COLLECTED: &[&str] = &[
@@ -317,7 +317,7 @@ fn dir_json(path: &Path) -> Value {
 fn system_json() -> Value {
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     // Session and desktop hints only; values are reduced to a fixed
-    // vocabulary or a short identifier, never echoed raw.
+    // vocabulary, never echoed raw, and never prove protocol support.
     let session = if cfg!(windows) {
         match env("SESSIONNAME") {
             Some(name) if name.eq_ignore_ascii_case("console") => "console",
@@ -336,17 +336,11 @@ fn system_json() -> Value {
         }
     };
     let compositor = if cfg!(windows) {
-        Some("dwm".to_owned())
+        Some("dwm")
     } else if cfg!(target_os = "macos") {
-        Some("quartz".to_owned())
+        Some("quartz")
     } else {
-        env("XDG_CURRENT_DESKTOP").map(|desktop| {
-            desktop
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
-                .take(64)
-                .collect::<String>()
-        })
+        env("XDG_CURRENT_DESKTOP").as_deref().and_then(desktop_hint)
     };
     json!({
         "os": std::env::consts::OS,
