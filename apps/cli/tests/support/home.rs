@@ -8,10 +8,17 @@ use std::process::Command;
 
 use serde_json::Value;
 
+use super::remove_packages::remove_packages;
 use super::schema;
 
 pub struct Home {
     tmp: tempfile::TempDir,
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        remove_packages(&self.root().join("data"));
+    }
 }
 
 impl Home {
@@ -58,7 +65,8 @@ impl Home {
     }
 
     /// Everything a refused import must leave alone: the inventory, the
-    /// active theme and the stored files, and an empty staging directory.
+    /// active theme and the stored files with their content, and an empty
+    /// staging directory.
     pub fn state(&self) -> Value {
         let list = self.json(&["theme", "list"], 0);
         let mut files = Vec::new();
@@ -77,9 +85,12 @@ impl Home {
 fn list_files(dir: &Path, out: &mut Vec<String>) {
     for entry in fs::read_dir(dir).into_iter().flatten() {
         let path = entry.unwrap().path();
-        out.push(path.display().to_string());
         if path.is_dir() {
+            out.push(path.display().to_string());
             list_files(&path, out);
+        } else {
+            let hash = crc32fast::hash(&fs::read(&path).unwrap());
+            out.push(format!("{} {hash:08x}", path.display()));
         }
     }
 }
