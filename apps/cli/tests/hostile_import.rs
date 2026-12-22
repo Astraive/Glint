@@ -190,7 +190,8 @@ fn refused_packages_change_nothing_and_run_nothing_through_a_core() {
 #[test]
 fn lifecycle_scripts_of_an_accepted_package_are_not_run() {
     let live = Live::new();
-    let touch = format!("touch '{}'", live.marker.display()).replace('\\', "/");
+    // Works in both `sh` and `cmd`, where npm would run it.
+    let touch = format!("echo run > \"{}\"", live.marker.display());
     let scripts = serde_json::json!({
         "scripts": { "preinstall": touch, "install": touch, "postinstall": touch }
     });

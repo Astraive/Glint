@@ -14,16 +14,17 @@ use std::thread;
 use std::time::Duration;
 
 use glint_storage::GlintPaths;
-use interprocess::local_socket::prelude::*;
 
 use crate::codec::{self, MAX_RESPONSE_BYTES, decode_server_frame, encode_frame, read_frame};
 use crate::endpoint::Endpoint;
 use crate::error::{ErrorCode, IpcError};
 use crate::protocol::{
-    ClientFrame, GlintRequest, Hello, Outcome, RequestEnvelope, ResponseBody, SUPPORTED_VERSIONS,
-    ServerFrame, SnapshotReply, StatusReply, StreamEvent, VersionRange, Welcome,
+    ClientFrame, GlintRequest, Hello, Outcome, RequestEnvelope, ResponseBody, ResponseEnvelope,
+    SUPPORTED_VERSIONS, ServerFrame, SnapshotReply, StatusReply, StreamEvent, VersionRange,
+    Welcome,
 };
 use crate::snapshot::{CoreSnapshot, Delta};
+use crate::stream::Stream;
 
 /// Client settings.
 #[derive(Debug, Clone)]
@@ -72,7 +73,7 @@ impl ClientOptions {
 
 type Frames = Receiver<Result<ServerFrame, IpcError>>;
 
-fn spawn_reader(stream: Arc<LocalSocketStream>) -> Frames {
+fn spawn_reader(stream: Arc<Stream>) -> Frames {
     let (tx, rx) = mpsc::channel();
     let _ = thread::Builder::new()
         .name("glint-ipc-client".into())
@@ -110,12 +111,29 @@ fn receive(frames: &Frames, timeout: Duration) -> Result<ServerFrame, IpcError> 
     }
 }
 
+/// Why a write failed. A server that refuses or drops a connection says why
+/// and closes, possibly before the client's next write: when the peer is
+/// gone, the reason it sent is the error to report, not the broken pipe.
+fn parting_error(frames: &Frames, timeout: Duration, error: IpcError) -> IpcError {
+    if error.code() != ErrorCode::Unavailable {
+        return error;
+    }
+    match receive(frames, timeout) {
+        Ok(ServerFrame::Response(ResponseEnvelope {
+            request_id: None,
+            result: Outcome::Error(reason),
+            ..
+        })) => reason,
+        _ => error,
+    }
+}
+
 /// A connection to the core that has completed the handshake.
 #[derive(Debug)]
 pub struct Client {
     endpoint: Endpoint,
     options: ClientOptions,
-    stream: Arc<LocalSocketStream>,
+    stream: Arc<Stream>,
     frames: Frames,
     welcome: Welcome,
     next_id: u64,
@@ -138,14 +156,25 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// The connect error (`GLINT_IPC_UNAVAILABLE`,
-    /// `GLINT_IPC_PERMISSION_DENIED`), `GLINT_IPC_VERSION_UNSUPPORTED`,
+    /// The connect error (`GLINT_IPC_UNAVAILABLE`, or
+    /// `GLINT_IPC_PERMISSION_DENIED`, also when another user serves the
+    /// endpoint), `GLINT_IPC_VERSION_UNSUPPORTED`,
     /// `GLINT_IPC_BUSY`, `GLINT_IPC_TIMEOUT` or a protocol error.
     pub fn connect_with(endpoint: &Endpoint, options: ClientOptions) -> Result<Self, IpcError> {
         let stream = Arc::new(endpoint.connect()?);
+        // Checked before the reader starts, which holds the connection until
+        // the server closes it: another user's server is left at once.
+        let verified = stream.verify_server();
+        if let Err(error) = &verified
+            && error.code() == ErrorCode::PermissionDenied
+        {
+            return Err(error.clone());
+        }
         let frames = spawn_reader(Arc::clone(&stream));
         let hello = ClientFrame::Hello(Hello::new(options.versions, options.client_name.clone()));
-        write(&stream, &hello)?;
+        verified
+            .and_then(|()| write(&stream, &hello))
+            .map_err(|error| parting_error(&frames, options.timeout, error))?;
         let welcome = match receive(&frames, options.timeout)? {
             ServerFrame::Welcome(welcome) => welcome,
             ServerFrame::Response(response) => {
@@ -209,7 +238,9 @@ impl Client {
             self.api_version(),
             request,
         ));
-        write(&self.stream, &frame).inspect_err(|error| self.poisoned = Some(error.clone()))?;
+        write(&self.stream, &frame)
+            .map_err(|error| parting_error(&self.frames, self.options.timeout, error))
+            .inspect_err(|error| self.poisoned = Some(error.clone()))?;
         Ok(request_id)
     }
 
@@ -336,7 +367,7 @@ impl Drop for Client {
     }
 }
 
-fn write(stream: &LocalSocketStream, frame: &ClientFrame) -> Result<(), IpcError> {
+fn write(stream: &Stream, frame: &ClientFrame) -> Result<(), IpcError> {
     let bytes = encode_frame(frame, codec::MAX_REQUEST_BYTES)?;
     let mut writer = stream;
     codec::write_frame(&mut writer, &bytes).map_err(|error| IpcError::from_io("send", &error))

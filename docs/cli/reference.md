@@ -201,7 +201,7 @@ same codes as `theme validate`.
 ### `glint doctor` and `glint status` (CLI-003)
 
 Read-only diagnostics. They never change state: the core is asked over IPC
-with a read (`get-snapshot`), the state database is opened read-only and
+with reads (`get-snapshot`, `get-status`), the state database is opened read-only and
 only when it exists (`PRAGMA quick_check`, `user_version`, row counts), and
 the installer is never opened, so no recovery runs and the installer lock is
 never taken. Both exit 0 whatever they find (a broken installation is what
@@ -210,7 +210,9 @@ they report); exit 2 for usage, 1 when the support bundle cannot be written
 
 `glint status` (`data` shape `status`): the core (`core.state` is `running`,
 `not-running` or `unreachable`, with pid, lifecycle, sequence, server and
-API version, or the `GLINT_IPC_*` error), the active profile (`theme.active`,
+API version, or the `GLINT_IPC_*` error; `core.connections` counts the IPC
+connections the core refused or timed out since it started, without who or
+what was involved), the active profile (`theme.active`,
 from the database or the active-theme record), the theme the core presents
 (`theme.presented`, with its fallback reason), the installed count and the
 number of core warnings. `theme.presented.resolution` explains every surface
