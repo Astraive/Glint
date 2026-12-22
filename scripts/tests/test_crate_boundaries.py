@@ -109,6 +109,8 @@ class OsCfg(unittest.TestCase):
     def test_core_and_app_branches_are_reported_with_crate_and_line(self):
         for cfg in ['#[cfg(target_os = "macos")]', "#[cfg(windows)]", "if cfg!(unix) {}",
                     "#[cfg(all(test, not(windows)))]", '#[cfg_attr(unix, path = "x.rs")]',
+                    "if cfg![windows] {}", "if cfg!{unix} {}", "cfg_select! { windows => {} _ => {} }",
+                    'let url = "https://x"; if cfg!(unix) {}', "let quote = '\"'; if cfg!(unix) {} // \"",
                     '#[cfg(\n  any(target_family = "unix"))]']:
             for member in ["crates/glint-core", "apps/cli"]:
                 out = self.check({f"{member}/src/a/b.rs": f"fn a() {{}}\n{cfg}\nfn b() {{}}\n"})

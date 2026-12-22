@@ -99,19 +99,22 @@ ALLOW_OS_CFG: dict[str, tuple[frozenset[str], str]] = {
     "apps/desktop/src-tauri/src/main.rs":
         (FAMILY, "MGR-001: tauri is a Windows-only dependency (ADR 0011)"),
 }
-CFG = re.compile(r"\bcfg(?:_attr)?!?\s*\(")
+CFG = re.compile(r"\bcfg(?:_attr)?\s*\(|\bcfg(?:_select)?\s*!\s*[(\[{]")
+# String and character literals are matched so that `//` inside one is no comment.
+LITERAL_OR_COMMENT = re.compile(
+    r"""\br(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|//[^\n]*""", re.DOTALL)
 OS_PREDICATE = re.compile(r"(?<!\")\b(target_os|target_family|target_vendor|windows|unix)\b")
 
 
 def os_cfgs(source: str) -> list[tuple[int, str]]:
     """Return (line, predicate) for every OS predicate inside a `cfg`."""
     # Blank line comments, which often quote a cfg; positions stay the same.
-    code = re.sub(r"//[^\n]*", lambda m: " " * len(m[0]), source)
+    code = LITERAL_OR_COMMENT.sub(lambda m: " " * len(m[0]) if m[0].startswith("//") else m[0], source)
     found = []
     for start in CFG.finditer(code):
         depth, end = 1, start.end()
         while depth and end < len(code):
-            depth += {"(": 1, ")": -1}.get(code[end], 0)
+            depth += (code[end] in "([{") - (code[end] in ")]}")
             end += 1
         for match in OS_PREDICATE.finditer(code, start.end(), end):
             found.append((code.count("\n", 0, match.start()) + 1, match[1]))
