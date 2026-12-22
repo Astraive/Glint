@@ -83,7 +83,7 @@ function removalTexts(theme: InstalledTheme): Texts {
       return {
         title: `Remove ${name}?`,
         description:
-          "Profiles still use it. You can keep it, or remove it and give these profiles the default theme. Their other settings stay.",
+          "Profiles still use it. You can keep it, or remove it anyway. A profile that has it as its theme gets the default theme; where only a surface comes from it, the profile's own theme takes over. Their other settings stay.",
         details: (
           <ul className="profiles" aria-label="Profiles that use it">
             {removal.profiles.map((profile) => (
@@ -91,7 +91,7 @@ function removalTexts(theme: InstalledTheme): Texts {
             ))}
           </ul>
         ),
-        answers: [{ text: "Remove and use the default theme", fallback: true }],
+        answers: [{ text: "Remove anyway", fallback: true }],
       };
     case "free":
       return {

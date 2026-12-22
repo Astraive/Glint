@@ -32,6 +32,7 @@ async function callAll(invoke: Invoke): Promise<string[]> {
   await bridge.ping();
   bridge.watchFiles(() => {});
   await bridge.offerFile("a.glint", new Uint8Array());
+  await bridge.forgetFile(0);
   await bridge.themes();
   await bridge.review({ offer: 0 });
   await bridge.importTheme(0, "d");

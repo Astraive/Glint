@@ -49,6 +49,9 @@ pub struct Problem {
     /// The profiles that use a release that was not removed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<String>,
+    /// The profiles that no longer use a release whose removal then failed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub moved_profiles: Vec<String>,
 }
 
 /// The code for a failure inside the manager itself (a worker thread that
@@ -69,6 +72,7 @@ impl Problem {
             message: message.into(),
             failure: None,
             profiles: Vec::new(),
+            moved_profiles: Vec::new(),
         }
     }
 }
@@ -77,6 +81,15 @@ impl From<&IpcError> for Problem {
     fn from(error: &IpcError) -> Self {
         let operation = error.operation();
         let detail = |name: &str| operation.and_then(|failure| failure.details.get(name));
+        let names = |name: &str| {
+            detail(name)
+                .and_then(|names| names.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|name| name.as_str())
+                .map(str::to_owned)
+                .collect()
+        };
         Self {
             code: operation.map_or_else(
                 || error.code().as_str().to_owned(),
@@ -87,13 +100,8 @@ impl From<&IpcError> for Problem {
             failure: detail("taxonomy")
                 .and_then(|class| class.as_str())
                 .map(str::to_owned),
-            profiles: detail("profiles")
-                .and_then(|profiles| profiles.as_array())
-                .into_iter()
-                .flatten()
-                .filter_map(|profile| profile.as_str())
-                .map(str::to_owned)
-                .collect(),
+            profiles: names("profiles"),
+            moved_profiles: names("movedProfiles"),
         }
     }
 }

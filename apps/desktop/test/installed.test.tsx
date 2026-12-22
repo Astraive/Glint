@@ -7,11 +7,23 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { App } from "../src/App.tsx";
 import { InstalledModel } from "../src/installed/model.ts";
-import { originText, removalOf, usageOf } from "../src/installed/words.ts";
-import { BUNDLED, CoreStub, fakeBridge, INVALID, MIDNIGHT, offered, themeOf } from "./fake-bridge.ts";
+import { originText, problemText, removalOf, usageOf } from "../src/installed/words.ts";
+import { BUNDLED, CoreStub, type Files, fakeBridge, INVALID, MIDNIGHT, offered, themeOf } from "./fake-bridge.ts";
 
 /** Let every answer that is on its way arrive. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** A core that answers reviews only when it is told to. */
+function slowReviews(files: Files) {
+  const core = new CoreStub(files);
+  const review = core.bridge.review;
+  const waiting: (() => void)[] = [];
+  core.bridge.review = async (target) => {
+    await new Promise<void>((done) => waiting.push(done));
+    return review(target);
+  };
+  return { core, model: new InstalledModel(core.bridge), answer: (index = 0) => waiting.splice(index, 1)[0]?.() };
+}
 
 describe("a dropped file", () => {
   it("is reviewed, installed on the user's word and then in the list", async () => {
@@ -59,6 +71,63 @@ describe("a dropped file", () => {
     await settle();
     expect(model.snapshot().question).toMatchObject({ review: { name: "Third" } });
     expect(core.calls).toEqual([]);
+    expect(core.forgotten).toEqual([0, 1]);
+    await model.confirm();
+    expect(core.forgotten).toEqual([0, 1, 2]);
+  });
+
+  it("waits when another question came up while it was read", async () => {
+    const { core, model, answer } = slowReviews({ 0: MIDNIGHT });
+    await model.load();
+    model.onFiles(offered("midnight.glint"));
+    const theme = model.snapshot().list?.packages[0];
+    if (theme === undefined) throw new Error("no theme");
+    model.askRemove(theme);
+    answer();
+    await settle();
+    expect(model.snapshot()).toMatchObject({ question: { kind: "remove" }, reading: null });
+    expect(core.forgotten).toEqual([]);
+    model.dismiss();
+    answer();
+    await settle();
+    expect(model.snapshot().question).toMatchObject({ kind: "install", offer: { name: "midnight.glint" } });
+  });
+
+  it("is not lost when a theme is asked for first", async () => {
+    const { model, answer } = slowReviews({ 0: MIDNIGHT });
+    const asked = model.askUse(themeOf(MIDNIGHT));
+    model.onFiles(offered("midnight.glint"));
+    answer(1);
+    await settle();
+    expect(model.snapshot().question).toMatchObject({ kind: "install" });
+    answer();
+    await asked;
+    expect(model.snapshot().question).toMatchObject({ kind: "install" });
+  });
+
+  it("does not close the next question when an answered one is done late", async () => {
+    const { core, model, answer } = slowReviews({ 0: MIDNIGHT, 1: { ...MIDNIGHT, name: "Second" } });
+    model.onFiles(offered("first.glint", "second.glint"));
+    answer();
+    await settle();
+    let imported = () => {};
+    const importTheme = core.bridge.importTheme;
+    core.bridge.importTheme = async (...args) => {
+      await new Promise<void>((done) => {
+        imported = done;
+      });
+      return importTheme(...args);
+    };
+    const confirmed = model.confirm();
+    model.dismiss();
+    expect(core.forgotten).toEqual([]);
+    answer();
+    await settle();
+    expect(model.snapshot().question).toMatchObject({ review: { name: "Second" } });
+    imported();
+    await confirmed;
+    expect(model.snapshot().question).toMatchObject({ review: { name: "Second" } });
+    expect(core.forgotten).toEqual([0]);
   });
 });
 
@@ -77,7 +146,7 @@ describe("the list", () => {
     model.askRemove(theme);
     await model.confirm(true);
     expect(core.calls).toEqual(["remove aaaa false", "remove aaaa true"]);
-    expect(model.snapshot().notice).toMatchObject({ kind: "done", text: expect.stringContaining("work: on the default theme now.") });
+    expect(model.snapshot().notice).toMatchObject({ kind: "done", text: expect.stringContaining("No longer used by work") });
     expect(model.snapshot().list?.packages).toHaveLength(1);
   });
 
@@ -133,7 +202,16 @@ describe("the list", () => {
     for (const action of ["Use", "Pin", "Export", "Remove"]) {
       expect(html).toContain(`aria-label="${action} dev.example.midnight 1.2.0"`);
     }
-    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Pinned</);
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Pin</);
+  });
+
+  it("says what a refusal means in words that fit it", () => {
+    const problem = { category: "failure", message: "detail" } as const;
+    expect(problemText({ ...problem, code: "GLINT_INSTALL_NOT_AS_REVIEWED", failure: "hash-mismatch" })).toMatch(/not the one you reviewed/);
+    expect(problemText({ ...problem, code: "GLINT_INSTALL_PINNED", failure: "dependency-conflict" })).toBe("It is pinned. Unpin it first.");
+    expect(problemText({ ...problem, code: "GLINT_INSTALL_IO", moved_profiles: ["work"] })).toBe(
+      "detail No longer used by work: the default theme, or the profile's own, takes its place.",
+    );
   });
 
   it("says where a theme came from and who uses it", () => {

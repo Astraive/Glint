@@ -145,7 +145,21 @@ export function revokeText(review: ThemeReview): string {
     : "Installing or using a theme grants none of these. A permission counts for one exact release in one profile. To revoke it, remove the theme: its permissions go with it.";
 }
 
+/** The class of these says something that does not fit; their own text does. */
+const OWN_WORDS: Record<string, string> = {
+  GLINT_INSTALL_NOT_AS_REVIEWED: "The file is not the one you reviewed any more. Add it again to see what is in it now.",
+  GLINT_INSTALL_PINNED: "It is pinned. Unpin it first.",
+};
+
 /** What went wrong and what to do about it. */
 export function problemText(problem: Problem): string {
-  return failureText(problem.failure) ?? problem.message;
+  const text = OWN_WORDS[problem.code] ?? failureText(problem.failure) ?? problem.message;
+  // Something did change then, whatever the class of the failure says.
+  const moved = problem.moved_profiles?.length ? ` ${movedText(problem.moved_profiles)}` : "";
+  return `${text}${moved}`;
+}
+
+/** What a removal with a fallback did to the profiles. */
+export function movedText(profiles: string[]): string {
+  return `No longer used by ${profiles.join(", ")}: the default theme, or the profile's own, takes its place.`;
 }

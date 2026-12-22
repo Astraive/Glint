@@ -22,7 +22,7 @@ use glint_ipc::{
 use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, DragDropEvent, Manager, Runtime, State, Url, WebviewUrl, WebviewWindow,
+    AppHandle, DragDropEvent, Manager, RunEvent, Runtime, State, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 
@@ -72,6 +72,12 @@ impl Files {
             let _ = page.send(event);
         }
         inner.page = Some(page);
+    }
+
+    /// Forget every file on offer. The process ends without dropping its
+    /// state, so [`run`] calls this first or the copies would stay behind.
+    pub fn clear(&self) {
+        self.lock().offers.clear();
     }
 
     /// Pass on what the user drags over the window.
@@ -146,6 +152,12 @@ async fn offer_file(files: State<'_, Files>, request: Request<'_>) -> Result<Off
         .and_then(|name| name.to_str().ok())
         .unwrap_or("theme.glint");
     files.lock().offers.add_content(name, content)
+}
+
+/// The user does not want a file on offer; its copy is deleted.
+#[tauri::command]
+fn forget_file(files: State<'_, Files>, offer: u32) {
+    files.lock().offers.remove(offer);
 }
 
 /// Every installed release and the active profile.
@@ -241,6 +253,7 @@ pub fn configure<R: Runtime>(
             daemon_ping,
             watch_files,
             offer_file,
+            forget_file,
             theme_list,
             theme_review,
             theme_import,
@@ -351,9 +364,16 @@ pub fn run(file: Option<PathBuf>) -> ExitCode {
                 open_window(app)?;
                 Ok(())
             })
-            .run(context());
+            .build(context());
         match result {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(app) => {
+                app.run(|app, event| {
+                    if matches!(event, RunEvent::Exit) {
+                        app.state::<Files>().clear();
+                    }
+                });
+                ExitCode::SUCCESS
+            }
             Err(error) => {
                 eprintln!("glint-desktop: {error}");
                 ExitCode::FAILURE
