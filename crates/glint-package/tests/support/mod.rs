@@ -53,6 +53,15 @@ pub struct RawEntry {
     /// Write the local header and data but omit the central record (a file
     /// only streaming extractors would see).
     pub central_skip: bool,
+    /// Extra field bytes only the local header carries.
+    pub local_extra: Vec<u8>,
+    /// Write the entry like a streaming tool: zero CRC and sizes in the local
+    /// header and a data descriptor record after the data. Set
+    /// [`FLAG_DATA_DESCRIPTOR`] in `flags` to announce it.
+    pub descriptor: bool,
+    /// Move the sizes of the local / central header into a ZIP64 extra field.
+    pub zip64_local: bool,
+    pub zip64_central: bool,
 }
 
 impl RawEntry {
@@ -70,6 +79,10 @@ impl RawEntry {
             local_name: None,
             reuse_local_of: None,
             central_skip: false,
+            local_extra: Vec::new(),
+            descriptor: false,
+            zip64_local: false,
+            zip64_central: false,
         }
     }
 
@@ -119,6 +132,25 @@ impl RawEntry {
         self
     }
 
+    /// Like [`extra_field`](Self::extra_field), in the local header only.
+    pub fn local_extra_field(mut self, header_id: u16, payload: &[u8]) -> Self {
+        let field = Self::stored("", "").extra_field(header_id, payload).extra;
+        self.local_extra.extend_from_slice(&field);
+        self
+    }
+
+    pub fn streamed(mut self) -> Self {
+        self.descriptor = true;
+        self.flags |= FLAG_DATA_DESCRIPTOR;
+        self
+    }
+
+    pub fn zip64(mut self, local: bool, central: bool) -> Self {
+        self.zip64_local = local;
+        self.zip64_central = central;
+        self
+    }
+
     pub fn local_name(mut self, name: impl AsRef<[u8]>) -> Self {
         self.local_name = Some(name.as_ref().to_vec());
         self
@@ -151,8 +183,30 @@ fn len32(len: usize) -> u32 {
     u32::try_from(len).expect("fixture stays below 4 GiB")
 }
 
+/// The size fields and extra-field block of one header: with `zip64` the sizes
+/// are the "see the ZIP64 field" marker and the field holds them.
+fn sizes_and_extra(
+    zip64: bool,
+    compressed: u32,
+    declared: u32,
+    extra: &[u8],
+) -> (u32, u32, Vec<u8>) {
+    if !zip64 {
+        return (compressed, declared, extra.to_vec());
+    }
+    let sizes = [u64::from(declared), u64::from(compressed)].map(u64::to_le_bytes);
+    let field = RawEntry::stored("", "").extra_field(0x0001, &sizes.concat());
+    (u32::MAX, u32::MAX, [extra, &field.extra].concat())
+}
+
 /// Build a ZIP archive byte-for-byte.
 pub fn build_zip(entries: &[RawEntry]) -> Vec<u8> {
+    build_zip_at(0, entries)
+}
+
+/// Build a ZIP archive whose offsets are valid when it is placed `base` bytes
+/// into a file.
+pub fn build_zip_at(base: usize, entries: &[RawEntry]) -> Vec<u8> {
     struct Written {
         offset: u32,
         crc: u32,
@@ -186,7 +240,7 @@ pub fn build_zip(entries: &[RawEntry]) -> Vec<u8> {
             .unwrap_or(if entry.deflate { 8 } else { 0 });
         let crc = crc32fast::hash(&entry.data);
         let declared = entry.declared_size.unwrap_or(len32(entry.data.len()));
-        let offset = len32(out.len());
+        let offset = len32(base + out.len());
         let local_name = entry.local_name.as_ref().unwrap_or(&entry.name);
         u32le(&mut out, 0x0403_4b50);
         u16le(&mut out, 20);
@@ -194,14 +248,30 @@ pub fn build_zip(entries: &[RawEntry]) -> Vec<u8> {
         u16le(&mut out, method);
         u16le(&mut out, 0); // time
         u16le(&mut out, 0x21); // 1980-01-01
-        u32le(&mut out, crc);
-        u32le(&mut out, len32(payload.len()));
-        u32le(&mut out, declared);
+        let (compressed_field, declared_field, extra) = sizes_and_extra(
+            entry.zip64_local,
+            len32(payload.len()),
+            declared,
+            &[&entry.extra[..], &entry.local_extra].concat(),
+        );
+        if entry.descriptor {
+            out.extend_from_slice(&[0; 12]);
+        } else {
+            u32le(&mut out, crc);
+            u32le(&mut out, compressed_field);
+            u32le(&mut out, declared_field);
+        }
         u16le(&mut out, len16(local_name.len()));
-        u16le(&mut out, len16(entry.extra.len()));
+        u16le(&mut out, len16(extra.len()));
         out.extend_from_slice(local_name);
-        out.extend_from_slice(&entry.extra);
+        out.extend_from_slice(&extra);
         out.extend_from_slice(&payload);
+        if entry.descriptor {
+            u32le(&mut out, 0x0807_4b50);
+            u32le(&mut out, crc);
+            u32le(&mut out, len32(payload.len()));
+            u32le(&mut out, declared);
+        }
         written.push(Written {
             offset,
             crc,
@@ -210,7 +280,7 @@ pub fn build_zip(entries: &[RawEntry]) -> Vec<u8> {
             method,
         });
     }
-    let cd_start = len32(out.len());
+    let cd_start = len32(base + out.len());
     let mut central_count = 0usize;
     for (entry, w) in entries.iter().zip(&written) {
         if entry.central_skip {
@@ -224,20 +294,22 @@ pub fn build_zip(entries: &[RawEntry]) -> Vec<u8> {
         u16le(&mut out, w.method);
         u16le(&mut out, 0);
         u16le(&mut out, 0x21);
+        let (compressed_field, declared_field, extra) =
+            sizes_and_extra(entry.zip64_central, w.compressed, w.declared, &entry.extra);
         u32le(&mut out, w.crc);
-        u32le(&mut out, w.compressed);
-        u32le(&mut out, w.declared);
+        u32le(&mut out, compressed_field);
+        u32le(&mut out, declared_field);
         u16le(&mut out, len16(entry.name.len()));
-        u16le(&mut out, len16(entry.extra.len()));
+        u16le(&mut out, len16(extra.len()));
         u16le(&mut out, 0); // comment
         u16le(&mut out, 0); // disk
         u16le(&mut out, 0); // internal attrs
         u32le(&mut out, entry.external_attrs);
         u32le(&mut out, w.offset);
         out.extend_from_slice(&entry.name);
-        out.extend_from_slice(&entry.extra);
+        out.extend_from_slice(&extra);
     }
-    let cd_size = len32(out.len()) - cd_start;
+    let cd_size = len32(base + out.len()) - cd_start;
     u32le(&mut out, 0x0605_4b50);
     u16le(&mut out, 0);
     u16le(&mut out, 0);

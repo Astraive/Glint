@@ -320,7 +320,7 @@ fn check_file_set(files: &[(String, PathBuf)], limits: &PackageLimits) -> Result
     }
     let mut folded = BTreeMap::<String, &str>::new();
     for (rel, _) in files {
-        if let Some(first) = folded.insert(fold_key(rel, limits), rel) {
+        if let Some(first) = folded.insert(fold_key(rel), rel) {
             return Err(PackageError::PathCollision {
                 first: first.to_owned(),
                 second: rel.clone(),

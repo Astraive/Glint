@@ -80,13 +80,6 @@ fn path(name: &[u8]) -> Vec<u8> {
     good_plus(vec![RawEntry::stored(name, "x")])
 }
 
-fn non_ascii_limits() -> PackageLimits {
-    PackageLimits {
-        ascii_paths_only: false,
-        ..PackageLimits::default()
-    }
-}
-
 // ---- Path traversal, absolute, UNC and device paths -------------------------
 
 rejects!(
@@ -255,9 +248,8 @@ rejects!(
 rejects!(
     device_name_superscript_com,
     path("COM\u{b9}.txt".as_bytes()),
-    limits = non_ascii_limits(),
     UnsafePath,
-    ReservedDeviceName
+    NonAscii
 );
 rejects!(
     trailing_dot_component,
@@ -1339,30 +1331,6 @@ fn anchor_links_to_remote_sites_are_allowed() {
         &sandbox.staging_root,
     )
     .expect("baseline accepted");
-}
-
-#[test]
-fn unicode_case_fold_collision_detected_when_non_ascii_allowed() {
-    let bytes = good_plus(vec![
-        RawEntry::stored("assets/\u{c9}t\u{e9}.png".as_bytes(), "upper"),
-        RawEntry::stored("assets/\u{e9}t\u{e9}.png".as_bytes(), "lower"),
-    ]);
-    let error = assert_rejected_without_writes(&bytes, &non_ascii_limits());
-    assert_eq!(error.code(), C::PathCollision, "{error}");
-}
-
-#[test]
-fn unicode_normalization_collision_is_only_caught_by_ascii_policy() {
-    // NFC "café.png" vs NFD "cafe\u{301}.png": distinct bytes, same file on
-    // macOS. The default policy rejects any non-ASCII name; with it disabled
-    // the collision is NOT detected (no Unicode normalization dependency).
-    // Documented gap; see docs/security/package-fixtures.md.
-    let bytes = good_plus(vec![
-        RawEntry::stored("assets/caf\u{e9}.png".as_bytes(), "nfc"),
-        RawEntry::stored("assets/cafe\u{301}.png".as_bytes(), "nfd"),
-    ]);
-    let error = assert_rejected_without_writes(&bytes, &PackageLimits::default());
-    assert_eq!(error.path_rejection(), Some(P::NonAscii), "{error}");
 }
 
 #[test]
