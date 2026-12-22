@@ -119,6 +119,14 @@ if (target) {
   }
   logShot("scheme-dark.png");
   console.log("indicator", await js("(()=>{const e=document.querySelector('.scheme-indicator');const r=e?.getBoundingClientRect();return e&&{w:r.width,h:r.height,style:e.getAttribute('style'),visible:e.dataset.visible}})()"));
+  check("scheme indicator has a size", (await js("document.querySelector('.scheme-indicator').getBoundingClientRect().width")) > 10);
+  check("section indicator has a size", (await js("document.querySelector('.nav-indicator').getBoundingClientRect().height")) > 10);
+  console.log("canvas", await js("(()=>{const c=document.querySelector('canvas');return c&&{w:c.width,h:c.height,shown:getComputedStyle(c).display,gl:!!c.getContext('webgl2')}})()"));
+  check("backdrop canvas is there", await js("Boolean(document.querySelector('canvas'))"));
+  await js("document.querySelector('.motion-switch').click()"); await sleep(500);
+  check("motion switches off", (await js("document.documentElement.dataset.motion")) === "off", await js("document.querySelector('.motion-switch').textContent"));
+  await js("document.querySelector('.motion-switch').click()"); await sleep(500);
+  check("motion switches on", (await js("document.documentElement.dataset.motion")) === "on");
   await js("[...document.querySelectorAll('button')].find(x=>/Check again/.test(x.textContent)).click()");
   await sleep(1500);
   check("Check again works", /Check again/.test(await js("document.body.innerText")));
