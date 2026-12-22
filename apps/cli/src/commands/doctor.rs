@@ -470,6 +470,7 @@ pub fn doctor(
                     pid: None,
                     snapshot: None,
                     server: None,
+                    connections: None,
                     stale_record: false,
                     error: None,
                 }),
