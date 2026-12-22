@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use glint_installer::Installer;
-use glint_package::pack_directory;
+use glint_package::{pack_directory, unseal_package_dir};
 use glint_sources::{LocalSource, PackageSource, StagedPackage, ThemeSource};
 use glint_storage::GlintPaths;
 
@@ -94,6 +94,13 @@ impl Home {
         LocalSource::new()
             .stage(&source, &installer.staging_root())
             .unwrap()
+    }
+
+    /// Overwrite the stored archive of a release, as a disk error would.
+    pub fn damage_archive(&self, digest: &str) {
+        let entry = self.paths.store_dir().join(digest);
+        unseal_package_dir(&entry).unwrap();
+        fs::write(entry.join("source.glint"), b"damaged").unwrap();
     }
 
     pub fn store_entries(&self) -> Vec<String> {

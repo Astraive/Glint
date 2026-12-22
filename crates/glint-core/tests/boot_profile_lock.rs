@@ -57,11 +57,9 @@ fn lock_drift_boots_the_fallback_with_diagnostics_and_offers_a_migration() {
             .execute("DELETE FROM packages WHERE digest = ?1", [&mono])
             .unwrap();
     }
-    std::fs::rename(
-        home.paths.store_dir().join(&mono),
-        home.tmp.path().join("moved-away"),
-    )
-    .unwrap();
+    let entry = home.paths.store_dir().join(&mono);
+    glint_package::unseal_package_dir(&entry).unwrap();
+    std::fs::rename(&entry, home.tmp.path().join("moved-away")).unwrap();
     let backend = HeadlessBackend::new();
     let mut runtime = home.runtime(Daemon::new(host(SHOWN)), &backend);
     let ready = runtime.start().unwrap();

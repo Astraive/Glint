@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use glint_package::remove_package_dir;
+use glint_package::{remove_package_dir, seal_entry};
 use glint_storage::rusqlite::OptionalExtension;
 use glint_storage::validate_digest;
 
@@ -71,8 +71,9 @@ impl Installer {
     ///
     /// - An `install` journal row whose package row is missing is rolled
     ///   back: the store entry it created and its staging directory are
-    ///   deleted. If the package row exists, the commit landed and only the
-    ///   row is cleared.
+    ///   deleted. If the package row exists, the commit landed (or the
+    ///   install was repairing the entry) and only the row and the staging
+    ///   directory are cleared.
     /// - A `remove` journal row whose package row still exists is undone by
     ///   moving the entry back from the trash; otherwise the trash entry is
     ///   deleted.
@@ -97,6 +98,7 @@ impl Installer {
                         self.remove_owned(self.paths.staging_dir().join(name))?;
                     }
                     if installed {
+                        self.seal_again(&row.digest);
                         report.completed_installs.push(row.digest.clone());
                     } else {
                         self.remove_owned(self.paths.store_dir().join(&row.digest))?;
@@ -117,6 +119,7 @@ impl Installer {
                             fs::rename(trash, &entry)
                                 .map_err(InstallError::io("restore removed package", &entry))?;
                         }
+                        self.seal_again(&row.digest);
                         report.restored_removals.push(row.digest.clone());
                     } else {
                         if let Some(trash) = trash {
@@ -180,6 +183,14 @@ impl Installer {
             .optional()
             .map_err(InstallError::db("check package"))?
             .is_some())
+    }
+
+    /// Seal an entry that an interrupted repair or removal may have left
+    /// open. Best effort: an entry that is missing or cannot be sealed is
+    /// found by [`Installer::verify`] when it is used, and must not keep the
+    /// installer, and with it safe mode, from opening.
+    fn seal_again(&self, digest: &str) {
+        let _ = seal_entry(&self.paths.store_dir().join(digest));
     }
 
     /// Delete a Glint-owned path after checking it lies inside the roots.

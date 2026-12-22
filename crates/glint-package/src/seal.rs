@@ -17,8 +17,13 @@
 //!   access control lists, so the result is checked by attempting the
 //!   denied operations, and staging fails if any of them is allowed.
 //!
+//! The directory around the tree (the store entry with the archive copy and the
+//! install record) gets the same treatment from [`seal_entry`] once the
+//! installer has put it in its final place; a sealed directory cannot be moved
+//! to another parent, so that is a step of its own.
+//!
 //! This guards against accidental and third-party changes. The owner of the
-//! files can always lift the seal, which is what [`remove_package_dir`] does.
+//! files can always lift the seal, which is what [`unseal_package_dir`] does.
 
 use std::fs;
 use std::io;
@@ -45,11 +50,57 @@ pub(crate) fn seal_file(path: &Path) -> io::Result<()> {
     set_read_only(path, &fs::symlink_metadata(path)?, true)
 }
 
+/// Make a store entry itself immutable: nothing can be added to, renamed in or
+/// deleted from `dir`. Its package tree was sealed by the reader and its other
+/// files are read-only already.
+///
+/// # Errors
+///
+/// An I/O error, also when the volume does not enforce the seal (Windows).
+pub fn seal_entry(dir: &Path) -> io::Result<()> {
+    let meta = real_dir_metadata(dir)?;
+    set_read_only(dir, &meta, true)?;
+    #[cfg(windows)]
+    {
+        windows::deny_changes(dir)?;
+        windows::check_sealed(dir)?;
+    }
+    Ok(())
+}
+
+/// Lift what [`seal_entry`] did, so the entry can be moved. The package tree
+/// inside stays sealed.
+///
+/// # Errors
+///
+/// An I/O error, `NotFound` for a missing directory included.
+pub fn unseal_entry(dir: &Path) -> io::Result<()> {
+    let meta = real_dir_metadata(dir)?;
+    #[cfg(windows)]
+    windows::allow_changes(dir)?;
+    set_read_only(dir, &meta, false)
+}
+
+/// Make a staging directory or store entry writable again, its package tree
+/// included. Links are never followed.
+///
+/// # Errors
+///
+/// An I/O error, `NotFound` for a missing directory included.
+pub fn unseal_package_dir(dir: &Path) -> io::Result<()> {
+    unseal_entry(dir)?;
+    #[cfg(windows)]
+    if is_real_dir(&dir.join(EXTRACTED_DIR_NAME)) {
+        windows::allow_changes(&dir.join(EXTRACTED_DIR_NAME))?;
+    }
+    make_writable(dir);
+    Ok(())
+}
+
 /// Remove a staging directory, or a store entry that was moved out of
 /// staging, together with its sealed package tree.
 ///
-/// Read-only attributes and the Windows access control entry of the extracted
-/// tree are lifted first. Links are removed, never followed. A missing
+/// The seal is lifted first. Links are removed, never followed. A missing
 /// directory is not an error.
 ///
 /// # Errors
@@ -65,12 +116,16 @@ pub fn remove_package_dir(dir: &Path) -> io::Result<()> {
         make_writable(dir);
         return fs::remove_file(dir);
     }
-    #[cfg(windows)]
-    if is_real_dir(&dir.join(EXTRACTED_DIR_NAME)) {
-        windows::allow_changes(&dir.join(EXTRACTED_DIR_NAME))?;
-    }
-    make_writable(dir);
+    unseal_package_dir(dir)?;
     fs::remove_dir_all(dir)
+}
+
+fn real_dir_metadata(dir: &Path) -> io::Result<fs::Metadata> {
+    let meta = fs::symlink_metadata(dir)?;
+    if !meta.is_dir() || is_reparse_point(&meta) {
+        return Err(io::Error::other("not a real directory"));
+    }
+    Ok(meta)
 }
 
 fn make_read_only(path: &Path) -> io::Result<()> {

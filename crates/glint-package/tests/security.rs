@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use glint_package::{
     ErrorCode as C, PackageError, PackageLimits, PathRejection as P, inspect_archive_in,
-    remove_package_dir,
+    remove_package_dir, seal_entry, unseal_entry, unseal_package_dir,
 };
 use glint_schema::ErrorCode as M;
 use sha2::{Digest, Sha256};
@@ -1231,6 +1231,70 @@ fn extracted_tree_is_immutable() {
     // The owner of the directory can still discard it as a whole.
     drop(candidate);
     assert_eq!(std::fs::read_dir(&sandbox.staging_root).unwrap().count(), 0);
+}
+
+/// The directory around the tree, as the installer keeps it in its store.
+#[test]
+fn a_sealed_entry_is_immutable_until_it_is_unsealed() {
+    let sandbox = Sandbox::new(&build_zip(&good_entries()));
+    let mut candidate = inspect_archive_in(
+        &sandbox.archive,
+        &PackageLimits::default(),
+        &sandbox.staging_root,
+    )
+    .unwrap();
+    let entry = candidate.staging_dir().to_path_buf();
+    candidate.keep_staging();
+    drop(candidate);
+    let before = files_under(&entry);
+    let archive = entry.join("source.glint");
+
+    seal_entry(&entry).unwrap();
+    seal_entry(&entry).expect("sealing twice is fine");
+    let root = entry.join("root");
+    for (what, result) in [
+        ("adding a file", std::fs::write(entry.join("new"), "x")),
+        ("adding a directory", std::fs::create_dir(entry.join("new"))),
+        ("overwriting the archive", std::fs::write(&archive, "x")),
+        ("deleting the archive", std::fs::remove_file(&archive)),
+        (
+            "renaming the archive",
+            std::fs::rename(&archive, entry.join("moved")),
+        ),
+        (
+            "renaming the tree",
+            std::fs::rename(&root, entry.join("moved")),
+        ),
+        ("adding to the tree", std::fs::write(root.join("new"), "x")),
+    ] {
+        let error = result.expect_err(what);
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "{what}: {error}"
+        );
+    }
+    assert_eq!(files_under(&entry), before);
+
+    // The entry can be moved again, with its tree still sealed.
+    unseal_entry(&entry).unwrap();
+    let elsewhere = sandbox.dir.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let moved = elsewhere.join("entry");
+    std::fs::rename(&entry, &moved).unwrap();
+    assert!(std::fs::write(moved.join("root").join("new"), "x").is_err());
+
+    seal_entry(&moved).unwrap();
+    unseal_package_dir(&moved).unwrap();
+    std::fs::write(moved.join("root").join("new"), "x").unwrap();
+    std::fs::write(moved.join("source.glint"), "x").unwrap();
+    seal_entry(&moved).unwrap();
+    remove_package_dir(&moved).unwrap();
+    assert!(!moved.exists());
+    assert_eq!(
+        unseal_entry(&moved).unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
 }
 
 #[test]
