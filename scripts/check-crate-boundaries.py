@@ -72,6 +72,8 @@ ALLOW: dict[tuple[str, str], str] = {
 # on an adapter (R2). Everything else goes into glint-windows/linux/macos.
 FAMILY = frozenset({"unix", "windows"})
 ALLOW_OS_CFG: dict[str, tuple[frozenset[str], str]] = {
+    "crates/glint-installer/src/fsutil.rs":
+        (FAMILY, "COR-011: flush a directory after renames; only Unix has a call for it"),
     "crates/glint-ipc/src/endpoint.rs":
         (FAMILY | {"target_os"}, "COR-003: owner-only endpoint; macOS cannot set a socket mode at bind"),
     "crates/glint-ipc/src/lib.rs":
