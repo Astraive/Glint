@@ -5,6 +5,7 @@
 // so the page never shows a change that did not happen.
 
 import type { Bridge, FileEvent, InstalledTheme, Offer, Problem, Result, ThemeList, ThemeReview } from "../ipc.ts";
+import { type Notice, Store } from "../store.ts";
 import { movedText } from "./words.ts";
 
 /** The question a dialog asks before anything changes. */
@@ -12,9 +13,6 @@ export type Question =
   | { kind: "install"; offer: Offer; review: ThemeReview }
   | { kind: "use"; review: ThemeReview }
   | { kind: "remove"; theme: InstalledTheme };
-
-/** What came of the last action. */
-export type Notice = { kind: "done"; text: string } | { kind: "failed"; text: string; problem: Problem };
 
 export interface InstalledState {
   /** The last list the core gave; null before the first one. */
@@ -41,30 +39,16 @@ const EMPTY: InstalledState = {
   notice: null,
 };
 
-export class InstalledModel {
+export class InstalledModel extends Store<InstalledState> {
   #bridge: Bridge;
-  #state: InstalledState;
-  #listeners = new Set<() => void>();
   #queue: Offer[] = [];
   /** The question whose answer is being carried out. */
   #answering: Question | null = null;
   #loading = 0;
 
   constructor(bridge: Bridge, initial: Partial<InstalledState> = {}) {
+    super({ ...EMPTY, ...initial });
     this.#bridge = bridge;
-    this.#state = { ...EMPTY, ...initial };
-  }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
-
-  readonly snapshot = (): InstalledState => this.#state;
-
-  #set(change: Partial<InstalledState>): void {
-    this.#state = { ...this.#state, ...change };
-    for (const listener of this.#listeners) listener();
   }
 
   /** Read the list from the core. What was last known stays when it fails. */
@@ -73,14 +57,14 @@ export class InstalledModel {
     const turn = this.#loading;
     const answer = await this.#bridge.themes();
     if (turn !== this.#loading) return; // a newer question is on its way
-    this.#set(answer.ok ? { list: answer.value, problem: null } : { problem: answer.problem });
+    this.set(answer.ok ? { list: answer.value, problem: null } : { problem: answer.problem });
   }
 
   /** Files dragged over, dropped on or opened with the window. */
   onFiles(event: FileEvent): void {
-    this.#set({ dragging: event.kind === "over" });
+    this.set({ dragging: event.kind === "over" });
     if (event.kind === "offered") {
-      this.#set({ notice: null });
+      this.set({ notice: null });
       this.#queue.push(...event.files);
       void this.#reviewNext();
     }
@@ -88,7 +72,7 @@ export class InstalledModel {
 
   /** A file chosen in the page's own dialog. */
   async choose(file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }): Promise<void> {
-    this.#set({ notice: null });
+    this.set({ notice: null });
     const offer = await this.#bridge.offerFile(file.name, new Uint8Array(await file.arrayBuffer()));
     if (offer.ok) this.onFiles({ kind: "offered", files: [{ ...offer.value, name: file.name }] });
     else this.#fail(`${file.name} was not read.`, offer.problem);
@@ -105,22 +89,22 @@ export class InstalledModel {
 
   /** One file at a time, and never over a question that is open. */
   async #reviewNext(): Promise<void> {
-    if (this.#state.question !== null || this.#state.reading !== null) return;
+    if (this.snapshot().question !== null || this.snapshot().reading !== null) return;
     const offer = this.#queue.shift();
     if (offer === undefined) return;
-    this.#set({ reading: offer.name });
+    this.set({ reading: offer.name });
     const answer = await this.#bridge.review({ offer: offer.id });
-    if (answer.ok && this.#state.question !== null) {
+    if (answer.ok && this.snapshot().question !== null) {
       // Another question came up meanwhile. This file is next after it.
       this.#queue.unshift(offer);
-      this.#set({ reading: null });
+      this.set({ reading: null });
       return;
     }
     if (answer.ok) {
-      this.#set({ reading: null, question: { kind: "install", offer, review: answer.value } });
+      this.set({ reading: null, question: { kind: "install", offer, review: answer.value } });
       return;
     }
-    this.#set({ reading: null });
+    this.set({ reading: null });
     void this.#bridge.forgetFile(offer.id);
     this.#fail(`${offer.name} was not installed. Nothing changed.`, answer.problem);
     await this.#reviewNext();
@@ -130,28 +114,28 @@ export class InstalledModel {
   async askUse(theme: InstalledTheme): Promise<void> {
     const answer = await this.#bridge.review({ digest: theme.digest });
     // The user has moved on to another question; that one stays.
-    if (this.#state.question !== null) return;
-    if (answer.ok) this.#set({ question: { kind: "use", review: answer.value }, notice: null });
+    if (this.snapshot().question !== null) return;
+    if (answer.ok) this.set({ question: { kind: "use", review: answer.value }, notice: null });
     else this.#fail(`${theme.id} cannot be used.`, answer.problem);
   }
 
   askRemove(theme: InstalledTheme): void {
-    if (this.#state.question !== null) return;
-    this.#set({ question: { kind: "remove", theme }, notice: null });
+    if (this.snapshot().question !== null) return;
+    this.set({ question: { kind: "remove", theme }, notice: null });
   }
 
   /** Close the question without doing anything. */
   dismiss(): void {
-    const { question } = this.#state;
+    const { question } = this.snapshot();
     // The import being carried out still needs its file.
     if (question?.kind === "install" && question !== this.#answering) void this.#bridge.forgetFile(question.offer.id);
-    this.#set({ question: null });
+    this.set({ question: null });
     void this.#reviewNext();
   }
 
   /** Yes to the open question. `fallback`: also remove a theme that is used. */
   async confirm(fallback = false): Promise<void> {
-    const question = this.#state.question;
+    const question = this.snapshot().question;
     if (question === null) return;
     this.#answering = question;
     if (question.kind === "install") {
@@ -178,7 +162,7 @@ export class InstalledModel {
     }
     this.#answering = null;
     // Closed by the user meanwhile: what is open now is another question.
-    if (this.#state.question === question) this.dismiss();
+    if (this.snapshot().question === question) this.dismiss();
     else if (question.kind === "install") void this.#bridge.forgetFile(question.offer.id);
   }
 
@@ -193,13 +177,11 @@ export class InstalledModel {
   }
 
   async #act<T>(action: Promise<Result<T>>, failed: string, done: (value: T) => string): Promise<void> {
-    const answer = await action;
-    if (answer.ok) this.#set({ notice: { kind: "done", text: done(answer.value) } });
-    else this.#fail(failed, answer.problem);
+    this.report(await action, failed, done);
     await this.load();
   }
 
   #fail(text: string, problem: Problem): void {
-    this.#set({ notice: { kind: "failed", text, problem } });
+    this.note({ kind: "failed", text, problem });
   }
 }

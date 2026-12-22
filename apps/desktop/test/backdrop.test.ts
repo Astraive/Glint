@@ -97,8 +97,8 @@ describe("sculptures", () => {
     expect(gapOf("home", "down", true)).toBe(GAPS.down);
   });
 
-  it("stays right of the words on Home and Installed, or steps back in a small window", () => {
-    for (const area of ["home", "installed"]) {
+  it("stays right of the words on every page that has some, or steps back in a small window", () => {
+    for (const area of ["home", "installed", "customize", "integrations", "settings"]) {
       for (let width = 720; width <= 2560; width += 20) {
         for (const height of [480, 720, 1440]) {
           const { x, radius, strength } = placement(area, width, height);

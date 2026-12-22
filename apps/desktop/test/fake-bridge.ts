@@ -1,7 +1,18 @@
 // A bridge without a native side. `CoreStub` keeps a list like the core does,
 // so the page's model can be tested for what stays and what changes.
 
-import type { Bridge, FileEvent, InstalledTheme, Problem, Result, ThemeReview } from "../src/ipc.ts";
+import type {
+  Bridge,
+  CapabilityState,
+  CoreSnapshot,
+  DaemonStatus,
+  FileEvent,
+  InstalledTheme,
+  Problem,
+  Result,
+  SystemReport,
+  ThemeReview,
+} from "../src/ipc.ts";
 
 export const MIDNIGHT: ThemeReview = {
   id: "dev.example.midnight",
@@ -77,6 +88,97 @@ export const INVALID: Problem = {
   failure: "invalid-archive",
 };
 
+/** What the core's own doctor says when it has no adapter. */
+export const NO_FEATURES = "adapter headless advertises no usable capability; surfaces are skipped";
+
+export const SYSTEM: SystemReport = {
+  report: {
+    redacted: true,
+    overall: "warn",
+    checks: [
+      { id: "database", status: "ok", message: "schema 7, quick_check ok" },
+      { id: "recovery", status: "ok", message: "no interrupted install, removal or apply" },
+      { id: "capabilities", status: "warn", message: NO_FEATURES },
+    ],
+    system: { os: "windows", arch: "x86_64", session: "console", compositor: "dwm" },
+    versions: { glint: "0.0.0", ipcApi: { min: 1, max: 1 }, core: "glint/0.0.0", databaseSchema: 7, manifestSchema: 1 },
+    installer: { pendingInstalls: 0, pendingApplies: 0, stagingEntries: 0, trashEntries: 0 },
+  },
+  cache: { files: 0, bytes: 0 },
+  monitors: [
+    { width: 1920, height: 1080, scale: 1, primary: false },
+    { width: 2560, height: 1440, scale: 1.5, primary: true },
+  ],
+};
+
+/** A fresh core without an adapter, as the daemon starts today. */
+export function running(change: Partial<CoreSnapshot> = {}): Extract<DaemonStatus, { state: "connected" }> {
+  return {
+    state: "connected",
+    api_version: 1,
+    server: "glint/0.0.0",
+    status: {
+      lifecycle: "ready",
+      daemon: "serving",
+      pid: 4242,
+      sequence: 3,
+      connections: { refused_busy: 1, refused_client_limit: 0, refused_user: 1, timed_out: 0 },
+    },
+    sequence: 3,
+    snapshot: {
+      lifecycle: "ready",
+      daemon: "serving",
+      pid: 4242,
+      state: { schema_version: 7, installed_packages: 0, database_recovered: false },
+      config: {
+        user_config: "absent",
+        diagnostics: 0,
+        use_default_fallback: true,
+        settings: {
+          startup: "user-session",
+          auto_sync: true,
+          cache_ttl_seconds: 86_400,
+          sources: [{ name: "official", url: "https://glint-library.invalid/glint-library.git", branch: "main", default: true }],
+        },
+      },
+      capabilities: { adapter: "headless", generation: 1, advertised: 0, usable: 0, discovery_error: null },
+      theme: {
+        theme_id: "official.default",
+        version: "0.1.0",
+        origin: "bundled-default",
+        profile_id: null,
+        revision: null,
+        digest: null,
+        fallback_reason: "no-active-theme",
+        surfaces: [],
+        skipped: ["dock", "panel"],
+        resolution: ["dock", "panel"].map((surface) => ({
+          surface,
+          source: "official.default@0.1.0",
+          override: null,
+          host: "headless",
+          capability: "unknown-capability",
+          permissions: [{ id: "system.audio.read", granted: false }],
+          fallback: null,
+        })),
+      },
+      warnings: [],
+      shutdown_reason: null,
+      ...change,
+    },
+  };
+}
+
+/** The same core with an adapter that offers `states`. */
+export function withAdapter(states: CapabilityState[], usable: number): Extract<DaemonStatus, { state: "connected" }> {
+  return running({ capabilities: { adapter: "windows", generation: 2, advertised: states.length, usable, discovery_error: null, states } });
+}
+
+export const DOWN: DaemonStatus = {
+  state: "unreachable",
+  problem: { code: "GLINT_IPC_UNAVAILABLE", category: "unavailable", message: "no endpoint record" },
+};
+
 const unused = async (): Promise<Result<never>> => {
   throw new Error("this test's bridge does not do that");
 };
@@ -95,6 +197,15 @@ export function fakeBridge(own: Partial<Bridge> = {}): Bridge {
     pinTheme: unused,
     removeTheme: unused,
     exportTheme: unused,
+    safeMode: unused,
+    recover: unused,
+    profiles: async () => ({ ok: true, value: { profiles: [] } }),
+    createProfile: unused,
+    setSurface: unused,
+    useProfile: unused,
+    stopCore: unused,
+    systemReport: async () => ({ ok: true, value: SYSTEM }),
+    saveReport: unused,
     ...own,
   };
 }

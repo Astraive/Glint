@@ -1,4 +1,5 @@
-// The manager's saved preferences: colour scheme and motion, kept per user in
+// The manager's saved preferences: colour scheme, motion and whether the
+// welcome page was seen, kept per user in
 // the webview's local storage. Preferences puts the choice on
 // <html data-color-scheme>, and brand.css resolves every colour from it.
 
@@ -20,4 +21,13 @@ export const motion = createPreference({
   attribute: "data-motion",
   global: true,
   storage: createLocalStorage("glint-manager-motion"),
+});
+
+/** "new" until the user has seen what Glint found on this computer (MGR-011). */
+export const welcome = createPreference({
+  values: ["new", "seen"],
+  defaultValue: "new",
+  attribute: "data-welcome",
+  global: true,
+  storage: createLocalStorage("glint-manager-welcome"),
 });
