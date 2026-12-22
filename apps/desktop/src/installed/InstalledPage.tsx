@@ -70,7 +70,7 @@ function ThemeRow({ theme, activeDigest, model, onAsk }: ThemeRowProps) {
           pressed={theme.pinned ?? false}
           onPressedChange={(pinned) => void model.pin(theme, pinned)}
         >
-          {theme.pinned ? "Pinned" : "Pin"}
+          Pin
         </Toggle>
         <Button className="button quiet" aria-label={`Export ${name}`} onClick={() => model.exportTheme(theme)}>
           Export

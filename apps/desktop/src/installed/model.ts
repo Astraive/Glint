@@ -5,6 +5,7 @@
 // so the page never shows a change that did not happen.
 
 import type { Bridge, FileEvent, InstalledTheme, Offer, Problem, Result, ThemeList, ThemeReview } from "../ipc.ts";
+import { movedText } from "./words.ts";
 
 /** The question a dialog asks before anything changes. */
 export type Question =
@@ -45,6 +46,8 @@ export class InstalledModel {
   #state: InstalledState;
   #listeners = new Set<() => void>();
   #queue: Offer[] = [];
+  /** The question whose answer is being carried out. */
+  #answering: Question | null = null;
   #loading = 0;
 
   constructor(bridge: Bridge, initial: Partial<InstalledState> = {}) {
@@ -107,11 +110,18 @@ export class InstalledModel {
     if (offer === undefined) return;
     this.#set({ reading: offer.name });
     const answer = await this.#bridge.review({ offer: offer.id });
+    if (answer.ok && this.#state.question !== null) {
+      // Another question came up meanwhile. This file is next after it.
+      this.#queue.unshift(offer);
+      this.#set({ reading: null });
+      return;
+    }
     if (answer.ok) {
       this.#set({ reading: null, question: { kind: "install", offer, review: answer.value } });
       return;
     }
     this.#set({ reading: null });
+    void this.#bridge.forgetFile(offer.id);
     this.#fail(`${offer.name} was not installed. Nothing changed.`, answer.problem);
     await this.#reviewNext();
   }
@@ -119,16 +129,22 @@ export class InstalledModel {
   /** Review an installed theme before it becomes the active one. */
   async askUse(theme: InstalledTheme): Promise<void> {
     const answer = await this.#bridge.review({ digest: theme.digest });
+    // The user has moved on to another question; that one stays.
+    if (this.#state.question !== null) return;
     if (answer.ok) this.#set({ question: { kind: "use", review: answer.value }, notice: null });
     else this.#fail(`${theme.id} cannot be used.`, answer.problem);
   }
 
   askRemove(theme: InstalledTheme): void {
+    if (this.#state.question !== null) return;
     this.#set({ question: { kind: "remove", theme }, notice: null });
   }
 
   /** Close the question without doing anything. */
   dismiss(): void {
+    const { question } = this.#state;
+    // The import being carried out still needs its file.
+    if (question?.kind === "install" && question !== this.#answering) void this.#bridge.forgetFile(question.offer.id);
     this.#set({ question: null });
     void this.#reviewNext();
   }
@@ -137,6 +153,7 @@ export class InstalledModel {
   async confirm(fallback = false): Promise<void> {
     const question = this.#state.question;
     if (question === null) return;
+    this.#answering = question;
     if (question.kind === "install") {
       const { offer, review } = question;
       await this.#act(this.#bridge.importTheme(offer.id, review.digest), `${offer.name} was not installed. Nothing changed.`, (reply) =>
@@ -154,12 +171,15 @@ export class InstalledModel {
       await this.#act(this.#bridge.removeTheme(theme.digest, fallback), `${theme.id} was not removed.`, (reply) =>
         [
           `${theme.id} ${theme.version} is removed.`,
-          ...(reply.moved_profiles?.length ? [`${reply.moved_profiles.join(", ")}: on the default theme now.`] : []),
+          ...(reply.moved_profiles?.length ? [movedText(reply.moved_profiles)] : []),
           ...(reply.warnings ?? []),
         ].join(" "),
       );
     }
-    this.dismiss();
+    this.#answering = null;
+    // Closed by the user meanwhile: what is open now is another question.
+    if (this.#state.question === question) this.dismiss();
+    else if (question.kind === "install") void this.#bridge.forgetFile(question.offer.id);
   }
 
   async pin(theme: InstalledTheme, pinned: boolean): Promise<void> {

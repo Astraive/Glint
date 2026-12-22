@@ -9,6 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "daemon_ping",
     "watch_files",
     "offer_file",
+    "forget_file",
     "theme_list",
     "theme_review",
     "theme_import",

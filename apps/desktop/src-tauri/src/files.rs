@@ -103,9 +103,14 @@ impl Offers {
             })
     }
 
-    /// Forget an offer, once its package is installed.
+    /// Forget an offer, once its package is installed or not wanted.
     pub fn remove(&mut self, id: u32) {
         self.files.retain(|file| file.id != id);
+    }
+
+    /// Forget every offer, with the copies.
+    pub fn clear(&mut self) {
+        self.files.clear();
     }
 
     fn push(&mut self, path: PathBuf, copy: Option<TempDir>) -> Offer {
@@ -132,23 +137,38 @@ fn copy_failed(error: &std::io::Error) -> Problem {
     Problem::bridge_failed(format!("the chosen file could not be copied: {error}"))
 }
 
-/// A name from the page as a plain file name: letters, digits, `.`, `-` and
-/// `_`, never a path and never a device name.
+/// A name from the page as a plain file name, as close to the user's as it
+/// can be: never a path, a hidden file or a device name.
 fn plain_name(name: &str) -> String {
-    let stem = name
+    let plain = name
         .strip_suffix(".glint")
         .unwrap_or(name)
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
-                c
-            } else {
-                '-'
-            }
+        .map(|c| match c {
+            'a'..='z' | 'A'..='Z' | '0'..='9' | ' ' | '.' | '-' | '_' | '(' | ')' => c,
+            _ => '-',
         })
         .take(80)
         .collect::<String>();
-    format!("theme-{stem}.glint")
+    let stem = plain.trim_matches([' ', '.']);
+    let first = stem.split('.').next().unwrap_or(stem).trim_end();
+    if stem.is_empty() {
+        "theme.glint".to_owned()
+    } else if is_device_name(first) {
+        format!("theme-{stem}.glint")
+    } else {
+        format!("{stem}.glint")
+    }
+}
+
+/// Windows opens a device for these names, whatever their extension.
+fn is_device_name(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    matches!(name.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|device| {
+            name.strip_prefix(device)
+                .is_some_and(|number| number.len() == 1 && number != "0")
+        })
 }
 
 #[cfg(test)]
@@ -175,17 +195,28 @@ mod tests {
     #[test]
     fn chosen_content_is_kept_only_while_it_is_on_offer() {
         let mut offers = Offers::default();
-        for name in ["midnight.glint", "..\\..\\evil", "a/b.glint", "CON", ""] {
+        for (name, kept) in [
+            ("midnight-1.0.0.glint", "midnight-1.0.0.glint"),
+            ("My theme (2).glint", "My theme (2).glint"),
+            ("..\\..\\evil", "-..-evil.glint"),
+            ("a/b.glint", "a-b.glint"),
+            ("CON", "theme-CON.glint"),
+            ("com1.x.glint", "theme-com1.x.glint"),
+            ("..", "theme.glint"),
+            ("", "theme.glint"),
+        ] {
             let offer = offers.add_content(name, b"content").unwrap();
+            assert_eq!(offer.name, kept);
             let path = offers.path(offer.id).unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), b"content");
-            assert!(offer.name.starts_with("theme-"), "{}", offer.name);
-            assert!(offer.name.ends_with(".glint"), "{}", offer.name);
             assert!(path.starts_with(std::env::temp_dir()), "{}", path.display());
-            assert!(!offer.name[..offer.name.len() - 6].contains(['.', '/', '\\']));
             offers.remove(offer.id);
             assert!(!path.exists());
         }
+        let offer = offers.add_content("a.glint", b"content").unwrap();
+        let path = offers.path(offer.id).unwrap();
+        offers.clear();
+        assert!(!path.parent().unwrap().exists());
     }
 
     #[test]

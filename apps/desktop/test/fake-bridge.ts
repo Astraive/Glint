@@ -87,6 +87,7 @@ export function fakeBridge(own: Partial<Bridge> = {}): Bridge {
     ping: async () => ({ state: "unreachable", problem: INVALID }),
     watchFiles: () => () => {},
     offerFile: unused,
+    forgetFile: async () => ({ ok: true, value: null }),
     themes: async () => ({ ok: true, value: { packages: [], active: null } }),
     review: unused,
     importTheme: unused,
@@ -105,6 +106,8 @@ export type Files = Record<number, ThemeReview | Problem>;
 export class CoreStub {
   packages: InstalledTheme[] = [BUNDLED];
   calls: string[] = [];
+  /** Offers the page let go of. */
+  forgotten: number[] = [];
   readonly bridge: Bridge;
 
   constructor(files: Files) {
@@ -120,6 +123,10 @@ export class CoreStub {
         const file = files[target.offer];
         if (file === undefined || "code" in file) return fail(file ?? INVALID);
         return { ok: true, value: file };
+      },
+      forgetFile: async (offer) => {
+        this.forgotten.push(offer);
+        return { ok: true, value: null };
       },
       importTheme: async (offer, digest) => {
         this.calls.push(`import ${offer} ${digest.slice(0, 4)}`);

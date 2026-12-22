@@ -85,7 +85,8 @@ describe("questions", () => {
   it("names the profiles that use a theme and offers the default theme", () => {
     const used = questionTexts({ kind: "remove", theme: themeOf(MIDNIGHT, { profiles: ["home", "work"] }) });
     expect(renderToStaticMarkup(used.details)).toContain("<li>home</li><li>work</li>");
-    expect(used.answers).toEqual([{ text: "Remove and use the default theme", fallback: true }]);
+    expect(used.description).toContain("gets the default theme");
+    expect(used.answers).toEqual([{ text: "Remove anyway", fallback: true }]);
     expect(questionTexts({ kind: "remove", theme: themeOf(MIDNIGHT, { pinned: true }) }).answers).toEqual([]);
     expect(questionTexts({ kind: "remove", theme: themeOf(MIDNIGHT) }).answers).toEqual([{ text: "Remove" }]);
   });

@@ -9,6 +9,7 @@
     "allow-daemon-ping",
     "allow-watch-files",
     "allow-offer-file",
+    "allow-forget-file",
     "allow-theme-list",
     "allow-theme-review",
     "allow-theme-import",

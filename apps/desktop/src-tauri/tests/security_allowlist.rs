@@ -26,6 +26,11 @@ fn cases() -> Vec<(&'static str, Value, &'static str)> {
             json!({}),
             "content of a file the user chose; kept in a private temporary folder",
         ),
+        (
+            "forget_file",
+            json!({ "offer": 0 }),
+            "drops a file the user offered, with its copy",
+        ),
         ("theme_list", json!({}), "reads the installed releases"),
         (
             "theme_review",

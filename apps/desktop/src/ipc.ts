@@ -15,6 +15,8 @@ export interface Problem {
   failure?: string;
   /** The profiles that use a release that was not removed. */
   profiles?: string[];
+  /** The profiles that no longer use a release whose removal then failed. */
+  moved_profiles?: string[];
 }
 
 export interface StatusReply {
@@ -197,7 +199,7 @@ export interface RemoveReply {
   id: string;
   version: string;
   digest: string;
-  /** Profiles that used it and have the default theme now. */
+  /** Profiles that no longer use it. */
   moved_profiles?: string[];
   warnings?: string[];
 }
@@ -231,6 +233,8 @@ export interface Bridge {
   watchFiles(onEvent: (event: FileEvent) => void): () => void;
   /** Hand over a file chosen in the page's own dialog. */
   offerFile(name: string, content: Uint8Array): Promise<Result<Offer>>;
+  /** The user does not want this file; its copy is deleted. */
+  forgetFile(offer: number): Promise<Result<null>>;
   themes(): Promise<Result<ThemeList>>;
   review(target: { offer: number } | { digest: string }): Promise<Result<ThemeReview>>;
   /** Install a file on offer, only if it still has the reviewed digest. */
@@ -249,6 +253,7 @@ export const COMMANDS = [
   "daemon_ping",
   "watch_files",
   "offer_file",
+  "forget_file",
   "theme_list",
   "theme_review",
   "theme_import",
@@ -348,6 +353,7 @@ export function commandBridge(invoke: Invoke, openChannel: OpenChannel): Bridge 
     offerFile: (name, content) =>
       // A header carries plain letters only; the name is a label, not a path.
       call("offer_file", content, { headers: { [FILE_NAME_HEADER]: name.replace(/[^\x20-\x7e]/g, "-") } }),
+    forgetFile: (offer) => call("forget_file", { offer }),
     themes: () => call("theme_list"),
     review: (target) => call("theme_review", { ...target }),
     importTheme: (offer, digest) => call("theme_import", { offer, digest }),

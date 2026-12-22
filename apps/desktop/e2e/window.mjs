@@ -13,7 +13,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -285,8 +285,12 @@ async function main() {
   const broken = join(work, "broken.glint");
   writeFileSync(broken, "this is not a package");
   const home = join(work, "home");
+  const temporary = join(work, "temporary");
+  mkdirSync(temporary);
   const env = {
     ...process.env,
+    TEMP: temporary,
+    TMP: temporary,
     GLINT_HOME: home,
     GLINT_DESKTOP_DEBUG_PORT: String(PORT),
   };
@@ -329,7 +333,7 @@ async function main() {
   await page.waitNotice("Midnight 1.0.0 is installed.");
   await page.waitNoDialog();
   assert.deepEqual(installed(), [`${ID}@1.0.0`]);
-  assert.match(await page.text(".themes"), /dev\.example\.midnight\s+1\.0\.0, Local file .*Not in use/s);
+  assert.match(await page.text(".themes"), /dev\.example\.midnight\s+1\.0\.0, Local file midnight-1\.0\.0\.glint, .*Not in use/s);
   draw(await page.picture(), "installed");
 
   step("an invalid file says why and changes nothing");
@@ -410,7 +414,7 @@ async function main() {
   assert.equal(await page.text(".profiles"), "default");
   draw(await page.picture(), "removal");
   await page.run(`document.querySelector(".dialog .metal").click()`);
-  await page.waitNotice("default: on the default theme now.");
+  await page.waitNotice("No longer used by default");
   await page.waitNoDialog();
   const left = glint(home, "theme", "list").packages;
   assert.deepEqual(left.map((entry) => entry.id), [ID, "official.default"]);
@@ -469,6 +473,20 @@ async function main() {
     console.log(`${command}: ${answer.split("\n")[0]}`);
   }
   console.log(refusals().join("\n"));
+
+  step("closing the manager leaves no copy of a file, and the core running");
+  const copies = () => readdirSync(temporary).filter((name) => name.startsWith("glint-manager-"));
+  assert.deepEqual(copies(), [], "files that were installed, refused or not wanted leave no copy");
+  await page.choose(first);
+  await page.waitDialog("Install Midnight?");
+  assert.equal(copies().length, 1);
+  const closed = new Promise((done) => manager.once("exit", done));
+  // Asks the window to close, like its own button.
+  spawnSync("taskkill", ["/PID", String(manager.pid)], { stdio: "inherit" });
+  await Promise.race([closed, sleep(20_000).then(() => Promise.reject(new Error("the manager did not close")))]);
+  assert.deepEqual(copies(), []);
+  assert.equal(glint(home, "theme", "list").route, "daemon");
+
   console.log("\nPASS: the manager works in its real window");
 }
 
