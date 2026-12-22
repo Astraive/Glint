@@ -89,8 +89,10 @@ export interface Placement {
 /** Below this width (app.css has the same limit) words and sculpture share the page. */
 export const NARROW = 1000;
 
-/** Home's words end here; the sculpture starts to the right of it. */
-const HOME_TEXT_END = 660;
+/** Where Home's large values may end: app.css gives them 56% of the page beside the 220px sidebar. */
+export function homeTextEnd(width: number): number {
+  return 252 + 0.56 * (width - 284);
+}
 
 /** Home leaves room for the readings; the other pages give it the stage. */
 export function placement(area: string, width: number, height: number): Placement {
@@ -98,10 +100,10 @@ export function placement(area: string, width: number, height: number): Placemen
   const stage = area === "home" ? { x: 0.81, y: 0.38, size: 0.29 } : { x: 0.76, y: 0.42, size: 0.34 };
   const radius = Math.min(height * stage.size, width * (narrow ? 0.17 : 0.2));
   return {
-    x: narrow ? width - radius * 1.05 : Math.max(width * stage.x, area === "home" ? HOME_TEXT_END + radius * 1.06 : 0),
+    x: narrow ? width - radius * 1.05 : Math.max(width * stage.x, area === "home" ? homeTextEnd(width) + radius * 1.06 : 0),
     y: height * stage.y,
     radius,
-    // A small window puts words in front of it, so it steps back.
+    // A small window puts words in front of it, so it steps back (the shader dims it too).
     strength: narrow ? 0.45 : 1,
   };
 }

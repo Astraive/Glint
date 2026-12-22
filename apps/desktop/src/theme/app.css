@@ -391,7 +391,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: var(--glint-space-lg) 28px;
-  max-width: 56%;
+  max-width: 56%; /* homeTextEnd in backdrop/motion.ts counts on this. */
   margin: clamp(20px, 4.5vh, 40px) 0 clamp(20px, 4vh, 32px);
 }
 

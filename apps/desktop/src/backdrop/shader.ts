@@ -194,6 +194,9 @@ void main() {
       value = mix(value, mix(dark, bright, u_light), cover * lit * u_strength);
     }
   }
+  // In a small window the words cross the sculpture. On dark, silver text needs
+  // it to stay below this; dark text on the light scheme is safe as it is.
+  value = min(value, mix(0.42, 1.0, max(smoothstep(0.5, 1.0, u_strength), u_light)));
   value += (noise(gl_FragCoord.xy) - 0.5) / 160.0;
   color = vec4(metal(clamp(value, 0.0, 1.0)), 1.0);
 }`;
