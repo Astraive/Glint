@@ -20,11 +20,15 @@
 //!
 //! Matching is exact (case-sensitive) on the normalized `/`-separated path,
 //! so a reference that differs only in case is missing.
+//!
+//! Then the tokens file, if the manifest names one, must pass
+//! `glint_schema::validate_tokens` (PKG-009, `GLINT_PACKAGE_INVALID_TOKENS`
+//! with the `GLINT_TOKENS_*` problems).
 
 use std::collections::BTreeSet;
 
 use glint_platform::registry;
-use glint_schema::ThemeManifest;
+use glint_schema::{ThemeManifest, TokenError, validate_tokens};
 
 use crate::error::PackageError;
 
@@ -70,6 +74,25 @@ pub(crate) fn check_manifest(
         }
     }
     Ok(manifest)
+}
+
+/// Validate the content of the tokens file at `path`.
+pub(crate) fn check_tokens(path: &str, bytes: &[u8]) -> Result<(), PackageError> {
+    match validate_tokens(bytes) {
+        Ok(_) => Ok(()),
+        Err(problems) => Err(PackageError::InvalidTokens {
+            name: path.to_owned(),
+            problems,
+        }),
+    }
+}
+
+/// The refusal for a tokens file of `size` bytes that is not worth reading.
+pub(crate) fn tokens_too_large(path: &str, size: u64) -> PackageError {
+    PackageError::InvalidTokens {
+        name: path.to_owned(),
+        problems: vec![TokenError::too_large(size)],
+    }
 }
 
 /// Token, asset and layout paths (surface entrypoints come from the

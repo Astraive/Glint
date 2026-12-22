@@ -32,9 +32,11 @@ const MANIFEST: &str = r#"{
 
 const HTML: &str = r#"<!doctype html><html><head><script type="module" src="./main.js"></script></head><body></body></html>"#;
 
+const TOKENS: &str = include_str!("../../../tests/package-fixtures/tokens/base.json");
+
 const THEME_FILES: &[(&str, &str)] = &[
     ("glint.json", MANIFEST),
-    ("theme/tokens.json", r##"{"color":"#000"}"##),
+    ("theme/tokens.json", TOKENS),
     ("dist/panel/index.html", HTML),
     ("dist/panel/main.js", "export const x = 1;"),
 ];
