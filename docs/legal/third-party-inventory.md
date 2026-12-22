@@ -451,7 +451,7 @@ Source: `cargo metadata --locked`, which covers every target platform in `Cargo.
 | zlib-rs | 0.6.8 | Zlib |
 | zmij | 1.0.23 | MIT |
 
-## npm packages (62)
+## npm packages (61)
 
 Source: `pnpm licenses list --json`. "Scope" is `production` for packages reachable from a production dependency and `development` otherwise. `production` packages are the manager UI's runtime dependencies (`@glint/desktop`, bundled into the `glint-desktop` binary, [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md)); everything else is build, lint or test tooling that does not ship. Per-OS native binary packages (Biome, Rolldown, Lightning CSS) are collapsed into one row per family and the macOS-only optional `fsevents` is left out, so the file is identical on every OS.
 
@@ -472,7 +472,7 @@ Source: `pnpm licenses list --json`. "Scope" is `production` for packages reacha
 | @types/deep-eql | 4.0.2 | MIT | development |
 | @types/estree | 1.0.10 | MIT | development |
 | @types/json-schema | 7.0.15 | MIT | development |
-| @types/lodash | 4.17.27 | MIT | development |
+| @types/lodash | 4.17.28 | MIT | development |
 | @types/node | 24.19.2 | MIT | development |
 | @types/react | 19.3.0 | MIT | production |
 | @types/react-dom | 19.3.0 | MIT | development |
@@ -490,10 +490,9 @@ Source: `pnpm licenses list --json`. "Scope" is `production` for packages reacha
 | estree-walker | 3.0.3 | MIT | development |
 | expect-type | 1.4.0 | Apache-2.0 | development |
 | fdir | 6.5.0 | MIT | development |
-| is-extglob | 2.1.1 | MIT | development |
-| is-glob | 4.0.3 | MIT | development |
-| js-yaml | 4.3.2 | MIT | development |
-| json-schema-to-typescript | 15.0.4 | MIT | development |
+| js-yaml | 4.3.3 | MIT | development |
+| js-yaml | 5.4.3 | MIT | development |
+| json-schema-to-typescript | 16.0.0 | MIT | development |
 | lightningcss | 1.33.0 | MPL-2.0 | development |
 | lightningcss-<platform> | 1.33.0 | MPL-2.0 | development |
 | lodash | 4.18.1 | MIT | development |
@@ -504,7 +503,7 @@ Source: `pnpm licenses list --json`. "Scope" is `production` for packages reacha
 | picocolors | 1.1.1 | ISC | development |
 | picomatch | 4.0.7 | MIT | development |
 | postcss | 8.5.33 | MIT | development |
-| prettier | 3.10.1 | MIT | development |
+| prettier | 3.10.2 | MIT | development |
 | react | 19.3.1 | MIT | production |
 | react-dom | 19.3.1 | MIT | production |
 | rolldown | 1.2.19 | MIT | development |
