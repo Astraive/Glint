@@ -43,6 +43,12 @@
 //! the base theme, then the bundled default, and records a [`Fallback`]
 //! with a `GLINT_RESOLVE_FALLBACK_TO_*` diagnostic: never silently.
 //!
+//! # Diagnostics (PRF-003)
+//!
+//! [`inspect`] explains every surface of a plan as a [`SurfaceReport`] with
+//! the documented fields: source, override, host, capability, permissions
+//! and fallback. The core serves them to the CLI and the manager.
+//!
 //! # Usage
 //!
 //! ```
@@ -77,6 +83,7 @@
 
 mod diagnostic;
 mod input;
+mod inspect;
 mod lock;
 mod plan;
 mod resolve;
@@ -85,6 +92,7 @@ pub use diagnostic::{Diagnostic, ResolveCode, Severity};
 pub use input::{
     HostEnvironment, ThemeInput, ThemeInputError, ThemeLookup, ThemeProvider, ThemeSet, Unavailable,
 };
+pub use inspect::{HostFacts, PermissionReport, SurfaceFallback, SurfaceReport, inspect};
 pub use lock::{LockCode, LockIssue, LockReport, LockedThemes, check_lock, generate_lock};
 pub use plan::{
     Fallback, Layer, MonitorOverride, ResolvedPlan, ResolvedSurface, ResolvedToken,
