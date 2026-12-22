@@ -89,6 +89,23 @@ fn a_missing_package_triggers_the_default_theme_with_a_diagnostic() {
 }
 
 #[test]
+fn a_recreated_database_says_that_pins_are_gone() {
+    let home = Home::new();
+    let (mono, _) = home.activate_mix();
+    fs::write(home.paths.database_file(), "not a database").unwrap();
+    let mut runtime = home.runtime(Daemon::new(host(SHOWN)), &HeadlessBackend::new());
+    runtime.start().unwrap();
+    let found = support::warnings(runtime.events());
+    let recovered = found
+        .iter()
+        .find(|(code, _)| *code == warnings::DATABASE_RECOVERED)
+        .unwrap();
+    assert!(recovered.1.contains("not pinned any more"), "{recovered:?}");
+    let installer = runtime.daemon().installer().unwrap();
+    assert!(!installer.package(&mono).unwrap().unwrap().pinned);
+}
+
+#[test]
 fn a_damaged_profile_file_boots_the_last_known_good_profile() {
     let home = Home::new();
     home.activate_mix();

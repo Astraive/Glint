@@ -93,6 +93,10 @@ impl Control for SignalControl {
                 response_body(report.outcome)
             }
             Ok(Err(OperationError::Daemon(error))) => Err(operation_error(&error)),
+            Ok(Err(OperationError::Partly { error, theme })) => {
+                publish_theme(&self.hub, &theme);
+                Err(operation_error(&error))
+            }
             Ok(Err(OperationError::Core(error))) => Err(IpcError::new(
                 if self.signal.reason().is_some() || self.hub.closed().is_some() {
                     glint_ipc::ErrorCode::ShuttingDown
@@ -424,10 +428,14 @@ fn publish_changes(hub: &Hub, report: &OperationReport) {
         }
     }
     if let Some(selection) = &report.theme {
-        hub.publish(Delta::Theme {
-            theme: Box::new(theme_summary(selection)),
-        });
+        publish_theme(hub, selection);
     }
+}
+
+fn publish_theme(hub: &Hub, selection: &ThemeSelection) {
+    hub.publish(Delta::Theme {
+        theme: Box::new(theme_summary(selection)),
+    });
 }
 
 fn package_info(package: &InstalledPackage) -> PackageInfo {
@@ -902,6 +910,9 @@ fn install_failure(error: &InstallError) -> (OperationFailure, String) {
         }
         InstallError::InUse { profiles, .. } => {
             failure = failure.with_detail("profiles", profiles.clone());
+        }
+        InstallError::NotRemoved { moved_profiles, .. } => {
+            failure = failure.with_detail("movedProfiles", moved_profiles.clone());
         }
         _ => {}
     }

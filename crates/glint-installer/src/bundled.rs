@@ -106,7 +106,9 @@ pub struct Activated {
 pub struct Removed {
     /// The removed release.
     pub package: InstalledPackage,
-    /// Profiles that used it and got the default theme instead.
+    /// Profiles that no longer use it. Those that had it as their base theme
+    /// have the default theme now; surfaces that came from it show the
+    /// profile's own base theme.
     pub moved_profiles: Vec<String>,
     /// Profile files that could not be written, or that were kept aside.
     pub warnings: Vec<String>,
@@ -293,9 +295,9 @@ impl Installer {
     /// # Errors
     ///
     /// As [`remove`](Self::remove), except that profiles refuse nothing but
-    /// an apply that waits to be recovered still does. When the removal
-    /// itself fails after the profiles changed, the release stays installed
-    /// and the profiles keep the default theme.
+    /// an apply that waits to be recovered still does.
+    /// [`InstallError::NotRemoved`] when the removal itself fails after the
+    /// profiles changed: the release stays installed, the profiles stay moved.
     pub fn remove_with_fallback(
         &mut self,
         digest: &str,
@@ -318,7 +320,16 @@ impl Installer {
             let fallback = self.installed_base(&fallback.digest)?;
             warnings = self.replace_in_profiles(&moved_profiles, &removed, &fallback)?;
         }
-        self.remove(digest)?;
+        if let Err(source) = self.remove(digest) {
+            return Err(if moved_profiles.is_empty() {
+                source
+            } else {
+                InstallError::NotRemoved {
+                    moved_profiles,
+                    source: Box::new(source),
+                }
+            });
+        }
         Ok(Removed {
             package,
             moved_profiles,
