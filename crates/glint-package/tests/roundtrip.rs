@@ -14,11 +14,11 @@ use glint_package::{
     pack_directory_with_limits,
 };
 use sha2::{Digest, Sha256};
-use support::{GOOD_HTML, GOOD_MANIFEST};
+use support::{GOOD_HTML, GOOD_MANIFEST, GOOD_TOKENS};
 
 const THEME_FILES: &[(&str, &str)] = &[
     ("glint.json", GOOD_MANIFEST),
-    ("theme/tokens.json", r##"{"color":"#000"}"##),
+    ("theme/tokens.json", GOOD_TOKENS),
     ("dist/panel/index.html", GOOD_HTML),
     ("dist/panel/main.js", "import { x } from './dep.js'; x();"),
     ("dist/panel/dep.js", "export const x = () => 1;"),

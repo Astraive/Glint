@@ -27,7 +27,7 @@
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glint_package::PackageCandidate;
+use glint_package::{PackageCandidate, remove_package_dir};
 use glint_sources::{LocalSource, PackageSource, SourceOrigin, ThemeSource};
 use glint_storage::ActiveTheme;
 use sha2::{Digest, Sha256};
@@ -266,7 +266,7 @@ impl Installer {
     /// the digest, which the reinstall restores byte for byte.
     fn forget_damaged(&mut self, digest: &str) -> Result<(), InstallError> {
         let entry = self.paths.store_dir().join(digest);
-        fsutil::remove_tree(&entry)
+        remove_package_dir(&entry)
             .map_err(InstallError::io("remove damaged store entry", &entry))?;
         self.storage
             .connection()

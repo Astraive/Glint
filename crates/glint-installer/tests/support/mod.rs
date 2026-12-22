@@ -11,6 +11,9 @@ use glint_package::pack_directory;
 use glint_sources::{LocalSource, PackageSource, StagedPackage, ThemeSource};
 use glint_storage::GlintPaths;
 
+/// A valid tokens file for synthetic themes.
+const TOKENS: &str = include_str!("../../../../tests/package-fixtures/tokens/base.json");
+
 /// A test home: a temporary directory with Glint's roots and a workspace
 /// for source archives outside them.
 pub struct Home {
@@ -62,7 +65,7 @@ impl Home {
             write_theme(&dir, id, version);
             fs::write(
                 dir.join("theme/tokens.json"),
-                format!(r##"{{"color":"#000000","variant":"{variant}"}}"##),
+                TOKENS.replacen('{', &format!("{{ \"$comment\": \"{variant}\","), 1),
             )
             .unwrap();
         }
@@ -136,7 +139,7 @@ pub fn write_theme(dir: &Path, id: &str, version: &str) {
     );
     let files = [
         ("glint.json", manifest.as_str()),
-        ("theme/tokens.json", r##"{"color":"#123456"}"##),
+        ("theme/tokens.json", TOKENS),
         (
             "dist/panel/index.html",
             r#"<!doctype html><html><head><script type="module" src="./main.js"></script></head><body></body></html>"#,
