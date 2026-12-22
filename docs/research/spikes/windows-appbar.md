@@ -235,6 +235,25 @@ not a documented guarantee, so the product must still unregister explicitly.
 - The WebView2 user data folder is a fixed folder under `%TEMP%`; that is
   fine for a spike and wrong for the product.
 
+## Hosted-runner follow-up (2026-12-22)
+
+The "Native host spikes" workflow repeats the self-check and runs the scenarios
+that were too disruptive for the owner's machine, with
+[`hosted-scenarios.ps1`](../../../spikes/windows-appbar/hosted-scenarios.ps1).
+The machine is `windows-latest`: Windows Server 2025 (10.0.26100) with a real
+Explorer desktop, 1024x768 at 100 %, WebView2 158.0.4370.61
+([run 51202399168](https://github.com/Astraive/Glint/actions/runs/51202399168)).
+It is not Windows 11 and nobody watched it, so SPK-002 stays open for all of it.
+
+| Scenario | Hosted result |
+|---|---|
+| `--smoke 9` | 10 of 10 checks; first load 7.7 s on a fresh machine, 0.4 s after that |
+| Explorer killed and restarted | `TaskbarCreated` arrives, the bar registers again, the reserved edge is unchanged, no ghost area |
+| Another window goes fullscreen | `ABN_FULLSCREENAPP` arrives on entering and leaving; a screenshot shows the window over the bar |
+| Host ended with `Stop-Process -Force` | Work area back to the full size |
+| Appearance | A screenshot shows the bar, its text and buttons at 100 % |
+| DPI change, second monitor, sleep, real games | not run |
+
 ## For SPK-002 (human, real hardware)
 
 Use `cargo run -p spike-windows-appbar` and record screenshots or a short
