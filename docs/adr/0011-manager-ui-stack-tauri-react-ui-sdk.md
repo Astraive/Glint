@@ -30,7 +30,8 @@ Facts at decision time (checked with `npm view` and `cargo metadata` on
   are unstyled behaviours; `@ui-sdk/core/web.css` is an optional base.
   Neither package ships a NOTICE file.
 - UI SDK adds its few behaviour rules (an `ui-sdk` cascade layer) through a
-  constructable stylesheet when the page has no CSP nonce, so a strict
+  constructable stylesheet when the page has a `csp-nonce` meta tag
+  without a nonce (corrected 2026-12-22), so a strict
   `style-src 'self'` works without `'unsafe-inline'`.
 - Tauri `2.12.7` (MIT OR Apache-2.0) hosts the system webview (WebView2 on
   Windows) and has a compile-time capability system: with an app manifest,
@@ -152,5 +153,5 @@ decision 2 stays as the pins at decision time.
 
 | Date | Pin | Checked | Not checked |
 |---|---|---|---|
-| 2026-12-22 | `@ui-sdk/react` and `@ui-sdk/core` `0.1.0-beta.18` | The changelog entries for beta.14 to beta.18 and the beta.13 and beta.18 packages were compared for the parts the manager uses (button, tabs, segmented control, preferences, colour scheme and local storage): no breaking entry, and no removed or renamed export, data attribute or CSS variable. Behaviour changes: arrow keys skip hidden tabs, a selected tab scrolls fully into view, and an indicator keeps its last box while hidden. `LICENSE` is unchanged and there is still no `NOTICE` file. | Hands-on launch on the Windows host |
+| 2026-12-22 | `@ui-sdk/react` and `@ui-sdk/core` `0.1.0-beta.18` | The changelog entries for beta.14 to beta.18 and the beta.13 and beta.18 packages were compared for the parts the manager uses (button, tabs, segmented control, preferences, colour scheme and local storage): no breaking entry, and no removed or renamed export, data attribute or CSS variable. Behaviour changes: arrow keys skip hidden tabs, a selected tab scrolls fully into view, and an indicator keeps its last box while hidden. `LICENSE` is unchanged and there is still no `NOTICE` file. Typecheck, tests and build pass in CI. On a hosted `windows-latest` runner the debug manager opened, read a running core over IPC, switched all eight areas by click, moved with Arrow Down, Home and End, and applied each colour scheme; it logged the same two CSP inline-style messages as beta.13. | Hands-on launch on the Windows host |
 | 2026-12-22 | `typescript` `7.0.2` | Nothing in the repository imports the TypeScript API, and no `tsconfig.json` uses an option removed by 7.0. | - |

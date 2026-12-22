@@ -32,7 +32,8 @@
 //! [`CONTRAST_REQUIREMENTS`] lists WCAG 2.x pairs (4.5:1 for text, 3:1 for
 //! the focus ring). [`parse_tokens`] refuses a scheme that misses one
 //! ([`TokenErrorCode::LowContrast`]); [`contrast_ratio`] is public for
-//! editors.
+//! editors. [`validate_tokens`] reports every missing token and every missed
+//! pair at once.
 //!
 //! # CSS mapping
 //!
@@ -41,7 +42,7 @@
 //! `--glint-background-default`. Only baseline (tier 0) CSS features are
 //! used. Reduced motion zeroes every `motion.duration.*` variable.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde_json::{Number, Value};
@@ -545,6 +546,16 @@ impl TokenError {
         }
     }
 
+    /// The [`TokenErrorCode::TooLarge`] refusal for a file of `size` bytes,
+    /// for callers that check the size before reading the file.
+    pub fn too_large(size: u64) -> Self {
+        Self::new(
+            TokenErrorCode::TooLarge,
+            "",
+            format!("tokens file is {size} bytes; the limit is {MAX_TOKENS_BYTES}"),
+        )
+    }
+
     /// The stable error code.
     pub fn code(&self) -> TokenErrorCode {
         self.code
@@ -716,13 +727,58 @@ fn reduced_motion_block(css: &mut String, durations: &[&TokenSpec], selector: &s
 ///
 /// Checks run in a fixed order: size, JSON syntax and duplicate keys, root
 /// type, `schemaVersion`, unknown top-level fields, `colorSchemes` (names,
-/// token names, values, completeness, contrast), then `tokens`. The parser
-/// stops at the first problem.
+/// token names, values, completeness, contrast), then `tokens`. Only the first
+/// problem is returned; [`validate_tokens`] returns them all.
 ///
 /// # Errors
 ///
 /// A [`TokenError`] with a stable [`TokenErrorCode`] and a JSON Pointer.
 pub fn parse_tokens(text: &str) -> Result<TokenFile> {
+    collect_problems(text).map_err(|mut problems| problems.swap_remove(0))
+}
+
+/// [`parse_tokens`] for the bytes of a file, reporting more than the first
+/// problem.
+///
+/// An incomplete or low-contrast document is still well formed, so every
+/// missing token, every contrast pair below its minimum and every translucent
+/// colour in such a pair is reported. Any other problem ends the check, because
+/// what follows cannot be interpreted; it is the last one reported. Bytes that
+/// are not UTF-8 are [`TokenErrorCode::InvalidJson`].
+///
+/// # Errors
+///
+/// Every problem found, in document order; never empty. The first is the one
+/// [`parse_tokens`] returns.
+pub fn validate_tokens(bytes: &[u8]) -> std::result::Result<TokenFile, Vec<TokenError>> {
+    if bytes.len() > MAX_TOKENS_BYTES {
+        return Err(vec![TokenError::too_large(bytes.len() as u64)]);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|error| {
+        vec![TokenError::new(
+            TokenErrorCode::InvalidJson,
+            "",
+            format!("tokens file is not UTF-8: {error}"),
+        )]
+    })?;
+    collect_problems(text)
+}
+
+fn collect_problems(text: &str) -> std::result::Result<TokenFile, Vec<TokenError>> {
+    let mut problems = Vec::new();
+    match token_file(text, &mut problems) {
+        Ok(file) if problems.is_empty() => Ok(file),
+        Ok(_) => Err(problems),
+        Err(error) => {
+            problems.push(error);
+            Err(problems)
+        }
+    }
+}
+
+/// Parse the document. Problems that leave the rest readable go to `problems`;
+/// the file returned next to them is incomplete.
+fn token_file(text: &str, problems: &mut Vec<TokenError>) -> Result<TokenFile> {
     let root = load_json_object(text, MAX_TOKENS_BYTES, "tokens file")?;
     let root = Obj::root(&root);
 
@@ -765,8 +821,8 @@ pub fn parse_tokens(text: &str) -> Result<TokenFile> {
         }
     }
 
-    let colors = color_schemes(&root)?;
-    let values = plain_tokens(&root)?;
+    let colors = color_schemes(&root, problems)?;
+    let values = plain_tokens(&root, problems)?;
     Ok(TokenFile {
         schema_version: SUPPORTED_TOKENS_SCHEMA_VERSION,
         colors,
@@ -816,7 +872,10 @@ fn brand_error(name: &str, pointer: &str) -> Option<TokenError> {
     })
 }
 
-fn color_schemes(root: &Obj<'_>) -> Result<BTreeMap<ColorScheme, BTreeMap<String, String>>> {
+fn color_schemes(
+    root: &Obj<'_>,
+    problems: &mut Vec<TokenError>,
+) -> Result<BTreeMap<ColorScheme, BTreeMap<String, String>>> {
     let missing = || {
         TokenError::new(
             TokenErrorCode::InvalidColorScheme,
@@ -864,14 +923,14 @@ fn color_schemes(root: &Obj<'_>) -> Result<BTreeMap<ColorScheme, BTreeMap<String
         }
         for spec in TOKEN_REGISTRY.iter().filter(|s| s.kind == TokenKind::Color) {
             if !colors.contains_key(spec.name) {
-                return Err(TokenError::new(
+                problems.push(TokenError::new(
                     TokenErrorCode::MissingToken,
                     obj.child(spec.name),
                     format!("colour scheme {scheme_name:?} must define {:?}", spec.name),
                 ));
             }
         }
-        check_contrast(&obj, scheme_name, &colors)?;
+        check_contrast(&obj, scheme_name, &colors, problems);
         out.insert(scheme, colors);
     }
     Ok(out)
@@ -881,22 +940,30 @@ fn check_contrast(
     scheme: &Obj<'_>,
     scheme_name: &str,
     colors: &BTreeMap<String, String>,
-) -> Result<()> {
+    problems: &mut Vec<TokenError>,
+) {
+    let mut translucent = BTreeSet::new();
     for req in CONTRAST_REQUIREMENTS {
-        let parse = |name: &str| Rgba::parse_hex(&colors[name]).expect("validated colour");
-        let (fg, bg) = (parse(req.foreground), parse(req.background));
+        let parse = |name: &str| Rgba::parse_hex(colors.get(name)?);
+        // A missing colour is already reported.
+        let (Some(fg), Some(bg)) = (parse(req.foreground), parse(req.background)) else {
+            continue;
+        };
         for (name, color) in [(req.foreground, fg), (req.background, bg)] {
-            if color.a != 255 {
-                return Err(TokenError::new(
+            if color.a != 255 && translucent.insert(name) {
+                problems.push(TokenError::new(
                     TokenErrorCode::InvalidValue,
                     scheme.child(name),
                     format!("{name:?} takes part in a contrast requirement and must be opaque"),
                 ));
             }
         }
+        if fg.a != 255 || bg.a != 255 {
+            continue;
+        }
         let ratio = contrast_ratio(fg, bg);
         if ratio < req.minimum {
-            return Err(TokenError::new(
+            problems.push(TokenError::new(
                 TokenErrorCode::LowContrast,
                 scheme.child(req.foreground),
                 format!(
@@ -907,16 +974,19 @@ fn check_contrast(
             ));
         }
     }
-    Ok(())
 }
 
-fn plain_tokens(root: &Obj<'_>) -> Result<BTreeMap<String, String>> {
+fn plain_tokens(
+    root: &Obj<'_>,
+    problems: &mut Vec<TokenError>,
+) -> Result<BTreeMap<String, String>> {
     let Some(value) = root.get("tokens") else {
-        return Err(TokenError::new(
+        problems.push(TokenError::new(
             TokenErrorCode::MissingToken,
             root.child("tokens"),
             "`tokens` is required",
         ));
+        return Ok(BTreeMap::new());
     };
     let tokens = as_object(value, root.child("tokens"))?;
     let mut out = BTreeMap::new();
@@ -943,7 +1013,7 @@ fn plain_tokens(root: &Obj<'_>) -> Result<BTreeMap<String, String>> {
     }
     for spec in TOKEN_REGISTRY.iter().filter(|s| s.kind != TokenKind::Color) {
         if !out.contains_key(spec.name) {
-            return Err(TokenError::new(
+            problems.push(TokenError::new(
                 TokenErrorCode::MissingToken,
                 tokens.child(spec.name),
                 format!("`tokens` must define {:?}", spec.name),

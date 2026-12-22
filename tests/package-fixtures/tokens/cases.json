@@ -1,0 +1,390 @@
+{
+  "$comment": "Golden design token cases (PKG-009), run by the Rust and the TypeScript validator. A case is `text`, or base.json with each [from, to] pair of `edits` applied to its raw text; `from` occurs exactly once. `values` is a subset of the accepted tokens in normalised form; `problems` is the complete list, in order. Written by hand for this repository; MIT licensed; the format is PROPOSED.",
+  "errorCodes": [
+    "GLINT_TOKENS_INVALID_JSON",
+    "GLINT_TOKENS_TOO_LARGE",
+    "GLINT_TOKENS_DUPLICATE_KEY",
+    "GLINT_TOKENS_NOT_AN_OBJECT",
+    "GLINT_TOKENS_MISSING_SCHEMA_VERSION",
+    "GLINT_TOKENS_UNSUPPORTED_SCHEMA_VERSION",
+    "GLINT_TOKENS_UNKNOWN_FIELD",
+    "GLINT_TOKENS_INVALID_TYPE",
+    "GLINT_TOKENS_INVALID_VALUE",
+    "GLINT_TOKENS_UNKNOWN_TOKEN",
+    "GLINT_TOKENS_BRAND_NAME",
+    "GLINT_TOKENS_MISSING_TOKEN",
+    "GLINT_TOKENS_INVALID_COLOR_SCHEME",
+    "GLINT_TOKENS_LOW_CONTRAST"
+  ],
+  "contrastRequirements": [
+    ["text.primary", "background.default", 4.5],
+    ["text.primary", "surface.default", 4.5],
+    ["text.primary", "surface.raised", 4.5],
+    ["text.primary", "surface.overlay", 4.5],
+    ["text.secondary", "background.default", 4.5],
+    ["text.secondary", "surface.default", 4.5],
+    ["text.secondary", "surface.raised", 4.5],
+    ["text.muted", "background.default", 4.5],
+    ["text.muted", "surface.default", 4.5],
+    ["text.on-accent", "accent.default", 4.5],
+    ["focus.ring", "background.default", 3],
+    ["focus.ring", "surface.default", 3],
+    ["focus.ring", "surface.raised", 3]
+  ],
+  "valid": [
+    {
+      "name": "base document",
+      "edits": [],
+      "values": {"text.primary": "#fafafa", "focus.offset": "0", "font.weight.regular": "400", "font.line-height.base": "1.5", "motion.duration.normal": "0.15s"}
+    },
+    {
+      "name": "leading byte order mark",
+      "edits": [["{\n  \"schemaVersion\"", "\ufeff{\n  \"schemaVersion\""]],
+      "values": {}
+    },
+    {
+      "name": "schema hint and comment are ignored",
+      "edits": [["\"schemaVersion\": 1,", "\"schemaVersion\": 1, \"$schema\": \"x\", \"$comment\": \"\","]],
+      "values": {}
+    },
+    {
+      "name": "light is enough",
+      "edits": [["\"dark\"", "\"light\""]],
+      "values": {}
+    },
+    {
+      "name": "colours are lowercased and trimmed",
+      "edits": [["\"text.primary\": \"#fafafa\"", "\"text.primary\": \" #FAFAFA \""]],
+      "values": {"text.primary": "#fafafa"}
+    },
+    {
+      "name": "three and four digit colours",
+      "edits": [
+        ["\"text.primary\": \"#fafafa\"", "\"text.primary\": \"#FFF\""],
+        ["\"border.subtle\": \"#303030\"", "\"border.subtle\": \"#3038\""]
+      ],
+      "values": {"text.primary": "#fff", "border.subtle": "#3038"}
+    },
+    {
+      "name": "a colour outside every contrast pair may be translucent",
+      "edits": [["\"border.default\": \"#404040\"", "\"border.default\": \"#40404080\""]],
+      "values": {}
+    },
+    {
+      "name": "integral and exponent line heights",
+      "edits": [["\"font.line-height.base\": 1.5", "\"font.line-height.base\": 20e-1"]],
+      "values": {"font.line-height.base": "2.0"}
+    },
+    {
+      "name": "relative lengths",
+      "edits": [
+        ["\"space.md\": \"10px\"", "\"space.md\": \"0.5rem\""],
+        ["\"space.lg\": \"14px\"", "\"space.lg\": \"1.25em\""]
+      ],
+      "values": {"space.md": "0.5rem"}
+    },
+    {
+      "name": "largest duration",
+      "edits": [["\"motion.duration.slow\": \"300ms\"", "\"motion.duration.slow\": \"5s\""]],
+      "values": {}
+    },
+    {
+      "name": "shadow layers with negative offsets and spread",
+      "edits": [["\"elevation.high\": \"none\"", "\"elevation.high\": \"-1px -2px 0 -3px #000, 0 0 4px #ffffff80\""]],
+      "values": {}
+    },
+    {
+      "name": "quoted font names",
+      "edits": [["\"font.family.base\": \"system-ui, sans-serif\"", "\"font.family.base\": \"\\\"Segoe UI\\\" , Ubuntu,sans-serif\""]],
+      "values": {}
+    },
+    {
+      "name": "easing with negative control points",
+      "edits": [["\"motion.easing.standard\": \"ease-out\"", "\"motion.easing.standard\": \"cubic-bezier(0,-4,1,4)\""]],
+      "values": {}
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no colour scheme",
+      "text": "{\"schemaVersion\":1,\"tokens\":{}}",
+      "problems": [{"code": "GLINT_TOKENS_INVALID_COLOR_SCHEME", "pointer": "/colorSchemes"}]
+    },
+    {
+      "name": "empty colour schemes",
+      "text": "{\"schemaVersion\":1,\"colorSchemes\":{}}",
+      "problems": [{"code": "GLINT_TOKENS_INVALID_COLOR_SCHEME", "pointer": "/colorSchemes"}]
+    },
+    {
+      "name": "empty text",
+      "text": "",
+      "problems": [{"code": "GLINT_TOKENS_INVALID_JSON", "pointer": ""}]
+    },
+    {
+      "name": "truncated",
+      "text": "{",
+      "problems": [{"code": "GLINT_TOKENS_INVALID_JSON", "pointer": ""}]
+    },
+    {
+      "name": "root is an array",
+      "text": "[]",
+      "problems": [{"code": "GLINT_TOKENS_NOT_AN_OBJECT", "pointer": ""}]
+    },
+    {
+      "name": "empty object",
+      "text": "{}",
+      "problems": [{"code": "GLINT_TOKENS_MISSING_SCHEMA_VERSION", "pointer": "/schemaVersion"}]
+    },
+    {
+      "name": "manifest-era palette file",
+      "text": "{\"color\":\"#123456\"}",
+      "problems": [{"code": "GLINT_TOKENS_MISSING_SCHEMA_VERSION", "pointer": "/schemaVersion"}]
+    },
+    {
+      "name": "duplicate token",
+      "edits": [["\"panel.height\": \"34px\"", "\"panel.height\": \"34px\", \"panel.height\": \"35px\""]],
+      "problems": [{"code": "GLINT_TOKENS_DUPLICATE_KEY", "pointer": ""}]
+    },
+    {
+      "name": "float schemaVersion",
+      "edits": [["\"schemaVersion\": 1,", "\"schemaVersion\": 1.0,"]],
+      "problems": [{"code": "GLINT_TOKENS_UNSUPPORTED_SCHEMA_VERSION", "pointer": "/schemaVersion"}]
+    },
+    {
+      "name": "string schemaVersion",
+      "edits": [["\"schemaVersion\": 1,", "\"schemaVersion\": \"1\","]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_TYPE", "pointer": "/schemaVersion"}]
+    },
+    {
+      "name": "later schemaVersion",
+      "edits": [["\"schemaVersion\": 1,", "\"schemaVersion\": 2,"]],
+      "problems": [{"code": "GLINT_TOKENS_UNSUPPORTED_SCHEMA_VERSION", "pointer": "/schemaVersion"}]
+    },
+    {
+      "name": "unknown top-level field, first in key order",
+      "edits": [["\"schemaVersion\": 1,", "\"schemaVersion\": 1, \"zeta\": 1, \"alpha\": 1,"]],
+      "problems": [{"code": "GLINT_TOKENS_UNKNOWN_FIELD", "pointer": "/alpha"}]
+    },
+    {
+      "name": "comment is not a string",
+      "edits": [["\"schemaVersion\": 1,", "\"schemaVersion\": 1, \"$comment\": 1,"]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_TYPE", "pointer": "/$comment"}]
+    },
+    {
+      "name": "unknown colour scheme",
+      "edits": [["\"dark\"", "\"sepia\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_COLOR_SCHEME", "pointer": "/colorSchemes/sepia"}]
+    },
+    {
+      "name": "brand name",
+      "edits": [["\"space.md\"", "\"obsidian.md\""]],
+      "problems": [{"code": "GLINT_TOKENS_BRAND_NAME", "pointer": "/tokens/obsidian.md"}]
+    },
+    {
+      "name": "brand name as a word of any case",
+      "edits": [["\"space.md\"", "\"space.Titanium\""]],
+      "problems": [{"code": "GLINT_TOKENS_BRAND_NAME", "pointer": "/tokens/space.Titanium"}]
+    },
+    {
+      "name": "unknown token",
+      "edits": [["\"space.md\"", "\"space.huge\""]],
+      "problems": [{"code": "GLINT_TOKENS_UNKNOWN_TOKEN", "pointer": "/tokens/space.huge"}]
+    },
+    {
+      "name": "unknown token whose pointer needs escaping",
+      "edits": [["\"space.md\"", "\"space/~md\""]],
+      "problems": [{"code": "GLINT_TOKENS_UNKNOWN_TOKEN", "pointer": "/tokens/space~1~0md"}]
+    },
+    {
+      "name": "length among the colours",
+      "edits": [["\"border.subtle\": \"#303030\"", "\"border.subtle\": \"#303030\", \"panel.height\": \"1px\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/colorSchemes/dark/panel.height"}]
+    },
+    {
+      "name": "colour among the lengths",
+      "edits": [["\"panel.height\": \"34px\"", "\"panel.height\": \"34px\", \"text.primary\": \"#fff\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/text.primary"}]
+    },
+    {
+      "name": "named colour",
+      "edits": [["\"text.primary\": \"#fafafa\"", "\"text.primary\": \"white\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/colorSchemes/dark/text.primary"}]
+    },
+    {
+      "name": "five digit colour",
+      "edits": [["\"text.primary\": \"#fafafa\"", "\"text.primary\": \"#fafaf\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/colorSchemes/dark/text.primary"}]
+    },
+    {
+      "name": "colour is a number",
+      "edits": [["\"text.primary\": \"#fafafa\"", "\"text.primary\": 255"]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_TYPE", "pointer": "/colorSchemes/dark/text.primary"}]
+    },
+    {
+      "name": "url in a colour",
+      "edits": [["\"border.subtle\": \"#303030\"", "\"border.subtle\": \"url(https://example.org/x)\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/colorSchemes/dark/border.subtle"}]
+    },
+    {
+      "name": "length without a unit",
+      "edits": [["\"space.md\": \"10px\"", "\"space.md\": \"10\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/space.md"}]
+    },
+    {
+      "name": "negative length",
+      "edits": [["\"space.md\": \"10px\"", "\"space.md\": \"-4px\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/space.md"}]
+    },
+    {
+      "name": "length above the maximum",
+      "edits": [["\"space.md\": \"10px\"", "\"space.md\": \"10001px\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/space.md"}]
+    },
+    {
+      "name": "css injection in a length",
+      "edits": [["\"space.md\": \"10px\"", "\"space.md\": \"12px; color: red\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/space.md"}]
+    },
+    {
+      "name": "value above 256 bytes",
+      "edits": [["\"space.md\": \"10px\"", "\"space.md\": \"                                                                                                                                                                                                                                                                                                            1px\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/space.md"}]
+    },
+    {
+      "name": "font stack without a generic family",
+      "edits": [["\"font.family.base\": \"system-ui, sans-serif\"", "\"font.family.base\": \"Ubuntu\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/font.family.base"}]
+    },
+    {
+      "name": "css-wide keyword in a font stack",
+      "edits": [["\"font.family.base\": \"system-ui, sans-serif\"", "\"font.family.base\": \"inherit, sans-serif\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/font.family.base"}]
+    },
+    {
+      "name": "weight written as a float",
+      "edits": [["\"font.weight.regular\": 400", "\"font.weight.regular\": 400.0"]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/font.weight.regular"}]
+    },
+    {
+      "name": "weight as a string",
+      "edits": [["\"font.weight.regular\": 400", "\"font.weight.regular\": \"400\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/font.weight.regular"}]
+    },
+    {
+      "name": "line height out of range",
+      "edits": [["\"font.line-height.base\": 1.5", "\"font.line-height.base\": 3.01"]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/font.line-height.base"}]
+    },
+    {
+      "name": "duration above five seconds",
+      "edits": [["\"motion.duration.slow\": \"300ms\"", "\"motion.duration.slow\": \"5001ms\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/motion.duration.slow"}]
+    },
+    {
+      "name": "easing control point out of range",
+      "edits": [["\"motion.easing.standard\": \"ease-out\"", "\"motion.easing.standard\": \"cubic-bezier(1.1, 0, 0, 1)\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/motion.easing.standard"}]
+    },
+    {
+      "name": "shadow with a negative blur",
+      "edits": [["\"elevation.high\": \"none\"", "\"elevation.high\": \"0 0 -1px #000\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/elevation.high"}]
+    },
+    {
+      "name": "shadow with five layers",
+      "edits": [["\"elevation.high\": \"none\"", "\"elevation.high\": \"0 0 0 #000,0 0 0 #000,0 0 0 #000,0 0 0 #000,0 0 0 #000\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/elevation.high"}]
+    },
+    {
+      "name": "tokens is not an object",
+      "edits": [["\"tokens\": {\n    \"font.family.base\": \"system-ui, sans-serif\",\n    \"font.family.mono\": \"ui-monospace, monospace\",\n    \"font.size.small\": \"11px\",\n    \"font.size.base\": \"13px\",\n    \"font.size.large\": \"15px\",\n    \"font.weight.regular\": 400,\n    \"font.weight.strong\": 600,\n    \"font.line-height.base\": 1.5,\n    \"space.xs\": \"2px\",\n    \"space.sm\": \"6px\",\n    \"space.md\": \"10px\",\n    \"space.lg\": \"14px\",\n    \"space.xl\": \"22px\",\n    \"radius.sm\": \"3px\",\n    \"radius.md\": \"7px\",\n    \"radius.lg\": \"9px\",\n    \"border.width\": \"1px\",\n    \"focus.width\": \"2px\",\n    \"focus.offset\": \"0\",\n    \"elevation.low\": \"0 1px 2px #00000066\",\n    \"elevation.medium\": \"0 4px 12px #00000073\",\n    \"elevation.high\": \"none\",\n    \"motion.duration.fast\": \"90ms\",\n    \"motion.duration.normal\": \"0.15s\",\n    \"motion.duration.slow\": \"300ms\",\n    \"motion.easing.standard\": \"ease-out\",\n    \"motion.easing.emphasized\": \"cubic-bezier(0.3, 0, 0, 1)\",\n    \"panel.height\": \"34px\"\n  }\n", "\"tokens\": []\n"]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_TYPE", "pointer": "/tokens"}]
+    },
+    {
+      "name": "tokens is absent",
+      "edits": [[",\n  \"tokens\": {\n    \"font.family.base\": \"system-ui, sans-serif\",\n    \"font.family.mono\": \"ui-monospace, monospace\",\n    \"font.size.small\": \"11px\",\n    \"font.size.base\": \"13px\",\n    \"font.size.large\": \"15px\",\n    \"font.weight.regular\": 400,\n    \"font.weight.strong\": 600,\n    \"font.line-height.base\": 1.5,\n    \"space.xs\": \"2px\",\n    \"space.sm\": \"6px\",\n    \"space.md\": \"10px\",\n    \"space.lg\": \"14px\",\n    \"space.xl\": \"22px\",\n    \"radius.sm\": \"3px\",\n    \"radius.md\": \"7px\",\n    \"radius.lg\": \"9px\",\n    \"border.width\": \"1px\",\n    \"focus.width\": \"2px\",\n    \"focus.offset\": \"0\",\n    \"elevation.low\": \"0 1px 2px #00000066\",\n    \"elevation.medium\": \"0 4px 12px #00000073\",\n    \"elevation.high\": \"none\",\n    \"motion.duration.fast\": \"90ms\",\n    \"motion.duration.normal\": \"0.15s\",\n    \"motion.duration.slow\": \"300ms\",\n    \"motion.easing.standard\": \"ease-out\",\n    \"motion.easing.emphasized\": \"cubic-bezier(0.3, 0, 0, 1)\",\n    \"panel.height\": \"34px\"\n  }\n", "\n"]],
+      "problems": [{"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/tokens"}]
+    },
+    {
+      "name": "every missing colour is reported",
+      "edits": [["\"dark\": {", "\"light\": {}, \"dark\": {"]],
+      "problems": [
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/background.default"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/background.subtle"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/surface.default"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/surface.raised"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/surface.overlay"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/text.primary"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/text.secondary"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/text.muted"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/text.on-accent"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/border.subtle"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/border.default"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/accent.default"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/accent.subtle"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/light/focus.ring"}
+      ]
+    },
+    {
+      "name": "missing tokens in both sections",
+      "edits": [
+        ["      \"background.subtle\": \"#181818\",\n", ""],
+        ["    \"space.xs\": \"2px\",\n", ""],
+        ["    \"radius.lg\": \"9px\",\n", ""]
+      ],
+      "problems": [
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/dark/background.subtle"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/tokens/space.xs"},
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/tokens/radius.lg"}
+      ]
+    },
+    {
+      "name": "a missing colour is not also a contrast problem",
+      "edits": [["      \"text.muted\": \"#aaaaaa\",\n", ""]],
+      "problems": [{"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/dark/text.muted"}]
+    },
+    {
+      "name": "every low contrast pair is reported",
+      "edits": [
+        ["\"text.muted\": \"#aaaaaa\"", "\"text.muted\": \"#555555\""],
+        ["\"focus.ring\": \"#e0e0e0\"", "\"focus.ring\": \"#303030\""]
+      ],
+      "problems": [
+        {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/text.muted"},
+        {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/text.muted"},
+        {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/focus.ring"},
+        {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/focus.ring"},
+        {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/focus.ring"}
+      ]
+    },
+    {
+      "name": "text needs more contrast than the focus ring",
+      "edits": [
+        ["\"text.muted\": \"#aaaaaa\"", "\"text.muted\": \"#777777\""],
+        ["\"focus.ring\": \"#e0e0e0\"", "\"focus.ring\": \"#777777\""]
+      ],
+      "problems": [
+        {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/text.muted"},
+        {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/text.muted"}
+      ]
+    },
+    {
+      "name": "a translucent colour in a pair is reported once",
+      "edits": [["\"text.primary\": \"#fafafa\"", "\"text.primary\": \"#fafafaf0\""]],
+      "problems": [{"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/colorSchemes/dark/text.primary"}]
+    },
+    {
+      "name": "contrast, missing token and a malformed value, in document order",
+      "edits": [
+        ["\"text.on-accent\": \"#111111\"", "\"text.on-accent\": \"#c0c0c0\""],
+        ["      \"background.subtle\": \"#181818\",\n", ""],
+        ["\"space.md\": \"10px\"", "\"space.md\": \"wide\""]
+      ],
+      "problems": [
+        {"code": "GLINT_TOKENS_MISSING_TOKEN", "pointer": "/colorSchemes/dark/background.subtle"},
+        {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/text.on-accent"},
+        {"code": "GLINT_TOKENS_INVALID_VALUE", "pointer": "/tokens/space.md"}
+      ]
+    }
+  ]
+}
