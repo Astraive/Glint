@@ -9,12 +9,20 @@
 //! Bounds: request frames up to [`MAX_REQUEST_BYTES`], response frames up
 //! to [`MAX_RESPONSE_BYTES`] (a larger response becomes
 //! `GLINT_IPC_INTERNAL`), at most [`ServerOptions::max_connections`]
-//! connections (the next one gets `GLINT_IPC_BUSY` and is closed), and a
-//! bounded queue per subscriber (a lagging subscriber gets a fresh snapshot
-//! instead of unbounded buffering).
+//! connections in all and [`ServerOptions::max_connections_per_client`] from
+//! one client process (the next one gets `GLINT_IPC_BUSY` and is closed),
+//! and a bounded queue per subscriber (a lagging subscriber gets a fresh
+//! snapshot instead of unbounded buffering).
+//!
+//! Deadlines (COR-009): a client that stalls inside a frame, stays silent
+//! between requests or stops reading is dropped, with `GLINT_IPC_TIMEOUT`
+//! where it can still be told. Time the host spends on a request does not
+//! count. [`ConnectionCounts`] in the status reply says how often each of
+//! these happened, never who or what was involved.
 
-use std::io::{self, Read, Write};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::collections::HashMap;
+use std::io;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -29,10 +37,11 @@ use crate::endpoint::{self, Endpoint};
 use crate::error::{ErrorCode, IpcError};
 use crate::hub::{DEFAULT_QUEUE_CAPACITY, Hub, Next, Subscriber};
 use crate::protocol::{
-    ClientFrame, GlintRequest, Outcome, ResponseBody, ResponseEnvelope, SUPPORTED_VERSIONS,
-    ServerFrame, ShutdownReply, SnapshotReply, StatusReply, StreamEvent, Welcome,
+    ClientFrame, ConnectionCounts, GlintRequest, Outcome, ResponseBody, ResponseEnvelope,
+    SUPPORTED_VERSIONS, ServerFrame, ShutdownReply, SnapshotReply, StatusReply, StreamEvent,
+    Welcome,
 };
-use crate::stream::Stream;
+use crate::stream::{ClientId, Stream};
 
 /// Actions the host performs for the server.
 pub trait Control: Send + Sync + 'static {
@@ -75,6 +84,17 @@ pub struct ServerOptions {
     pub server_name: String,
     /// Most concurrent connections.
     pub max_connections: usize,
+    /// Most concurrent connections from one client process, so that no
+    /// single one can keep the others out. Clients whose process the OS does
+    /// not name share one such allowance.
+    pub max_connections_per_client: usize,
+    /// How long a client may take to complete its handshake, and any later
+    /// frame once it has started it.
+    pub read_timeout: Duration,
+    /// How long a connection may stay silent between requests.
+    pub idle_timeout: Duration,
+    /// How long one frame to a client may take to send.
+    pub write_timeout: Duration,
     /// How long a quiet subscription waits before a heartbeat.
     pub heartbeat: Duration,
     /// Deltas buffered per subscriber before it is resynced.
@@ -89,6 +109,10 @@ impl Default for ServerOptions {
         Self {
             server_name: format!("glint-ipc/{}", env!("CARGO_PKG_VERSION")),
             max_connections: 32,
+            max_connections_per_client: 8,
+            read_timeout: Duration::from_secs(5),
+            idle_timeout: Duration::from_secs(30),
+            write_timeout: Duration::from_secs(5),
             heartbeat: Duration::from_secs(5),
             queue_capacity: DEFAULT_QUEUE_CAPACITY,
             drain_timeout: Duration::from_secs(2),
@@ -116,8 +140,84 @@ struct Shared {
     hub: Arc<Hub>,
     control: Arc<dyn Control>,
     options: ServerOptions,
-    connections: AtomicUsize,
+    slots: Mutex<HashMap<ClientId, usize>>,
+    counters: Counters,
     streams: Streams,
+}
+
+/// See [`ConnectionCounts`].
+#[derive(Default)]
+struct Counters {
+    refused_busy: AtomicU64,
+    refused_client_limit: AtomicU64,
+    timed_out: AtomicU64,
+}
+
+fn count(counter: &AtomicU64) {
+    counter.fetch_add(1, Ordering::Relaxed);
+}
+
+impl Counters {
+    fn read(&self) -> ConnectionCounts {
+        ConnectionCounts {
+            refused_busy: self.refused_busy.load(Ordering::Relaxed),
+            refused_client_limit: self.refused_client_limit.load(Ordering::Relaxed),
+            timed_out: self.timed_out.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// A connection slot, given back when dropped.
+struct Slot {
+    shared: Arc<Shared>,
+    client: ClientId,
+}
+
+impl Slot {
+    /// Take a slot for `client`, or say why there is none.
+    fn take(shared: &Arc<Shared>, client: ClientId) -> Result<Self, IpcError> {
+        let options = &shared.options;
+        let mut slots = shared.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        if slots.values().sum::<usize>() >= options.max_connections {
+            count(&shared.counters.refused_busy);
+            return Err(IpcError::new(
+                ErrorCode::Busy,
+                format!(
+                    "the core is serving its maximum of {} connections",
+                    options.max_connections
+                ),
+            ));
+        }
+        let held = slots.get(&client).copied().unwrap_or(0);
+        if held >= options.max_connections_per_client {
+            count(&shared.counters.refused_client_limit);
+            return Err(IpcError::new(
+                ErrorCode::Busy,
+                format!("this client already holds its maximum of {held} connections"),
+            ));
+        }
+        slots.insert(client, held + 1);
+        Ok(Self {
+            shared: Arc::clone(shared),
+            client,
+        })
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut slots = self
+            .shared
+            .slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = slots.get_mut(&self.client) {
+            *held -= 1;
+            if *held == 0 {
+                slots.remove(&self.client);
+            }
+        }
+    }
 }
 
 /// A running server. [`stop`](Self::stop) (or dropping it) stops accepting,
@@ -160,7 +260,8 @@ pub fn serve(
         hub,
         control,
         options,
-        connections: AtomicUsize::new(0),
+        slots: Mutex::default(),
+        counters: Counters::default(),
         streams: Streams::default(),
     });
     let accept = {
@@ -242,23 +343,23 @@ fn accept_loop(listener: &LocalSocketListener, stop: &AtomicBool, shared: &Arc<S
                 if stream.set_nonblocking(false).is_err() {
                     continue;
                 }
-                let conn = Arc::clone(shared);
-                let previous = shared.connections.fetch_add(1, Ordering::SeqCst);
-                let spawned =
-                    thread::Builder::new()
-                        .name("glint-ipc-conn".into())
-                        .spawn(move || {
-                            let stream = Stream::new(stream);
-                            if previous >= conn.options.max_connections {
-                                refuse_busy(&stream, conn.options.max_connections);
-                            } else {
-                                Connection::new(&mut &stream, &conn).run();
-                            }
-                            conn.connections.fetch_sub(1, Ordering::SeqCst);
-                        });
-                if spawned.is_err() {
-                    shared.connections.fetch_sub(1, Ordering::SeqCst);
-                }
+                let stream = Stream::new(stream);
+                let slot = match Slot::take(shared, stream.client_id()) {
+                    Ok(slot) => slot,
+                    Err(error) => {
+                        refuse(&stream, error);
+                        continue;
+                    }
+                };
+                // When no thread can be started the closure is dropped, and
+                // the slot and the stream with it.
+                let _ = thread::Builder::new()
+                    .name("glint-ipc-conn".into())
+                    .spawn(move || {
+                        let slot = slot;
+                        let stream = stream;
+                        Connection::new(&stream, &slot.shared).run();
+                    });
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                 thread::sleep(ACCEPT_POLL);
@@ -271,19 +372,19 @@ fn accept_loop(listener: &LocalSocketListener, stop: &AtomicBool, shared: &Arc<S
     }
 }
 
-fn refuse_busy(mut stream: &Stream, limit: usize) {
-    let error = IpcError::new(
-        ErrorCode::Busy,
-        format!("the core is serving its maximum of {limit} connections"),
-    );
+/// How long the accept loop may spend on telling a client it is refused. The
+/// message fits a new connection's empty buffer, so this is never reached.
+const REFUSE_TIMEOUT: Duration = Duration::from_millis(100);
+
+fn refuse(stream: &Stream, error: IpcError) {
     let frame = ServerFrame::Response(ResponseEnvelope::error(None, SUPPORTED_VERSIONS.max, error));
     if let Ok(bytes) = encode_frame(&frame, MAX_RESPONSE_BYTES) {
-        let _ = codec::write_frame(&mut stream, &bytes);
+        let _ = codec::write_frame(&mut stream.writer(REFUSE_TIMEOUT), &bytes);
     }
 }
 
-struct Connection<'a, S: Read + Write> {
-    stream: &'a mut S,
+struct Connection<'a> {
+    stream: &'a Stream,
     shared: &'a Shared,
     api_version: Option<u32>,
 }
@@ -293,8 +394,8 @@ enum Flow {
     Close,
 }
 
-impl<'a, S: Read + Write> Connection<'a, S> {
-    fn new(stream: &'a mut S, shared: &'a Shared) -> Self {
+impl<'a> Connection<'a> {
+    fn new(stream: &'a Stream, shared: &'a Shared) -> Self {
         Self {
             stream,
             shared,
@@ -328,7 +429,17 @@ impl<'a, S: Read + Write> Connection<'a, S> {
                 }
             }
         };
-        codec::write_frame(self.stream, &bytes).is_ok()
+        let mut writer = self.stream.writer(self.shared.options.write_timeout);
+        match codec::write_frame(&mut writer, &bytes) {
+            Ok(()) => true,
+            Err(error) => {
+                // The peer stopped reading, so there is no telling it.
+                if error.kind() == io::ErrorKind::TimedOut {
+                    count(&self.shared.counters.timed_out);
+                }
+                false
+            }
+        }
     }
 
     fn send_error(&mut self, request_id: Option<String>, error: IpcError) -> bool {
@@ -339,9 +450,28 @@ impl<'a, S: Read + Write> Connection<'a, S> {
 
     fn run(mut self) {
         loop {
-            let body = match read_frame(self.stream, MAX_REQUEST_BYTES) {
+            let options = &self.shared.options;
+            let quiet = match self.api_version {
+                Some(_) => options.idle_timeout,
+                None => options.read_timeout,
+            };
+            let mut reader = self.stream.frame_reader(quiet, options.read_timeout);
+            let body = match read_frame(&mut reader, MAX_REQUEST_BYTES) {
                 Ok(Some(body)) => body,
                 Ok(None) => return,
+                Err(codec::FrameError::Io(error)) if error.kind() == io::ErrorKind::TimedOut => {
+                    count(&self.shared.counters.timed_out);
+                    let message = if reader.started() {
+                        format!(
+                            "the rest of a frame did not arrive within {} ms",
+                            options.read_timeout.as_millis()
+                        )
+                    } else {
+                        format!("no request within {} ms", quiet.as_millis())
+                    };
+                    self.send_error(None, IpcError::new(ErrorCode::Timeout, message));
+                    return;
+                }
                 Err(error) => {
                     // Oversized or empty frames get a typed answer; after
                     // a bad length the stream is out of sync, so close.
@@ -464,6 +594,7 @@ impl<'a, S: Read + Write> Connection<'a, S> {
                 daemon: snapshot.daemon.clone(),
                 pid: snapshot.pid,
                 sequence,
+                connections: Some(self.shared.counters.read()),
             })),
             GlintRequest::GetSnapshot => Ok(ResponseBody::Snapshot(Box::new(SnapshotReply::new(
                 sequence,

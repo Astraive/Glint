@@ -385,6 +385,10 @@ pub struct StatusReply {
     pub pid: u32,
     /// The current sequence number.
     pub sequence: u64,
+    /// Connections the server refused or gave up on since it started
+    /// (COR-009). Absent from a server that does not count them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<ConnectionCounts>,
 }
 
 impl StatusReply {
@@ -400,8 +404,31 @@ impl StatusReply {
             daemon: daemon.into(),
             pid,
             sequence,
+            connections: None,
         }
     }
+
+    /// With these connection counts.
+    #[must_use]
+    pub fn with_connections(mut self, connections: ConnectionCounts) -> Self {
+        self.connections = Some(connections);
+        self
+    }
+}
+
+/// How many connections a server refused or gave up on since it started.
+/// Counts only: nothing about who connected or what they sent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct ConnectionCounts {
+    /// Refused because the server was at its connection limit.
+    pub refused_busy: u64,
+    /// Refused because the client process was at its own limit.
+    pub refused_client_limit: u64,
+    /// Dropped because the client stalled inside a frame, stayed silent or
+    /// stopped reading.
+    pub timed_out: u64,
 }
 
 /// A snapshot and the sequence number it reflects.

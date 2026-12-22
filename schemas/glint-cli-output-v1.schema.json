@@ -617,6 +617,33 @@
               "null"
             ]
           },
+          "connections": {
+            "description": "Local IPC connections the running core refused or gave up on since it started (COR-009): counts only, or null when the core did not say.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "refusedBusy",
+              "refusedClientLimit",
+              "timedOut"
+            ],
+            "properties": {
+              "refusedBusy": {
+                "description": "The core was at its connection limit.",
+                "type": "integer"
+              },
+              "refusedClientLimit": {
+                "description": "The client process was at its own connection limit.",
+                "type": "integer"
+              },
+              "timedOut": {
+                "description": "The client stalled inside a frame, stayed silent or stopped reading.",
+                "type": "integer"
+              }
+            }
+          },
           "staleEndpointRecord": {
             "type": "boolean"
           },

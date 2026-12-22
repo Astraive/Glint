@@ -44,11 +44,13 @@ pub enum ErrorCode {
     /// connection closed.
     #[serde(rename = "GLINT_IPC_UNAVAILABLE")]
     Unavailable,
-    /// No answer within the client's deadline. The connection is then
-    /// unusable; reconnect.
+    /// No answer within the client's deadline, or the server gave up on a
+    /// client that stalled inside a frame or stayed silent. The connection
+    /// is then unusable; reconnect.
     #[serde(rename = "GLINT_IPC_TIMEOUT")]
     Timeout,
-    /// The server is at its connection limit.
+    /// The server is at its connection limit, or this client process is at
+    /// its own.
     #[serde(rename = "GLINT_IPC_BUSY")]
     Busy,
     /// The requested data does not exist yet (the core has not finished

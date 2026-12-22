@@ -1115,10 +1115,12 @@ version = "0.0.0"
 dependencies = [
  "glint-storage",
  "interprocess",
+ "nix",
  "serde",
  "serde_json",
  "tempfile",
  "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1901,6 +1903,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
