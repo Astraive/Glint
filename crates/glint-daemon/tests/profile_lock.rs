@@ -212,7 +212,7 @@ fn lock_drift_falls_back_and_offers_a_migration_the_user_can_accept() {
             .unwrap();
     }
     let entry = home.paths.store_dir().join(&glass);
-    remove_store_entry(&entry);
+    glint_package::remove_package_dir(&entry).unwrap();
     let rebuilt = home.install(GLASS, "1.1.0", &["dock"], &[]);
     assert_ne!(rebuilt, glass);
 
@@ -276,22 +276,6 @@ fn lock_drift_falls_back_and_offers_a_migration_the_user_can_accept() {
         "dev.example.glassdock/dock.html"
     );
     assert_eq!(selection.resolution.migration, None);
-}
-
-fn remove_store_entry(entry: &std::path::Path) {
-    #[allow(clippy::permissions_set_readonly_false)]
-    fn writable(path: &std::path::Path) {
-        let mut permissions = fs::metadata(path).unwrap().permissions();
-        permissions.set_readonly(false);
-        fs::set_permissions(path, permissions).unwrap();
-        if path.is_dir() {
-            for child in fs::read_dir(path).unwrap() {
-                writable(&child.unwrap().path());
-            }
-        }
-    }
-    writable(entry);
-    fs::remove_dir_all(entry).unwrap();
 }
 
 #[test]

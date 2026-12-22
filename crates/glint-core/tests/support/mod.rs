@@ -171,10 +171,11 @@ pub fn host(capabilities: &[&str]) -> MockAdapter {
 
 /// Change a read-only file of a store entry.
 pub fn tamper(path: &Path) {
-    let mut permissions = fs::metadata(path).unwrap().permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    permissions.set_readonly(false);
-    fs::set_permissions(path, permissions).unwrap();
+    let entry = path
+        .ancestors()
+        .find(|dir| dir.parent().is_some_and(|parent| parent.ends_with("store")))
+        .unwrap();
+    glint_package::unseal_package_dir(entry).unwrap();
     fs::write(path, "<!doctype html><html><body>tampered</body></html>").unwrap();
 }
 
