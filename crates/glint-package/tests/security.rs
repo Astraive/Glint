@@ -193,6 +193,14 @@ rejects!(
     ControlChar
 );
 rejects!(
+    nul_byte_in_local_name_only,
+    // The central name is clean, so only the header comparison can refuse it.
+    good_plus(vec![
+        RawEntry::stored("assets/x.txt", "x").local_name("assets/x.txt\0.png")
+    ]),
+    Malformed
+);
+rejects!(
     control_char_in_name,
     path(b"x\x07.txt"),
     UnsafePath,
@@ -362,7 +370,7 @@ rejects!(
             RawEntry::stored(header_name, "x").extra_field(0x7075, &payload),
         ])
     },
-    // With the UTF-8 flag set, zip 9.8.1's header-consistency check fires first.
+    // With the UTF-8 flag set, the zip crate's header-consistency check fires first.
     Malformed
 );
 rejects!(
