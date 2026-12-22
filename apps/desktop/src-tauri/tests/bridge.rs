@@ -157,7 +157,7 @@ fn a_refused_operation_keeps_its_code_class_and_profiles() {
     let problem = bridge.remove("0".repeat(64), false).unwrap_err();
     assert_eq!(problem.code, "GLINT_INSTALL_IN_USE");
     assert_eq!(problem.failure.as_deref(), Some("dependency-conflict"));
-    assert_eq!(problem.profiles, ["default", "work"]);
+    assert_eq!(*problem.profiles, ["default", "work"]);
     server.stop();
     let gone = bridge.themes().unwrap_err();
     assert_eq!(gone.category, "unavailable");
