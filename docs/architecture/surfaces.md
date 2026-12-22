@@ -221,6 +221,33 @@ scales, both quarter-turn rotations and a half-turn, four edge and nine
 free-sized anchors, safe areas, reservations, and unplug/replug recomputation.
 They do not establish native display or compositor support.
 
+## Reservation conflict preflight (SRF-005)
+
+`glint_surfaces::plan_reservation` considers a validated placement, the host's
+observation of the reservation, and the placement kinds the host offers. A
+known conflict can yield a non-reserving overlay offer, or a floating offer
+when the catalog or host rules out overlay. For example, the standard panel
+does not allow overlay, so its eligible offer is floating. The user must
+explicitly choose an offer, and the caller must then validate its placement
+and behavior; no existing surface, work area, or OS taskbar changes here.
+Unknown availability and an unavailable alternative defer the reservation.
+A free reservation remains only eligible for the normal attempt.
+
+Before creating or showing a surface with `reserveWorkArea: true`,
+`Shell::present` asks its backend for a read-only observation. Backends that
+lack an observation report `Unknown` by default; observation errors retain
+their backend error kind. Unknown or conflicting requests never reach
+allocation. When possible, a conflict also returns a typed `ReservationOffer`
+in `PresentReport`, alongside an unavailable result for the original
+placement. It is not applied by the shell. Non-reserving surfaces do not
+query the observation method and follow their existing lifecycle.
+
+The `conflicts` and `shell` tests are portable and use repository-owned
+synthetic observations. The headless backend's reservation accounting is
+in-memory only. Neither this integration nor the planning policy can
+detect platform conflicts, enforce native suppression or window limits, or
+register a panic-disable shortcut.
+
 ## Error codes
 
 Every error carries a stable code, an RFC 6901 pointer relative to the

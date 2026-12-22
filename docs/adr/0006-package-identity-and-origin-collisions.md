@@ -8,13 +8,12 @@
 - **Plan label affected:** RESEARCH REQUIRED ("decide in an ADR": source-prefixed alias versus global immutable ID)
 - **Plan sections affected:** [Package identifiers](../plan/04-themes/manifest-and-glint-package-spec.md#package-identifiers), [Source provenance](../plan/05-distribution/sources-and-download-strategies.md#source-provenance), [Version/lock policy](../plan/05-distribution/installer-lifecycle-and-updates.md#versionlock-policy), [Open design choices requiring evidence](../plan/06-engineering/risks-feasibility-and-tradeoffs.md#open-design-choices-requiring-evidence) (question 3)
 
-> **Maintainer sign-off needed.** This ADR is *Proposed*. The reference rules
-> are implemented as pure, side-effect-free types in `crates/glint-schema`
-> (`src/identity.rs`, tests in `tests/identity.rs`) so that the policy can be
-> reviewed against running tests, but nothing installs packages yet and no
-> installer may treat this ADR as binding until it is accepted. The points
-> marked **[sign-off]** below are the choices a maintainer must confirm or
-> change.
+> **Maintainer sign-off needed.** This ADR is *Proposed*. Its rules can be
+> reviewed against the [pure classifier](../../crates/glint-schema/src/identity.rs)
+> and the [pre-release installer implementation](../../crates/glint-installer/src/provenance.rs).
+> These implementations exercise the proposal; they do not make it binding.
+> The points marked **[sign-off]** below are the choices a maintainer must
+> confirm or change.
 
 ## Context
 
@@ -37,9 +36,8 @@ different source) and B3.6 (identity shown from the self-declared `author`).
 Other contracts already key on `id` alone: profile references
 (`baseTheme.id`, surface overrides), custom surface IDs
 (`custom:<package-id>` in `glint.json`), the per-package renderer asset
-origin and the planned grant store. Any policy that lets two packages with the
-same `id` be installed side by side forces every one of those contracts to
-become origin-qualified.
+origin. Any policy that lets two packages with the same `id` be installed
+side by side forces every one of those contracts to become origin-qualified.
 
 Still unknown: signing (no signature scheme exists yet), how registries prove
 namespace ownership, and whether kinds other than `theme` will exist.
@@ -140,10 +138,17 @@ change what a locked profile loads. The profile lock format is SCH-006's.
 
 ### Test cases for INS-004
 
-Each row is implemented as a unit test of `classify_install` in
-`crates/glint-schema/tests/identity.rs`; INS-004 must reproduce them against
-the real installed inventory, with the installed state checked unchanged
-after every refusal.
+The [schema tests](../../crates/glint-schema/tests/identity.rs) exercise the
+proposal with repository-owned fixtures. Row 9 checks the kind component of
+the key; an actual `widget` cannot be parsed in v1. The
+[installer tests](../../crates/glint-installer/tests/provenance.rs) also
+exercise the installed inventory in isolated test homes. Row 6's equal-digest
+case verifies that the foreign-origin candidate is refused and that the
+installed state and provenance remain unchanged. It uses synthetic origins,
+not a remote download or source-trust check. For INS-004 acceptance, verify
+each applicable row against the installed inventory and check that state
+remains unchanged after every refusal. These tests do not settle the
+replacement choice or provide maintainer sign-off for SCH-004 or INS-004.
 
 | # | Installed | Candidate | Expected outcome |
 |---|---|---|---|
@@ -163,8 +168,10 @@ after every refusal.
 
 ## Consequences
 
-- Profiles, custom surface IDs, renderer origins and grants can keep keying
-  on `id`, because one installation never holds two origins for one key.
+- Profiles, custom surface IDs and renderer origins can keep their unqualified
+  `id` lookups under the single-origin proposal. A lookup ID is not a grant
+  identity; the proposed grant binding in section 3 still includes origin,
+  version and digest.
 - Users who want the "same" theme from two sources cannot have both at once;
   they must pick one. This is the main cost and the reason the alias model
   stays a candidate for a later ADR.
@@ -183,7 +190,7 @@ after every refusal.
 - **Source-prefixed install aliases** (`community/carbon` and
   `friends/carbon` installed side by side). Allows coexistence, but every
   `id`-keyed contract (profile references, `custom:<id>` surfaces, renderer
-  origins, grants, CLI `glint theme use <id>`) would need an alias, and the
+  origins, CLI `glint theme use <id>`) would need an alias, and the
   alias depends on the user's local registry names, so profiles would stop
   being portable between machines. Deferred: it can be added later without
   breaking this policy, because today's single-origin state is the special

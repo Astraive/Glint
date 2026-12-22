@@ -31,6 +31,6 @@ Shared Rust core; theme runtime; programmable widget and animation engines; conf
 
 Glint owns the desktop customization experience, not Ferox system management or Scud package lifecycle. Ferox may bundle a curated default Glint configuration; alternative desktops remain supported. Each project has independent releases and repositories.
 
-See [proposed ADR 0015](../adr/0015-ferox-desktop-bundle-boundary.md) for the
-optional bundle pin, compatibility checks and fallback. The proposal does not
-select a released artifact or establish native support.
+See [ADR 0015](../adr/0015-ferox-desktop-bundle-boundary.md) for the accepted
+optional bundle pinning, compatibility and fallback rules. The decision does
+not select a released artifact, establish native support or activate Glint.

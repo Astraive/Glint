@@ -34,9 +34,41 @@ export interface RequestIdentity {
   readonly requestId: string;
 }
 
+/** Small, inert settings only; null is reserved for a missing key. */
+export type ThemeSetting = string | number | boolean;
+
+/** Host-observed rendering state, not a native capability or permission grant. */
+export interface ThemeRuntimeContext {
+  readonly platform: "windows" | "linux" | "macos" | "other";
+  readonly scale: number;
+  /** Host logical bounds; coordinates may be negative. */
+  readonly bounds: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly reducedMotion: boolean;
+  readonly locale: string;
+}
+
+export interface ThemeClient {
+  readonly storage: {
+    get(key: string): Promise<Result<ThemeSetting | null>>;
+    set(key: string, value: ThemeSetting): Promise<Result<void>>;
+  };
+  readonly context: { get(): Promise<Result<ThemeRuntimeContext>> };
+}
+
 export type BridgeOperation =
   | { readonly method: "capabilities.get"; readonly params: { readonly id: CapabilityId } }
   | { readonly method: "surfaces.toggle"; readonly params: { readonly id: SurfaceKind } }
+  | { readonly method: "theme.storage.get"; readonly params: { readonly key: string } }
+  | {
+      readonly method: "theme.storage.set";
+      readonly params: { readonly key: string; readonly value: ThemeSetting };
+    }
+  | { readonly method: "theme.context.get"; readonly params: Readonly<Record<string, never>> }
   | {
       readonly method: "events.snapshot";
       readonly params: { readonly topics: readonly EventTopic[] };
@@ -81,6 +113,8 @@ export interface ClientOptions {
 }
 
 export interface GlintClient {
+  /** Theme settings and context from the host-selected package scope. */
+  readonly theme: ThemeClient;
   readonly capabilities: { get(id: CapabilityId): Promise<Result<CapabilityAvailability>> };
   readonly surfaces: { toggle(id: SurfaceKind): Promise<Result<void>> };
   readonly events: {

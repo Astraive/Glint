@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::{PlacementKind, SurfaceDefinition};
+use crate::{PlacementKind, ReservationObservation, SurfaceDefinition};
 
 /// The broad class of a backend failure, matching Glint's error
 /// distinctions.
@@ -106,6 +106,21 @@ pub trait SurfaceBackend {
         }
     }
 
+    /// Read the availability of a requested work-area reservation without
+    /// creating, moving or displaying any surface. Backends that do not
+    /// observe reservations must leave the default `Unknown` in place.
+    /// An observation is not a grant and does not replace validation by the
+    /// backend when it attempts the reservation.
+    ///
+    /// # Errors
+    /// A typed error if the observation itself fails, such as a timeout.
+    fn observe_reservation(
+        &self,
+        _definition: &SurfaceDefinition,
+    ) -> Result<ReservationObservation, BackendError> {
+        Ok(ReservationObservation::Unknown)
+    }
+
     /// Allocate a hidden surface without acquiring a work-area reservation.
     ///
     /// # Errors
@@ -136,14 +151,13 @@ pub trait SurfaceBackend {
 
 #[derive(Debug)]
 struct HeadlessSurface {
-    placement: PlacementKind,
+    reserve_work_area: bool,
     visible: bool,
 }
 
 impl HeadlessSurface {
     fn reserves_work_area(&self) -> bool {
-        // Preserve the shell fake's logical edge accounting. Never an OS reservation.
-        self.visible && self.placement == PlacementKind::Edge
+        self.visible && self.reserve_work_area
     }
 }
 
@@ -193,7 +207,7 @@ impl HeadlessBackend {
         self.state().open.keys().cloned().collect()
     }
 
-    /// Logical reservations: one per visible edge in this fake. No OS mutation.
+    /// Logical reservations: one per visible edge that opted in. No OS mutation.
     pub fn reservations(&self) -> usize {
         self.state()
             .open
@@ -239,6 +253,15 @@ impl SurfaceBackend for HeadlessBackend {
         self.placements.contains(&kind)
     }
 
+    fn observe_reservation(
+        &self,
+        _definition: &SurfaceDefinition,
+    ) -> Result<ReservationObservation, BackendError> {
+        // This in-memory backend has no external reservation provider. Its
+        // logical accounting is not an OS availability probe.
+        Ok(ReservationObservation::Free)
+    }
+
     fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
         let placement = definition.placement.kind;
         self.check_placement(placement)?;
@@ -255,7 +278,8 @@ impl SurfaceBackend for HeadlessBackend {
         state.open.insert(
             definition.id.clone(),
             HeadlessSurface {
-                placement,
+                reserve_work_area: placement == PlacementKind::Edge
+                    && definition.behavior.reserve_work_area,
                 visible: false,
             },
         );
