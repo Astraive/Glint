@@ -29,7 +29,7 @@ glint-profiles = { path = "../glint-profiles" }
 glint-schema = { path = "../glint-schema" }
 
 [dev-dependencies]
-# Tests damage store entries, which are sealed.
+# Tests damage store entries, which are sealed, and remove what they installed.
 glint-package = { path = "../glint-package" }
 tempfile = "3.27.0"
 

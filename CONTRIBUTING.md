@@ -47,7 +47,7 @@ type(scope): subject [TICKET-ID]
 - **Required `scope`:** lowercase kebab-case matching `^[a-z0-9][a-z0-9-]*$` (for example `docs`, `repo`, `ci`, `core`, `windows-host`)
 - **Required `[TICKET-ID]`:** `[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+` (for example `[PRJ-001]`, `[REL-009]`, `[SPK-001]`, `[DOC-001]`)
 - **`Co-authored-by:` trailers are allowed.** Credit pairing and shared authorship with standard trailers; each contributor still commits under their own identity.
-- **No Dependabot bypass:** Dependabot cannot append trailing ticket IDs, and CI intentionally enforces strict PR titles for all PRs without bot exemptions. A maintainer triages automatic dependency PRs and renames the PR title to append the dependency-freshness owner (`[REL-009]`, or a dedicated upgrade/security ticket) before merge, re-triggering the `pull_request` `edited` check.
+- **No Dependabot bypass:** Dependabot cannot append trailing ticket IDs, and CI intentionally enforces strict PR titles for all PRs without bot exemptions. A maintainer triages automatic dependency PRs and renames the PR title to append the dependency-freshness owner, `[REL-009]`, before merge, re-triggering the `pull_request` `edited` check. See the [dependency policy](docs/dependency-policy.md).
 - **Contributor identity:** commit using your own Git `user.name` and `user.email`. Do not enable automatic DCO/sign-off injection or rewrite other contributors' history.
 
 See [docs/issue-conventions.md](docs/issue-conventions.md) for ticket taxonomy, labels, and milestones.
@@ -63,12 +63,13 @@ Detailed local backlog records and derived reports live **outside** Git in `../.
 
 Apply these standards to application development and review:
 
-1. **Test-first loop:** write a focused failing test, confirm the intended failure, implement the minimal complete behavior, and run targeted plus affected regression checks.
-2. **Architectural boundaries:** keep the shared core free of platform-specific code; platform behavior belongs in host/adapter crates behind capability reporting; `.glint` packages are never trusted to run arbitrary native code or shell commands; renderers get no broad native APIs.
-3. **Platform evidence:** native desktop behavior requires manual reproduction and an exact environment (OS build, session/compositor, GPU/driver, capabilities), never mock-only claims. Hosted CI compiles and tests the Rust workspace on Windows, Linux, and macOS; these runs do not verify native desktop behavior or establish platform support. Windows 11 is the only current hands-on verification host. See the [platform test matrix](docs/quality/test-matrix.md).
-4. **Privacy and rights:** never commit personal media, proprietary fonts or icons without a verified license, tokens or secrets, or unredacted host paths. Do not use proprietary brand assets in official themes without rights.
-5. **Brand:** the Glint brand palette is neutral graphite, silver and white; it avoids green.
-6. **Security reports:** never open a public PR or issue for an undisclosed vulnerability; follow [SECURITY.md](SECURITY.md).
+1. **Definition of done:** evidence, not a description. The [test conventions](tests/README.md#definition-of-done) say what counts.
+2. **Test-first loop:** write a focused failing test, confirm the intended failure, implement the minimal complete behavior, and run targeted plus affected regression checks.
+3. **Architectural boundaries:** keep the shared core free of platform-specific code; platform behavior belongs in host/adapter crates behind capability reporting; `.glint` packages are never trusted to run arbitrary native code or shell commands; renderers get no broad native APIs.
+4. **Platform evidence:** native desktop behavior requires manual reproduction and an exact environment (OS build, session/compositor, GPU/driver, capabilities), never mock-only claims. Hosted CI compiles and tests the Rust workspace on Windows, Linux, and macOS; these runs do not verify native desktop behavior or establish platform support. Windows 11 is the only current hands-on verification host. See the [platform test matrix](docs/quality/test-matrix.md).
+5. **Privacy and rights:** never commit personal media, proprietary fonts or icons without a verified license, tokens or secrets, or unredacted host paths. Do not use proprietary brand assets in official themes without rights.
+6. **Brand:** the Glint brand palette is neutral graphite, silver and white; it avoids green.
+7. **Security reports:** never open a public PR or issue for an undisclosed vulnerability; follow [SECURITY.md](SECURITY.md).
 
 ## Related Policies
 

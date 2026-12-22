@@ -10,10 +10,19 @@ export interface StatusRow {
   value: string;
 }
 
+/** One of the few values Home shows large. */
+export interface Vital {
+  /** The label of the row in `rows` that says the same in full. */
+  label: string;
+  value: string;
+  note: string;
+}
+
 export interface StatusView {
   tone: Tone;
   headline: string;
   detail: string;
+  vitals: Vital[];
   rows: StatusRow[];
   warnings: { code: string; message: string }[];
 }
@@ -53,6 +62,7 @@ export function describeStatus(status: DaemonStatus): StatusView {
       tone: "down",
       headline,
       detail,
+      vitals: [],
       rows: [
         { label: "Error code", value: status.problem.code },
         { label: "Category", value: status.problem.category },
@@ -71,9 +81,11 @@ export function describeStatus(status: DaemonStatus): StatusView {
     { label: "Server", value: `${status.server} (IPC API ${status.api_version})` },
     { label: "Sequence", value: String(status.sequence) },
   ];
+  const vitals: Vital[] = [];
   if (snapshot.theme) {
     const theme = snapshot.theme;
     rows.push({ label: "Active theme", value: `${theme.theme_id} ${theme.version} (${theme.origin})` });
+    vitals.push({ label: "Active theme", value: theme.theme_id, note: `${theme.version}, ${theme.origin}` });
     if (theme.fallback_reason) rows.push({ label: "Fallback reason", value: theme.fallback_reason });
     rows.push({ label: "Surfaces", value: theme.surfaces.length > 0 ? theme.surfaces.join(", ") : "none" });
   } else {
@@ -81,6 +93,11 @@ export function describeStatus(status: DaemonStatus): StatusView {
   }
   if (snapshot.state) {
     rows.push({ label: "Installed packages", value: String(snapshot.state.installed_packages) });
+    vitals.push({
+      label: "Installed packages",
+      value: String(snapshot.state.installed_packages),
+      note: "counted by the core",
+    });
     rows.push({ label: "Database recovered", value: yesNo(snapshot.state.database_recovered) });
   }
   if (snapshot.capabilities) {
@@ -89,6 +106,12 @@ export function describeStatus(status: DaemonStatus): StatusView {
       label: "Capabilities",
       value: `${caps.usable} usable of ${caps.advertised} advertised (${caps.adapter})`,
     });
+    vitals.push({
+      label: "Capabilities",
+      value: `${caps.usable} / ${caps.advertised}`,
+      note: "usable / advertised",
+    });
+    rows.push({ label: "Platform adapter", value: caps.adapter });
     if (caps.discovery_error) rows.push({ label: "Discovery error", value: caps.discovery_error });
   }
   if (snapshot.config) rows.push({ label: "User config", value: snapshot.config.user_config });
@@ -101,6 +124,7 @@ export function describeStatus(status: DaemonStatus): StatusView {
     detail: ready
       ? "Connected to the Glint core over local IPC. Values below are read from it, not cached."
       : "Connected, but the core is not ready. Values below are what it has published so far.",
+    vitals,
     rows,
     warnings: snapshot.warnings.map(({ code, message }) => ({ code, message })),
   };

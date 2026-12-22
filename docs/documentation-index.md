@@ -7,7 +7,8 @@
 - [Core runtime](architecture/core-runtime.md) and [module boundaries](architecture/module-boundaries.md)
 - [CLI reference](cli/reference.md)
 - [Development](development.md), [test matrix](quality/test-matrix.md), and [release process](release-process.md)
-- [License policy](legal/license-policy.md)
+- [Test conventions](../tests/README.md) and [fuzzing](security/fuzzing.md)
+- [Dependency policy](dependency-policy.md) and [license policy](legal/license-policy.md)
 
 The existing documentation paths and the frozen project archive are retained so tooling and published links keep working.
 - [Naming conventions](standards/naming-conventions.md)

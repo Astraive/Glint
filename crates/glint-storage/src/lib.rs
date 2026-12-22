@@ -35,11 +35,15 @@
 #![warn(missing_docs)]
 
 mod active;
+mod clock;
 mod db;
 mod error;
 mod paths;
 
 pub use active::{ActiveTheme, activate_in, validate_digest, validate_profile_id};
+#[cfg(feature = "fake-clock")]
+pub use clock::FakeClock;
+pub use clock::unix_now;
 pub use db::{
     DatabaseRecovery, MIGRATIONS, Migration, Storage, latest_schema_version, read_active_theme,
 };
@@ -50,12 +54,3 @@ pub use paths::{
 /// The SQLite binding, re-exported so table-owning crates (the installer)
 /// use exactly this version.
 pub use rusqlite;
-
-/// Seconds since the Unix epoch (0 if the clock is before it).
-pub fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
-        })
-}

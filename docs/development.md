@@ -25,7 +25,9 @@ These scripts inspect repository files (excluding Git metadata and build/cache d
 | Commit / PR title conventions | `python scripts/check-conventions.py --message-file <path>` | Validates the Conventional Commit subject format `type(scope): subject [TICKET-ID]` |
 | PR title check | `python scripts/check-conventions.py --title "type(scope): subject [TICKET-ID]"` | Mutually exclusive alternative to `--message-file` for checking a proposed pull-request title |
 | PowerShell validation | `pwsh -NoProfile -File scripts/check-powershell.ps1` | Parses repository `.ps1` files with PowerShell's AST parser without executing them |
-| Crate dependency boundaries | `python scripts/check-crate-boundaries.py` (`--self-test` for the fixture tests) | Needs `cargo`; reads `cargo metadata --locked --no-deps` and fails on spike imports, core-to-adapter edges and OS-binding dependencies in core crates and apps ([module boundaries](architecture/module-boundaries.md#dependency-direction)). CI runs it in the Rust workspace job on Ubuntu |
+| Crate dependency boundaries | `python scripts/check-crate-boundaries.py` (`--self-test` for the fixture tests) | Needs `cargo`; reads `cargo metadata --locked --no-deps` and fails on spike imports, core-to-adapter edges, OS-binding dependencies in core crates and apps, and OS-specific `cfg` outside the adapters ([module boundaries](architecture/module-boundaries.md#dependency-direction)). CI runs it in the Rust workspace job on Ubuntu |
+| Dependency policy | `python scripts/check-dependency-policy.py` (`--self-test` for the fixture tests) | Fails on unpinned GitHub Actions, an ecosystem Dependabot does not watch and inexact UI SDK versions ([policy](dependency-policy.md)) |
+| npm advisories | `pnpm audit:check`; offline fixtures: `node --test scripts/tests/check-npm-advisories.test.mjs` | Needs the network; fails on known advisories for the locked npm packages ([policy](dependency-policy.md#advisories)) |
 
 `Co-authored-by:` trailers are allowed; the convention checker validates only the subject line.
 
@@ -63,7 +65,7 @@ The Rust and TypeScript workspaces use the current [module boundaries](architect
 
 1. Write a failing contract test for the target ticket and verify the intended failure.
 2. Implement the minimal complete behavior inside the owning crate without leaking platform-specific code into the shared core.
-3. Run scoped format, lint and test commands for the touched components, plus manual native host verification on Windows 11 where desktop integration is affected.
+3. Run scoped format, lint and test commands for the touched components, plus manual native host verification on Windows 11 where desktop integration is affected. Workflows across crates have a shared harness; see the [test conventions](../tests/README.md).
 4. Keep a recovery path (safe mode / CLI) reachable when testing debug desktop hosts, so a faulty surface never strands the desktop.
 
 ## Running the manager (Windows)
@@ -78,6 +80,14 @@ cargo run -p glint-desktop                                # terminal 2: the mana
 ```
 
 Set the same absolute `GLINT_HOME` in both terminals to use a throwaway data root. Build the UI before the Rust crate: without `apps/desktop/dist` the crate still compiles (CI does this on Linux and macOS, where Tauri is not a dependency), but the Windows binary only prints how to build the UI. For a release-style build add `--release --features custom-protocol` (not yet exercised; installers are REL-003's). UI checks: `corepack pnpm@10.18.0 --filter @glint/desktop typecheck`, `... test` and `pnpm lint`.
+
+### The manager's backdrop
+
+`apps/desktop/src/backdrop` draws the picture behind the manager: one chrome sculpture per area, from distance functions in a single WebGL 2 shader (`shader.ts`). It is decoration. It is hidden from assistive technology and never the only sign of a state, so a page must say everything in its own text.
+
+- **A new area** needs a mark in `src/AreaMark.tsx`, a number in `SCULPTURES` (`motion.ts`) and a `sculpture()` branch in the shader; a test fails while the number is missing.
+- **Text over the backdrop** goes on the left of the page or on a `.plate`. The shader darkens the sculpture's lower left for the same reason. Colours come from `brand.css` only, as uniforms.
+- **Cost.** It draws only while something changes, plus a slow drift at about 30 frames a second while the window is focused and was used in the last 20 seconds. Slow frames lower the drawing scale and then end the drift. The Motion switch, the system's reduced motion setting and a missing WebGL 2 each leave a still picture. Frame times on a real GPU have not been recorded yet.
 
 ## Contributor safety and workflow rules
 

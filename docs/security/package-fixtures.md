@@ -31,6 +31,8 @@ from the [package security spike](../research/spikes/package-security.md).
   code from `glint-schema` for invalid manifests and the `GLINT_SURFACE_*`
   code plus JSON Pointer from `glint-surfaces` for invalid surfaces. "Some
   error" is never accepted.
+- **Reused as fuzz seeds.** With `GLINT_FUZZ_SEED_DIR` set, every sandbox also
+  drops its archive there; see [fuzzing](fuzzing.md).
 - **No writes.** Each case runs `inspect_archive_in` inside a fresh temporary
   sandbox (`input/fixture.glint` plus an empty `staging/` root) and snapshots
   the whole sandbox before and after. The tree must be identical afterwards
@@ -43,6 +45,11 @@ from the [package security spike](../research/spikes/package-security.md).
   the lifecycle scripts of an accepted `package.json` would too; the marker
   must not exist. (On Windows the reader starts the system's own `icacls` to
   seal the extracted tree; package content is never on its command line.)
+- **Sealed trees resist deletion on Windows**, by their owner too. Glint and
+  the test helpers lift the seal with `glint_package::remove_package_dir`. What
+  a killed process leaves behind (a store or staging entry with a `root`
+  directory) can be deleted by hand after
+  `icacls "<entry>\root" /remove:d *S-1-1-0`.
 - **Invalid manifests never reach the live profile.** `hostile_import.rs`
   activates a theme and then imports broken "updates" of it through the real
   `glint` binary, once offline and once through a running `glint-daemon`. Each
@@ -231,7 +238,8 @@ host, unlike the `zip` crate's own helpers.
 
 Features that legal ZIP files can use and a theme package does not need. All
 are refused, on purpose: two readers that disagree on any of them see different
-files in one archive. Glint's packer writes none of them.
+files in one archive. Glint's packer writes none of them. Comments on single entries are the
+exception: the reader accepts and ignores them.
 
 | Feature | Fixtures | Expected |
 |---|---|---|
