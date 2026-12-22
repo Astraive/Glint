@@ -76,16 +76,22 @@ pub fn render(json: bool, command: Option<&str>, result: Result<Success, CliErro
             stderr: String::new(),
             exit_code: EXIT_OK,
         },
-        (false, Err(error)) => Rendered {
-            stdout: String::new(),
-            stderr: format!(
+        (false, Err(error)) => {
+            let mut stderr = format!(
                 "error[{}]: {} ({})\n",
                 error.kind.as_str(),
                 error.message,
                 error.code
-            ),
-            exit_code: error.exit_code(),
-        },
+            );
+            if let Some(hint) = error.details.get("hint").and_then(Value::as_str) {
+                stderr.push_str(&format!("  hint: {hint}\n"));
+            }
+            Rendered {
+                stdout: String::new(),
+                stderr,
+                exit_code: error.exit_code(),
+            }
+        }
     }
 }
 

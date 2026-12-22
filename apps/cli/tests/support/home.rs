@@ -49,12 +49,17 @@ impl Home {
             "glint {args:?}\n{stdout}"
         );
         let envelope: Value = serde_json::from_str(&stdout).expect("one JSON document");
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../schemas/glint-cli-output-v1.schema.json");
-        let schema = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
-        let errors = schema::validate(&schema, &envelope);
+        let errors = schema::validate(&output_schema(), &envelope);
         assert!(errors.is_empty(), "glint {args:?}: {errors:#?}\n{stdout}");
         envelope
+    }
+
+    /// The `data` of a successful call, checked against `$defs/data/<shape>`.
+    pub fn data(&self, args: &[&str], shape: &str) -> Value {
+        let data = self.json(args, 0)["data"].clone();
+        let errors = schema::validate_at(&output_schema(), &format!("#/$defs/data/{shape}"), &data);
+        assert!(errors.is_empty(), "glint {args:?}: {errors:#?}\n{data:#}");
+        data
     }
 
     /// Everything a refused import must leave alone: the inventory, the
@@ -72,6 +77,12 @@ impl Home {
             "files": files,
         })
     }
+}
+
+fn output_schema() -> Value {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/glint-cli-output-v1.schema.json");
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
 fn list_files(dir: &Path, out: &mut Vec<String>) {
