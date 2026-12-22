@@ -34,6 +34,11 @@ jobs:
       - name: Parse workflow and issue-form YAML
         run: |
           ruby -ryaml -e 'Dir.glob(".github/**/*.{yml,yaml}").sort.each { |f| YAML.safe_load(File.read(f, encoding: "UTF-8")); puts "YAML OK: #{f}" }'
+      # REL-009: SHA-pinned actions, Dependabot coverage, exact UI SDK pins.
+      - name: Check the dependency policy
+        run: |
+          python scripts/check-dependency-policy.py --self-test
+          python scripts/check-dependency-policy.py
       - name: Parse all repository PowerShell scripts without executing them
         shell: pwsh
         run: ./scripts/check-powershell.ps1
@@ -53,10 +58,14 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: python scripts/check-conventions.py --title "$PR_TITLE"
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: python scripts/check-conventions.py --title "$PR_TITLE" --author "$PR_AUTHOR"
 
   rust-workspace:
-    name: Rust workspace (${{ matrix.os }}${{ matrix.os != 'windows-latest' && ', compile and test only' || '' }})
+    # PRJ-003: Linux and macOS are compile-only platforms: Glint claims no more
+    # than that the workspace, adapters included, builds there. The unit tests
+    # that also run are portable; nobody has tried Glint on such a desktop.
+    name: Rust workspace (${{ matrix.os }}${{ matrix.os != 'windows-latest' && ', compile-only platform' || '' }})
     # Rust steps run only once a Cargo workspace exists; until then the job
     # reports that no workspace is present instead of claiming a pass.
     runs-on: ${{ matrix.os }}
@@ -107,8 +116,9 @@ jobs:
         run: |
           rustc --version
           cargo --version
-      # PRJ-004: dependency direction only, so one OS is enough; the check
-      # reads `cargo metadata --no-deps` and needs no build.
+      # PRJ-004: dependency direction and OS-specific code, so one OS is
+      # enough; the check reads `cargo metadata --no-deps` and the sources and
+      # needs no build.
       - name: Check crate dependency boundaries
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
         shell: bash
@@ -147,7 +157,7 @@ jobs:
             if [ "${RUNNER_OS_LABEL}" = "windows-latest" ]; then
               echo "Hosted-runner compile and test result. Hands-on Windows 11 checks are recorded separately."
             else
-              echo "Compile and test only on a hosted runner; no hands-on hardware exists for this OS."
+              echo "Compile-only platform: the build and the portable tests ran on a hosted runner; no hands-on hardware exists for this OS."
             fi
             echo
             echo "CI result is not native platform verification. A green job never marks a platform supported; see docs/quality/test-matrix.md."
