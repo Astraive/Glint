@@ -477,3 +477,176 @@ fn free_observation_permits_the_normal_backend_lifecycle() {
     );
     assert_eq!(shell.close_all().unwrap().reservations_released, 1);
 }
+
+/// A shell that presents the calendar and the panel.
+fn presenting() -> (HeadlessBackend, Shell<HeadlessBackend>) {
+    let backend = HeadlessBackend::new();
+    let mut shell = Shell::new(backend.clone());
+    shell.present(request()).unwrap();
+    (backend, shell)
+}
+
+#[test]
+fn a_stage_opens_beside_the_presented_surfaces_until_promoted() {
+    let (backend, mut shell) = presenting();
+    let report = shell.stage(request(), false).unwrap();
+    assert_eq!(report.opened, ["calendar", "panel"]);
+    assert_eq!(report.reservations, 1);
+    assert_eq!(
+        backend.open_surfaces(),
+        ["calendar", "calendar#2", "panel", "panel#2"]
+    );
+    // One work-area reservation at any time: the new panel's.
+    assert_eq!(backend.reservations(), 1);
+    // A second stage has to wait.
+    assert_eq!(
+        shell.stage(request(), false).unwrap_err().code(),
+        "GLINT_SHELL_INVALID_STATE"
+    );
+
+    let closed = shell.promote();
+    assert!(closed.is_complete());
+    assert_eq!(closed.closed, ["panel", "calendar"]);
+    assert_eq!(backend.open_surfaces(), ["calendar#2", "panel#2"]);
+    assert_eq!(backend.reservations(), 1);
+    assert_eq!(shell.open_surfaces(), ["calendar", "panel"]);
+    assert_eq!(shell.status(), ShellStatus::Presenting);
+
+    // The keys the old surfaces had are free again.
+    shell.stage(request(), false).unwrap();
+    shell.promote();
+    assert_eq!(backend.open_surfaces(), ["calendar", "panel"]);
+    assert_eq!(shell.close_all().unwrap().reservations_released, 1);
+    assert!(backend.open_surfaces().is_empty());
+}
+
+#[test]
+fn a_discarded_stage_restores_the_presented_surfaces() {
+    let (backend, mut shell) = presenting();
+    shell.stage(request(), false).unwrap();
+    assert!(shell.discard().is_empty());
+    assert_eq!(backend.open_surfaces(), ["calendar", "panel"]);
+    assert_eq!(backend.reservations(), 1, "the old panel reserves again");
+    // Without a stage neither call does anything.
+    assert!(shell.discard().is_empty());
+    assert_eq!(shell.promote().closed, Vec::<String>::new());
+    assert_eq!(backend.open_surfaces(), ["calendar", "panel"]);
+}
+
+#[test]
+fn a_stage_that_cannot_open_or_show_a_surface_is_undone() {
+    let error = || BackendError::new(BackendErrorKind::Failure, "renderer exited");
+    for fail_show in [false, true] {
+        let (backend, mut shell) = presenting();
+        if fail_show {
+            backend.fail_show("panel#2", error());
+        } else {
+            backend.fail_open("panel#2", error());
+        }
+        let failure = shell.stage(request(), false).unwrap_err();
+        assert_eq!(failure.code(), "GLINT_SHELL_STAGE_FAILED");
+        assert!(failure.to_string().contains("panel"), "{failure}");
+        let ShellError::StageFailed(report) = failure else {
+            panic!("expected StageFailed");
+        };
+        assert_eq!(report.failed.len(), 1);
+        assert_eq!(report.failed[0].id, "panel");
+        assert_eq!(backend.open_surfaces(), ["calendar", "panel"]);
+        assert_eq!(backend.reservations(), 1);
+        assert_eq!(shell.open_surfaces(), ["calendar", "panel"]);
+
+        // Partial mode is the caller's explicit choice.
+        let report = shell.stage(request(), true).unwrap();
+        assert_eq!(report.opened, ["calendar"]);
+        assert_eq!(report.failed.len(), 1);
+        shell.promote();
+        assert_eq!(backend.open_surfaces(), ["calendar#2"]);
+        assert_eq!(backend.reservations(), 0);
+    }
+}
+
+#[test]
+fn a_previous_surface_that_does_not_close_is_kept_for_cleanup() {
+    let (backend, mut shell) = presenting();
+    backend.fail_close(
+        "panel",
+        BackendError::new(BackendErrorKind::Timeout, "host hung"),
+    );
+    shell.stage(request(), false).unwrap();
+    let closed = shell.promote();
+    assert_eq!(closed.failed.len(), 1);
+    assert_eq!(closed.failed[0].id, "panel");
+    let Err(ShellError::CloseIncomplete(report)) = shell.close_all() else {
+        panic!("the old panel is still allocated");
+    };
+    assert_eq!(report.closed, ["panel", "calendar"]);
+    assert_eq!(backend.open_surfaces(), ["panel"]);
+}
+
+#[test]
+fn closing_the_shell_closes_a_stage_too_and_ends_staging() {
+    let (backend, mut shell) = presenting();
+    shell.stage(request(), false).unwrap();
+    assert_eq!(shell.close_all().unwrap().closed.len(), 4);
+    assert!(backend.open_surfaces().is_empty());
+    assert_eq!(
+        shell.stage(request(), true).unwrap_err().code(),
+        "GLINT_SHELL_INVALID_STATE"
+    );
+}
+
+/// A backend with one physical edge: it reports a conflict while another
+/// surface reserves it.
+struct OneEdge(HeadlessBackend);
+
+impl SurfaceBackend for OneEdge {
+    fn name(&self) -> &str {
+        "one-edge"
+    }
+
+    fn supports_placement(&self, kind: PlacementKind) -> bool {
+        self.0.supports_placement(kind)
+    }
+
+    fn observe_reservation(
+        &self,
+        _definition: &SurfaceDefinition,
+    ) -> Result<ReservationObservation, BackendError> {
+        Ok(if self.0.reservations() == 0 {
+            ReservationObservation::Free
+        } else {
+            ReservationObservation::Conflict
+        })
+    }
+
+    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
+        self.0.create(definition)
+    }
+
+    fn show(&mut self, id: &str) -> Result<glint_shell::BackendSurface, BackendError> {
+        self.0.show(id)
+    }
+
+    fn hide(&mut self, id: &str) -> Result<(), BackendError> {
+        self.0.hide(id)
+    }
+
+    fn destroy(&mut self, id: &str) -> Result<(), BackendError> {
+        self.0.destroy(id)
+    }
+}
+
+#[test]
+fn a_staged_panel_takes_over_the_edge_and_gives_it_back() {
+    let backend = HeadlessBackend::new();
+    let mut shell = Shell::new(OneEdge(backend.clone()));
+    let panel = || PresentRequest::new("fixture.shell", "0.0.0", vec![reserving_edge("panel")]);
+    assert_eq!(shell.present(panel()).unwrap().reservations, 1);
+    let report = shell.stage(panel(), false).unwrap();
+    assert_eq!(report.opened, ["panel"]);
+    assert!(report.reservation_offers.is_empty());
+    assert_eq!(backend.reservations(), 1);
+    assert!(shell.discard().is_empty());
+    assert_eq!(backend.reservations(), 1);
+    assert_eq!(backend.open_surfaces(), ["panel"]);
+}

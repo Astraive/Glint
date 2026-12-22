@@ -122,6 +122,10 @@ pub trait SurfaceBackend {
     }
 
     /// Allocate a hidden surface without acquiring a work-area reservation.
+    /// `definition.id` is the allocation key the other calls use. While a
+    /// new presentation is staged beside the current one the shell passes a
+    /// second key (`panel#2`) for the same surface; `definition.kind` says
+    /// what to render.
     ///
     /// # Errors
     /// Reject unsupported placement before mutation; never overwrite a live ID.
