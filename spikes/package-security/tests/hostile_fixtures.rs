@@ -406,7 +406,7 @@ rejects!(
             RawEntry::stored(header_name, "x").extra_field(0x7075, &payload),
         ])
     },
-    // With the UTF-8 flag set, zip 9.8.1's header-consistency check fires first.
+    // With the UTF-8 flag set, the zip crate's header-consistency check fires first.
     E::Malformed(_)
 );
 rejects!(
