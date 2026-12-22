@@ -340,7 +340,7 @@ export interface Bridge {
   createProfile(profile: string, theme: string): Promise<Result<ProfileChange>>;
   /** `theme`: a digest, or null for the profile's own theme. */
   setSurface(profile: string, surface: string, theme: string | null): Promise<Result<ProfileChange>>;
-  useProfile(profile: string): Promise<Result<ActivationReply>>;
+  activateProfile(profile: string): Promise<Result<ActivationReply>>;
   /** Ask the core to stop. */
   stopCore(): Promise<Result<boolean>>;
   /** Read by the pages that show it; nothing is sent anywhere. */
@@ -477,7 +477,7 @@ export function commandBridge(invoke: Invoke, openChannel: OpenChannel): Bridge 
     profiles: () => call("profile_list"),
     createProfile: (profile, theme) => call("profile_create", { profile, theme }),
     setSurface: (profile, surface, theme) => call("profile_set_surface", { profile, surface, theme }),
-    useProfile: (profile) => call("profile_use", { profile }),
+    activateProfile: (profile) => call("profile_use", { profile }),
     stopCore: () => call("core_stop"),
     systemReport: () => call("system_report"),
     saveReport: () => call("save_report"),

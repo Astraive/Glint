@@ -202,7 +202,7 @@ export function fakeBridge(own: Partial<Bridge> = {}): Bridge {
     profiles: async () => ({ ok: true, value: { profiles: [] } }),
     createProfile: unused,
     setSurface: unused,
-    useProfile: unused,
+    activateProfile: unused,
     stopCore: unused,
     systemReport: async () => ({ ok: true, value: SYSTEM }),
     saveReport: unused,
