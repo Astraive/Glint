@@ -18,8 +18,10 @@ import {
   REST_AFTER_MS,
   SCALES,
   SCULPTURES,
+  SAMPLE,
   scaleOf,
   SLOW_FRAME_MS,
+  typicalFrame,
 } from "../src/backdrop/motion.ts";
 import { AREAS } from "../src/pages.ts";
 
@@ -52,6 +54,12 @@ describe("motion rules", () => {
     expect(nextQuality(quality, 1)).toBe(quality);
   });
 
+  it("does not mistake one long pause for a slow machine", () => {
+    const paused = [600, ...Array<number>(SAMPLE - 1).fill(16.7)];
+    expect(typicalFrame(paused)).toBe(16.7);
+    expect(typicalFrame(Array<number>(SAMPLE).fill(300))).toBe(300);
+  });
+
   it("never draws more pixels than the limit", () => {
     expect(drawingSize(1000, 500, 1, 1)).toEqual([1000, 500]);
     expect(drawingSize(1000, 500, 1, 0.5)).toEqual([500, 250]);
@@ -81,10 +89,14 @@ describe("sculptures", () => {
   });
 
   it("stays right of Home's words, or steps back in a small window", () => {
-    const wide = placement("home", 1100, 720);
-    expect(wide.x - wide.radius).toBeGreaterThan(1100 * 0.6);
-    expect(wide.strength).toBe(1);
-    expect(placement("home", 720, 480).strength).toBeLessThan(0.5);
+    for (let width = 720; width <= 2560; width += 20) {
+      for (const height of [480, 720, 1440]) {
+        const { x, radius, strength } = placement("home", width, height);
+        if (strength === 1) expect(x - radius).toBeGreaterThanOrEqual(660);
+        else expect(strength).toBeLessThan(0.5);
+      }
+    }
+    expect(placement("home", 1100, 720).strength).toBe(1);
   });
 });
 

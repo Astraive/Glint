@@ -109,8 +109,9 @@ export function describeStatus(status: DaemonStatus): StatusView {
     vitals.push({
       label: "Capabilities",
       value: `${caps.usable} / ${caps.advertised}`,
-      note: `usable, ${caps.adapter}`,
+      note: "usable / advertised",
     });
+    rows.push({ label: "Platform adapter", value: caps.adapter });
     if (caps.discovery_error) rows.push({ label: "Discovery error", value: caps.discovery_error });
   }
   if (snapshot.config) rows.push({ label: "User config", value: snapshot.config.user_config });

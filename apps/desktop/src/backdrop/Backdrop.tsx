@@ -15,8 +15,11 @@ import {
   nextQuality,
   placement,
   type Quality,
+  RETRY_AFTER_MS,
+  SAMPLE,
   SCULPTURES,
   scaleOf,
+  typicalFrame,
 } from "./motion.ts";
 import { createRenderer } from "./renderer.ts";
 
@@ -24,8 +27,6 @@ const RAMP = ["obsidian", "graphite", "gunmetal", "titanium", "silver", "chrome"
 const MORPH_MS = 900;
 /** Drift needs no more than about 30 frames a second. */
 const DRIFT_FRAME_MS = 32;
-/** Frames averaged before the drawing scale is judged. */
-const SAMPLE = 12;
 
 export interface BackdropProps {
   area: string;
@@ -67,6 +68,7 @@ function startScene(canvas: HTMLCanvasElement, first: BackdropProps, { onReady, 
   let lastInput = performance.now();
   let quality: Quality = { level: 0, smooth: true };
   let samples: number[] = [];
+  let judgedAt = 0;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const pointer = { x: 0, y: 0 };
   const shown = {
@@ -143,9 +145,12 @@ function startScene(canvas: HTMLCanvasElement, first: BackdropProps, { onReady, 
     if (last !== 0) samples.push(ms);
     if (samples.length === SAMPLE) {
       const before = quality;
-      quality = nextQuality(quality, samples.reduce((sum, value) => sum + value, 0) / SAMPLE);
+      quality = nextQuality(quality, typicalFrame(samples));
       samples = [];
-      if (quality !== before) refit();
+      if (quality !== before) {
+        judgedAt = now;
+        refit();
+      }
     }
     last = now;
 
@@ -197,7 +202,12 @@ function startScene(canvas: HTMLCanvasElement, first: BackdropProps, { onReady, 
   };
   const onInput = () => {
     lastInput = performance.now();
+    refit(); // The window may have moved to a screen with another scale.
     if (!still()) wake();
+  };
+  const onFocus = () => {
+    if (quality.level > 0 && performance.now() - judgedAt > RETRY_AFTER_MS) quality = { level: 0, smooth: true };
+    onInput();
   };
   const onLost = (event: Event) => {
     event.preventDefault();
@@ -209,7 +219,7 @@ function startScene(canvas: HTMLCanvasElement, first: BackdropProps, { onReady, 
   resize.observe(canvas);
   addEventListener("pointermove", onPointer, { passive: true });
   addEventListener("keydown", onInput);
-  addEventListener("focus", onInput);
+  addEventListener("focus", onFocus);
   reduced.addEventListener("change", wake);
   canvas.addEventListener("webglcontextlost", onLost);
   canvas.addEventListener("webglcontextrestored", onRestored);
@@ -239,7 +249,7 @@ function startScene(canvas: HTMLCanvasElement, first: BackdropProps, { onReady, 
       resize.disconnect();
       removeEventListener("pointermove", onPointer);
       removeEventListener("keydown", onInput);
-      removeEventListener("focus", onInput);
+      removeEventListener("focus", onFocus);
       reduced.removeEventListener("change", wake);
       canvas.removeEventListener("webglcontextlost", onLost);
       canvas.removeEventListener("webglcontextrestored", onRestored);
