@@ -453,11 +453,13 @@ impl<'a> Connection<'a> {
     fn run(mut self) {
         loop {
             let options = &self.shared.options;
-            let quiet = match self.api_version {
-                Some(_) => options.idle_timeout,
-                None => options.read_timeout,
+            // The handshake is one frame with one deadline: starting it late
+            // buys no time.
+            let (quiet, frame) = match self.api_version {
+                Some(_) => (options.idle_timeout, Some(options.read_timeout)),
+                None => (options.read_timeout, None),
             };
-            let mut reader = self.stream.frame_reader(quiet, options.read_timeout);
+            let mut reader = self.stream.frame_reader(quiet, frame);
             let body = match read_frame(&mut reader, MAX_REQUEST_BYTES) {
                 Ok(Some(body)) => body,
                 Ok(None) => return,
