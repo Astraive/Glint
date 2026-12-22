@@ -24,6 +24,7 @@ fn an_activated_theme_is_recorded_at_the_right_time_and_survives_a_restart() {
 
     let mut core = host.core(&sandbox);
     assert!(core.start().unwrap().theme.is_fallback());
+    assert_eq!(host.surfaces.open_surfaces(), ["panel"]);
 
     let imported = core
         .perform(ThemeOperation::Import {
@@ -43,7 +44,6 @@ fn an_activated_theme_is_recorded_at_the_right_time_and_survives_a_restart() {
         .unwrap();
     assert_eq!(used.theme.unwrap().theme_id, "dev.example.installable");
     assert_eq!(activated_at(core.daemon()), START + 60);
-    assert_eq!(host.surfaces.open_surfaces(), ["panel"]);
 
     core.shutdown(ShutdownReason::Requested).unwrap();
     assert!(host.surfaces.open_surfaces().is_empty());
