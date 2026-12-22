@@ -1028,6 +1028,8 @@ dependencies = [
 name = "glint-cli"
 version = "0.0.0"
 dependencies = [
+ "crc32fast",
+ "flate2",
  "glint-core",
  "glint-installer",
  "glint-ipc",
@@ -1115,10 +1117,12 @@ version = "0.0.0"
 dependencies = [
  "glint-storage",
  "interprocess",
+ "nix",
  "serde",
  "serde_json",
  "tempfile",
  "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1153,6 +1157,7 @@ dependencies = [
  "glint-schema",
  "glint-surfaces",
  "semver",
+ "serde_json",
  "sha2",
  "tempfile",
  "zip",
@@ -1914,6 +1919,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
