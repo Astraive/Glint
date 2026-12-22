@@ -24,9 +24,9 @@ installer dependency at all (`the_shell_cannot_reach_profile_or_package_state`).
 
 ## Service contracts
 
-`DaemonService` (one call per boot stage, plus `status` and `shutdown`) and
-`ShellService` (`present`, `status`, `close_all`) take and return owned
-data: `GlintPaths`, reports, a `ThemeSelection`, a `PresentRequest`. No
+`DaemonService` (one call per boot stage, `plan_apply` and `apply`, plus
+`status` and `shutdown`) and `ShellService` (`present`, `stage`, `promote`,
+`discard`, `status`, `close_all`) take and return owned data: `GlintPaths`, reports, a `ThemeSelection`, a `PresentRequest`. No
 database connection, file handle or installer reference ever crosses them.
 In the MVP the runtime holds the implementations directly. After the split
 an IPC client implements each trait and the runtime is unchanged: the
@@ -53,11 +53,17 @@ across the contract (`GLINT_DAEMON_*`, `GLINT_SHELL_*`, and the wrapped
    the native adapters exist the headless adapter advertises nothing, so
    nothing is claimed that the host cannot provide. A failed discovery is a
    warning and every capability is unusable (fail closed).
-6. `select-theme`: the active profile's installed release, read from the
-   store and passed through the capability gate (`evaluate_manifest`), or
-   the bundled default theme (`themes/default/glint.json`, embedded in the
-   binary) with a typed `FallbackReason`: `no-active-theme`,
-   `not-installed`, `manifest-unusable` or `capability-refused`. With
+6. `select-theme`: the active profile through its lock (COR-005, COR-011).
+   Every release it names is verified against its content address and passed
+   through the capability gate (`evaluate_manifest`) before the shell hears
+   of it; then the composition resolver picks each surface
+   ([profile format](profile-format.md#files-activation-and-boot)). An
+   unusable override falls back to the base theme for its surface. An
+   unusable base theme selects the bundled default theme
+   (`themes/default/glint.json`, embedded in the binary) with a typed
+   `FallbackReason`: `no-active-theme`, `not-installed`,
+   `manifest-unusable`, `capability-refused`, `integrity-failed`,
+   `lock-drift` or `profile-unusable`. With
    `shell.use_default_fallback = false` the boot fails with
    `GLINT_DAEMON_FALLBACK_DISABLED` instead of presenting anything.
    Surfaces whose required capability is unusable are left out and listed.
@@ -67,16 +73,53 @@ across the contract (`GLINT_DAEMON_*`, `GLINT_SHELL_*`, and the wrapped
 Degraded outcomes are `LifecycleEvent::Warning`s with stable
 `GLINT_CORE_WARN_*` codes (recovered database, recovery work, journalled
 apply, rejected config, config diagnostics, capabilities unavailable, theme
-fallback, surface skipped, surface failed). A failed stage closes the shell
+fallback, profile finding, profile resolution, lock migration offered, lock
+repinned, applied partially, surface skipped, surface failed). A failed stage closes the shell
 and the daemon, sets `failed:<stage>` and returns a `CoreError` with the
 stage, a category (unsupported, permission-denied, unavailable, timeout,
 failure) and the component's own code. An interrupted apply found at
-startup stays journalled: rolling it back needs the native adapters that
-made the change.
+startup is rolled back when every preference it may have changed has its
+native adapter registered; otherwise it stays journalled, because only the
+adapters that made the change can undo it.
 
 The runtime never modifies the OS shell. Only a native `SurfaceBackend`
 could, and the headless backend used today opens no window and reserves no
 work area.
+
+## Applying a profile
+
+`Runtime::apply_profile` (COR-006) moves the desktop to another profile as
+one transaction. A client's `theme-use` and `safe-mode` take the same path.
+
+1. **Desired state.** `DaemonService::plan_apply` verifies the installed
+   releases, resolves the profile, checks hard capabilities (the manifests'
+   `requiredCapabilities`) and compares every requested native preference
+   with its current value. A missing hard capability stops here with
+   `GLINT_DAEMON_THEME_INCOMPATIBLE`; nothing has changed.
+2. **Approval.** When a native preference would change, the caller's
+   `approve` callback sees the current and the wanted value and whether it
+   can be restored. Without approval: `GLINT_DAEMON_NATIVE_NOT_APPROVED`.
+   IPC clients cannot ask for native changes yet.
+3. **Snapshot and journal** (`Installer::apply`, INS-005).
+4. **Surfaces.** `ShellService::stage` opens the new surfaces beside the
+   current ones. A current panel only gives up its work-area reservation
+   while the new one takes it.
+5. **Native changes**, one by one.
+6. **Commit** the activation with its `profile.json` and `profile.lock`, then
+   `promote`: the old surfaces close.
+
+A failure in 4 or 5 discards the new surfaces, shows the old ones as before
+and restores the preferences in reverse order
+(`GLINT_DAEMON_APPLY_FAILED`, wrapping the `GLINT_APPLY_*` code and the
+rollback report). A crash leaves the old profile active and the journal for
+the next boot.
+
+`ApplyRequest::allow_partial` is the explicit partial mode: missing hard
+capabilities and surfaces that cannot open are tolerated, reported and fall
+back. Safe mode uses it. No native preference adapter exists yet, so the
+native steps are proven with in-memory adapters
+(`crates/glint-core/tests/profile_apply.rs`), and surfaces with the headless
+backend.
 
 ## Shutdown
 
@@ -173,7 +216,9 @@ Once `Runtime::start` returns, the host serves the core over local IPC
   (`DaemonService::theme_operation`, embedding the bundled default theme
   archive like the CLI), and after a state change the runtime selects the
   theme again and re-presents the shell when the selection changed
-  (`GLINT_CORE_WARN_RESELECT_FAILED` if it cannot). Operations run one at a
+  (`GLINT_CORE_WARN_RESELECT_FAILED` if it cannot). `theme-use` and
+  `safe-mode` are [one apply transaction](#applying-a-profile) with the
+  shell instead. Operations run one at a
   time; the control waits at most 60 s (`GLINT_IPC_TIMEOUT`), and operations
   still queued at shutdown are refused. Before answering, the control
   publishes `state` (installed count) and `theme` deltas, so a second client
