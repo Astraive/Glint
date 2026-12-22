@@ -1,0 +1,26 @@
+[package]
+name = "glint-renderer"
+description = "What a theme renderer may load: the per-package glint:// asset origin, its CSP and the navigation policy."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# No webview or OS binding here: the native adapters hand every request of
+# their engine to this crate and send back its answer (ADR 0017).
+[dependencies]
+glint-package = { path = "../glint-package" }
+# The same version glint-package uses; checks every file before it is served.
+sha2 = "0.11.1"
+
+[dev-dependencies]
+# Tests serve packages that really went through the installer.
+glint-installer = { path = "../glint-installer" }
+glint-sources = { path = "../glint-sources" }
+glint-storage = { path = "../glint-storage" }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true
