@@ -197,15 +197,14 @@ class Page {
     await until(`the page ${section}`, () => this.run(`document.querySelector('.nav-item[aria-selected="true"]').innerText.trim() === ${JSON.stringify(section)}`));
   }
 
-  /** Press the button with this name in the open question, or else on the page. */
+  /** Press the button with this name in the open question, or else on the page, once it is there and on. */
   press = (name) =>
-    this.run(`(() => {
+    until(`the button "${name}"`, () => this.run(`(() => {
       const place = document.querySelector(".dialog:not([data-closed])") ?? document.querySelector(".page:not([hidden])");
-      const button = [...place.querySelectorAll("button")].find((e) => (e.getAttribute("aria-label") ?? e.innerText.trim()) === ${JSON.stringify(name)});
-      if (!button) throw new Error("no button " + ${JSON.stringify(name)});
-      if (button.matches(":disabled")) throw new Error("the button is off: " + ${JSON.stringify(name)});
-      button.click();
-    })()`);
+      const button = [...place.querySelectorAll("button:enabled")].find((e) => (e.getAttribute("aria-label") ?? e.innerText.trim()) === ${JSON.stringify(name)});
+      button?.click();
+      return button !== undefined;
+    })()`));
 
   words = () => this.text(".page:not([hidden])");
   waitWords = (text) => until(`"${text}" on the page`, async () => (await this.words()).includes(text));
@@ -516,7 +515,6 @@ async function main() {
   const profiles = () => glint(home, "profile", "list").profiles;
   const mixed = () => profiles().find((profile) => profile.id === "work");
   await page.open("Customize");
-  await page.waitWords("New profile");
   await page.press("New profile");
   await page.waitDialog("New profile");
   await page.run(`document.querySelector(".dialog input").focus()`);
