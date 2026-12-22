@@ -391,7 +391,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: var(--glint-space-lg) 28px;
-  max-width: 56%; /* homeTextEnd in backdrop/motion.ts counts on this. */
+  max-width: 56%; /* textEnd in backdrop/motion.ts counts on this. */
   margin: clamp(20px, 4.5vh, 40px) 0 clamp(20px, 4vh, 32px);
 }
 
@@ -491,6 +491,269 @@ body {
   font-size: var(--glint-font-size-small);
 }
 
+/* Installed */
+
+.button.quiet {
+  padding: 5px var(--glint-space-md);
+  background: transparent;
+  font-size: var(--glint-font-size-small);
+}
+
+.button[aria-pressed="true"] {
+  border-color: var(--glint-text-primary);
+  background: var(--glint-accent-subtle);
+}
+
+.button:disabled,
+.button[data-disabled] {
+  border-color: var(--glint-border-subtle);
+  color: var(--glint-text-muted);
+}
+
+.button:disabled::after,
+.button[data-disabled]::after {
+  content: none;
+}
+
+/* The one answer that acts: the same metal as the selected tab. */
+.button.metal {
+  border-color: transparent;
+  background: var(--metal);
+  color: var(--glint-text-on-accent);
+  font-weight: 600;
+}
+
+.button.metal[data-pending] {
+  opacity: 0.7;
+}
+
+/* The words beside the stack end where Home's readings do. */
+.installed .headline {
+  max-width: 14ch;
+  outline: none;
+}
+
+.installed .plate {
+  max-width: 56%; /* textEnd in backdrop/motion.ts counts on this. */
+}
+
+.themes {
+  display: grid;
+  gap: var(--glint-space-lg);
+  margin-bottom: 0;
+  list-style: none;
+}
+
+.theme {
+  display: grid;
+  gap: var(--glint-space-md);
+}
+
+.theme + .theme {
+  padding-top: var(--glint-space-lg);
+  border-top: var(--glint-border-width) solid var(--glint-border-subtle);
+}
+
+.theme h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-family-display);
+  font-size: var(--glint-font-size-large);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.theme p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--glint-text-secondary);
+  font-size: var(--glint-font-size-small);
+}
+
+.theme .theme-use {
+  margin-top: var(--glint-space-xs);
+  color: var(--glint-text-primary);
+}
+
+.theme-use[data-tone="ok"] .tone-mark {
+  background: var(--glint-text-primary);
+}
+
+.theme-use[data-tone="attention"] .tone-mark {
+  background: linear-gradient(135deg, var(--glint-text-primary) 50%, transparent 50%);
+}
+
+.theme-actions,
+.dialog-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--glint-space-sm);
+}
+
+.notice {
+  padding: var(--glint-space-md) var(--glint-space-lg);
+}
+
+.notice p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Told apart by its edge and its words, never by a colour. */
+.notice[data-kind="failed"] {
+  border-color: var(--glint-text-primary);
+}
+
+.notice .notice-detail {
+  margin-top: var(--glint-space-xs);
+  color: var(--glint-text-secondary);
+}
+
+.notice code,
+.permissions code {
+  overflow-wrap: anywhere;
+  font-family: var(--glint-font-family-mono);
+  font-size: var(--glint-font-size-small);
+}
+
+.drop-note {
+  position: fixed;
+  bottom: var(--glint-space-xl);
+  left: calc(220px + 32px);
+  margin: 0;
+  font-weight: 600;
+}
+
+/* Questions */
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: light-dark(rgb(245 246 248 / 60%), rgb(11 12 15 / 60%));
+  transition: opacity var(--glint-motion-duration-normal) var(--glint-motion-easing-standard);
+}
+
+.dialog {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--glint-space-lg);
+  width: min(560px, calc(100vw - 48px));
+  height: fit-content;
+  max-height: calc(100vh - 48px);
+  margin: auto;
+  padding: var(--glint-space-xl);
+  border: var(--glint-border-width) solid var(--glint-border-default);
+  border-radius: var(--glint-radius-lg);
+  background: var(--glint-surface-default);
+  color: var(--glint-text-primary);
+  transition:
+    opacity var(--glint-motion-duration-normal) var(--glint-motion-easing-standard),
+    translate var(--glint-motion-duration-normal) var(--glint-motion-easing-standard);
+}
+
+.dialog-backdrop[data-starting-style],
+.dialog-backdrop[data-ending-style],
+.dialog[data-starting-style],
+.dialog[data-ending-style] {
+  opacity: 0;
+}
+
+.dialog[data-starting-style],
+.dialog[data-ending-style] {
+  translate: 0 14px;
+}
+
+.dialog:focus {
+  outline: none;
+}
+
+.dialog-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-family-display);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.dialog-lead {
+  margin: var(--glint-space-sm) 0 0;
+  color: var(--glint-text-secondary);
+}
+
+.dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: var(--glint-space-sm);
+}
+
+.dialog-body h3 {
+  margin: var(--glint-space-lg) 0 var(--glint-space-xs);
+  font-size: var(--glint-font-size-base);
+  font-weight: 600;
+}
+
+.dialog-body p {
+  margin: 0 0 var(--glint-space-md);
+  overflow-wrap: anywhere;
+}
+
+.review-facts {
+  grid-template-columns: 1fr;
+}
+
+.review-facts > div {
+  grid-template-columns: 96px 1fr;
+}
+
+.review-facts dd {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.review-warning {
+  padding: var(--glint-space-sm) var(--glint-space-md);
+  border: var(--glint-border-width) solid var(--glint-text-primary);
+  border-radius: var(--glint-radius-md);
+}
+
+.permissions,
+.profiles {
+  display: grid;
+  gap: var(--glint-space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.permissions li {
+  display: grid;
+  gap: 2px;
+  padding-left: var(--glint-space-md);
+  border-left: 2px solid var(--glint-border-default);
+}
+
+.permissions strong {
+  font-weight: 600;
+}
+
+.permissions span,
+.permissions code {
+  color: var(--glint-text-secondary);
+}
+
+.profiles li {
+  overflow-wrap: anywhere;
+}
+
+.dialog-answers {
+  justify-content: flex-end;
+}
+
 /* Areas that are not built yet */
 
 .stage {
@@ -542,8 +805,13 @@ body {
     max-width: 34ch;
   }
 
-  .vitals {
+  .vitals,
+  .installed .plate {
     max-width: none;
+  }
+
+  .drop-note {
+    left: calc(192px + 24px);
   }
 
   .page {
@@ -573,7 +841,9 @@ body {
   }
 
   .nav-item[data-selected],
-  .scheme button[data-checked] {
+  .scheme button[data-checked],
+  .button.metal,
+  .button[aria-pressed="true"] {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;

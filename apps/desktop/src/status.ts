@@ -28,7 +28,8 @@ export interface StatusView {
   warnings: { code: string; message: string }[];
 }
 
-const UNREACHABLE: Record<ProblemCategory, { headline: string; detail: string }> = {
+/** What each category means when the core cannot be read at all. */
+export const UNREACHABLE: Record<ProblemCategory, { headline: string; detail: string }> = {
   unavailable: {
     headline: "Daemon unavailable",
     detail:

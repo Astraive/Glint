@@ -1,0 +1,475 @@
+// The manager in its real window (WebView2) against a real core, on Windows:
+// review, install, pin, use and remove a theme; an invalid file; files that
+// are opened with the manager, chosen in it and dropped on it; the navigation
+// and command guard (MGR-002, MGR-004, MGR-012); and that the page fits, reads
+// and moves as it should.
+//
+//   node apps/desktop/e2e/window.mjs <folder with glint, glint-daemon and glint-desktop>
+//
+// It drives the page over the WebView2 debugging port and needs nothing
+// installed. Everything lives in a temporary folder except one export, which
+// goes to the downloads folder like a user's and is deleted again. Pictures
+// are described in the log (a coarse drawing and numbers), not stored.
+
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { inflateSync } from "node:zlib";
+
+const bin = resolve(process.argv[2] ?? "target/debug");
+const work = mkdtempSync(join(tmpdir(), "glint-window-"));
+const PORT = 9333;
+const ID = "dev.example.midnight";
+
+// A theme whose reason texts, publisher and platforms the review must show.
+function themeFolder(version) {
+  const folder = join(work, `midnight-${version}`);
+  mkdirSync(join(folder, "panel"), { recursive: true });
+  writeFileSync(join(folder, "panel/index.html"), "<!doctype html><html><head></head><body>panel</body></html>");
+  writeFileSync(
+    join(folder, "glint.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      kind: "theme",
+      id: ID,
+      name: "Midnight",
+      description: "A quiet dark panel.",
+      version,
+      author: { name: "Fixture Author" },
+      license: "MIT",
+      compatibility: { glint: ">=0.0.0", platforms: ["windows"] },
+      renderer: { kind: "glint-web", entrypointVersion: 1 },
+      requiredCapabilities: [],
+      optionalCapabilities: ["surface.panel", "system.audio.write"],
+      surfaces: { panel: { entry: "panel/index.html" } },
+    }),
+  );
+  return folder;
+}
+
+function glint(home, ...args) {
+  const run = spawnSync(join(bin, "glint"), [...args, "--json"], {
+    cwd: work,
+    env: { ...process.env, GLINT_HOME: home },
+    encoding: "utf8",
+  });
+  const envelope = JSON.parse(run.stdout);
+  assert.equal(run.status, 0, `glint ${args.join(" ")}: ${run.stdout}`);
+  return envelope.data;
+}
+
+/** The theme as a `.glint` file, packed by the CLI in a home of its own. */
+function archive(version) {
+  const home = join(work, `pack-${version}`);
+  const file = join(work, `midnight-${version}.glint`);
+  glint(home, "theme", "import", themeFolder(version));
+  glint(home, "theme", "export", "-o", file, ID);
+  return file;
+}
+
+const step = (text) => console.log(`\n== ${text}`);
+
+/** Try until it holds. */
+async function until(what, check, ms = 20_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    let last;
+    try {
+      const value = await check();
+      if (value) return value;
+    } catch (error) {
+      last = error;
+    }
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`, { cause: last });
+    await sleep(100);
+  }
+}
+
+/** The page over the Chrome DevTools protocol. */
+class Page {
+  #socket;
+  #next = 0;
+  #waiting = new Map();
+  console = [];
+
+  static async open() {
+    const target = await until("the manager's page", async () => {
+      const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+      return targets.find((entry) => entry.type === "page");
+    }, 60_000);
+    const page = new Page();
+    page.#socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((done, failed) => {
+      page.#socket.onopen = done;
+      page.#socket.onerror = failed;
+    });
+    page.#socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.method === "Runtime.consoleAPICalled") {
+        page.console.push(message.params.args.map((arg) => arg.value).join(" "));
+      }
+      const waiting = page.#waiting.get(message.id);
+      if (!waiting) return;
+      page.#waiting.delete(message.id);
+      if (message.error) waiting.failed(new Error(message.error.message));
+      else waiting.done(message.result);
+    };
+    await page.send("Runtime.enable");
+    await page.send("DOM.enable");
+    return page;
+  }
+
+  send(method, params = {}) {
+    this.#next += 1;
+    const id = this.#next;
+    return new Promise((done, failed) => {
+      this.#waiting.set(id, { done, failed });
+      this.#socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async run(expression) {
+    const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    if (exceptionDetails) throw new Error(`${expression}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
+    return result.value;
+  }
+
+  text = (selector) => this.run(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
+
+  async key(key, code, text) {
+    const event = { key, code: key === " " ? "Space" : key, windowsVirtualKeyCode: code };
+    await this.send("Input.dispatchKeyEvent", { type: "keyDown", ...event, ...(text ? { text } : {}) });
+    await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+  }
+
+  tab = () => this.key("Tab", 9);
+  enter = () => this.key("Enter", 13, "\r");
+  space = () => this.key(" ", 32, " ");
+  escape = () => this.key("Escape", 27);
+
+  /** Tab to the control with this name, like someone without a mouse. */
+  async tabTo(name) {
+    for (let presses = 0; presses < 80; presses += 1) {
+      await this.tab();
+      const at = await this.run(`(() => { const e = document.activeElement; return e.getAttribute("aria-label") ?? e.innerText.trim(); })()`);
+      if (at === name) {
+        const ring = await this.run(`(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2; })()`);
+        assert.ok(ring, `${name} shows its focus`);
+        return;
+      }
+    }
+    throw new Error(`the Tab key never reached ${name}`);
+  }
+
+  async choose(file) {
+    const { root } = await this.send("DOM.getDocument");
+    const { nodeId } = await this.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[type="file"]' });
+    await this.send("DOM.setFileInputFiles", { files: [file], nodeId });
+  }
+
+  dialog = () => this.run(`document.querySelector(".dialog:not([data-closed])")?.innerText ?? ""`);
+  waitDialog = (title) => until(`the question "${title}"`, async () => (await this.dialog()).startsWith(title));
+  waitNoDialog = () => until("the dialog to close", () => this.run(`document.querySelector(".dialog") === null`));
+  waitNotice = (text) => until(`the notice "${text}"`, async () => (await this.text(".notice")).includes(text));
+
+  async picture() {
+    const { data } = await this.send("Page.captureScreenshot", { format: "png" });
+    return decodePng(Buffer.from(data, "base64"));
+  }
+}
+
+/** An 8-bit PNG without interlacing, which is what browsers write. */
+function decodePng(file) {
+  const parts = [];
+  let width = 0;
+  let height = 0;
+  let channels = 4;
+  for (let at = 8; at < file.length; ) {
+    const length = file.readUInt32BE(at);
+    const type = file.toString("latin1", at + 4, at + 8);
+    const body = file.subarray(at + 8, at + 8 + length);
+    if (type === "IHDR") {
+      width = body.readUInt32BE(0);
+      height = body.readUInt32BE(4);
+      channels = body[9] === 6 ? 4 : 3;
+    }
+    if (type === "IDAT") parts.push(body);
+    at += length + 12;
+  }
+  const raw = inflateSync(Buffer.concat(parts));
+  const stride = width * channels;
+  const pixels = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x += 1) {
+      const left = x >= channels ? pixels[y * stride + x - channels] : 0;
+      const up = y > 0 ? pixels[(y - 1) * stride + x] : 0;
+      const corner = x >= channels && y > 0 ? pixels[(y - 1) * stride + x - channels] : 0;
+      const guess = left + up - corner;
+      const [a, b, c] = [Math.abs(guess - left), Math.abs(guess - up), Math.abs(guess - corner)];
+      const paeth = a <= b && a <= c ? left : b <= c ? up : corner;
+      const add = [0, left, up, (left + up) >> 1, paeth][filter];
+      pixels[y * stride + x] = raw[y * (stride + 1) + 1 + x] + add;
+    }
+  }
+  return {
+    width,
+    height,
+    /** Red, green and blue at a place given as fractions. */
+    at(fx, fy) {
+      const i = Math.min(height - 1, Math.floor(fy * height)) * stride + Math.min(width - 1, Math.floor(fx * width)) * channels;
+      return [pixels[i], pixels[i + 1], pixels[i + 2]];
+    },
+  };
+}
+
+const light = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+
+/** Log a picture as characters, dark to bright. */
+function draw(picture, title) {
+  console.log(`-- ${title} (${picture.width} x ${picture.height})`);
+  const [columns, rows] = [120, 34];
+  for (let y = 0; y < rows; y += 1) {
+    let line = "";
+    for (let x = 0; x < columns; x += 1) {
+      let sum = 0;
+      for (let i = 0; i < 16; i += 1) sum += light(picture.at((x + ((i % 4) + 0.5) / 4) / columns, (y + (Math.floor(i / 4) + 0.5) / 4) / rows));
+      line += " .:-=+*#%@"[Math.min(9, Math.floor((sum / 16) * 10))];
+    }
+    console.log(`|${line}|`);
+  }
+}
+
+/** The part of the window right of the words, where only the backdrop is. */
+function* backdropPixels(picture) {
+  for (let y = 0.02; y < 0.8; y += 0.01) for (let x = 0.68; x < 0.995; x += 0.005) yield picture.at(x, y);
+}
+
+function assertMonochrome(picture) {
+  for (const [r, g, b] of backdropPixels(picture)) {
+    assert.ok(!(g > r + 14 && g > b + 14), `a green pixel in the backdrop: ${r},${g},${b}`);
+  }
+}
+
+function difference(before, after) {
+  let changed = 0;
+  let all = 0;
+  const other = backdropPixels(after);
+  for (const pixel of backdropPixels(before)) {
+    all += 1;
+    if (Math.abs(light(pixel) - light(other.next().value)) > 0.04) changed += 1;
+  }
+  return changed / all;
+}
+
+const processes = [];
+function start(name, args, options = {}) {
+  const child = spawn(join(bin, name), args, { cwd: work, stdio: ["pipe", "pipe", "pipe"], ...options });
+  child.log = "";
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.on("data", (data) => {
+      child.log += data;
+    });
+  }
+  processes.push(child);
+  return child;
+}
+
+async function main() {
+  step("pack the synthetic themes and start a core");
+  const first = archive("1.0.0");
+  const second = archive("2.0.0");
+  const broken = join(work, "broken.glint");
+  writeFileSync(broken, "this is not a package");
+  const home = join(work, "home");
+  const env = {
+    ...process.env,
+    GLINT_HOME: home,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-allow-origins=*`,
+    WEBVIEW2_USER_DATA_FOLDER: join(work, "webview"),
+  };
+  const core = start("glint-daemon", [], { env });
+  await until("the core", () => core.log.includes("ready"));
+  assert.equal(glint(home, "theme", "list").route, "daemon");
+  const installed = () => glint(home, "theme", "list").packages.map((entry) => `${entry.id}@${entry.version}`);
+
+  step("a file opened with the manager is reviewed first");
+  const manager = start("glint-desktop", [first], { env });
+  const page = await Page.open();
+  await page.waitDialog("Install Midnight?");
+  const review = await page.dialog();
+  console.log(review);
+  for (const text of [
+    "Fixture Author, as the package says. Not verified.",
+    "Unsigned. Nobody has checked who made this theme",
+    "Local file midnight-1.0.0.glint",
+    "Windows",
+    "surface.panel",
+    "Show the panel surface",
+    "system.audio.write",
+    "How to revoke",
+  ]) {
+    assert.ok(review.includes(text), `the review says "${text}"`);
+  }
+  assert.ok(await page.run(`document.querySelector(".dialog").contains(document.activeElement)`), "focus is in the dialog");
+  assert.deepEqual(installed(), []);
+  draw(await page.picture(), "review");
+  await page.escape();
+  await page.waitNoDialog();
+  assert.equal(await page.text(".headline"), "Nothing installed");
+  assert.deepEqual(installed(), [], "Escape installs nothing");
+
+  step("a chosen file is installed with the keyboard alone");
+  await page.choose(first);
+  await page.waitDialog("Install Midnight?");
+  await page.tabTo("Install");
+  await page.enter();
+  await page.waitNotice("Midnight 1.0.0 is installed.");
+  await page.waitNoDialog();
+  assert.deepEqual(installed(), [`${ID}@1.0.0`]);
+  assert.match(await page.text(".themes"), /dev\.example\.midnight\s+1\.0\.0, Local file .*Not in use/s);
+  draw(await page.picture(), "installed");
+
+  step("an invalid file says why and changes nothing");
+  await page.choose(broken);
+  await page.waitNotice("broken.glint was not installed. Nothing changed.");
+  console.log(await page.text(".notice"));
+  assert.match(await page.text(".notice"), /GLINT_PACKAGE_/);
+  assert.equal(await page.dialog(), "");
+  assert.deepEqual(installed(), [`${ID}@1.0.0`]);
+
+  step("a file dropped on the window");
+  // Without motion the picture only changes when it has to.
+  await page.run(`document.querySelector(".motion-switch").click()`);
+  await sleep(500);
+  const mode = await page.run(`document.querySelector(".backdrop").dataset.mode`);
+  const settled = await page.picture();
+  const dropping = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(import.meta.dirname, "drop.ps1"), "-ProcessId", String(manager.pid), "-File", second], { stdio: "inherit" });
+  const dropped = new Promise((done) => dropping.on("exit", done));
+  await until("the window to notice the file", async () => (await page.text(".lead")).startsWith("Drop the file"));
+  const lifted = await page.picture();
+  draw(lifted, "a file over the window");
+  console.log(`backdrop: ${mode}`);
+  if (mode === "drawn") {
+    assertMonochrome(settled);
+    const changed = difference(settled, lifted);
+    console.log(`the stack lifts: ${(changed * 100).toFixed(1)}% of the backdrop changed`);
+    assert.ok(changed > 0.03, "the stack lifts apart for a file");
+  }
+  await dropped;
+  await page.waitDialog("Install Midnight?");
+  assert.ok((await page.dialog()).includes("Local file midnight-2.0.0.glint"));
+  await page.run(`document.querySelector(".dialog .metal").click()`);
+  await page.waitNotice("Midnight 2.0.0 is installed.");
+  await page.waitNoDialog();
+  assert.deepEqual(installed(), [`${ID}@1.0.0`, `${ID}@2.0.0`]);
+  if (mode === "drawn") {
+    await sleep(300);
+    assert.ok(difference(settled, await page.picture()) < 0.01, "the stack settles again");
+  }
+
+  step("a pinned theme cannot be removed");
+  await page.tabTo(`Pin ${ID} 1.0.0`);
+  await page.space();
+  await page.waitNotice("is pinned");
+  await page.tabTo(`Remove ${ID} 1.0.0`);
+  await page.enter();
+  await page.waitDialog(`${ID} 1.0.0 is pinned`);
+  await page.escape();
+  await page.waitNoDialog();
+  await until("focus to return to the button", async () => (await page.run(`document.activeElement.getAttribute("aria-label")`)) === `Remove ${ID} 1.0.0`);
+  await page.run(`document.querySelector('[aria-label="Pin ${ID} 1.0.0"]').click()`);
+  await page.waitNotice("is not pinned any more");
+
+  step("a theme is reviewed again before it is used");
+  await page.run(`document.querySelector('[aria-label="Use ${ID} 1.0.0"]').click()`);
+  await page.waitDialog("Use Midnight?");
+  assert.ok((await page.dialog()).includes("system.audio.write"));
+  await page.run(`document.querySelector(".dialog .metal").click()`);
+  await page.waitNotice("Midnight 1.0.0 is in use in the profile default.");
+  await page.waitNoDialog();
+  assert.match(await page.text('.theme[data-use="active"]'), /In use/);
+
+  step("exporting writes a new file");
+  await page.run(`document.querySelector('[aria-label="Export ${ID} 1.0.0"]').click()`);
+  await page.waitNotice("Exported to");
+  const exported = (await page.text(".notice")).replace(/^Exported to /, "").trim();
+  assert.deepEqual(readFileSync(exported), readFileSync(first));
+  rmSync(exported);
+
+  step("removing a used theme names its profiles and offers the default theme");
+  await page.run(`document.querySelector('[aria-label="Remove ${ID} 1.0.0"]').click()`);
+  await page.waitDialog(`Remove ${ID} 1.0.0?`);
+  assert.equal(await page.text(".profiles"), "default");
+  draw(await page.picture(), "removal");
+  await page.run(`document.querySelector(".dialog .metal").click()`);
+  await page.waitNotice("default: on the default theme now.");
+  await page.waitNoDialog();
+  const left = glint(home, "theme", "list").packages;
+  assert.deepEqual(left.map((entry) => entry.id), [ID, "official.default"]);
+  assert.equal(left[0].version, "2.0.0");
+
+  step("the page fits, has names for every control and follows the system");
+  await page.send("Accessibility.enable");
+  const { nodes } = await page.send("Accessibility.getFullAXTree");
+  const controls = nodes.filter((node) => !node.ignored && ["button", "tab", "radio", "dialog"].includes(node.role?.value));
+  assert.ok(controls.length > 12, `${controls.length} controls`);
+  for (const node of controls) assert.ok(node.name?.value, `a ${node.role.value} without a name`);
+  for (const [width, height] of [[720, 480], [1100, 720], [1920, 1080]]) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await sleep(400);
+    const wide = await page.run(`[...document.querySelectorAll(".page:not([hidden]), .page:not([hidden]) *")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches(".button")).map((e) => e.className)`);
+    assert.deepEqual(wide, [], `nothing is cut off at ${width} x ${height}`);
+    draw(await page.picture(), `${width} x ${height}`);
+  }
+  await page.send("Emulation.clearDeviceMetricsOverride");
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  assert.equal(await page.run(`getComputedStyle(document.documentElement).getPropertyValue("--glint-motion-duration-slow").trim()`), "0ms");
+  await until("the motion switch to follow", async () => (await page.text(".motion-switch")).includes("off in system settings"));
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+
+  step("the window goes nowhere else and refuses what is not listed");
+  const refusals = () => manager.log.split("\n").filter((line) => line.includes("_REFUSED"));
+  const origin = await page.run("location.origin");
+  assert.equal(origin, "http://tauri.localhost");
+  await page.run(`location.href = "https://example.com/private?token=1"`);
+  await until("the refused navigation in the log", () => refusals().length === 1);
+  assert.equal(await page.run(`window.open("https://example.com/")`), null);
+  await until("the refused window in the log", () => refusals().length === 2);
+  await page.run(`(() => { const a = document.createElement("a"); a.href = "https://example.org/"; a.target = "_blank"; document.body.append(a); a.click(); a.remove(); })()`);
+  await until("the refused link in the log", () => refusals().length === 3);
+  assert.deepEqual(refusals().map((line) => line.trim()), [
+    "glint-desktop: GLINT_DESKTOP_NAVIGATION_REFUSED: refused a navigation to https://example.com",
+    "glint-desktop: GLINT_DESKTOP_NEW_WINDOW_REFUSED: refused a new window for https://example.com",
+    "glint-desktop: GLINT_DESKTOP_NEW_WINDOW_REFUSED: refused a new window for https://example.org",
+  ]);
+  assert.equal(await page.run("location.origin"), origin);
+  const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+  assert.equal(targets.filter((target) => target.type === "page").length, 1);
+  for (const command of ["theme_format_disk", "plugin:event|listen", "plugin:webview|create_webview_window"]) {
+    const answer = await page.run(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, {}).then(() => "ran", (error) => String(error))`);
+    assert.match(answer, /not allowed/, command);
+    console.log(`${command}: ${answer.split("\n")[0]}`);
+  }
+  console.log(refusals().join("\n"));
+  console.log("\nPASS: the manager works in its real window");
+}
+
+try {
+  await main();
+} catch (error) {
+  for (const child of processes) console.log(`-- ${child.spawnfile}\n${child.log}`);
+  throw error;
+} finally {
+  for (const child of processes.reverse()) child.kill();
+  await sleep(1000);
+  try {
+    rmSync(work, { recursive: true, force: true });
+  } catch (error) {
+    // Installed packages are sealed against deletion.
+    console.log(`left behind: ${work} (${error.code})`);
+  }
+}

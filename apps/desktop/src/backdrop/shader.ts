@@ -24,7 +24,7 @@ uniform vec2 u_tilt;     // pointer, -1..1
 uniform int u_from;
 uniform int u_to;
 uniform float u_mix;
-uniform float u_gap;     // how far Home's sphere has come apart
+uniform float u_gap;     // how far Home's sphere or Installed's stack has come apart
 uniform float u_light;   // 1 = light scheme
 uniform float u_strength;
 uniform vec3 u_ramp[${RAMP_STOPS}];
@@ -68,12 +68,12 @@ float sculpture(int id, vec3 p) {
     d = join(d, length(p - vec3(0.02, 0.86 + 0.05 * cos(w), 0.1)) - 0.13, 0.22);
     return join(d, length(p - vec3(0.98, 0.18 + 0.06 * sin(w * 1.1), 0.0)) - 0.12, 0.22);
   }
-  if (id == 2) { // Installed: a settled stack
+  if (id == 2) { // Installed: a settled stack that lifts apart to take in another piece
     p.xy *= turn(-0.22);
     p.yz *= turn(0.62);
-    float d = slab(p - vec3(0.0, -0.52, 0.0), 0.98);
-    d = min(d, slab(p - vec3(0.1, -0.04, 0.0), 0.78));
-    return min(d, slab(p - vec3(-0.06, 0.4, 0.0), 0.56));
+    float d = slab(p - vec3(-0.12 * u_gap, -0.52 - 0.7 * u_gap, 0.0), 0.98);
+    d = min(d, slab(p - vec3(0.1 + 0.3 * u_gap, -0.04, 0.0), 0.78));
+    return min(d, slab(p - vec3(-0.06 - 0.3 * u_gap, 0.4 + 0.9 * u_gap, 0.0), 0.56));
   }
   if (id == 3) { // Customize: a bar being twisted into shape
     p.xy *= turn(0.5);
