@@ -1,0 +1,4 @@
+{
+"schemaVersion":1, "kind": "theme","id":"e.i","name": "~🌙","version": "0.1.0", "author": {"name":"G" },"license":"M","compatibility":{
+"glint": "10",
+"platforms":["windows"]}}

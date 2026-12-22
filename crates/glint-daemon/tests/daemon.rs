@@ -2,6 +2,9 @@
 //! (COR-001). Synthetic themes are generated per test; nothing touches the
 //! network or the real desktop.
 
+#[path = "../../glint-package/tests/support/remove_packages.rs"]
+mod remove_packages;
+
 use std::fs;
 use std::path::Path;
 
@@ -13,10 +16,17 @@ use glint_platform::mock::MockAdapter;
 use glint_platform::{Availability, Capability, CapabilityId, IntegrationEffect};
 use glint_sources::{LocalSource, PackageSource, ThemeSource};
 use glint_storage::{GlintPaths, Storage};
+use remove_packages::remove_packages;
 
 struct Home {
     tmp: tempfile::TempDir,
     paths: GlintPaths,
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        remove_packages(self.paths.data_dir());
+    }
 }
 
 impl Home {

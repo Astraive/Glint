@@ -11,6 +11,7 @@
     "lint": "biome lint .",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
+    "audit:check": "node scripts/check-npm-advisories.mjs",
     "licenses:check": "node scripts/check-npm-licenses.mjs",
     "licenses:inventory": "node scripts/generate-third-party-inventory.mjs",
     "licenses:inventory:check": "node scripts/generate-third-party-inventory.mjs --check"

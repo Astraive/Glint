@@ -3,6 +3,9 @@
 
 #![allow(dead_code)]
 
+#[path = "../../../glint-package/tests/support/remove_packages.rs"]
+mod remove_packages;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +13,7 @@ use glint_installer::Installer;
 use glint_package::{pack_directory, unseal_package_dir};
 use glint_sources::{LocalSource, PackageSource, StagedPackage, ThemeSource};
 use glint_storage::GlintPaths;
+use remove_packages::remove_packages;
 
 /// A valid tokens file for synthetic themes.
 const TOKENS: &str = include_str!("../../../../tests/package-fixtures/tokens/base.json");
@@ -20,6 +24,12 @@ pub struct Home {
     pub tmp: tempfile::TempDir,
     pub paths: GlintPaths,
     pub sources: PathBuf,
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        remove_packages(self.paths.data_dir());
+    }
 }
 
 impl Home {

@@ -17,6 +17,7 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 use support::daemon::Daemon;
+use support::remove_packages::remove_packages;
 use support::schema;
 
 const OK: i32 = 0;
@@ -37,6 +38,12 @@ fn output_schema() -> Value {
 
 struct Env {
     tmp: tempfile::TempDir,
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        remove_packages(&self.home().join("data"));
+    }
 }
 
 impl Env {
@@ -493,6 +500,8 @@ fn doctor_and_status_read_a_running_core_over_ipc() {
     assert_eq!(core["pid"], daemon.pid());
     assert_eq!(core["lifecycle"], "ready");
     assert_eq!(core["apiVersion"], 1);
+    assert_eq!(core["connections"]["refusedBusy"], 0);
+    assert_eq!(core["connections"]["timedOut"], 0);
     let presented = &status["data"]["theme"]["presented"];
     assert_eq!(presented["themeId"], "official.default");
     assert_eq!(presented["profile"], "safe-mode");

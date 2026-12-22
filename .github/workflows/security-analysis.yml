@@ -37,6 +37,5 @@ jobs:
         run: pip-audit
       - name: Report actual workflow Python dependency licenses
         run: pip-licenses --format=markdown --with-urls
-      # Rust advisory, license and source auditing (cargo-deny) and npm license checks run in
-      # license-and-dependency-policy.yml (REL-002). An npm vulnerability audit is still pending
-      # under SEC-EPIC and REL-009.
+      # Rust advisories, licenses and sources (cargo-deny, REL-002), npm licenses and npm
+      # advisories (REL-010) are checked in license-and-dependency-policy.yml.

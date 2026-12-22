@@ -2,7 +2,9 @@
 resolver = "3"
 # Members are added only when a ticket exercises them (PRJ-002): no empty
 # placeholder crates. apps/ stays thin, crates/ holds Rust logic, spikes/ holds
-# throwaway feasibility code that is never shipped.
+# throwaway feasibility code that is never shipped. tests/ is the shared
+# integration and end-to-end harness (QA-001). fuzz/ is a separate workspace
+# because it needs nightly Rust (SEC-007).
 members = [
     "apps/cli",
     "apps/daemon",
@@ -29,6 +31,7 @@ members = [
     "spikes/package-security",
     "spikes/windows-system-providers",
     "spikes/webview2-baseline",
+    "tests",
 ]
 
 [workspace.package]
