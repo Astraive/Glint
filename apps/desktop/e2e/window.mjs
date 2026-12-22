@@ -243,9 +243,9 @@ function draw(picture, title) {
   }
 }
 
-/** The part of the window right of the words, where only the backdrop is. */
+/** The part of the window right of the words and below the button, where only the backdrop is. */
 function* backdropPixels(picture) {
-  for (let y = 0.02; y < 0.8; y += 0.01) for (let x = 0.68; x < 0.995; x += 0.005) yield picture.at(x, y);
+  for (let y = 0.12; y < 0.85; y += 0.01) for (let x = 0.68; x < 0.96; x += 0.005) yield picture.at(x, y);
 }
 
 function assertMonochrome(picture) {
@@ -344,7 +344,12 @@ async function main() {
   // Without motion the picture only changes when it has to.
   await page.run(`document.querySelector(".motion-switch").click()`);
   await sleep(500);
-  const mode = await page.run(`document.querySelector(".backdrop").dataset.mode`);
+  // A machine without a GPU takes its time to compile the shader.
+  const mode = await until("the backdrop", async () => {
+    const now = await page.run(`document.querySelector(".backdrop").dataset.mode`);
+    return now !== "loading" && now;
+  }, 120_000);
+  await sleep(1000);
   const settled = await page.picture();
   const dropping = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(import.meta.dirname, "drop.ps1"), "-ProcessId", String(manager.pid), "-File", second], { stdio: "inherit" });
   const dropped = new Promise((done) => dropping.on("exit", done));
@@ -420,10 +425,20 @@ async function main() {
   for (const [width, height] of [[720, 480], [1100, 720], [1920, 1080]]) {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await sleep(400);
-    const wide = await page.run(`[...document.querySelectorAll(".page:not([hidden]), .page:not([hidden]) *")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches(".button")).map((e) => e.className)`);
+    // Buttons clip the glint that runs across them; one pixel is text for screen readers.
+    const wide = await page.run(`[...document.querySelectorAll(".page:not([hidden]), .page:not([hidden]) *")].filter((e) => e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches(".button")).map((e) => e.tagName + "." + e.className)`);
     assert.deepEqual(wide, [], `nothing is cut off at ${width} x ${height}`);
+    const outside = await page.run(`[...document.querySelectorAll(".page:not([hidden]) :is(h1, h2, h3, p, button, dt, dd)")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 1 && (b.right > innerWidth || b.left < 0); }).map((e) => e.innerText)`);
+    assert.deepEqual(outside, [], `nothing hangs out at ${width} x ${height}`);
     draw(await page.picture(), `${width} x ${height}`);
   }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  await sleep(1500);
+  const dark = await page.picture();
+  draw(dark, "dark");
+  assert.ok(light(dark.at(0.4, 0.02)) < 0.3, "the dark scheme is dark");
+  if (mode === "drawn") assertMonochrome(dark);
   await page.send("Emulation.clearDeviceMetricsOverride");
   await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   assert.equal(await page.run(`getComputedStyle(document.documentElement).getPropertyValue("--glint-motion-duration-slow").trim()`), "0ms");
