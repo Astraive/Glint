@@ -1,6 +1,6 @@
 # Design tokens
 
-Status: **proposed** (THM-004). The contract may change until it is stabilized by tests and an ADR. The Rust parser in [`crates/glint-schema/src/tokens.rs`](../../crates/glint-schema/src/tokens.rs) is the authority; [`schemas/glint-tokens-v1.schema.json`](../../schemas/glint-tokens-v1.schema.json) is the matching JSON Schema and a test keeps its token names equal to the parser's registry.
+Status: **proposed** (THM-004). The contract may change until it is stabilized by tests and an ADR. The Rust parser in [`crates/glint-schema/src/tokens.rs`](../../crates/glint-schema/src/tokens.rs) is the authority; [`schemas/glint-tokens-v1.schema.json`](../../schemas/glint-tokens-v1.schema.json) is the matching JSON Schema and a test keeps its token names equal to the parser's registry. The TypeScript types in `@glint/theme-schema` are generated from that schema, and both validators run the shared corpus in [`tests/package-fixtures/tokens/`](../../tests/package-fixtures/README.md) (PKG-009).
 
 Source requirement: public theme tokens use **semantic** names (`background.default`, `text.primary`, `surface.raised`, `focus.ring`, `panel.height`), never Glint brand constants such as `Obsidian` ([brand and design language](../plan/01-product/brand-and-design-language.md#style-system-versus-platform-style)). The SDK defines the contract; the active theme supplies values.
 
@@ -120,7 +120,13 @@ Non-CSS consumers (the SDK's `theme.tokens`) use the same names without the pref
 | `GLINT_TOKENS_INVALID_COLOR_SCHEME` | `colorSchemes` missing, empty or not `dark`/`light` |
 | `GLINT_TOKENS_LOW_CONTRAST` | a contrast requirement is not met |
 
-Every error carries an RFC 6901 JSON Pointer; the parser stops at the first problem. Codes are only added, never renamed.
+Every error carries an RFC 6901 JSON Pointer. `parse_tokens` returns the first problem. `validate_tokens` (Rust) and `validateTokens` (TypeScript) return every missing token, every contrast pair below its minimum and every translucent colour in such a pair; any other problem ends the check and is the last one reported. Codes are only added, never renamed.
+
+## Where tokens are checked
+
+`glint-package` validates the file the manifest names when it reads a package and when it packs one (PKG-009). A bad file is `GLINT_PACKAGE_INVALID_TOKENS` with the problems above, so `glint theme import` and `glint theme validate` refuse the same packages with the same code, pointer and problem list, with or without a running core. A refusal happens before extraction and changes neither the store nor the active profile.
+
+Low contrast and missing tokens are refusals, not warnings: surfaces rely on a complete, readable set, and a warning would let a theme install that later has no value for a token. `theme validate` lists all of them at once, so an author can fix them in one pass.
 
 ## Default theme
 
@@ -130,6 +136,5 @@ Every error carries an RFC 6901 JSON Pointer; the parser stops at the first prob
 
 - No status colours (success, warning, danger, info) and no data-visualisation palette; adding them is a minor, additive change once surfaces need them.
 - `tokenOverrides` in `profile.json` still parse with any dotted name; the profile resolver (`glint-profiles`, PRF-001) validates each one with `validate_token_value` against `TOKEN_REGISTRY` and brand names, ignores invalid ones with a `GLINT_RESOLVE_TOKEN_*` diagnostic and reverts any that would break a contrast requirement ([profile format](profile-format.md#composition-and-precedence)).
-- `glint theme validate` and `glint-package` do not yet run `parse_tokens` on the `tokens` file; wiring is a PKG follow-up.
-- No TypeScript types for tokens yet (the SDK work in THM-002 will generate them from the schema, following the `@glint/theme-schema` drift-check pattern).
+- The SDK does not use the generated token types yet (THM-002).
 - Per-surface token scopes and theme-defined extension tokens are not in v1 (the registry is closed on purpose).
