@@ -1,0 +1,52 @@
+[package]
+name = "glint-fuzz"
+description = "Coverage-guided fuzz targets for Glint's parsers of untrusted input (SEC-007; never shipped)."
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[features]
+# See tests/Cargo.toml.
+planted-panic = []
+
+[dependencies]
+glint-package = { path = "../crates/glint-package" }
+glint-schema = { path = "../crates/glint-schema" }
+libfuzzer-sys = "0.4.13"
+tempfile = "3.27.0"
+
+# Its own workspace: the targets need nightly Rust and a sanitizer runtime,
+# which the pinned product toolchain must not depend on.
+[workspace]
+
+[[bin]]
+name = "manifest"
+path = "fuzz_targets/manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "profile"
+path = "fuzz_targets/profile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "profile_lock"
+path = "fuzz_targets/profile_lock.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archive"
+path = "fuzz_targets/archive.rs"
+test = false
+doc = false
+bench = false

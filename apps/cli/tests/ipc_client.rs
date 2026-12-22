@@ -27,6 +27,7 @@ use glint_ipc::{
 use glint_storage::GlintPaths;
 use serde_json::Value;
 use support::daemon::Daemon;
+use support::remove_packages::remove_packages;
 use support::schema;
 
 const OK: i32 = 0;
@@ -43,6 +44,12 @@ fn output_schema() -> Value {
 
 struct Env {
     tmp: tempfile::TempDir,
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        remove_packages(&self.home().join("data"));
+    }
 }
 
 impl Env {

@@ -27,6 +27,8 @@ glint-platform = { path = "../glint-platform" }
 glint-schema = { path = "../glint-schema" }
 
 [dev-dependencies]
+# Removes the sealed packages a test installed (PKG-001).
+glint-package = { path = "../glint-package" }
 tempfile = "3.27.0"
 
 [lints]
