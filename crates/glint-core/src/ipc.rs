@@ -19,8 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glint_daemon::{
-    ActivationTarget, DaemonError, ThemeOperation, ThemeOrigin, ThemeOutcome, ThemeSelection,
-    UserConfig,
+    ActivationTarget, DaemonError, ReviewTarget, ThemeOperation, ThemeOrigin, ThemeOutcome,
+    ThemeReview, ThemeSelection, UserConfig,
 };
 use glint_installer::{
     Activated, InstallError, InstalledPackage, Installer, InstallerFailure, RollbackReport,
@@ -28,10 +28,10 @@ use glint_installer::{
 use glint_ipc::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
     CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest, Hub, IpcError,
-    OperationErrorKind, OperationFailure, PackageInfo, ResponseBody, ServerHandle, ServerOptions,
-    StateSummary, StatusReply, SurfaceFallback, SurfacePermission, SurfaceResolution,
-    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
-    ThemeSummary, WarningInfo,
+    OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo, Publisher, ResponseBody,
+    ServerHandle, ServerOptions, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
+    SurfaceResolution, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
+    ThemePinReply, ThemeRemoveReply, ThemeReviewReply, ThemeSummary, WarningInfo,
 };
 use glint_platform::{
     ActivationRefusal, ActivationReport, Availability, CapabilityCheck, CapabilityRole,
@@ -373,14 +373,29 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
     };
     Ok(match request {
         GlintRequest::ThemeList => ThemeOperation::List,
-        GlintRequest::ThemeImport { path: value } => ThemeOperation::Import {
+        GlintRequest::ThemeImport {
+            path: value,
+            reviewed,
+        } => ThemeOperation::Import {
             path: path(value, "the package path")?,
+            reviewed: reviewed.clone(),
+        },
+        GlintRequest::ThemeReview(target) => ThemeOperation::Review(match target {
+            glint_ipc::ReviewTarget::Path(value) => {
+                ReviewTarget::Path(path(value, "the package path")?)
+            }
+            glint_ipc::ReviewTarget::Theme(theme) => ReviewTarget::Installed(theme.clone()),
+        }),
+        GlintRequest::ThemePin { theme, pinned } => ThemeOperation::Pin {
+            theme: theme.clone(),
+            pinned: *pinned,
         },
         GlintRequest::ThemeUse { theme } => ThemeOperation::Use {
             theme: theme.clone(),
         },
-        GlintRequest::ThemeRemove { theme } => ThemeOperation::Remove {
+        GlintRequest::ThemeRemove { theme, fallback } => ThemeOperation::Remove {
             theme: theme.clone(),
+            fallback: *fallback,
         },
         GlintRequest::ThemeExport { theme, destination } => ThemeOperation::Export {
             theme: theme.clone(),
@@ -427,6 +442,54 @@ fn package_info(package: &InstalledPackage) -> PackageInfo {
         package.installed_at,
         glint_installer::is_bundled(package),
     )
+    .with_use(package.pinned, Vec::new())
+}
+
+fn review_reply(review: ThemeReview) -> ThemeReviewReply {
+    let declared = |ids: &[String], role: CapabilityNoticeRole| {
+        ids.iter()
+            .filter_map(|id| registry::lookup(id))
+            .map(|spec| PermissionInfo {
+                id: spec.id.to_owned(),
+                role,
+                access: spec.access.as_str().to_owned(),
+                sensitivity: spec.sensitivity.as_str().to_owned(),
+                os_setting: spec.effect == IntegrationEffect::OsManagedSetting,
+                reason: spec.summary.to_owned(),
+                granted: review.granted.contains(spec.id),
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut permissions = declared(&review.required, CapabilityNoticeRole::Required);
+    permissions.extend(declared(&review.optional, CapabilityNoticeRole::Optional));
+    ThemeReviewReply {
+        permissions,
+        capability_notices: advisory_notices(&review.advisory),
+        platforms: review
+            .platforms
+            .iter()
+            .map(|platform| platform.as_str().to_owned())
+            .collect(),
+        host: std::env::consts::OS.to_owned(),
+        publisher: Publisher {
+            name: review.author.name,
+            email: review.author.email,
+            url: review.author.url,
+        },
+        id: review.id,
+        version: review.version,
+        name: review.name,
+        description: review.description,
+        license: review.license,
+        digest: review.digest,
+        size: review.size,
+        origin: review.origin,
+        source_kind: review.source_kind,
+        source_locator: review.source_locator,
+        signing: review.signing,
+        profile_id: review.profile_id,
+        installed: review.installed.is_some(),
+    }
 }
 
 fn active_info(active: &ActiveTheme) -> ActiveInfo {
@@ -559,7 +622,12 @@ fn capability_notices(checks: &[CapabilityCheck]) -> Vec<CapabilityNotice> {
 fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
     Ok(match outcome {
         ThemeOutcome::Listed { packages, active } => ResponseBody::ThemeList(ThemeListReply::new(
-            packages.iter().map(package_info).collect(),
+            packages
+                .into_iter()
+                .map(|(package, profiles)| {
+                    package_info(&package).with_use(package.pinned, profiles)
+                })
+                .collect(),
             active.as_ref().map(active_info),
         )),
         ThemeOutcome::Imported {
@@ -582,11 +650,19 @@ fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
         } => {
             ResponseBody::ThemeActivated(Box::new(activation_reply(&activated, safe_mode, &report)))
         }
-        ThemeOutcome::Removed { package } => ResponseBody::ThemeRemoved(ThemeRemoveReply::new(
-            package.id,
-            package.version,
-            package.digest,
-        )),
+        ThemeOutcome::Reviewed(review) => {
+            ResponseBody::ThemeReviewed(Box::new(review_reply(*review)))
+        }
+        ThemeOutcome::Pinned { package, profiles } => ResponseBody::ThemePinned(
+            ThemePinReply::new(package_info(&package).with_use(package.pinned, profiles)),
+        ),
+        ThemeOutcome::Removed(removed) => {
+            let package = removed.package;
+            ResponseBody::ThemeRemoved(
+                ThemeRemoveReply::new(package.id, package.version, package.digest)
+                    .with_fallback(removed.moved_profiles, removed.warnings),
+            )
+        }
         ThemeOutcome::Exported { exported } => {
             let path = exported.path.display().to_string();
             ResponseBody::ThemeExported(ThemeExportReply::new(

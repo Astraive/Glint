@@ -146,6 +146,15 @@ pub enum Platform {
 }
 
 impl Platform {
+    /// The JSON spelling, e.g. `"windows"`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Platform::Windows => "windows",
+            Platform::Linux => "linux",
+            Platform::Macos => "macos",
+        }
+    }
+
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         match name {
             "windows" => Some(Platform::Windows),

@@ -60,7 +60,8 @@ pub use apply::{ApplyRequest, ApplyTarget, DesiredState, NativePreference};
 pub use daemon::{BUNDLED_DEFAULT_MANIFEST, Daemon, HEADLESS_ADAPTER};
 pub use error::{DaemonError, ErrorCode};
 pub use operations::{
-    ActivationTarget, BUNDLED_DEFAULT_THEME, ThemeOperation, ThemeOutcome, recover_apply,
+    ActivationTarget, BUNDLED_DEFAULT_THEME, ReviewTarget, ThemeOperation, ThemeOutcome,
+    ThemeReview, recover_apply,
 };
 pub use resolution::{LockChange, LockMigration, ProfileResolution, ProfileWarning};
 pub use service::{
