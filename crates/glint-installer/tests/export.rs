@@ -1,10 +1,9 @@
 //! Export installed packages without private data (PKG-005).
 //!
 //! An installed release is exported back to a `.glint`, re-imported offline
-//! and compared: a Glint-packed release exports byte-identically (same
-//! digest, re-import is a no-op), a release from another ZIP writer exports
-//! to a canonical form that stays stable, and nothing Glint recorded locally
-//! (paths, user name, provenance, timestamps) appears in the archive.
+//! and compared: the export has the installed bytes and digest whichever ZIP
+//! tool wrote the archive, re-import is a no-op, and nothing Glint recorded
+//! locally (paths, user name, provenance, timestamps) appears in it.
 //!
 //! Run with `cargo test -p glint-installer --test export`.
 
@@ -114,7 +113,6 @@ fn glint_packed_release_exports_byte_identically_and_reimports_idempotently() {
     let out = home.tmp.path().join("out").join("exported.glint");
     fs::create_dir_all(out.parent().unwrap()).unwrap();
     let exported = installer.export(&installed.digest, &out).unwrap();
-    assert!(exported.is_canonical(), "{exported:?}");
     assert_eq!(exported.digest, installed.digest);
     assert_eq!(
         (exported.id.as_str(), exported.version.as_str()),
@@ -187,42 +185,44 @@ fn export_contains_no_private_data() {
     );
 }
 
+/// An archive another ZIP tool wrote is a release of its own bytes: it is
+/// exported as it is, so importing it again changes nothing.
 #[test]
-fn foreign_archive_exports_to_a_stable_canonical_form() {
+fn foreign_archive_exports_byte_identically_and_reimports_idempotently() {
     let home = Home::with_root_name(PRIVATE_ROOT);
     let mut installer = home.open();
     let canonical = home.archive(ID, "2.0.0");
     let foreign = home.sources.join("foreign.glint");
     fs::copy(&canonical, &foreign).unwrap();
     stamp_timestamps(&foreign);
-    let installed = install(&home, &mut installer, foreign.clone());
     assert_ne!(fs::read(&foreign).unwrap(), fs::read(&canonical).unwrap());
+    let installed = install(&home, &mut installer, foreign.clone());
 
-    let out = home.tmp.path().join("canonical.glint");
+    let out = home.tmp.path().join("exported.glint");
     let exported = installer.export(&installed.digest, &out).unwrap();
-    assert!(!exported.is_canonical());
-    // The timestamps are gone: the export equals Glint's own pack.
-    assert_eq!(fs::read(&out).unwrap(), fs::read(&canonical).unwrap());
+    assert_eq!(exported.digest, installed.digest);
+    assert_eq!(fs::read(&out).unwrap(), fs::read(&foreign).unwrap());
+    let staging = home.tmp.path().join("check-staging");
+    fs::create_dir(&staging).unwrap();
+    assert_no_private_data(&out, &staging, &private_needles(&home, &installed));
 
-    // Same origin and version with other bytes is a digest conflict, never
-    // a silent merge; the installed release is untouched.
-    let staged = home.stage_path(&installer, out.clone());
+    let again = install(&home, &mut installer, out.clone());
+    assert_eq!(again, installed);
+    assert_eq!(installer.installed().unwrap(), [installed.clone()]);
+
+    let other = Home::new();
+    let mut fresh = other.open();
+    let reimported = install(&other, &mut fresh, out);
+    assert_eq!(reimported.digest, installed.digest);
+
+    // Other bytes for the same origin and version stay a digest conflict,
+    // never a silent merge.
+    let staged = home.stage_path(&installer, canonical);
     let error = installer
         .install(staged.candidate, staged.origin)
         .unwrap_err();
     assert_eq!(error.code(), ErrorCode::IdentityConflict, "{error}");
     assert_eq!(installer.installed().unwrap(), [installed]);
-
-    // Elsewhere it imports with the export's digest, and exporting that
-    // release again is byte-identical: the canonical form is a fixed point.
-    let other = Home::new();
-    let mut fresh = other.open();
-    let reimported = install(&other, &mut fresh, out.clone());
-    assert_eq!(reimported.digest, exported.digest);
-    let again = other.tmp.path().join("again.glint");
-    let re_exported = fresh.export(&reimported.digest, &again).unwrap();
-    assert!(re_exported.is_canonical());
-    assert_eq!(fs::read(&again).unwrap(), fs::read(&out).unwrap());
 }
 
 #[test]
@@ -242,11 +242,7 @@ fn export_refuses_unknown_and_damaged_releases_without_writing() {
     assert_eq!(error.code(), ErrorCode::ExportDestinationInvalid);
 
     // Tamper with the stored archive: the export refuses to vouch for it.
-    let mut permissions = fs::metadata(&installed.archive_path).unwrap().permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    permissions.set_readonly(false);
-    fs::set_permissions(&installed.archive_path, permissions).unwrap();
-    fs::write(&installed.archive_path, b"tampered").unwrap();
+    home.damage_archive(&installed.digest);
     let error = installer.export(&installed.digest, &out).unwrap_err();
     assert_eq!(error.code(), ErrorCode::StoreCorrupt, "{error}");
 

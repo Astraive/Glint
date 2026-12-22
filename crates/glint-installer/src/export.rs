@@ -1,46 +1,40 @@
 //! `Installer::export` (PKG-005): write an installed release back out as a
-//! self-contained `.glint` archive without private data.
+//! `.glint` archive without private data.
 //!
 //! # What goes in
 //!
-//! Exactly the files of the release's extracted, read-only `root/` tree:
-//! the manifest and every bundled asset, token file and compiled surface the
-//! reader accepted at install. They are re-packed with
-//! [`glint_package::export_package_tree`], the deterministic writer, so the
-//! archive carries no timestamps, owners, permissions, extra fields or
-//! comments.
+//! The archive the release was installed from, byte for byte. A release is
+//! identified by the digest of its archive (ADR 0006), so an export with any
+//! other bytes would be another release: importing it again would be a digest
+//! conflict instead of a no-op. This holds for every archive the reader
+//! accepts, whichever ZIP tool wrote it.
 //!
 //! # What stays out
 //!
-//! Everything Glint added locally lives outside `root/` and is never read:
-//! the provenance record (`install.record`: source path, retrieval and
+//! Everything Glint added locally is kept beside that archive and is never
+//! read: the provenance record (`install.record`: source path, retrieval and
 //! install times, origin), the state database (profiles, capability grants,
-//! install locks, journals), the active-theme record, staging and cache.
-//! The exported bytes therefore contain no user path, user name, credential
-//! or token that the package did not already contain when it was imported.
+//! install locks, journals), the active-theme record, staging and cache. The
+//! exported bytes therefore contain no user path, user name, credential or
+//! token that the package did not already contain when it was imported.
 //!
-//! # Digest
+//! The archive itself has no place for free text: the reader refuses archive
+//! and entry comments and unknown extra fields, and `glint-package`'s own
+//! packer writes no timestamps, owners or paths. An archive from another ZIP
+//! tool keeps the entry timestamps and numeric owner IDs it was published
+//! with.
 //!
-//! A release that was packed by Glint's writer (`glint theme pack`, the
-//! bundled default theme, any archive this function wrote) re-packs to the
-//! identical bytes, so the export has the installed digest and re-importing
-//! it is an idempotent no-op ([`ExportedPackage::is_canonical`]). An archive
-//! written by another ZIP tool re-packs to its canonical form: the same files
-//! with a new digest, which then stays stable across further export and
-//! re-import cycles. Re-importing such an export into the same store is a
-//! digest conflict under ADR 0006 (same origin and version, other bytes) and
-//! is refused, never silently merged.
-//!
-//! Before the archive is moved into place it is verified: the store copy
-//! must still hash to its content address, and the new archive is read back
-//! through the strict reader into private staging and must carry the same
-//! package ID, version and file count.
+//! The copy is verified before it is moved into place: it must hash to the
+//! release's content address and pass the strict reader with the recorded
+//! package ID and version.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glint_package::{PackageLimits, export_package_tree, inspect_archive_in};
+use glint_package::{PackageLimits, inspect_archive_in};
+use sha2::{Digest, Sha256};
 
 use crate::error::InstallError;
 use crate::fsutil;
@@ -56,9 +50,8 @@ pub struct ExportedPackage {
     pub id: String,
     /// Manifest `version`.
     pub version: String,
-    /// The installed release that was exported (its content address).
-    pub installed_digest: String,
-    /// Lowercase hex SHA-256 of the exported archive.
+    /// Lowercase hex SHA-256 of the exported archive, which is the installed
+    /// release's content address.
     pub digest: String,
     /// Exported archive size in bytes.
     pub size: u64,
@@ -66,14 +59,6 @@ pub struct ExportedPackage {
     pub files: usize,
     /// Where the archive was written.
     pub path: PathBuf,
-}
-
-impl ExportedPackage {
-    /// True when the export is byte-identical to the installed archive, so
-    /// re-importing it yields the same digest and changes nothing.
-    pub fn is_canonical(&self) -> bool {
-        self.digest == self.installed_digest
-    }
 }
 
 impl Installer {
@@ -85,32 +70,15 @@ impl Installer {
     ///
     /// [`ErrorCode::NotInstalled`](crate::ErrorCode::NotInstalled),
     /// [`ErrorCode::StoreCorrupt`](crate::ErrorCode::StoreCorrupt) when the
-    /// store entry no longer matches its digest or record,
-    /// [`ErrorCode::ExportFailed`](crate::ErrorCode::ExportFailed) when the
-    /// package cannot be re-packed or read back (see
-    /// [`InstallError::package_error`]), and I/O errors. On every error
-    /// `dest` is left untouched and no temporary file remains.
+    /// stored archive is missing or no longer matches its digest or record,
+    /// [`ErrorCode::ExportFailed`](crate::ErrorCode::ExportFailed) when it
+    /// does not read back (see [`InstallError::package_error`]), and I/O
+    /// errors. On every error `dest` is left untouched and no temporary file
+    /// remains.
     pub fn export(&self, digest: &str, dest: &Path) -> Result<ExportedPackage, InstallError> {
         let package = self
             .package(digest)?
             .ok_or_else(|| InstallError::NotInstalled(digest.to_owned()))?;
-        let actual = fsutil::sha256_file(&package.archive_path).map_err(InstallError::io(
-            "hash stored archive",
-            &package.archive_path,
-        ))?;
-        if actual != package.digest {
-            return Err(InstallError::StoreCorrupt {
-                digest: package.digest,
-                reason: "the stored archive no longer matches its digest",
-            });
-        }
-        if !glint_storage::is_real_dir(&package.path) {
-            return Err(InstallError::StoreCorrupt {
-                digest: package.digest,
-                reason: "the extracted package tree is missing",
-            });
-        }
-
         let file_name = dest
             .file_name()
             .ok_or_else(|| InstallError::ExportDestinationInvalid(dest.to_path_buf()))?;
@@ -127,16 +95,15 @@ impl Installer {
             std::process::id(),
             EXPORT_COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
-        let result = self.write_verified(&package, &temp).and_then(|exported| {
+        let result = self.copy_verified(&package, &temp).and_then(|copied| {
             fs::rename(&temp, dest).map_err(InstallError::io("move export into place", dest))?;
-            Ok(exported)
+            Ok(copied)
         });
         match result {
-            Ok((digest, size, files)) => Ok(ExportedPackage {
+            Ok((size, files)) => Ok(ExportedPackage {
                 id: package.id,
                 version: package.version,
-                installed_digest: package.digest,
-                digest,
+                digest: package.digest,
                 size,
                 files,
                 path: dest.to_path_buf(),
@@ -148,33 +115,63 @@ impl Installer {
         }
     }
 
-    /// Re-pack the release into `temp` and read it back through the strict
-    /// reader. Returns the digest, size and file count.
-    fn write_verified(
+    /// Copy the stored archive to `temp` while hashing it, then read it back
+    /// through the strict reader. Returns its size and file count.
+    fn copy_verified(
         &self,
         package: &crate::InstalledPackage,
         temp: &Path,
-    ) -> Result<(String, u64, usize), InstallError> {
-        let limits = PackageLimits::default();
-        let packed =
-            export_package_tree(&package.path, temp, &limits).map_err(InstallError::Export)?;
-        let candidate = inspect_archive_in(temp, &limits, &self.staging_root())
-            .map_err(InstallError::Export)?;
+    ) -> Result<(u64, usize), InstallError> {
+        let corrupt = |reason| InstallError::StoreCorrupt {
+            digest: package.digest.clone(),
+            reason,
+        };
+        let mut stored = match File::open(&package.archive_path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(corrupt("the stored archive is missing"));
+            }
+            Err(error) => {
+                return Err(InstallError::io(
+                    "open stored archive",
+                    &package.archive_path,
+                )(error));
+            }
+        };
+        let (digest, size) =
+            copy_hashed(&mut stored, temp).map_err(InstallError::io("write export", temp))?;
+        if digest != package.digest {
+            return Err(corrupt("the stored archive no longer matches its digest"));
+        }
         // `candidate` removes its staging copy when dropped.
+        let candidate = inspect_archive_in(temp, &PackageLimits::default(), &self.staging_root())
+            .map_err(InstallError::Export)?;
         if candidate.manifest.id != package.id
             || candidate.manifest.version.to_string() != package.version
         {
-            return Err(InstallError::StoreCorrupt {
-                digest: package.digest.clone(),
-                reason: "the extracted manifest does not match the installed record",
-            });
+            return Err(corrupt(
+                "the stored manifest does not match the installed record",
+            ));
         }
-        if candidate.sha256 != packed.sha256 || candidate.files.len() != packed.entries {
-            return Err(InstallError::StoreCorrupt {
-                digest: package.digest.clone(),
-                reason: "the exported archive did not read back identically",
-            });
-        }
-        Ok((packed.sha256_hex(), packed.size, packed.entries))
+        Ok((size, candidate.files.len()))
     }
+}
+
+/// Copy `from` into the new file `to`, flushed; returns digest and size.
+fn copy_hashed(from: &mut File, to: &Path) -> io::Result<(String, u64)> {
+    let mut out = File::create_new(to)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut size = 0;
+    loop {
+        let n = from.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+        out.write_all(&buffer[..n])?;
+        size += n as u64;
+    }
+    out.sync_all()?;
+    Ok((fsutil::to_hex(&hasher.finalize()), size))
 }
