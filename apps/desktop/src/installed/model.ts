@@ -177,8 +177,10 @@ export class InstalledModel extends Store<InstalledState> {
   }
 
   async #act<T>(action: Promise<Result<T>>, failed: string, done: (value: T) => string): Promise<void> {
-    this.report(await action, failed, done);
+    const answer = await action;
+    // First the list, so that nothing on the page contradicts the notice.
     await this.load();
+    this.report(answer, failed, done);
   }
 
   #fail(text: string, problem: Problem): void {

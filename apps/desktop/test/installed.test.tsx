@@ -155,8 +155,14 @@ describe("the list", () => {
     const theme = themeOf(MIDNIGHT);
     core.packages.push(theme);
     const model = new InstalledModel(core.bridge);
+    // Whenever the notice says it is pinned, the list says so too.
+    const seen: unknown[] = [];
+    model.subscribe(() => {
+      const { notice, list } = model.snapshot();
+      if (notice) seen.push(list?.packages[1]?.pinned);
+    });
     await model.pin(theme, true);
-    expect(model.snapshot().list?.packages[1]?.pinned).toBe(true);
+    expect(seen).toEqual([true]);
     await model.exportTheme(theme);
     expect(model.snapshot().notice).toEqual({ kind: "done", text: "Exported to C:\\Users\\someone\\Downloads\\out.glint" });
   });
