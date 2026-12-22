@@ -31,7 +31,7 @@
 //!
 //! Once serving, [`theme_operation`](DaemonService::theme_operation) runs
 //! the typed theme operations clients send over IPC (CLI-006: list,
-//! import, use, remove, export, safe mode) on the daemon's own installer,
+//! import, use, remove, export, safe mode, recovery) on the daemon's own installer,
 //! so the CLI and the manager never open the store while the core runs.
 //!
 //! [`plan_apply`](DaemonService::plan_apply) and
@@ -42,7 +42,9 @@
 //! An interrupted apply found at startup is rolled back when the native
 //! adapters that made its changes are present
 //! ([`Daemon::with_native_adapter`]); otherwise it is reported in
-//! [`StateReport::recovery`] and stays journalled with its snapshots.
+//! [`StateReport::recovery`] and stays journalled with its snapshots until
+//! the user accepts the recovery offered ([`ThemeOperation::RecoverApply`],
+//! or offline [`recover_apply`]).
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -57,7 +59,9 @@ mod service;
 pub use apply::{ApplyRequest, ApplyTarget, DesiredState, NativePreference};
 pub use daemon::{BUNDLED_DEFAULT_MANIFEST, Daemon, HEADLESS_ADAPTER};
 pub use error::{DaemonError, ErrorCode};
-pub use operations::{ActivationTarget, BUNDLED_DEFAULT_THEME, ThemeOperation, ThemeOutcome};
+pub use operations::{
+    ActivationTarget, BUNDLED_DEFAULT_THEME, ThemeOperation, ThemeOutcome, recover_apply,
+};
 pub use resolution::{LockChange, LockMigration, ProfileResolution, ProfileWarning};
 pub use service::{
     CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FallbackReason, FlushReport,
