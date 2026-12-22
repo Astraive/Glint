@@ -133,6 +133,23 @@ fn a_client_that_never_sends_a_frame_is_dropped() {
     assert_eq!(server_b.counts().timed_out, 1);
 }
 
+/// The handshake has one deadline from the connection on, whenever its first
+/// byte arrives.
+#[test]
+fn a_late_first_byte_does_not_extend_the_handshake() {
+    let mut options = options();
+    options.read_timeout = SHORT * 4;
+    let server = server(options);
+    let connected = Instant::now();
+    let mut raw = RawConnection::connect(&server.fixture.endpoint()).unwrap();
+    std::thread::sleep(SHORT * 3);
+    // Fails only when this machine overslept the deadline.
+    let _ = raw.write_all(&[0]);
+    assert_eq!(parting_error(&mut raw).code(), ErrorCode::Timeout);
+    // A new deadline would have ended after 7 s.
+    assert!(connected.elapsed() < SHORT * 13 / 2);
+}
+
 /// A subscriber whose stream nobody reads, not even to notice that it
 /// lags, gives its slot back.
 #[test]

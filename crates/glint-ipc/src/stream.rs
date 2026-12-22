@@ -64,12 +64,14 @@ impl Stream {
     }
 
     /// Read one frame: `quiet` is how long the peer may take to start it,
-    /// `frame` how long the whole frame may take once started.
-    pub(crate) fn frame_reader(&self, quiet: Duration, frame: Duration) -> FrameReader<'_> {
+    /// `frame` how long the whole frame may take once started. Without
+    /// `frame` the peer has `quiet` for both together.
+    pub(crate) fn frame_reader(&self, quiet: Duration, frame: Option<Duration>) -> FrameReader<'_> {
         FrameReader {
             stream: self,
             deadline: Instant::now() + quiet,
-            frame: Some(frame),
+            frame,
+            started: false,
         }
     }
 
@@ -244,23 +246,25 @@ pub(crate) struct FrameReader<'a> {
     deadline: Instant,
     /// Taken when the first byte arrives.
     frame: Option<Duration>,
+    started: bool,
 }
 
 impl FrameReader<'_> {
     /// Whether part of a frame was read.
     pub(crate) fn started(&self) -> bool {
-        self.frame.is_none()
+        self.started
     }
 }
 
 impl Read for FrameReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let read = self.stream.read_by(buf, self.deadline)?;
-        if read > 0
-            && let Some(frame) = self.frame.take()
-        {
+        if read > 0 {
+            self.started = true;
             // One deadline for the rest: a byte now and then buys no time.
-            self.deadline = Instant::now() + frame;
+            if let Some(frame) = self.frame.take() {
+                self.deadline = Instant::now() + frame;
+            }
         }
         Ok(read)
     }
