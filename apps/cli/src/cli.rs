@@ -100,7 +100,7 @@ pub const GROUPS: &[(&str, &str)] = &[
         "theme",
         "Browse, install and manage themes; create and package them",
     ),
-    ("profile", "List and switch theme profiles"),
+    ("profile", "Create, compose, list and switch theme profiles"),
     ("registry", "Manage theme registries"),
     ("permissions", "Inspect capability grants"),
 ];
@@ -111,6 +111,10 @@ const ID: Arg = Arg {
 };
 const OPTIONAL_PATH: Arg = Arg {
     name: "PATH",
+    required: false,
+};
+const OPTIONAL_THEME: Arg = Arg {
+    name: "THEME",
     required: false,
 };
 const OUTPUT: Opt = Opt {
@@ -325,11 +329,38 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["profile", "list"],
-        summary: "List theme profiles",
+        summary: "List theme profiles and what each one is made of",
         args: &[],
         options: &[],
         flags: &[],
-        status: Status::Planned(None),
+        status: Status::Implemented,
+    },
+    Command {
+        path: &["profile", "create"],
+        summary: "Create a profile from an installed theme, without activating it",
+        args: &[ID],
+        options: &[Opt {
+            long: "theme",
+            short: None,
+            value: "THEME",
+        }],
+        flags: &[],
+        status: Status::Implemented,
+    },
+    Command {
+        path: &["profile", "set-surface"],
+        summary: "Take one surface of a profile from another installed theme",
+        args: &[
+            ID,
+            Arg {
+                name: "SURFACE",
+                required: true,
+            },
+            OPTIONAL_THEME,
+        ],
+        options: &[],
+        flags: &[Flag { long: "clear" }],
+        status: Status::Implemented,
     },
     Command {
         path: &["profile", "use"],
@@ -337,7 +368,7 @@ pub const COMMANDS: &[Command] = &[
         args: &[ID],
         options: &[],
         flags: &[],
-        status: Status::Planned(None),
+        status: Status::Implemented,
     },
     Command {
         path: &["registry", "list"],

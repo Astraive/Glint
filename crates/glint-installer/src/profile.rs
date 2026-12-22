@@ -120,6 +120,21 @@ pub struct ProfileState {
     pub notices: Vec<ProfileNotice>,
 }
 
+/// A profile as it is stored, for lists and editors (PRF-004).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct StoredProfile {
+    /// What it says now: the user's `profile.json`, or the last known-good
+    /// profile.
+    pub profile: Profile,
+    /// The exact releases it is locked to.
+    pub locked: Vec<PackageRelease>,
+    /// It is the active one.
+    pub active: bool,
+    /// Counts its changes.
+    pub revision: u64,
+}
+
 /// A profile and its lock, ready to commit.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Documents {
@@ -300,6 +315,150 @@ impl Installer {
             );
         }
         Ok(Some(state))
+    }
+
+    /// Every profile, ordered by ID, safe mode's included once it was used.
+    ///
+    /// # Errors
+    ///
+    /// Storage errors.
+    pub fn profiles(&self) -> Result<Vec<StoredProfile>, InstallError> {
+        let active = self.active_theme()?.map(|active| active.profile_id);
+        let rows: Vec<(String, u64)> = {
+            let conn = self.storage.connection();
+            let mut stmt = conn
+                .prepare("SELECT profile_id, revision FROM profiles ORDER BY profile_id")
+                .map_err(InstallError::db("list profiles"))?;
+            let rows = stmt
+                .query_map([], |row| {
+                    let revision: i64 = row.get(1)?;
+                    Ok((row.get(0)?, u64::try_from(revision).unwrap_or(0)))
+                })
+                .map_err(InstallError::db("list profiles"))?;
+            rows.collect::<Result<_, _>>()
+                .map_err(InstallError::db("list profiles"))?
+        };
+        rows.into_iter()
+            .map(|(id, revision)| {
+                let committed = self.committed(&id)?;
+                let known_good = committed
+                    .as_ref()
+                    .and_then(|committed| parse_own_profile(&committed.profile_json, &id).ok());
+                Ok(StoredProfile {
+                    profile: match known_good {
+                        // Safe mode never reads its file.
+                        Some(profile) if id == SAFE_MODE_PROFILE => profile,
+                        _ => self.current_profile(&id)?,
+                    },
+                    locked: committed
+                        .and_then(|committed| parse_profile_lock(&committed.lock_json).ok())
+                        .map_or_else(Vec::new, |lock| lock.packages),
+                    active: active.as_ref() == Some(&id),
+                    revision,
+                })
+            })
+            .collect()
+    }
+
+    /// The profile `profile_id` as a starting point for a change: the user's
+    /// file, or the last known-good profile. A profile that only exists as a
+    /// file (restored dotfiles) counts.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::ProfileNotFound`](crate::ErrorCode::ProfileNotFound),
+    /// [`ErrorCode::ProfileInvalid`](crate::ErrorCode::ProfileInvalid) for an
+    /// ID that cannot name a profile or is reserved, storage errors.
+    pub fn editable_profile(&self, profile_id: &str) -> Result<Profile, InstallError> {
+        self.new_profile(profile_id)?;
+        if self.committed(profile_id)?.is_none() && self.profile_file(profile_id).is_none() {
+            return Err(InstallError::ProfileNotFound(profile_id.to_owned()));
+        }
+        self.current_profile(profile_id)
+    }
+
+    /// An empty profile with an ID the user may choose.
+    fn new_profile(&self, profile_id: &str) -> Result<Profile, InstallError> {
+        let profile = Profile::new(profile_id, profile_id).map_err(invalid)?;
+        if profile_id == SAFE_MODE_PROFILE {
+            return Err(invalid(format!(
+                "{SAFE_MODE_PROFILE} is reserved for safe mode"
+            )));
+        }
+        Ok(profile)
+    }
+
+    /// Create the profile `profile_id` with the installed release `digest` as
+    /// its base theme. It is locked to that release and does not become
+    /// active. Returns what
+    /// [`mirror_activation`](Self::mirror_activation) has to say.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::ProfileExists`](crate::ErrorCode::ProfileExists), also
+    /// when there is only a `profile.json` for it: an existing profile is never
+    /// replaced. As [`save_profile`](Self::save_profile)
+    /// otherwise.
+    pub fn create_profile(
+        &mut self,
+        profile_id: &str,
+        digest: &str,
+    ) -> Result<Vec<String>, InstallError> {
+        let mut profile = self.new_profile(profile_id)?;
+        let taken = self
+            .profiles()?
+            .iter()
+            .any(|stored| stored.profile.id == profile_id)
+            || (!is_reserved_device_name(profile_id)
+                && fs::symlink_metadata(self.paths.profile_dir(profile_id).join(PROFILE_FILE))
+                    .is_ok());
+        if taken {
+            return Err(InstallError::ProfileExists(profile_id.to_owned()));
+        }
+        let base = self.installed_base(digest)?;
+        profile.base_theme = Some(ThemeRef::new(base.key, base.version));
+        self.save_profile(profile, digest)
+    }
+
+    /// Store `profile` and lock it to the installed releases, without
+    /// activating it. `digest` is its base release. A `profile.json` that
+    /// Glint did not write is kept beside the new one. The active profile is
+    /// changed with [`apply`](Self::apply) instead, which also presents it.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::ProfileInvalid`](crate::ErrorCode::ProfileInvalid),
+    /// [`ErrorCode::NotInstalled`](crate::ErrorCode::NotInstalled) for a theme
+    /// that is not installed, storage and I/O errors. Nothing changed then.
+    pub fn save_profile(
+        &mut self,
+        profile: Profile,
+        digest: &str,
+    ) -> Result<Vec<String>, InstallError> {
+        self.new_profile(&profile.id)?;
+        let base = self.installed_base(digest)?;
+        let documents = self.documents(profile, &base)?;
+        self.stage_profile_files(&documents)?;
+        let tx = self
+            .storage
+            .connection_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(InstallError::db("begin profile change"))?;
+        tx.execute(
+            "INSERT INTO profiles (profile_id, display_name, base_digest, revision, updated_at)
+                  VALUES (?1, ?1, ?2, 1, ?3)
+             ON CONFLICT (profile_id) DO UPDATE
+                     SET base_digest = excluded.base_digest,
+                         revision = profiles.revision + 1,
+                         updated_at = excluded.updated_at",
+            params![documents.profile_id(), documents.base_digest, unix_now()],
+        )
+        .map_err(InstallError::db("store profile"))?;
+        store_documents(&tx, &documents)?;
+        tx.commit()
+            .map_err(InstallError::db("commit profile change"))?;
+        self.fault(FaultPoint::ActivateBeforeFiles)?;
+        Ok(self.mirror_activation(documents.profile_id()))
     }
 
     /// Check an installed release against its content address: the stored

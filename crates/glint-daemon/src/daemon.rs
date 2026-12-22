@@ -174,7 +174,7 @@ pub(crate) fn read_bounded(path: &Path, limit: usize) -> io::Result<String> {
 
 /// An installer error while serving is the operation's failure, not the
 /// state's.
-fn as_operation(error: DaemonError) -> DaemonError {
+pub(crate) fn as_operation(error: DaemonError) -> DaemonError {
     match error {
         DaemonError::State(error) => DaemonError::Operation(error),
         other => other,

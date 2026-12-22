@@ -55,7 +55,8 @@ pub use error::{ErrorCategory, ErrorCode, IpcError};
 pub use hub::{DEFAULT_QUEUE_CAPACITY, Hub, Next, Subscriber};
 pub use operations::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
-    OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo, Publisher, ReviewTarget,
+    LockedTheme, OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo,
+    ProfileChangeReply, ProfileInfo, ProfileListReply, ProfileTheme, Publisher, ReviewTarget,
     ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply,
     ThemeRemoveReply, ThemeReviewReply,
 };

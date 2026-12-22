@@ -24,11 +24,13 @@ use glint_daemon::{
 };
 use glint_installer::{
     Activated, InstallError, InstalledPackage, Installer, InstallerFailure, RollbackReport,
+    StoredProfile, store_digest,
 };
 use glint_ipc::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
     CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest, Hub, IpcError,
-    OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo, Publisher, ResponseBody,
+    LockedTheme, OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo,
+    ProfileChangeReply, ProfileInfo, ProfileListReply, ProfileTheme, Publisher, ResponseBody,
     ServerHandle, ServerOptions, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
     SurfaceResolution, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
     ThemePinReply, ThemeRemoveReply, ThemeReviewReply, ThemeSummary, WarningInfo,
@@ -38,6 +40,7 @@ use glint_platform::{
     CapabilitySnapshot, CheckOutcome, IntegrationEffect, evaluate_manifest, registry,
 };
 use glint_profiles::SurfaceReport;
+use glint_schema::ThemeRef;
 use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths};
 use serde_json::Value;
 
@@ -407,6 +410,23 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
         },
         GlintRequest::SafeMode => ThemeOperation::SafeMode,
         GlintRequest::RecoverApply => ThemeOperation::RecoverApply,
+        GlintRequest::ProfileList => ThemeOperation::ProfileList,
+        GlintRequest::ProfileCreate { profile, theme } => ThemeOperation::ProfileCreate {
+            profile: profile.clone(),
+            theme: theme.clone(),
+        },
+        GlintRequest::ProfileSetSurface {
+            profile,
+            surface,
+            theme,
+        } => ThemeOperation::ProfileSetSurface {
+            profile: profile.clone(),
+            surface: surface.clone(),
+            theme: theme.clone(),
+        },
+        GlintRequest::ProfileUse { profile } => ThemeOperation::ProfileUse {
+            profile: profile.clone(),
+        },
         other => {
             return Err(IpcError::new(
                 glint_ipc::ErrorCode::UnknownRequest,
@@ -451,6 +471,36 @@ fn package_info(package: &InstalledPackage) -> PackageInfo {
         glint_installer::is_bundled(package),
     )
     .with_use(package.pinned, Vec::new())
+}
+
+fn profile_info(stored: &StoredProfile) -> ProfileInfo {
+    let theme = |theme: &ThemeRef| ProfileTheme {
+        id: theme.key.id().to_owned(),
+        version: theme.version.to_string(),
+    };
+    let profile = &stored.profile;
+    let mut info = ProfileInfo::new(
+        profile.id.clone(),
+        profile.name.clone(),
+        stored.active,
+        stored.revision,
+    );
+    info.base_theme = profile.base_theme.as_ref().map(theme);
+    info.surfaces = profile
+        .surfaces
+        .iter()
+        .map(|(surface, reference)| (surface.clone(), theme(reference)))
+        .collect();
+    info.locked = stored
+        .locked
+        .iter()
+        .map(|release| LockedTheme {
+            id: release.key.id().to_owned(),
+            version: release.version.to_string(),
+            digest: store_digest(&release.digest).to_owned(),
+        })
+        .collect();
+    info
 }
 
 fn review_reply(review: ThemeReview) -> ThemeReviewReply {
@@ -522,6 +572,21 @@ pub fn offline_activation(
         matches!(target, ActivationTarget::SafeMode),
         &report,
     ))
+}
+
+/// Answer a profile request offline on the caller's locked installer, as the
+/// serving core would (PRF-004).
+///
+/// # Errors
+///
+/// The operation's typed failure.
+pub fn offline_operation(
+    installer: &mut Installer,
+    request: &GlintRequest,
+) -> Result<ResponseBody, IpcError> {
+    let outcome = glint_daemon::offline_operation(installer, to_operation(request)?)
+        .map_err(|error| operation_error(&error))?;
+    response_body(outcome)
 }
 
 /// Roll back an interrupted apply offline on the caller's locked installer.
@@ -685,6 +750,12 @@ fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
         }
         ThemeOutcome::Recovered { rollback, active } => {
             ResponseBody::ApplyRecovered(recovery_reply(rollback.as_ref(), active.as_ref()))
+        }
+        ThemeOutcome::ProfilesListed(profiles) => ResponseBody::ProfileList(ProfileListReply::new(
+            profiles.iter().map(profile_info).collect(),
+        )),
+        ThemeOutcome::ProfileChanged { profile, warnings } => {
+            ResponseBody::ProfileChanged(ProfileChangeReply::new(profile_info(&profile), warnings))
         }
         // `ThemeOutcome` is non-exhaustive: a new outcome without a wire
         // reply is an internal error, never a fake success.
@@ -880,10 +951,13 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
 fn install_failure(error: &InstallError) -> (OperationFailure, String) {
     let install_code = error.code().as_str();
     let kind = match install_code {
-        "GLINT_INSTALL_NOT_INSTALLED" => OperationErrorKind::NotFound,
-        "GLINT_INSTALL_AMBIGUOUS" | "GLINT_INSTALL_EXPORT_DESTINATION_INVALID" => {
-            OperationErrorKind::InvalidRequest
+        "GLINT_INSTALL_NOT_INSTALLED" | "GLINT_INSTALL_PROFILE_NOT_FOUND" => {
+            OperationErrorKind::NotFound
         }
+        "GLINT_INSTALL_PROFILE_INVALID"
+        | "GLINT_INSTALL_PROFILE_EXISTS"
+        | "GLINT_INSTALL_AMBIGUOUS"
+        | "GLINT_INSTALL_EXPORT_DESTINATION_INVALID" => OperationErrorKind::InvalidRequest,
         _ => match error.category() {
             ErrorCategory::PermissionDenied => OperationErrorKind::PermissionDenied,
             _ => OperationErrorKind::Failure,
