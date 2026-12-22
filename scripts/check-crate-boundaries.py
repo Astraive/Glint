@@ -17,6 +17,10 @@ dependencies (normal, dev, build and target-gated alike):
                              objc2*, cocoa, gtk*, webkit2gtk*, wayland-*, ...).
   R4  app-no-os-binding      apps/* stay thin: no direct OS-binding crate.
                              They reach the OS through adapter crates.
+  R5  os-cfg-in-adapter      Source under crates/* and apps/* must not branch on
+                             the operating system (`cfg` with target_os,
+                             target_family, target_vendor, windows or unix)
+                             outside the adapters and the files in ALLOW_OS_CFG.
 
 Rules are pattern-based on workspace paths, so new crates are covered without
 editing this file. OS-binding rules are direct-only: a cross-platform
@@ -24,6 +28,9 @@ dependency such as `dirs` or `rusqlite` legitimately pulls `windows-sys` under
 `cfg(windows)`, and flagging that would force a permanent allow-list. Workspace
 edges are followed transitively, because an adapter or spike reached through an
 intermediate crate is still a leak.
+
+R5 reads the non-test source of each member (src/ and build.rs); tests may
+select what they run by OS.
 
 Usage: python scripts/check-crate-boundaries.py [--self-test]
 """
@@ -54,6 +61,76 @@ OS_BINDING = re.compile(
 # (not active):
 #   ("glint-storage", "windows-sys"): "STO-123: needs LockFileEx; no portable crate",
 ALLOW: dict[tuple[str, str], str] = {}
+
+# R5 exceptions: source file -> (predicates it may use, reason). These files
+# need a small OS branch around a portable std or crate call and must not depend
+# on an adapter (R2). Everything else goes into glint-windows/linux/macos.
+FAMILY = frozenset({"unix", "windows"})
+ALLOW_OS_CFG: dict[str, tuple[frozenset[str], str]] = {
+    "crates/glint-installer/src/fsutil.rs":
+        (FAMILY, "INS-003: undo read-only permissions before deleting a tree"),
+    "crates/glint-ipc/src/endpoint.rs":
+        (FAMILY | {"target_os"}, "COR-003: owner-only endpoint; macOS cannot set a socket mode at bind"),
+    "crates/glint-package/src/reader.rs":
+        (FAMILY, "PKG-001: staging root mode check, share mode of the private copy"),
+    "crates/glint-package/src/staging.rs":
+        (FAMILY, "PKG-001: private file modes and read-only sealing"),
+    "crates/glint-sources/src/local.rs":
+        (FAMILY, "SRC-001: private mode of the scratch directory"),
+    "crates/glint-storage/src/paths.rs":
+        (FAMILY | {"target_os"}, "INS-001: picks the base directory layout of the host"),
+    "apps/cli/src/commands/doctor.rs":
+        (FAMILY | {"target_os"}, "CLI-003: names the desktop session in diagnostics"),
+    "apps/cli/src/redact.rs":
+        (FAMILY, "CLI-003: recognises drive-letter paths"),
+    "apps/desktop/src-tauri/build.rs":
+        (FAMILY, "MGR-001: tauri is a Windows-only dependency (ADR 0011)"),
+    "apps/desktop/src-tauri/src/lib.rs":
+        (FAMILY, "MGR-001: tauri is a Windows-only dependency (ADR 0011)"),
+    "apps/desktop/src-tauri/src/main.rs":
+        (FAMILY, "MGR-001: tauri is a Windows-only dependency (ADR 0011)"),
+}
+CFG = re.compile(r"\bcfg(?:_attr)?!?\s*\(")
+OS_PREDICATE = re.compile(r"(?<!\")\b(target_os|target_family|target_vendor|windows|unix)\b")
+
+
+def os_cfgs(source: str) -> list[tuple[int, str]]:
+    """Return (line, predicate) for every OS predicate inside a `cfg`."""
+    # Blank line comments, which often quote a cfg; positions stay the same.
+    code = re.sub(r"//[^\n]*", lambda m: " " * len(m[0]), source)
+    found = []
+    for start in CFG.finditer(code):
+        depth, end = 1, start.end()
+        while depth and end < len(code):
+            depth += {"(": 1, ")": -1}.get(code[end], 0)
+            end += 1
+        for match in OS_PREDICATE.finditer(code, start.end(), end):
+            found.append((code.count("\n", 0, match.start()) + 1, match[1]))
+    return found
+
+
+def check_sources(metadata: dict, root: Path = ROOT,
+                  allow: dict[str, tuple[frozenset[str], str]] = ALLOW_OS_CFG) -> list[str]:
+    problems = []
+    unused = set(allow)
+    for p in metadata["packages"]:
+        if classify(p["manifest_path"], root) not in ("crate", "app") or p["name"] in ADAPTERS:
+            continue
+        member = Path(p["manifest_path"]).parent
+        for path in [member / "build.rs", *sorted((member / "src").rglob("*.rs"))]:
+            if not path.is_file():
+                continue
+            file = path.resolve().relative_to(root.resolve()).as_posix()
+            allowed = allow.get(file, (frozenset(), ""))[0]
+            for line, predicate in os_cfgs(path.read_text(encoding="utf-8")):
+                unused.discard(file)
+                if predicate not in allowed:
+                    problems.append(
+                        f"R5 os-cfg-in-adapter: {p['name']} branches on `{predicate}` at {file}:{line}; "
+                        f"move the code into glint-windows/linux/macos or add a justified ALLOW_OS_CFG entry")
+    problems += [f"R5 os-cfg-in-adapter: {file} no longer branches on the OS; remove its ALLOW_OS_CFG entry"
+                 for file in unused]
+    return sorted(problems)
 
 
 def classify(manifest_path: str, root: Path) -> str:
@@ -138,7 +215,7 @@ def main(argv: list[str]) -> int:
         suite = unittest.defaultTestLoader.loadTestsFromName("test_crate_boundaries")
         return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
     metadata = load_metadata()
-    problems = check(metadata)
+    problems = check(metadata) + check_sources(metadata)
     n = len(metadata["workspace_members"])
     for line in problems:
         print(f"FAIL: {line}")
