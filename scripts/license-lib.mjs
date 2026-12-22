@@ -126,12 +126,12 @@ export function listNpmPackages({ prodOnly }) {
 }
 
 // Some tools ship one optional native binary package per OS, CPU and libc
-// (Biome, and Rolldown and Lightning CSS under Vite) and pnpm installs only
-// the host's. Collapse each family into one `<base>-<platform>` row so the
-// inventory is identical on every OS. Optional packages that exist for a single
-// OS (SINGLE_OS_PACKAGES) are left out for the same reason.
+// (Biome, TypeScript 7, and Rolldown and Lightning CSS under Vite) and pnpm
+// installs only the host's. Collapse each family into one `<base>-<platform>`
+// row so the inventory is identical on every OS. Optional packages that exist
+// for a single OS (SINGLE_OS_PACKAGES) are left out for the same reason.
 const PLATFORM_PACKAGE =
-  /^(@biomejs\/cli|@rolldown\/binding|lightningcss)-(?:win32|linux|darwin|android|freebsd|openharmony|wasm32)(?:-.+)?$/;
+  /^(@biomejs\/cli|@rolldown\/binding|@typescript\/typescript|lightningcss)-(?:win32|linux|darwin|android|freebsd|netbsd|openbsd|aix|sunos|openharmony|wasm32)(?:-.+)?$/;
 
 // Both are MIT and optional dependencies of Vite: a macOS file watcher and a
 // Windows process start time helper.
