@@ -3,6 +3,13 @@
 //! The rules are identical on every host. The `zip` crate's own path helpers
 //! (`enclosed_name`, `mangled_name`) are never used: they rewrite hostile
 //! names instead of rejecting them and behave differently on Windows.
+//!
+//! Entry names are ASCII only, with no way to opt out (PKG-008). That
+//! removes every Unicode collision class at once: normalization (NFC and NFD
+//! spellings of one name), full case folding (`ß` and `ss`) and
+//! look-alikes. File systems disagree on all of them, so a check on one host
+//! would not hold on another. Names shown to people live in `glint.json`,
+//! which is Unicode.
 
 use crate::error::PathRejection;
 use crate::limits::PackageLimits;
@@ -53,7 +60,7 @@ pub fn validate_entry_name(
     if name.contains('\\') {
         return Err(P::Backslash);
     }
-    if limits.ascii_paths_only && !name.is_ascii() {
+    if !name.is_ascii() {
         return Err(P::NonAscii);
     }
     let (body, is_dir) = match name.strip_suffix('/') {
@@ -126,14 +133,10 @@ pub fn is_reserved_device_name(component: &str) -> bool {
     false
 }
 
-/// The key two paths must not share. ASCII folding under the default policy;
-/// `to_lowercase` (no Unicode normalization) when non-ASCII is allowed.
-pub(crate) fn fold_key(path: &str, limits: &PackageLimits) -> String {
-    if limits.ascii_paths_only {
-        path.to_ascii_lowercase()
-    } else {
-        path.to_lowercase()
-    }
+/// The key two validated paths must not share. Names are ASCII, so ASCII
+/// folding is complete.
+pub(crate) fn fold_key(path: &str) -> String {
+    path.to_ascii_lowercase()
 }
 
 /// Lowercased extension of the last component, or `""`.

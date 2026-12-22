@@ -40,9 +40,6 @@ pub struct PackageLimits {
     pub max_path_len: usize,
     /// Maximum length of a single path component in bytes.
     pub max_component_len: usize,
-    /// When `true` (the default), entry names must be ASCII. This removes
-    /// every Unicode case-folding and normalization collision class.
-    pub ascii_paths_only: bool,
     /// Maximum size of an HTML, SVG, CSS, JS or JSON file. These files are
     /// held in memory for the remote-reference scan; a larger one is refused
     /// rather than left unscanned.
@@ -63,7 +60,6 @@ impl Default for PackageLimits {
             max_depth: 16,
             max_path_len: 240,
             max_component_len: 128,
-            ascii_paths_only: true,
             max_scanned_text_bytes: 4 * MIB,
         }
     }
