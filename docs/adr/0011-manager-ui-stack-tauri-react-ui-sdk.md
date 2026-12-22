@@ -144,3 +144,12 @@ host and its tests run in CI.
 
 None: no public contract changes. The manager is a new, unreleased app;
 replacing UI SDK later affects only `apps/desktop`.
+
+## Pin updates
+
+Decision 7 asks for each new UI SDK pin to be recorded here. The table in
+decision 2 stays as the pins at decision time.
+
+| Date | Pin | Checked | Not checked |
+|---|---|---|---|
+| 2026-12-22 | `@ui-sdk/react` and `@ui-sdk/core` `0.1.0-beta.18` | UI SDK publishes no per-beta changelog, so the beta.13 and beta.18 packages were compared for the parts the manager uses (button, tabs, segmented control, preferences, colour scheme and local storage): no removed or renamed export, prop, data attribute or CSS variable. `LICENSE` is unchanged and there is still no `NOTICE` file. | Hands-on launch on the Windows host |
