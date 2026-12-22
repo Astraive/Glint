@@ -12,8 +12,9 @@
 //!    the known-good UI is not torn down.
 //! 5. Apply native changes one by one, marking each `applying` (durably)
 //!    before calling the adapter and `applied` after.
-//! 6. In one transaction, activate the new profile and delete the journal.
-//!    Only then are the old surfaces torn down ([`SurfaceHost::promote`]).
+//! 6. In one transaction, activate the new profile with its `profile.json`,
+//!    `profile.lock` and install locks, and delete the journal. Only then
+//!    are the old surfaces torn down ([`SurfaceHost::promote`]).
 //!
 //! On a live failure the staged surfaces are discarded (the old ones never
 //! closed), every touched native setting is restored best-effort in reverse
@@ -27,12 +28,14 @@
 
 use std::fmt;
 
+use glint_schema::Profile;
 use glint_storage::rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use glint_storage::{ActiveTheme, ErrorCategory, activate_in, unix_now};
 
 use crate::error::InstallError;
 use crate::fault::FaultPoint;
 use crate::install::Installer;
+use crate::profile::{Documents, store_documents};
 
 /// Whether an adapter can capture and put back a setting's value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -108,7 +111,7 @@ impl std::error::Error for NativeError {}
 /// A native OS preference adapter (wallpaper, cursor, accent colour ...).
 /// Implemented by the native host crates; values are opaque strings the
 /// adapter serializes itself.
-pub trait NativeAdapter {
+pub trait NativeAdapter: Send {
     /// Stable adapter ID, e.g. `windows.wallpaper`.
     fn id(&self) -> &str;
     /// What the adapter can snapshot and restore.
@@ -176,12 +179,15 @@ impl NativeChange {
 
 /// A desired-state plan: the profile to activate and the native changes
 /// the user approved.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ApplyPlan {
     /// Profile to activate.
     pub profile_id: String,
     /// Installed release to use as its base theme.
     pub digest: String,
+    /// The profile's new content. `None` keeps what the profile says and
+    /// changes only its base theme to `digest`.
+    pub profile: Option<Profile>,
     /// Native changes, applied in order.
     pub native: Vec<NativeChange>,
     /// The user approved changes that cannot be snapshotted or restored.
@@ -194,6 +200,7 @@ impl ApplyPlan {
         Self {
             profile_id: profile_id.into(),
             digest: digest.into(),
+            profile: None,
             native: Vec::new(),
             approve_irreversible: false,
         }
@@ -302,6 +309,9 @@ pub struct ApplyOutcome {
     pub active: ActiveTheme,
     /// The theme it replaced.
     pub previous: Option<ActiveTheme>,
+    /// What could not be written after the commit, or was kept aside. The
+    /// activation stands.
+    pub warnings: Vec<String>,
 }
 
 /// Stable apply error codes (`GLINT_APPLY_*`), following the plan's error
@@ -387,6 +397,16 @@ pub enum ApplyError {
         /// What the rollback did.
         rollback: Box<RollbackReport>,
     },
+    /// Glint's own state could not be written after native changes had
+    /// started, and they could not all be taken back. The previous theme
+    /// stays active.
+    CommitFailed {
+        /// Why the state could not be written.
+        error: Box<InstallError>,
+        /// What the rollback did. `None` when it failed too: the change is
+        /// still journalled and is rolled back at the next start.
+        rollback: Option<Box<RollbackReport>>,
+    },
 }
 
 impl ApplyError {
@@ -404,6 +424,7 @@ impl ApplyError {
             ApplyError::SnapshotFailed { .. } => ApplyErrorCode::SnapshotFailed,
             ApplyError::RendererStartFailed { .. } => ApplyErrorCode::RendererStartFailed,
             ApplyError::NativeApplyFailed { .. } => ApplyErrorCode::NativeApplyFailed,
+            ApplyError::CommitFailed { .. } => ApplyErrorCode::RollbackIncomplete,
         }
     }
 
@@ -418,6 +439,7 @@ impl ApplyError {
         };
         match self {
             ApplyError::Install(error) => error.category(),
+            ApplyError::CommitFailed { error, .. } => error.category(),
             ApplyError::UnknownAdapter(_) => ErrorCategory::Unsupported,
             ApplyError::SnapshotFailed { error, .. }
             | ApplyError::NativeApplyFailed { error, .. } => native(error),
@@ -430,14 +452,17 @@ impl ApplyError {
         match self {
             ApplyError::RendererStartFailed { rollback, .. }
             | ApplyError::NativeApplyFailed { rollback, .. } => Some(rollback.as_ref()),
+            ApplyError::CommitFailed { rollback, .. } => rollback.as_deref(),
             _ => None,
         }
     }
 
-    /// The installer error behind [`ApplyErrorCode::Install`].
+    /// The installer error behind [`ApplyErrorCode::Install`] or a failed
+    /// commit.
     pub fn install_error(&self) -> Option<&InstallError> {
         match self {
             ApplyError::Install(error) => Some(error),
+            ApplyError::CommitFailed { error, .. } => Some(&**error),
             _ => None,
         }
     }
@@ -490,6 +515,21 @@ impl fmt::Display for ApplyError {
                 setting.setting,
                 rollback.not_restored.len()
             ),
+            ApplyError::CommitFailed {
+                error,
+                rollback: Some(rollback),
+            } => write!(
+                f,
+                "{error}; {} setting(s) not restored",
+                rollback.not_restored.len()
+            ),
+            ApplyError::CommitFailed {
+                error,
+                rollback: None,
+            } => write!(
+                f,
+                "{error}; the change could not be rolled back yet and is still journalled, restart Glint to roll it back"
+            ),
         }
     }
 }
@@ -498,6 +538,7 @@ impl std::error::Error for ApplyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             ApplyError::Install(error) => Some(error),
+            ApplyError::CommitFailed { error, .. } => Some(&**error),
             ApplyError::SnapshotFailed { error, .. }
             | ApplyError::NativeApplyFailed { error, .. } => Some(error),
             _ => None,
@@ -526,8 +567,11 @@ impl Installer {
     ///
     /// # Errors
     ///
-    /// [`ApplyError`]; on every error the previous theme stays active, and
-    /// failures after native changes started carry a [`RollbackReport`].
+    /// [`ApplyError`]; on every error the previous theme stays active, native
+    /// changes already made are restored, and a failure that left one in
+    /// place says so. Once the activation is committed the apply succeeds;
+    /// files that could not be written then are
+    /// [`ApplyOutcome::warnings`].
     pub fn apply(
         &mut self,
         plan: &ApplyPlan,
@@ -539,9 +583,8 @@ impl Installer {
             return Err(ApplyError::RecoveryRequired);
         }
         glint_storage::validate_profile_id(&plan.profile_id)?;
-        if self.package(&plan.digest)?.is_none() {
-            return Err(InstallError::NotInstalled(plan.digest.clone()).into());
-        }
+        let documents = self.planned_documents(plan)?;
+        self.stage_profile_files(&documents)?;
         let mut irreversible = Vec::new();
         for change in &plan.native {
             let adapter = find(adapters, &change.adapter)
@@ -597,7 +640,9 @@ impl Installer {
         // 5. Native changes.
         for (index, change) in plan.native.iter().enumerate() {
             let seq = i64::try_from(index).unwrap_or(i64::MAX);
-            self.set_native_state(seq, "applying")?;
+            if let Err(error) = self.set_native_state(seq, "applying") {
+                return Err(self.abort(error, surfaces, adapters));
+            }
             self.fault(FaultPoint::ApplyBeforeNative(index))?;
             let adapter = find(adapters, &change.adapter).expect("validated above");
             if let Err(error) = adapter.apply(&change.setting, &change.value) {
@@ -613,30 +658,70 @@ impl Installer {
                 });
             }
             self.fault(FaultPoint::ApplyAfterNative(index))?;
-            self.set_native_state(seq, "applied")?;
+            if let Err(error) = self.set_native_state(seq, "applied") {
+                return Err(self.abort(error, surfaces, adapters));
+            }
         }
 
         // 6. Commit: activation and journal deletion are one transaction.
-        let active = {
-            let tx = self
-                .storage
-                .connection_mut()
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(InstallError::db("begin apply commit"))?;
-            let active = activate_in(&tx, &plan.profile_id, &plan.digest)?;
-            delete_apply_journal(&tx)?;
-            if let Some(injector) = &mut self.faults
-                && injector.crash_at(FaultPoint::ApplyBeforeCommit)
-            {
-                return Err(InstallError::Interrupted(FaultPoint::ApplyBeforeCommit).into());
-            }
-            tx.commit().map_err(InstallError::db("commit apply"))?;
-            active
+        let active = match self.commit_apply(plan, &documents) {
+            Ok(active) => active,
+            Err(error) => return Err(self.abort(error, surfaces, adapters)),
         };
-        self.storage.write_active_record()?;
         self.fault(FaultPoint::ApplyAfterCommit)?;
+        // Committed: the staged surfaces are current now, whatever happens to
+        // the files below.
         surfaces.promote();
-        Ok(ApplyOutcome { active, previous })
+        let warnings = self.mirror_activation(&plan.profile_id);
+        Ok(ApplyOutcome {
+            active,
+            previous,
+            warnings,
+        })
+    }
+
+    fn commit_apply(
+        &mut self,
+        plan: &ApplyPlan,
+        documents: &Documents,
+    ) -> Result<ActiveTheme, InstallError> {
+        let tx = self
+            .storage
+            .connection_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(InstallError::db("begin apply commit"))?;
+        let active = activate_in(&tx, &plan.profile_id, &plan.digest)?;
+        store_documents(&tx, documents)?;
+        delete_apply_journal(&tx)?;
+        // Dropping `tx` here (simulated crash) rolls it back.
+        if let Some(injector) = &mut self.faults
+            && injector.crash_at(FaultPoint::ApplyBeforeCommit)
+        {
+            return Err(InstallError::Interrupted(FaultPoint::ApplyBeforeCommit));
+        }
+        tx.commit().map_err(InstallError::db("commit apply"))?;
+        Ok(active)
+    }
+
+    /// Glint's state could not be written during an apply: close the staged
+    /// surfaces and take the native changes back.
+    fn abort(
+        &mut self,
+        error: InstallError,
+        surfaces: &mut dyn SurfaceHost,
+        adapters: &mut [Box<dyn NativeAdapter>],
+    ) -> ApplyError {
+        if matches!(error, InstallError::Interrupted(_)) {
+            return error.into(); // a simulated crash cleans nothing up
+        }
+        surfaces.discard();
+        match self.roll_back_native(adapters) {
+            Ok(rollback) if rollback.is_complete() => error.into(),
+            rollback => ApplyError::CommitFailed {
+                error: Box::new(error),
+                rollback: rollback.ok().map(Box::new),
+            },
+        }
     }
 
     /// The interrupted apply recorded in the journal, if any. The previous

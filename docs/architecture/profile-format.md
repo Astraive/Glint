@@ -181,12 +181,13 @@ default theme itself is at fault) and the surface concerned.
 | `GLINT_RESOLVE_SCHEME_UNAVAILABLE` | info | The host's colour scheme is not offered |
 | `GLINT_RESOLVE_OVERRIDE_RESTRICTED` | info | A user override was superseded by a host restriction |
 
-Not yet wired: the daemon still selects one active release at boot
-(`select_theme`); calling the resolver there, mapping installed releases to
-`ThemeInput`s and the capability snapshot to `HostEnvironment`, is a
-follow-up (COR). Safe areas, real monitor discovery and unknown monitor keys
-are the surface host's (SRF-003); widget instances and layouts are not in
-the v1 profile.
+The daemon resolves the active profile this way at boot and after every
+change (COR-011, `crates/glint-daemon/src/resolution.rs`): installed releases
+become `ThemeInput`s, the capability snapshot the `HostEnvironment`. Not
+covered: safe areas, real monitor discovery and unknown monitor keys are the
+surface host's (SRF-003); the resolved tokens, wallpaper and per-monitor
+overrides are computed but no renderer consumes them yet; widget instances
+and layouts are not in the v1 profile.
 
 ## Locking and fallback
 
@@ -226,7 +227,8 @@ theme, reason, to }` (also in `ResolvedPlan::to_json`) and the plan carries a
 warning after the root cause (`GLINT_RESOLVE_THEME_UNAVAILABLE`,
 `..._SURFACE_NOT_PROVIDED` or `..._SURFACE_INVALID`). Reasons are the
 unavailability reasons above plus `missing`, `corrupt`, `mismatch`,
-`not-provided` and `invalid`.
+`not-provided`, `invalid` and `capability-refused` (the release requires
+something the host does not offer).
 
 | Case | Result |
 |---|---|
@@ -235,13 +237,70 @@ unavailability reasons above plus `missing`, `corrupt`, `mismatch`,
 | Base theme unusable | Every surface not overridden resolves from the default with `FALLBACK_TO_DEFAULT` at `/baseTheme`, plus one for tokens and wallpaper (no surface) |
 | No lower layer has the surface | `GLINT_RESOLVE_SURFACE_UNRESOLVED`; the surface is not shown |
 
-Whether a store entry is corrupt is decided by the caller (the installer
-verifies digests); it marks the release unusable (`ThemeSet::mark_corrupt`).
-The bundled default theme's own integrity is `ensure_bundled`'s job. Removal
-of a pinned release is already refused by the installer (`install_locks`).
-Not yet wired: writing `profile.lock` next to `profile.json`, mirroring pins
-into `install_locks`, and resolving through `LockedThemes` at boot are daemon
-follow-ups (COR-006, INS-009), as is offering migration when a lock drifts.
+Whether a store entry is corrupt is decided by the caller: the daemon runs
+`Installer::verify` (the archive's digest, then every extracted file against
+the archive) and marks a damaged release unusable (`ThemeSet::mark_corrupt`).
+The bundled default theme's own integrity is `ensure_bundled`'s job. The pins
+are mirrored into `install_locks`, so the installer refuses to remove a
+pinned release.
+
+## Files, activation and boot
+
+Every activation writes `profile.json` and `profile.lock` into
+`<config>/profiles/<profile id>/` (COR-011, `crates/glint-installer/src/profile.rs`).
+
+- **Committed copy.** The exact text of both documents is stored in the state
+  database in the transaction that activates the profile. That copy is the
+  last known-good profile. The files are written right after the commit. The
+  activation stands whether or not that works: a file that cannot be written
+  is reported as a warning and written the next time the installer opens.
+- **`profile.json` is yours.** A valid edit is honoured at the next boot, as
+  far as the lock allows: a theme the lock does not pin is reported
+  (`GLINT_PROFILE_LOCK_*`) and falls back. For a missing or invalid file the
+  last known-good profile applies, with a finding.
+- **Glint never discards a `profile.json` it did not write.** An activation
+  starts from the file, also when the database knows nothing about the profile
+  (restored dotfiles, a recreated database). When the new content differs, the
+  old file is kept beside it as `profile.json.kept-<n>`, never replacing an
+  earlier copy, and a warning names it. An edit made while an activation waits
+  for approval is not part of what was approved, so it is kept the same way
+  and not applied.
+- **`profile.lock` is Glint's.** Only the committed lock is used, so editing
+  the file cannot make another release load.
+- **Locking happens on activation only.** Applying a profile, or
+  `glint theme use ID`, pins the installed releases. Boot never changes a pin.
+  When a lock has drifted and every theme is installed in another build, boot
+  offers a migration (`GLINT_CORE_WARN_LOCK_MIGRATION_OFFERED`); activating
+  the profile again accepts it, and `GLINT_CORE_WARN_LOCK_REPINNED` names what
+  changed. A pin whose release is gone, with no replacement, is kept.
+- **Safe mode** (`safe-mode`) ignores the files and works when they cannot be
+  written. The ID is reserved: no other profile may use it.
+
+| Finding | Meaning |
+|---|---|
+| `GLINT_PROFILE_FILE_MISSING` | `profile.json` is missing; the last known-good profile applies |
+| `GLINT_PROFILE_FILE_REJECTED` | `profile.json` cannot be read or is invalid; the last known-good profile applies |
+| `GLINT_PROFILE_LOCK_FILE_IGNORED` | `profile.lock` is missing or was changed outside Glint; the committed lock applies |
+| `GLINT_PROFILE_FILES_NOT_WRITTEN` | The files of the last activation could not be written yet; the activation applies |
+| `GLINT_PROFILE_FILE_IGNORED` | `profile.json` was changed after such an activation; it is not used and will be kept as `profile.json.kept-<n>` |
+| `GLINT_DAEMON_WARN_TOKENS_INVALID` | A theme's token file does not parse; the default palette applies |
+
+## Resolution diagnostics
+
+For every surface the daemon reports why it is what it is (PRF-003,
+`glint_profiles::inspect`): in `ThemeSelection::resolution`, in the IPC
+snapshot's `theme.resolution`, in `glint status` and in
+`glint doctor --json` (`data.theme.presented.resolution`).
+
+| Field | Content |
+|---|---|
+| `surface` | Surface ID |
+| `source` | The base or default release that supplies it when no override does, `id@version`; `null` when neither declares it |
+| `override` | The override release the profile names for it, or `null`. It supplies the surface unless `fallback` is set |
+| `host` | The host mechanism: the capability adapter's name, with its scope when it reports one (`windows.appbar`) |
+| `capability` | State of the capability the surface requires: `supported`, `read-only`, `experimental`, `permission-required` or the code that makes it unusable, such as `unknown-capability` when the host does not advertise it |
+| `permissions` | The other capabilities the supplying release declares, each `{ id, granted }` for exactly that release in this profile |
+| `fallback` | `{ from, reason, to }` when the surface does not come from the release asked for, or `null`; `to` is `null` when it is not shown |
 
 ## Error codes
 

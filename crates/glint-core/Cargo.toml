@@ -24,10 +24,12 @@ glint-storage = { path = "../glint-storage" }
 serde_json = "1.0.154"
 
 glint-platform = { path = "../glint-platform" }
+# Severity and codes of the resolver's findings (COR-011).
+glint-profiles = { path = "../glint-profiles" }
 glint-schema = { path = "../glint-schema" }
 
 [dev-dependencies]
-# Removes the sealed packages a test installed (PKG-001).
+# Tests damage store entries, which are sealed, and remove what they installed.
 glint-package = { path = "../glint-package" }
 tempfile = "3.27.0"
 

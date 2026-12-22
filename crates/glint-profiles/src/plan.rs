@@ -140,6 +140,13 @@ pub struct ResolvedSurface {
     pub status: SurfaceStatus,
     /// Set when the surface fell back from the layer the profile asked for.
     pub fallback: Option<Fallback>,
+    /// The base or default release that supplies the surface when no
+    /// override does: [`theme`](Self::theme) itself unless an override won.
+    /// `None` when only the override declares the surface.
+    pub source: Option<PackageRelease>,
+    /// Non-surface capabilities [`theme`](Self::theme) declares, sorted: what
+    /// it may ask permission for. The v1 manifest declares them per package.
+    pub permissions: Vec<String>,
 }
 
 /// Where the wallpaper comes from.

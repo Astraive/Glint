@@ -35,6 +35,7 @@ use sha2::{Digest, Sha256};
 use crate::error::InstallError;
 use crate::fsutil;
 use crate::install::{InstalledPackage, Installer};
+use crate::rollback::ApplyOutcome;
 
 /// Manifest ID of the bundled default theme.
 pub const DEFAULT_THEME_ID: &str = "official.default";
@@ -93,6 +94,21 @@ pub struct Activated {
     pub active: ActiveTheme,
     /// What was active before, if anything.
     pub previous: Option<ActiveTheme>,
+    /// What could not be written after the activation was committed, or was
+    /// kept aside. The activation stands.
+    pub warnings: Vec<String>,
+}
+
+impl Activated {
+    /// The activation of `package` that `outcome` committed.
+    pub fn from_apply(package: InstalledPackage, outcome: ApplyOutcome) -> Self {
+        Self {
+            package,
+            active: outcome.active,
+            previous: outcome.previous,
+            warnings: outcome.warnings,
+        }
+    }
 }
 
 impl Installer {
@@ -113,10 +129,12 @@ impl Installer {
     ) -> Result<InstalledPackage, InstallError> {
         let digest = bundled.digest();
         if let Some(existing) = self.package(&digest)? {
-            if entry_is_intact(&existing) {
-                return Ok(existing);
+            match self.verify(&digest) {
+                Ok(()) => return Ok(existing),
+                // Whatever is wrong with the entry, even that it cannot be
+                // read: the embedded bytes replace it.
+                Err(_) => self.forget_damaged(&digest)?,
             }
-            self.forget_damaged(&digest)?;
         }
         let cache = self.paths.cache_dir().to_path_buf();
         fs::create_dir_all(&cache).map_err(InstallError::io("create cache directory", &cache))?;
@@ -231,15 +249,26 @@ impl Installer {
             .package(digest)?
             .ok_or_else(|| InstallError::NotInstalled(digest.to_owned()))?;
         let previous = self.active_theme()?;
-        let profile = match &previous {
-            Some(active) if active.profile_id != SAFE_MODE_PROFILE => active.profile_id.clone(),
-            _ => DEFAULT_PROFILE.to_owned(),
-        };
-        let active = self.activate(&profile, digest)?;
+        let profile = self.target_profile()?;
+        let (active, warnings) = self.activate_reporting(&profile, digest)?;
         Ok(Activated {
             package,
             active,
             previous,
+            warnings,
+        })
+    }
+
+    /// The profile a theme change applies to: the active one, or
+    /// [`DEFAULT_PROFILE`] when none is active or safe mode is on.
+    ///
+    /// # Errors
+    ///
+    /// Storage errors.
+    pub fn target_profile(&self) -> Result<String, InstallError> {
+        Ok(match self.active_theme()? {
+            Some(active) if active.profile_id != SAFE_MODE_PROFILE => active.profile_id,
+            _ => DEFAULT_PROFILE.to_owned(),
         })
     }
 
@@ -253,11 +282,12 @@ impl Installer {
     pub fn safe_mode(&mut self, bundled: &BundledTheme) -> Result<Activated, InstallError> {
         let package = self.ensure_bundled(bundled)?;
         let previous = self.active_theme()?;
-        let active = self.activate(SAFE_MODE_PROFILE, &package.digest)?;
+        let (active, warnings) = self.activate_reporting(SAFE_MODE_PROFILE, &package.digest)?;
         Ok(Activated {
             package,
             active,
             previous,
+            warnings,
         })
     }
 
@@ -274,14 +304,6 @@ impl Installer {
             .map_err(InstallError::db("forget damaged package"))?;
         Ok(())
     }
-}
-
-/// True when the store entry still holds an archive with its content address
-/// and an extracted tree with a manifest.
-fn entry_is_intact(package: &InstalledPackage) -> bool {
-    glint_storage::is_real_dir(&package.path)
-        && package.path.join(glint_package::MANIFEST_NAME).is_file()
-        && fsutil::sha256_file(&package.archive_path).is_ok_and(|hex| hex == package.digest)
 }
 
 /// True when `package` is the bundled default theme.

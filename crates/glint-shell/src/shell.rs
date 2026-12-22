@@ -120,6 +120,9 @@ pub enum ShellError {
     },
     /// Some surfaces or reservations could not be released.
     CloseIncomplete(CloseReport),
+    /// A staged presentation could not open every surface. The staged
+    /// surfaces were released and the presented ones are shown as before.
+    StageFailed(PresentReport),
 }
 
 impl ShellError {
@@ -128,6 +131,7 @@ impl ShellError {
         match self {
             ShellError::InvalidState { .. } => "GLINT_SHELL_INVALID_STATE",
             ShellError::CloseIncomplete(_) => "GLINT_SHELL_CLOSE_INCOMPLETE",
+            ShellError::StageFailed(_) => "GLINT_SHELL_STAGE_FAILED",
         }
     }
 }
@@ -141,6 +145,14 @@ impl fmt::Display for ShellError {
             ShellError::CloseIncomplete(report) => {
                 let ids: Vec<&str> = report.failed.iter().map(|f| f.id.as_str()).collect();
                 write!(f, "surfaces not released: {}", ids.join(", "))
+            }
+            ShellError::StageFailed(report) => {
+                let failures: Vec<String> = report
+                    .failed
+                    .iter()
+                    .map(|f| format!("{} ({})", f.id, f.error))
+                    .collect();
+                write!(f, "surfaces not opened: {}", failures.join(", "))
             }
         }
     }
@@ -160,6 +172,34 @@ pub trait ShellService {
     /// [`ShellError::InvalidState`] unless the shell is idle.
     fn present(&mut self, request: PresentRequest) -> Result<PresentReport, ShellError>;
 
+    /// Open the surfaces of `request` beside the presented ones, which stay
+    /// allocated until [`promote`](Self::promote). All new surfaces are
+    /// allocated hidden first; presented ones that hold a work-area
+    /// reservation are hidden just before the new ones show, so both never
+    /// compete for the same edge.
+    ///
+    /// Unless `partial`, one surface that cannot open fails the stage and
+    /// undoes it. With `partial`, failures are reported and the rest open.
+    ///
+    /// # Errors
+    ///
+    /// [`ShellError::StageFailed`], or [`ShellError::InvalidState`] when the
+    /// shell is closed or already holds a stage.
+    fn stage(
+        &mut self,
+        request: PresentRequest,
+        partial: bool,
+    ) -> Result<PresentReport, ShellError>;
+
+    /// Make the staged surfaces the presented ones and close the previous
+    /// ones. A previous surface that cannot be closed is reported and kept
+    /// for [`close_all`](Self::close_all). Does nothing without a stage.
+    fn promote(&mut self) -> CloseReport;
+
+    /// Close the staged surfaces and show the previous ones as before.
+    /// Returns what failed. Does nothing without a stage.
+    fn discard(&mut self) -> Vec<SurfaceFailure>;
+
     /// Where the shell is in its lifecycle.
     fn status(&self) -> ShellStatus;
 
@@ -175,7 +215,12 @@ pub trait ShellService {
 #[derive(Debug, Clone)]
 struct OpenSurface {
     id: String,
+    /// The backend's allocation key: `id`, or `id#2` while a surface of the
+    /// same ID is still allocated.
+    key: String,
     reserves_work_area: bool,
+    /// Hidden while a stage takes over its reservation.
+    suspended: bool,
 }
 
 /// The shell over a [`SurfaceBackend`].
@@ -183,6 +228,7 @@ struct OpenSurface {
 pub struct Shell<B> {
     backend: B,
     open: Vec<OpenSurface>,
+    staged: Option<Vec<OpenSurface>>,
     status: ShellStatus,
 }
 
@@ -192,6 +238,7 @@ impl<B: SurfaceBackend> Shell<B> {
         Self {
             backend,
             open: Vec::new(),
+            staged: None,
             status: ShellStatus::Idle,
         }
     }
@@ -207,6 +254,42 @@ impl<B: SurfaceBackend> Shell<B> {
             .iter()
             .map(|surface| surface.id.as_str())
             .collect()
+    }
+
+    /// An allocation key for `id` that no open surface uses.
+    fn free_key(&self, id: &str) -> String {
+        let taken = |key: &str| self.open.iter().any(|surface| surface.key == key);
+        if !taken(id) {
+            return id.to_owned();
+        }
+        (2u32..)
+            .map(|n| format!("{id}#{n}"))
+            .find(|key| !taken(key))
+            .unwrap_or_else(|| id.to_owned())
+    }
+
+    /// Destroy `surfaces` in reverse order. Those the backend cannot destroy
+    /// are reported and come back in opening order.
+    fn destroy(&mut self, mut surfaces: Vec<OpenSurface>) -> (CloseReport, Vec<OpenSurface>) {
+        let mut report = CloseReport::default();
+        let mut pending = Vec::new();
+        while let Some(surface) = surfaces.pop() {
+            match self.backend.destroy(&surface.key) {
+                Ok(()) => {
+                    report.reservations_released += usize::from(surface.reserves_work_area);
+                    report.closed.push(surface.id);
+                }
+                Err(error) => {
+                    report.failed.push(SurfaceFailure {
+                        id: surface.id.clone(),
+                        error,
+                    });
+                    pending.push(surface);
+                }
+            }
+        }
+        pending.reverse();
+        (report, pending)
     }
 }
 
@@ -304,7 +387,9 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
             };
             self.open.push(OpenSurface {
                 id: id.clone(),
+                key: id.clone(),
                 reserves_work_area,
+                suspended: false,
             });
         }
         self.status = ShellStatus::Presenting;
@@ -315,25 +400,153 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         self.status
     }
 
-    fn close_all(&mut self) -> Result<CloseReport, ShellError> {
-        let mut report = CloseReport::default();
-        let mut pending = Vec::new();
-        while let Some(surface) = self.open.pop() {
-            match self.backend.destroy(&surface.id) {
-                Ok(()) => {
-                    report.reservations_released += usize::from(surface.reserves_work_area);
-                    report.closed.push(surface.id);
-                }
-                Err(error) => {
-                    report.failed.push(SurfaceFailure {
-                        id: surface.id.clone(),
-                        error,
-                    });
-                    pending.push(surface);
+    fn stage(
+        &mut self,
+        request: PresentRequest,
+        partial: bool,
+    ) -> Result<PresentReport, ShellError> {
+        if self.status == ShellStatus::Closed || self.staged.is_some() {
+            return Err(ShellError::InvalidState {
+                step: "stage",
+                status: self.status,
+            });
+        }
+        let mut report = PresentReport {
+            backend: self.backend.name().to_owned(),
+            opened: Vec::new(),
+            reservations: 0,
+            reservation_offers: Vec::new(),
+            failed: Vec::new(),
+        };
+        // 1. Allocate everything hidden: a failure here touches nothing the
+        // user sees.
+        let mut hidden = Vec::new();
+        for definition in &request.surfaces {
+            let mut allocation = definition.clone();
+            allocation.id = self.free_key(&definition.id);
+            match self
+                .backend
+                .check_placement(allocation.placement.kind)
+                .and_then(|()| self.backend.create(&allocation))
+            {
+                Ok(()) => hidden.push((definition, allocation.id)),
+                Err(error) => report.failed.push(SurfaceFailure {
+                    id: definition.id.clone(),
+                    error,
+                }),
+            }
+        }
+        let allocated = |definition: &SurfaceDefinition, key: &str| OpenSurface {
+            id: definition.id.clone(),
+            key: key.to_owned(),
+            reserves_work_area: false,
+            suspended: false,
+        };
+        if !report.failed.is_empty() && !partial {
+            self.staged = Some(
+                hidden
+                    .iter()
+                    .map(|(definition, key)| allocated(definition, key))
+                    .collect(),
+            );
+            report.failed.extend(self.discard());
+            return Err(ShellError::StageFailed(report));
+        }
+        // 2. Free the work area the new surfaces are about to ask for.
+        if hidden
+            .iter()
+            .any(|(definition, _)| definition.behavior.reserve_work_area)
+        {
+            for surface in &mut self.open {
+                if surface.reserves_work_area {
+                    match self.backend.hide(&surface.key) {
+                        Ok(()) => surface.suspended = true,
+                        Err(error) => report.failed.push(SurfaceFailure {
+                            id: surface.id.clone(),
+                            error,
+                        }),
+                    }
                 }
             }
         }
-        pending.reverse();
+        // 3. Show.
+        let mut staged = Vec::new();
+        for (definition, key) in &hidden {
+            let mut surface = allocated(definition, key);
+            let shown =
+                check_reservation(&self.backend, definition, &mut report.reservation_offers)
+                    .and_then(|()| self.backend.show(key));
+            match shown {
+                Ok(shown) => {
+                    surface.reserves_work_area = shown.reserves_work_area;
+                    report.reservations += usize::from(shown.reserves_work_area);
+                    report.opened.push(definition.id.clone());
+                }
+                Err(error) => {
+                    report.failed.push(SurfaceFailure {
+                        id: definition.id.clone(),
+                        error,
+                    });
+                    match self.backend.destroy(key) {
+                        Ok(()) => continue,
+                        Err(error) => report.failed.push(SurfaceFailure {
+                            id: definition.id.clone(),
+                            error,
+                        }),
+                    }
+                }
+            }
+            staged.push(surface);
+        }
+        self.staged = Some(staged);
+        if !report.failed.is_empty() && !partial {
+            report.failed.extend(self.discard());
+            return Err(ShellError::StageFailed(report));
+        }
+        Ok(report)
+    }
+
+    fn promote(&mut self) -> CloseReport {
+        let Some(staged) = self.staged.take() else {
+            return CloseReport::default();
+        };
+        let previous = std::mem::take(&mut self.open);
+        let (report, pending) = self.destroy(previous);
+        self.open = pending;
+        self.open.extend(staged);
+        self.status = ShellStatus::Presenting;
+        report
+    }
+
+    fn discard(&mut self) -> Vec<SurfaceFailure> {
+        let Some(staged) = self.staged.take() else {
+            return Vec::new();
+        };
+        let (closed, pending) = self.destroy(staged);
+        let mut failed = closed.failed;
+        for surface in &mut self.open {
+            if surface.suspended {
+                match self.backend.show(&surface.key) {
+                    Ok(shown) => {
+                        surface.suspended = false;
+                        surface.reserves_work_area = shown.reserves_work_area;
+                    }
+                    Err(error) => failed.push(SurfaceFailure {
+                        id: surface.id.clone(),
+                        error,
+                    }),
+                }
+            }
+        }
+        // Kept so that closing the shell tries again.
+        self.open.extend(pending);
+        failed
+    }
+
+    fn close_all(&mut self) -> Result<CloseReport, ShellError> {
+        let mut surfaces = std::mem::take(&mut self.open);
+        surfaces.extend(self.staged.take().unwrap_or_default());
+        let (report, pending) = self.destroy(surfaces);
         self.open = pending;
         self.status = ShellStatus::Closed;
         if report.is_complete() {

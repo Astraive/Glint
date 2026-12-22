@@ -5,10 +5,15 @@ use std::fmt;
 use std::time::Duration;
 
 use glint_daemon::{
-    CapabilityReport, ConfigReport, DaemonService, FlushReport, StateReport, ThemeOperation,
-    ThemeOrigin, ThemeOutcome, ThemeSelection, UserConfig,
+    ApplyRequest, ApplyTarget, CapabilityReport, ConfigReport, DaemonService, DesiredState,
+    FlushReport, LockChange, StateReport, ThemeOperation, ThemeOrigin, ThemeOutcome,
+    ThemeSelection, UserConfig,
 };
-use glint_shell::{CloseReport, PresentReport, PresentRequest, ShellError, ShellService};
+use glint_installer::SurfaceHost;
+use glint_profiles::{ResolveCode, Severity};
+use glint_shell::{
+    CloseReport, PresentReport, PresentRequest, ShellError, ShellService, SurfaceFailure,
+};
 use glint_storage::GlintPaths;
 
 use crate::error::CoreError;
@@ -92,6 +97,97 @@ impl ShutdownReport {
 }
 
 type Observer = Box<dyn FnMut(&LifecycleEvent) + Send>;
+
+fn present_request(selection: &ThemeSelection) -> PresentRequest {
+    PresentRequest::new(
+        selection.theme_id.clone(),
+        selection.version.clone(),
+        selection.surfaces.clone(),
+    )
+}
+
+/// `id@version sha256:... -> sha256:...` per changed pin.
+fn describe_changes(changes: &[LockChange]) -> String {
+    let digest = |release: &Option<glint_schema::PackageRelease>| {
+        release.as_ref().map_or_else(
+            || "not locked".to_owned(),
+            |release| format!("{} {}", release.version, release.digest),
+        )
+    };
+    let lines: Vec<String> = changes
+        .iter()
+        .map(|change| {
+            format!(
+                "{} locked as {}, installed as {}",
+                change.key.id(),
+                digest(&change.pinned),
+                match &change.installed {
+                    Some(_) => digest(&change.installed),
+                    None => "no longer used".to_owned(),
+                }
+            )
+        })
+        .collect();
+    lines.join("; ")
+}
+
+/// The shell as the surface host of one apply transaction (COR-006).
+struct StagingHost<'a, S> {
+    shell: &'a mut S,
+    request: Option<PresentRequest>,
+    partial: bool,
+    staged: Option<PresentReport>,
+    promoted: Option<PresentReport>,
+    failures: Vec<SurfaceFailure>,
+}
+
+impl<'a, S: ShellService> StagingHost<'a, S> {
+    fn new(shell: &'a mut S, desired: &DesiredState) -> Self {
+        Self {
+            shell,
+            request: Some(present_request(&desired.selection)),
+            partial: desired.partial,
+            staged: None,
+            promoted: None,
+            failures: Vec::new(),
+        }
+    }
+
+    /// What was promoted and what failed to close or show again. A stage
+    /// the transaction neither promoted nor discarded (it stopped on a
+    /// database error) was not committed, so it is discarded.
+    fn finish(mut self) -> (Option<PresentReport>, Vec<SurfaceFailure>) {
+        if self.staged.is_some() {
+            self.discard();
+        }
+        (self.promoted, self.failures)
+    }
+}
+
+impl<S: ShellService> SurfaceHost for StagingHost<'_, S> {
+    fn stage(&mut self, _profile_id: &str, _digest: &str) -> Result<(), String> {
+        let request = self
+            .request
+            .take()
+            .ok_or_else(|| "the plan's surfaces were staged already".to_owned())?;
+        let report = self
+            .shell
+            .stage(request, self.partial)
+            .map_err(|error| error.to_string())?;
+        self.staged = Some(report);
+        Ok(())
+    }
+
+    fn promote(&mut self) {
+        self.failures.extend(self.shell.promote().failed);
+        self.promoted = self.staged.take();
+    }
+
+    fn discard(&mut self) {
+        self.failures.extend(self.shell.discard());
+        self.staged = None;
+    }
+}
 
 /// The single-process core runtime (ADR 0001): the daemon and shell
 /// services, composed through their traits.
@@ -294,12 +390,31 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 stage,
                 warnings::RECOVERY_PERFORMED,
                 format!(
-                    "rolled back {} install(s), restored {} removal(s), re-indexed {}, cleaned {} staging and {} trash entr(ies)",
+                    "rolled back {} install(s), restored {} removal(s), re-indexed {}, cleaned {} staging and {} trash entr(ies){}",
                     recovered.rolled_back_installs.len(),
                     recovered.restored_removals.len(),
                     recovered.reindexed.len(),
                     recovered.cleaned_staging,
                     recovered.cleaned_trash,
+                    if recovered.kept_profile_files.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "; kept the profile.json you changed as {}",
+                            recovered.kept_profile_files.join(", ")
+                        )
+                    },
+                ),
+            );
+        }
+        if let Some(rollback) = &report.rolled_back_apply {
+            self.warn(
+                stage,
+                warnings::RECOVERY_PERFORMED,
+                format!(
+                    "rolled back an interrupted apply: {} native preference(s) restored, {} not",
+                    rollback.restored.len(),
+                    rollback.not_restored.len()
                 ),
             );
         }
@@ -381,13 +496,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             .daemon
             .select_theme()
             .map_err(|error| CoreError::daemon(Some(stage), &error))?;
-        if let ThemeOrigin::BundledDefault { reason } = &selection.origin {
-            self.warn(
-                stage,
-                warnings::THEME_FALLBACK,
-                format!("{}: {reason}", reason.as_str()),
-            );
-        }
+        self.warn_selection(&selection);
         for skipped in &selection.skipped {
             self.warn(
                 stage,
@@ -417,25 +526,65 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         Ok(selection)
     }
 
-    fn stage_shell(&mut self, theme: &ThemeSelection) -> Result<PresentReport, CoreError> {
-        let stage = BootStage::StartShell;
-        self.transition(LifecycleState::Starting(stage));
-        let request = PresentRequest::new(
-            theme.theme_id.clone(),
-            theme.version.clone(),
-            theme.surfaces.clone(),
-        );
-        let report = self
-            .shell
-            .present(request)
-            .map_err(|error| CoreError::shell(Some(stage), &error))?;
-        for failure in &report.failed {
+    /// Report why the selection is not simply the active profile as written:
+    /// the default theme standing in, profile files and lock findings, what
+    /// the resolver replaced, and the migration a drifted lock offers.
+    fn warn_selection(&mut self, selection: &ThemeSelection) {
+        let stage = BootStage::SelectTheme;
+        if let ThemeOrigin::BundledDefault { reason } = &selection.origin {
             self.warn(
                 stage,
+                warnings::THEME_FALLBACK,
+                format!("{}: {reason}", reason.as_str()),
+            );
+        }
+        let resolution = &selection.resolution;
+        for finding in &resolution.warnings {
+            self.warn(
+                stage,
+                warnings::PROFILE_FINDING,
+                format!("{}: {}", finding.code, finding.message),
+            );
+        }
+        for diagnostic in &resolution.diagnostics {
+            // Blocked surfaces are reported as skipped, with their reason.
+            if diagnostic.severity >= Severity::Warning
+                && diagnostic.code != ResolveCode::SurfaceBlocked
+            {
+                self.warn(stage, warnings::PROFILE_RESOLUTION, diagnostic.to_string());
+            }
+        }
+        if let Some(migration) = &resolution.migration {
+            self.warn(
+                stage,
+                warnings::LOCK_MIGRATION_OFFERED,
+                format!(
+                    "profile {}: {}; the locked releases stay in force until you activate a theme in this profile again (`glint theme use ID`)",
+                    migration.profile_id,
+                    describe_changes(&migration.changes)
+                ),
+            );
+        }
+    }
+
+    fn warn_surfaces(&mut self, failures: &[SurfaceFailure]) {
+        for failure in failures {
+            self.warn(
+                BootStage::StartShell,
                 warnings::SURFACE_FAILED,
                 format!("{}: {}", failure.id, failure.error),
             );
         }
+    }
+
+    fn stage_shell(&mut self, theme: &ThemeSelection) -> Result<PresentReport, CoreError> {
+        let stage = BootStage::StartShell;
+        self.transition(LifecycleState::Starting(stage));
+        let report = self
+            .shell
+            .present(present_request(theme))
+            .map_err(|error| CoreError::shell(Some(stage), &error))?;
+        self.warn_surfaces(&report.failed);
         self.completed(
             stage,
             format!(
@@ -513,7 +662,8 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
     ///
     /// [`OperationError::Core`] unless the runtime is ready;
     /// [`OperationError::Daemon`] when the daemon refused or failed it
-    /// (nothing was changed).
+    /// (the previous theme stays active; a native preference that could not
+    /// be restored is named in the error).
     pub fn perform(
         &mut self,
         operation: ThemeOperation,
@@ -526,6 +676,19 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             ))));
         }
         let name = operation.name();
+        // Activations go through the apply transaction with the shell.
+        match operation {
+            ThemeOperation::Use { theme } => {
+                let request = ApplyRequest::new(ApplyTarget::Theme(theme));
+                return self.run_apply(name, request, &mut |_| false);
+            }
+            // Safe mode must come up even when a surface cannot open.
+            ThemeOperation::SafeMode => {
+                let request = ApplyRequest::new(ApplyTarget::SafeMode).allow_partial();
+                return self.run_apply(name, request, &mut |_| false);
+            }
+            _ => {}
+        }
         let changes_state = operation.changes_state();
         let outcome = self
             .daemon
@@ -542,6 +705,102 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 theme: None,
             });
         }
+        let theme = self.reselect_theme();
+        Ok(self.operation_report(name, outcome, theme))
+    }
+
+    /// Apply a profile as one transaction (COR-006): the daemon plans the
+    /// desired state and checks hard capabilities, `approve` is asked when
+    /// native preferences would change, the new surfaces open beside the
+    /// current ones, and only then the native changes and the activation
+    /// are committed. When a step fails the native preferences are restored
+    /// and the current surfaces stay. After the commit nothing fails: a file
+    /// that cannot be written then is a [`warnings::ACTIVATION_FILES`].
+    ///
+    /// # Errors
+    ///
+    /// [`OperationError::Core`] unless the runtime is ready;
+    /// [`OperationError::Daemon`] when planning or applying failed. The
+    /// previous profile then stays active and presented.
+    pub fn apply_profile(
+        &mut self,
+        request: ApplyRequest,
+        approve: &mut dyn FnMut(&DesiredState) -> bool,
+    ) -> Result<OperationReport, OperationError> {
+        if self.state != LifecycleState::Ready {
+            return Err(OperationError::Core(CoreError::invalid_state(format!(
+                "apply requested while {}",
+                self.state
+            ))));
+        }
+        self.run_apply("profile-apply", request, approve)
+    }
+
+    fn run_apply(
+        &mut self,
+        name: &'static str,
+        request: ApplyRequest,
+        approve: &mut dyn FnMut(&DesiredState) -> bool,
+    ) -> Result<OperationReport, OperationError> {
+        let desired = self
+            .daemon
+            .plan_apply(request)
+            .map_err(OperationError::Daemon)?;
+        let approved = desired.native.is_empty() || approve(&desired);
+        let refusals = desired.refusals.clone();
+        let repinned: Vec<LockChange> = desired
+            .lock_changes
+            .iter()
+            .filter(|change| match (&change.pinned, &change.installed) {
+                (Some(pinned), Some(installed)) => pinned.version == installed.version,
+                _ => false,
+            })
+            .cloned()
+            .collect();
+        let mut host = StagingHost::new(&mut self.shell, &desired);
+        let result = self.daemon.apply(desired, approved, &mut host);
+        let (promoted, failures) = host.finish();
+        self.warn_surfaces(&failures);
+        // The surfaces are promoted exactly when the activation is committed.
+        let theme = promoted.and_then(|report| {
+            self.warn_surfaces(&report.failed);
+            for refusal in &refusals {
+                self.warn(
+                    BootStage::SelectTheme,
+                    warnings::APPLIED_PARTIALLY,
+                    refusal.to_string(),
+                );
+            }
+            if !repinned.is_empty() {
+                self.warn(
+                    BootStage::SelectTheme,
+                    warnings::LOCK_REPINNED,
+                    describe_changes(&repinned),
+                );
+            }
+            self.select_presented(Some(report))
+        });
+        let outcome = result.map_err(OperationError::Daemon)?;
+        if let ThemeOutcome::Activated { activated, .. } = &outcome {
+            for warning in &activated.warnings {
+                self.warn(
+                    BootStage::SelectTheme,
+                    warnings::ACTIVATION_FILES,
+                    warning.clone(),
+                );
+            }
+        }
+        Ok(self.operation_report(name, outcome, theme))
+    }
+
+    /// Count the installed releases again, publish the event and build the
+    /// report of an operation that changed state.
+    fn operation_report(
+        &mut self,
+        name: &'static str,
+        outcome: ThemeOutcome,
+        theme: Option<ThemeSelection>,
+    ) -> OperationReport {
         let installed_packages = match self.daemon.theme_operation(ThemeOperation::List) {
             Ok(ThemeOutcome::Listed { packages, .. }) => Some(packages.len()),
             _ => None,
@@ -549,7 +808,6 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         if let (Some(count), Some(ready)) = (installed_packages, self.ready.as_mut()) {
             ready.state.installed_packages = count;
         }
-        let theme = self.reselect_theme();
         let summary = match &theme {
             Some(selection) => format!(
                 "presenting {} {}, {} package(s) installed",
@@ -566,16 +824,44 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             operation: name,
             summary,
         });
-        Ok(OperationReport {
+        OperationReport {
             outcome,
             installed_packages,
             theme,
-        })
+        }
     }
 
-    /// Select the theme again and re-present it if the selection changed.
-    /// Returns the new selection when it changed.
+    /// Select the theme again and re-present it if the selection changed,
+    /// opening the new surfaces before the current ones close. Returns the
+    /// new selection when it changed.
     fn reselect_theme(&mut self) -> Option<ThemeSelection> {
+        let selection = self.select_changed()?;
+        let shell = match self.shell.stage(present_request(&selection), true) {
+            Ok(report) => {
+                let closed = self.shell.promote();
+                self.warn_surfaces(&report.failed);
+                self.warn_surfaces(&closed.failed);
+                Some(report)
+            }
+            Err(error) => {
+                self.warn(
+                    BootStage::StartShell,
+                    warnings::SURFACE_FAILED,
+                    format!("presenting {}: {error}", selection.theme_id),
+                );
+                None
+            }
+        };
+        self.keep_selection(selection, shell)
+    }
+
+    /// Select the theme again after an apply already presented it.
+    fn select_presented(&mut self, shell: Option<PresentReport>) -> Option<ThemeSelection> {
+        let selection = self.select_changed()?;
+        self.keep_selection(selection, shell)
+    }
+
+    fn select_changed(&mut self) -> Option<ThemeSelection> {
         let selection = match self.daemon.select_theme() {
             Ok(selection) => selection,
             Err(error) => {
@@ -597,45 +883,15 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         {
             return None;
         }
-        if let ThemeOrigin::BundledDefault { reason } = &selection.origin {
-            self.warn(
-                BootStage::SelectTheme,
-                warnings::THEME_FALLBACK,
-                format!("{}: {reason}", reason.as_str()),
-            );
-        }
-        if let Err(error) = self.shell.close_all() {
-            self.warn(
-                BootStage::StartShell,
-                warnings::SURFACE_FAILED,
-                format!("closing the previous surfaces: {error}"),
-            );
-        }
-        let request = PresentRequest::new(
-            selection.theme_id.clone(),
-            selection.version.clone(),
-            selection.surfaces.clone(),
-        );
-        let shell = match self.shell.present(request) {
-            Ok(report) => {
-                for failure in &report.failed {
-                    self.warn(
-                        BootStage::StartShell,
-                        warnings::SURFACE_FAILED,
-                        format!("{}: {}", failure.id, failure.error),
-                    );
-                }
-                Some(report)
-            }
-            Err(error) => {
-                self.warn(
-                    BootStage::StartShell,
-                    warnings::SURFACE_FAILED,
-                    format!("presenting {}: {error}", selection.theme_id),
-                );
-                None
-            }
-        };
+        self.warn_selection(&selection);
+        Some(selection)
+    }
+
+    fn keep_selection(
+        &mut self,
+        selection: ThemeSelection,
+        shell: Option<PresentReport>,
+    ) -> Option<ThemeSelection> {
         if let Some(ready) = self.ready.as_mut() {
             ready.theme = selection.clone();
             if let Some(shell) = shell {

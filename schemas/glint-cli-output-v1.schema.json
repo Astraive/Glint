@@ -741,10 +741,104 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "resolution": {
+                "description": "Why each surface is what it is (PRF-003), by surface ID.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/data/surfaceResolution"
+                }
               }
             }
           }
         ]
+      },
+      "surfaceResolution": {
+        "description": "One surface's resolution: releases are `id@version`; `override` supplies the surface unless `fallback` is set.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "surface",
+          "source",
+          "override",
+          "host",
+          "capability",
+          "permissions",
+          "fallback"
+        ],
+        "properties": {
+          "surface": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "override": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "host": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "granted"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "granted": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "fallback": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "reason",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
       },
       "status": {
         "description": "`glint status [--include-sensitive --yes]` (CLI-003). `dataDir` is null unless sensitive output was confirmed.",

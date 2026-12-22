@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use glint_installer::InstallError;
+use glint_installer::{ApplyError, InstallError, SettingRef};
 use glint_sources::SourceError;
 use glint_storage::{ErrorCategory, StorageError};
 
@@ -37,6 +37,13 @@ pub enum ErrorCode {
     InvalidRequest,
     /// This daemon does not perform theme operations.
     OperationUnsupported,
+    /// Applying a profile failed and was rolled back; the wrapped
+    /// `GLINT_APPLY_*` error says what, and whether every native preference
+    /// was restored.
+    ApplyFailed,
+    /// The apply would change native preferences and the user did not
+    /// approve that. Nothing was changed.
+    NativeNotApproved,
 }
 
 impl ErrorCode {
@@ -51,6 +58,8 @@ impl ErrorCode {
         ErrorCode::InvalidRequest,
         ErrorCode::OperationUnsupported,
         ErrorCode::ThemeIncompatible,
+        ErrorCode::ApplyFailed,
+        ErrorCode::NativeNotApproved,
     ];
 
     /// The stable string form, e.g. `GLINT_DAEMON_STATE_UNAVAILABLE`.
@@ -65,6 +74,8 @@ impl ErrorCode {
             ErrorCode::ThemeIncompatible => "GLINT_DAEMON_THEME_INCOMPATIBLE",
             ErrorCode::InvalidRequest => "GLINT_DAEMON_INVALID_REQUEST",
             ErrorCode::OperationUnsupported => "GLINT_DAEMON_OPERATION_UNSUPPORTED",
+            ErrorCode::ApplyFailed => "GLINT_DAEMON_APPLY_FAILED",
+            ErrorCode::NativeNotApproved => "GLINT_DAEMON_NATIVE_NOT_APPROVED",
         }
     }
 }
@@ -104,6 +115,10 @@ pub enum DaemonError {
     InvalidRequest(String),
     /// This daemon does not perform the named theme operation.
     OperationUnsupported(&'static str),
+    /// Applying failed in a native adapter or the surface host.
+    Apply(Box<ApplyError>),
+    /// These native preferences would change without the user's approval.
+    NativeNotApproved(Vec<SettingRef>),
 }
 
 impl DaemonError {
@@ -119,6 +134,8 @@ impl DaemonError {
             DaemonError::ActivationRefused(_) => ErrorCode::ThemeIncompatible,
             DaemonError::InvalidRequest(_) => ErrorCode::InvalidRequest,
             DaemonError::OperationUnsupported(_) => ErrorCode::OperationUnsupported,
+            DaemonError::Apply(_) => ErrorCode::ApplyFailed,
+            DaemonError::NativeNotApproved(_) => ErrorCode::NativeNotApproved,
         }
     }
 
@@ -144,6 +161,8 @@ impl DaemonError {
             DaemonError::ActivationRefused(_) | DaemonError::OperationUnsupported(_) => {
                 ErrorCategory::Unsupported
             }
+            DaemonError::Apply(error) => error.category(),
+            DaemonError::NativeNotApproved(_) => ErrorCategory::PermissionDenied,
             DaemonError::InvalidRequest(_) => ErrorCategory::Failure,
             DaemonError::FallbackDisabled(_) => ErrorCategory::Unavailable,
             DaemonError::InvalidState { .. } | DaemonError::DefaultThemeInvalid(_) => {
@@ -158,6 +177,15 @@ impl DaemonError {
     pub fn install_error(&self) -> Option<&InstallError> {
         match self {
             DaemonError::State(error) | DaemonError::Operation(error) => Some(error),
+            _ => None,
+        }
+    }
+
+    /// The apply error behind [`ErrorCode::ApplyFailed`], with its rollback
+    /// report.
+    pub fn apply_error(&self) -> Option<&ApplyError> {
+        match self {
+            DaemonError::Apply(error) => Some(error),
             _ => None,
         }
     }
@@ -194,6 +222,18 @@ impl fmt::Display for DaemonError {
             DaemonError::OperationUnsupported(name) => {
                 write!(f, "this daemon does not perform `{name}` operations")
             }
+            DaemonError::Apply(error) => write!(f, "{error}"),
+            DaemonError::NativeNotApproved(settings) => {
+                let names: Vec<String> = settings
+                    .iter()
+                    .map(|setting| format!("{}/{}", setting.adapter, setting.setting))
+                    .collect();
+                write!(
+                    f,
+                    "changing {} needs your approval; nothing was changed",
+                    names.join(", ")
+                )
+            }
         }
     }
 }
@@ -206,6 +246,7 @@ impl std::error::Error for DaemonError {
             DaemonError::Operation(error) => Some(error),
             DaemonError::Source(error) => Some(error),
             DaemonError::ActivationRefused(refusal) => Some(refusal),
+            DaemonError::Apply(error) => Some(error),
             _ => None,
         }
     }

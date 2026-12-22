@@ -63,10 +63,10 @@ pub use path::{
     validate_entry_name,
 };
 pub use reader::{
-    PackageCandidate, PackageFile, VerifiedPackageMetadata, default_staging_root, inspect_archive,
-    inspect_archive_in,
+    PackageCandidate, PackageFile, VerifiedPackageMetadata, archive_files, default_staging_root,
+    inspect_archive, inspect_archive_in,
 };
-pub use seal::remove_package_dir;
+pub use seal::{remove_package_dir, unseal_package_dir};
 pub use validate::{is_known_capability, known_capabilities};
 pub use writer::{
     EXCLUDED_DIR_NAMES, EXCLUDED_FILE_NAMES, EXCLUDED_FILE_PREFIXES, PackageDigest,

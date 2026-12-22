@@ -11,14 +11,16 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use glint_installer::RecoveryReport;
+use glint_installer::{RecoveryReport, RollbackReport, SurfaceHost};
 use glint_platform::{ActivationRefusal, ActivationReport, CapabilityError, CapabilityId};
 use glint_schema::{ConfigDiagnostic, ConfigErrorCode};
 use glint_storage::{ActiveTheme, GlintPaths};
 use glint_surfaces::SurfaceDefinition;
 
+use crate::apply::{ApplyRequest, DesiredState};
 use crate::error::DaemonError;
 use crate::operations::{ThemeOperation, ThemeOutcome};
+use crate::resolution::ProfileResolution;
 
 /// The daemon's state authority, driven by the core one boot stage at a
 /// time. Stages must run in declaration order; calling one early fails with
@@ -51,8 +53,11 @@ pub trait DaemonService {
     /// [`resolve_config`](Self::resolve_config).
     fn discover_capabilities(&mut self) -> Result<CapabilityReport, DaemonError>;
 
-    /// Load the active profile's theme and run it through the capability
-    /// gate, or fall back to the bundled default theme.
+    /// Load the active profile and its lock, verify every release it names
+    /// against its content address, and resolve what each surface presents.
+    /// Whatever cannot be used falls back per surface to the base theme and
+    /// then to the bundled default theme, with a reason; any failure to
+    /// resolve at all selects the bundled default theme (COR-005, COR-011).
     ///
     /// # Errors
     ///
@@ -91,6 +96,50 @@ pub trait DaemonService {
     fn theme_operation(&mut self, operation: ThemeOperation) -> Result<ThemeOutcome, DaemonError> {
         Err(DaemonError::OperationUnsupported(operation.name()))
     }
+
+    /// Plan an apply (COR-006): validate the installed releases, run the
+    /// capability gate and compare native preferences. Nothing the user
+    /// sees changes; the caller shows [`DesiredState::native`] and asks for
+    /// approval when it is not empty.
+    ///
+    /// The default refuses with
+    /// [`ErrorCode::OperationUnsupported`](crate::ErrorCode::OperationUnsupported).
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::ThemeIncompatible`](crate::ErrorCode::ThemeIncompatible)
+    /// for a missing hard capability unless the request chose partial mode,
+    /// [`ErrorCode::OperationFailed`](crate::ErrorCode::OperationFailed) for
+    /// a missing or damaged release,
+    /// [`ErrorCode::ApplyFailed`](crate::ErrorCode::ApplyFailed) when a
+    /// native preference cannot be read.
+    fn plan_apply(&mut self, request: ApplyRequest) -> Result<DesiredState, DaemonError> {
+        let _ = request;
+        Err(DaemonError::OperationUnsupported("apply"))
+    }
+
+    /// Commit a planned apply as one journalled transaction: stage the new
+    /// surfaces beside the current ones, change the approved native
+    /// preferences, then activate the profile. A failed step restores the
+    /// preferences and keeps the current surfaces.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::NativeNotApproved`](crate::ErrorCode::NativeNotApproved)
+    /// when the plan changes native preferences and `approved` is false
+    /// (nothing was changed),
+    /// [`ErrorCode::ApplyFailed`](crate::ErrorCode::ApplyFailed) with the
+    /// rollback report, or
+    /// [`ErrorCode::OperationFailed`](crate::ErrorCode::OperationFailed).
+    fn apply(
+        &mut self,
+        desired: DesiredState,
+        approved: bool,
+        surfaces: &mut dyn SurfaceHost,
+    ) -> Result<ThemeOutcome, DaemonError> {
+        let _ = (desired, approved, surfaces);
+        Err(DaemonError::OperationUnsupported("apply"))
+    }
 }
 
 /// Where a daemon is in its lifecycle.
@@ -124,6 +173,9 @@ pub struct StateReport {
     /// What installer recovery did (rolled-back installs, cleaned staging,
     /// an interrupted apply, ...).
     pub recovery: RecoveryReport,
+    /// An interrupted apply that was rolled back now, because every native
+    /// preference it may have changed has its adapter.
+    pub rolled_back_apply: Option<RollbackReport>,
     /// Installed packages after recovery.
     pub installed_packages: usize,
     /// The active theme recorded in the database.
@@ -203,6 +255,32 @@ pub enum FallbackReason {
         /// The gate's refusal, listing every blocker.
         refusal: Box<ActivationRefusal>,
     },
+    /// The active release was changed or damaged in the store: it no longer
+    /// matches its content address.
+    IntegrityFailed {
+        /// Its digest.
+        digest: String,
+        /// What did not match.
+        detail: String,
+    },
+    /// The active release could not be checked, because reading it from the
+    /// store failed. It may be intact.
+    Unreadable {
+        /// Its digest.
+        digest: String,
+        /// What went wrong.
+        detail: String,
+    },
+    /// The installed base theme is not the release `profile.lock` pins.
+    LockDrift {
+        /// How they differ.
+        detail: String,
+    },
+    /// The active profile could not be loaded.
+    ProfileUnusable {
+        /// What went wrong.
+        detail: String,
+    },
 }
 
 impl FallbackReason {
@@ -213,6 +291,10 @@ impl FallbackReason {
             FallbackReason::NotInstalled { .. } => "not-installed",
             FallbackReason::ManifestUnusable { .. } => "manifest-unusable",
             FallbackReason::Refused { .. } => "capability-refused",
+            FallbackReason::IntegrityFailed { .. } => "integrity-failed",
+            FallbackReason::Unreadable { .. } => "package-unreadable",
+            FallbackReason::LockDrift { .. } => "lock-drift",
+            FallbackReason::ProfileUnusable { .. } => "profile-unusable",
         }
     }
 }
@@ -232,6 +314,18 @@ impl fmt::Display for FallbackReason {
             }
             FallbackReason::Refused { digest, refusal } => {
                 write!(f, "active release {digest} was refused: {refusal}")
+            }
+            FallbackReason::Unreadable { digest, detail } => {
+                write!(f, "active release {digest} could not be read: {detail}")
+            }
+            FallbackReason::IntegrityFailed { digest, detail } => {
+                write!(f, "active release {digest} failed verification: {detail}")
+            }
+            FallbackReason::LockDrift { detail } => {
+                write!(f, "the active theme is not the locked release: {detail}")
+            }
+            FallbackReason::ProfileUnusable { detail } => {
+                write!(f, "the active profile cannot be loaded: {detail}")
             }
         }
     }
@@ -284,14 +378,18 @@ pub struct ThemeSelection {
     pub version: String,
     /// The capability gate's verdict (degraded controls).
     pub activation: ActivationReport,
-    /// Surfaces whose required capability is usable, in manifest order.
+    /// Surfaces whose required capability is usable, by surface ID. Each
+    /// comes from the release its report in
+    /// [`resolution`](Self::resolution) names.
     pub surfaces: Vec<SurfaceDefinition>,
-    /// Declared surfaces left out because their capability is unusable.
+    /// Resolved surfaces left out because their capability is unusable.
     pub skipped: Vec<SkippedSurface>,
+    /// Per-surface diagnostics, lock drift and the offered migration.
+    pub resolution: ProfileResolution,
 }
 
 impl ThemeSelection {
-    /// True when the bundled default theme was chosen.
+    /// True when the bundled default theme stands in for the active one.
     pub fn is_fallback(&self) -> bool {
         matches!(self.origin, ThemeOrigin::BundledDefault { .. })
     }

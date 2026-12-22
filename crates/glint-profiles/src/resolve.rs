@@ -101,6 +101,20 @@ pub fn resolve<P: ThemeProvider + ?Sized>(
     }
 }
 
+/// The non-surface capabilities a release declares, sorted.
+fn permissions(theme: &ThemeInput) -> Vec<String> {
+    let manifest = &theme.manifest;
+    let mut declared: Vec<String> = manifest
+        .required_capabilities
+        .iter()
+        .chain(&manifest.optional_capabilities)
+        .filter(|id| !id.starts_with("surface."))
+        .cloned()
+        .collect();
+    declared.sort();
+    declared
+}
+
 fn label(theme: &ThemeRef) -> String {
     format!("{}@{}", theme.key.id(), theme.version)
 }
@@ -202,7 +216,7 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
         candidates.push((Layer::Default, default_theme, ""));
 
         let mut winner = None;
-        for (layer, theme, pointer) in candidates {
+        for (layer, theme, pointer) in candidates.iter().copied() {
             if layer == Layer::Default
                 && failure.is_none()
                 && let Some((base_label, reason)) = &requested_base.failure
@@ -325,6 +339,19 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
                 }
             }
         };
+        let source = if layer == Layer::SurfaceOverride {
+            candidates
+                .iter()
+                .filter(|(candidate, ..)| *candidate != Layer::SurfaceOverride)
+                .find(|(_, theme, _)| {
+                    theme.manifest.surfaces.get(id).is_some_and(|surface| {
+                        SurfaceDefinition::from_manifest_surface(id, surface).is_ok()
+                    })
+                })
+                .map(|(_, theme, _)| theme.release.clone())
+        } else {
+            Some(theme.release.clone())
+        };
         raw.insert(id.to_owned(), surface);
         resolved.insert(
             id.to_owned(),
@@ -336,6 +363,8 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
                 monitors: BTreeMap::new(),
                 status,
                 fallback,
+                source,
+                permissions: permissions(theme),
             },
         );
     }
