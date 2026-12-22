@@ -7,6 +7,8 @@
 
 pub mod fuzz_checks;
 pub mod process;
+#[path = "../../crates/glint-package/tests/support/remove_packages.rs"]
+mod remove_packages;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,6 +36,12 @@ pub fn installable_theme() -> PathBuf {
 /// - `user/` stands in for the user's own directories and must stay empty.
 pub struct Sandbox {
     tmp: tempfile::TempDir,
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        remove_packages::remove_packages(&self.home().join("data"));
+    }
 }
 
 impl Sandbox {
