@@ -30,7 +30,8 @@ Facts at decision time (checked with `npm view` and `cargo metadata` on
   are unstyled behaviours; `@ui-sdk/core/web.css` is an optional base.
   Neither package ships a NOTICE file.
 - UI SDK adds its few behaviour rules (an `ui-sdk` cascade layer) through a
-  constructable stylesheet when the page has no CSP nonce, so a strict
+  constructable stylesheet when the page has a `csp-nonce` meta tag
+  without a nonce (corrected 2026-12-22), so a strict
   `style-src 'self'` works without `'unsafe-inline'`.
 - Tauri `2.12.7` (MIT OR Apache-2.0) hosts the system webview (WebView2 on
   Windows) and has a compile-time capability system: with an app manifest,
