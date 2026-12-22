@@ -28,23 +28,33 @@ const desktopShot = (name) =>
     `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $i.Save('${join(out, name)}')`],
     { stdio: "inherit" });
 
+// Hosted runner only: the per-app WebView2 setting, in case the variable is ignored for an elevated process.
+spawnSync("reg", ["add", "HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", "glint-desktop.exe", "/t", "REG_SZ", "/d", "--remote-debugging-port=9333", "/f"], { stdio: "inherit" });
+const logShot = (name) =>
+  spawnSync("pwsh", ["-NoProfile", "-Command",
+    `Add-Type -AssemblyName System.Drawing; $s=[System.Drawing.Image]::FromFile('${join(out, name)}'); $w=[Math]::Min(900,$s.Width); $h=[int]($s.Height*$w/$s.Width); $i=New-Object System.Drawing.Bitmap $s,$w,$h; $m=New-Object System.IO.MemoryStream; $i.Save($m,[System.Drawing.Imaging.ImageFormat]::Jpeg); 'IMG ${name} '+[Convert]::ToBase64String($m.ToArray())`],
+    { stdio: "inherit" });
 const daemon = start("glint-daemon", "pipe");
 await sleep(4000);
 const app = start("glint-desktop", "ignore");
 let target;
-for (let i = 0; i < 40 && !target; i += 1) {
+let last = "";
+for (let i = 0; i < 30 && !target; i += 1) {
   await sleep(1000);
   try {
     const list = await (await fetch("http://127.0.0.1:9333/json")).json();
+    last = JSON.stringify(list);
     target = list.find((t) => t.type === "page");
-  } catch { /* not up yet */ }
+  } catch (e) { last = `${e} ${e.cause ?? ""}`; }
 }
 await sleep(4000);
 check("manager process is running", app.exitCode === null, `exit=${app.exitCode}`);
 const title = spawnSync("pwsh", ["-NoProfile", "-Command", "(Get-Process glint-desktop).MainWindowTitle"], { encoding: "utf8" }).stdout.trim();
 check("window title is Glint", title === "Glint", JSON.stringify(title));
 desktopShot("desktop.png");
-check("web view is reachable", Boolean(target), target?.url);
+logShot("desktop.png");
+check("web view is reachable", Boolean(target), target?.url ?? last);
+if (!target) spawnSync("pwsh", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Select-Object -First 3 -ExpandProperty CommandLine; netstat -ano | Select-String LISTENING | Select-String 127.0.0.1"], { stdio: "inherit" });
 
 if (target) {
   const ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -81,6 +91,7 @@ if (target) {
   writeFileSync(join(out, "home.txt"), text);
   console.log(text);
   await shot("home.png");
+  logShot("home.png");
   check("home renders", /Home/.test(text) && /Check again/.test(text));
   check("status came from the core", !/Checking the daemon/.test(text));
   const tabs = await js("[...document.querySelectorAll('[role=tab]')].map(t=>t.textContent)");
@@ -106,6 +117,7 @@ if (target) {
     check(`scheme ${s} applies`, String(v).toLowerCase().includes(s.toLowerCase()) || s === "System", v);
     await shot(`scheme-${s.toLowerCase()}.png`);
   }
+  logShot("scheme-dark.png");
   console.log("indicator", await js("(()=>{const e=document.querySelector('.scheme-indicator');const r=e?.getBoundingClientRect();return e&&{w:r.width,h:r.height,style:e.getAttribute('style'),visible:e.dataset.visible}})()"));
   await js("[...document.querySelectorAll('button')].find(x=>/Check again/.test(x.textContent)).click()");
   await sleep(1500);
