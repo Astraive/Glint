@@ -40,7 +40,7 @@ ${table(
 
 ## npm packages (${npmAll.length})
 
-Source: \`pnpm licenses list --json\`. "Scope" is \`production\` for packages reachable from a production dependency and \`development\` otherwise. \`production\` packages are the manager UI's runtime dependencies (\`@glint/desktop\`, bundled into the \`glint-desktop\` binary, [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md)); everything else is build, lint or test tooling that does not ship. Per-OS native binary packages (Biome, Rolldown, Lightning CSS) are collapsed into one row per family and the optional \`fsevents\` (macOS only) and \`napi-windows-process-start-time\` (Windows only) are left out, so the file is identical on every OS.
+Source: \`pnpm licenses list --json\`. "Scope" is \`production\` for packages reachable from a production dependency and \`development\` otherwise. \`production\` packages are the manager UI's runtime dependencies (\`@glint/desktop\`, bundled into the \`glint-desktop\` binary, [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md)); everything else is build, lint or test tooling that does not ship. Per-OS native binary packages (Biome, Rolldown, Lightning CSS, TypeScript) are collapsed into one row per family and the optional \`fsevents\` (macOS only) and \`napi-windows-process-start-time\` (Windows only) are left out, so the file is identical on every OS.
 
 ${table(
   ["Package", "Version", "License (declared)", "Scope"],
