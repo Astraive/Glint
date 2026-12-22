@@ -26,6 +26,7 @@ use interprocess::local_socket::{ListenerNonblockingMode, ListenerOptions, Name}
 
 use crate::error::{ErrorCode, IpcError};
 use crate::protocol::SUPPORTED_VERSIONS;
+use crate::stream::Stream;
 
 const RECORD_HEADER: &str = "glint-ipc-endpoint 1";
 const MAX_RECORD_BYTES: u64 = 4096;
@@ -254,11 +255,12 @@ impl Endpoint {
     }
 
     /// Connect to the endpoint.
-    pub(crate) fn connect(&self) -> Result<LocalSocketStream, IpcError> {
+    pub(crate) fn connect(&self) -> Result<Stream, IpcError> {
         let name = self
             .os_name()
             .map_err(|error| IpcError::from_io("endpoint name", &error))?;
         LocalSocketStream::connect(name)
+            .map(Stream::new)
             .map_err(|error| IpcError::from_io(&format!("connect to {self}"), &error))
     }
 

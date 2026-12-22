@@ -40,6 +40,7 @@ pub mod operations;
 pub mod protocol;
 mod server;
 mod snapshot;
+mod stream;
 
 use std::io::{self, Read, Write};
 
@@ -68,7 +69,7 @@ pub use snapshot::{
 /// client never would (malformed, oversized, out of order).
 #[derive(Debug)]
 pub struct RawConnection {
-    stream: interprocess::local_socket::Stream,
+    stream: stream::Stream,
 }
 
 impl RawConnection {
@@ -86,16 +87,16 @@ impl RawConnection {
 
 impl Read for RawConnection {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.stream.read(buf)
+        (&self.stream).read(buf)
     }
 }
 
 impl Write for RawConnection {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.stream.write(buf)
+        (&self.stream).write(buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.stream.flush()
+        (&self.stream).flush()
     }
 }
