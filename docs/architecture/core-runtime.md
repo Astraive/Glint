@@ -139,12 +139,15 @@ Once `Runtime::start` returns, the host serves the core over local IPC
   The server records it in `<data>/ipc.endpoint` after binding and removes
   the record when it stops; clients read the record and refuse names Glint
   would not create.
-- **Who may connect.** Windows: a protected DACL granting access only to
-  `OWNER RIGHTS` (the user that runs the core; checked live, the pipe's
-  owner is the user's SID and the DACL has that single entry),
-  `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS`, default
-  medium integrity. Unix: socket mode `0600` in the `0700` data root.
-  Peer credential checks and the cross-user refusal test are SEC-002's.
+- **Who may connect (SEC-002).** Only the user running the core. Windows:
+  the pipe is owned by that user, its protected DACL names only them, a
+  medium integrity label keeps out sandboxed processes such as webview
+  renderers, and `FILE_FLAG_FIRST_PIPE_INSTANCE` and
+  `PIPE_REJECT_REMOTE_CLIENTS` are set. Unix: socket mode `0600` in the
+  `0700` data root. On top of that the server refuses a client that acts as
+  another user (root on Unix, for example) with
+  `GLINT_IPC_PERMISSION_DENIED`, and a client sends nothing to an endpoint
+  another user serves.
 - **Protocol (API version 1).** Length-prefixed JSON frames (requests up to
   64 KiB, responses up to 1 MiB, checked before the body is read), a
   `hello`/`welcome` version negotiation, then request envelopes with a
@@ -192,19 +195,23 @@ Once `Runtime::start` returns, the host serves the core over local IPC
   overflowed, and `closed` after the shutdown deltas. The client library
   refuses a gap (`GLINT_IPC_SEQUENCE_GAP`) and `reconnect` subscribes again
   for the current snapshot, so a client never depends on deltas it missed.
-- **Bounds and timeouts.** At most 32 connections (the next gets
-  `GLINT_IPC_BUSY`); 256 queued deltas per subscriber; client requests time
-  out (5 s by default) and a timed-out connection is not reused. Windows
-  pipes have no read timeouts, so the server has no per-connection read
-  deadline; a same-user client can hold a connection slot open (threat
-  model B7.5).
+- **Bounds and timeouts.** At most 32 connections, 8 of them from one client
+  process (the next gets `GLINT_IPC_BUSY`); 256 queued deltas per
+  subscriber; client requests time out (5 s by default) and a timed-out
+  connection is not reused. The server drops a client that takes more than
+  5 s for its handshake, for the rest of a frame it has started or to read
+  one, or that is silent for 30 s between requests, with
+  `GLINT_IPC_TIMEOUT` where it can still be told (COR-009). `get-status`
+  counts refused and timed-out connections, without who or what was
+  involved; `glint status` and `glint doctor` show the counts.
 - **Failure.** If the endpoint cannot be served the binary shuts the
   runtime down and exits 1 (`GLINT_CORE_IPC_FAILED` with the
   `GLINT_IPC_*` source code): a core nobody can reach is not reported as
   running.
 
 Tests: `crates/glint-ipc/tests/` (codec, golden fixtures, the real
-transport in process), `crates/glint-core/tests/ipc.rs` (also operations
+transport in process, deadlines and slot limits, and access control, for
+which CI uses a second OS account on each hosted runner), `crates/glint-core/tests/ipc.rs` (also operations
 on the runtime thread seen by a second client),
 `crates/glint-daemon/tests/daemon.rs` (operations on the daemon's
 installer), `apps/daemon/tests/ipc.rs` (the real binary: requests, a

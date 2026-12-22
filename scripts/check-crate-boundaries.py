@@ -49,11 +49,16 @@ OS_BINDING = re.compile(
 )
 
 # Explicit, reviewed exceptions: (workspace crate, dependency) -> reason.
-# Covers both R3/R4 (OS-binding crate) and R2 (adapter). Keep this empty unless
-# a ticket justifies an entry, and name that ticket in the reason. Example
+# Covers both R3/R4 (OS-binding crate) and R2 (adapter). Add an entry only when
+# a ticket justifies it, and name that ticket in the reason. Example
 # (not active):
 #   ("glint-storage", "windows-sys"): "STO-123: needs LockFileEx; no portable crate",
-ALLOW: dict[tuple[str, str], str] = {}
+ALLOW: dict[tuple[str, str], str] = {
+    ("glint-ipc", "windows-sys"): (
+        "COR-009, SEC-002 (ADR 0010): named pipe I/O with a deadline and the user at the "
+        "other end of a pipe, which interprocess does not offer; confined to src/windows.rs"
+    ),
+}
 
 
 def classify(manifest_path: str, root: Path) -> str:
