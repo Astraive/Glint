@@ -31,7 +31,10 @@ fn a_mixed_profile_boots_its_lock_is_deterministic_and_protects_its_releases() {
     assert_eq!(backend.open_surfaces(), ["dock", "panel"]);
     for digest in [mono, glass] {
         let error = runtime
-            .perform(ThemeOperation::Remove { theme: digest })
+            .perform(ThemeOperation::Remove {
+                theme: digest,
+                fallback: false,
+            })
             .unwrap_err();
         let OperationError::Daemon(error) = error else {
             panic!("expected the daemon's refusal");

@@ -55,8 +55,9 @@ pub use error::{ErrorCategory, ErrorCode, IpcError};
 pub use hub::{DEFAULT_QUEUE_CAPACITY, Hub, Next, Subscriber};
 pub use operations::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
-    OperationErrorKind, OperationFailure, PackageInfo, ThemeActivationReply, ThemeExportReply,
-    ThemeImportReply, ThemeListReply, ThemeRemoveReply,
+    OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo, Publisher, ReviewTarget,
+    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply,
+    ThemeRemoveReply, ThemeReviewReply,
 };
 pub use protocol::{
     API_VERSION, ClientFrame, ConnectionCounts, GlintRequest, Hello, Outcome, RequestEnvelope,
