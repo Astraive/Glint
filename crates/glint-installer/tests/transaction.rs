@@ -13,6 +13,7 @@ mod support;
 use std::fs;
 
 use glint_installer::{ErrorCode, FaultPoint, InstallOptions, InstalledPackage, Installer};
+use glint_storage::rusqlite::Connection;
 use support::Home;
 
 const ID: &str = "dev.example.midnight";
@@ -401,6 +402,60 @@ fn a_tampered_store_entry_is_not_reindexed() {
     assert_eq!(report.discarded.len(), 1);
     assert!(installer.installed().unwrap().is_empty());
     assert!(home.store_entries().is_empty());
+}
+
+/// Safe mode deletes nothing that only a newer Glint can read: entries whose
+/// record this build does not know and a removal it had not finished.
+#[test]
+fn safe_mode_keeps_entries_that_only_the_old_database_explains() {
+    let home = Home::new();
+    let mut installer = home.open();
+    let packages: Vec<InstalledPackage> = ["1.0.0", "2.0.0", "3.0.0"]
+        .into_iter()
+        .map(|version| {
+            let staged = home.stage(&installer, ID, version);
+            installer.install(staged.candidate, staged.origin).unwrap()
+        })
+        .collect();
+    drop(installer);
+    let store = home.paths.store_dir();
+    let entry = |index: usize| store.join(&packages[index].digest);
+    // As a newer version would leave them.
+    glint_package::unseal_package_dir(&entry(1)).unwrap();
+    fs::write(entry(1).join("install.record"), "a newer record").unwrap();
+    glint_package::unseal_entry(&entry(2)).unwrap();
+    fs::rename(entry(2), home.paths.trash_dir().join("removal")).unwrap();
+    Connection::open(home.paths.database_file())
+        .unwrap()
+        .execute_batch("PRAGMA user_version = 9999;")
+        .unwrap();
+
+    let installer = Installer::open_for_safe_mode(&home.paths).unwrap();
+    let report = installer.startup_recovery();
+    assert_eq!(report.reindexed, [packages[0].digest.clone()]);
+    assert!(report.discarded.is_empty(), "{report:?}");
+    assert_eq!(report.cleaned_trash, 0);
+    let database = &installer.storage().recovery().unwrap().quarantined;
+    let mut files = database.clone().into_os_string();
+    files.push("-files");
+    let files = std::path::PathBuf::from(files);
+    assert_eq!(
+        report.set_aside,
+        [
+            files.join("trash").join("removal"),
+            files.join("store").join(&packages[1].digest),
+        ]
+    );
+    for kept in &report.set_aside {
+        assert!(kept.join("source.glint").is_file(), "{}", kept.display());
+    }
+    drop(installer);
+
+    // The next start has nothing left to move or delete.
+    let installer = home.open();
+    assert!(installer.startup_recovery().is_clean());
+    drop(installer);
+    glint_package::unseal_package_dir(&files.join("trash").join("removal")).unwrap();
 }
 
 /// How a store entry can be damaged, by the name of the case.

@@ -728,6 +728,23 @@
                 "description": "Where the old database is now.",
                 "type": "string",
                 "minLength": 1
+              },
+              "keptEntries": {
+                "description": "Package entries that this version cannot read; they were moved here, next to the old database, instead of being deleted. Absent when there are none.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "interruptedChange": {
+                "description": "Present when the old database held a change that never finished, which `glint recover` cannot undo any more: the settings (`adapter/setting`) it may have changed, possibly none.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             }
           }

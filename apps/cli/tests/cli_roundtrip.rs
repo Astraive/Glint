@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use glint_storage::rusqlite::Connection;
-use serde_json::Value;
+use serde_json::{Value, json};
 use support::remove_packages::remove_packages;
 use support::schema;
 use zip::{RawEntry, build_zip, good_entries};
@@ -418,6 +418,16 @@ fn safe_mode_works_when_the_database_cannot_be_used() {
             conn.execute_batch(&format!("PRAGMA user_version = {version};"))
                 .unwrap();
         };
+        // An apply that never finished, which leaves with the old database.
+        Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO apply_journal
+                   SELECT 1, NULL, NULL, NULL, 'default', digest, 0 FROM packages LIMIT 1;
+                 INSERT INTO apply_native VALUES
+                   (1, 'test', 'accent', 'blue', 'red', 1, 1, 'applied');",
+            )
+            .unwrap();
         set_version(version);
 
         let refused = env.json(&["theme", "list"], FAILURE, None);
@@ -432,6 +442,8 @@ fn safe_mode_works_when_the_database_cannot_be_used() {
         );
         let replaced = &safe["data"]["databaseReplaced"];
         assert!(replaced["reason"].as_str().unwrap().starts_with(code));
+        assert_eq!(replaced["interruptedChange"], json!(["test/accent"]));
+        assert!(replaced.get("keptEntries").is_none());
         let kept = Connection::open(replaced["keptAs"].as_str().unwrap()).unwrap();
         let kept: i64 = kept
             .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -449,6 +461,7 @@ fn safe_mode_works_when_the_database_cannot_be_used() {
         let (exit, text, _) = env.plain(&["safe-mode"]);
         assert_eq!(exit, OK);
         assert!(text.contains("It was kept as "), "{text}");
+        assert!(!text.contains("was interrupted"), "{text}");
     }
 }
 

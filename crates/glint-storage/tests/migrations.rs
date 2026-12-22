@@ -283,6 +283,59 @@ fn a_busy_database_is_not_set_aside() {
     assert!(databases_aside(&paths).is_empty());
 }
 
+/// Neither is one that only cannot be written right now.
+#[test]
+fn a_read_only_database_is_not_set_aside() {
+    let (_tmp, paths) = temp_paths();
+    let mut storage = Storage::open(&paths).unwrap();
+    storage.set_active_theme("default", DIGEST_A).unwrap();
+    let theme = storage.active_theme().unwrap();
+    storage
+        .connection()
+        .execute_batch("DROP TABLE profile_documents; PRAGMA user_version = 5;")
+        .unwrap();
+    drop(storage);
+    let original = fs::metadata(paths.database_file()).unwrap().permissions();
+    let mut read_only = original.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(paths.database_file(), read_only).unwrap();
+
+    let error = Storage::open_or_set_aside(&paths).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::MigrationFailed, "{error}");
+    assert!(databases_aside(&paths).is_empty());
+
+    fs::set_permissions(paths.database_file(), original).unwrap();
+    let storage = Storage::open_or_set_aside(&paths).unwrap();
+    assert!(storage.recovery().is_none());
+    assert_eq!(storage.active_theme().unwrap(), theme);
+}
+
+/// The old database's unfinished apply is not forgotten with it.
+#[test]
+fn an_interrupted_apply_in_a_database_set_aside_is_reported() {
+    let (_tmp, paths) = temp_paths();
+    let storage = Storage::open(&paths).unwrap();
+    storage
+        .connection()
+        .execute_batch(&format!(
+            "INSERT INTO apply_journal VALUES (1, NULL, NULL, NULL, 'default', '{DIGEST_A}', 0);
+             INSERT INTO apply_native VALUES
+               (1, 'test', 'accent', 'blue', 'red', 1, 1, 'applied'),
+               (2, 'test', 'cursor', 'a', 'b', 1, 1, 'applying'),
+               (3, 'test', 'wallpaper', 'a', 'b', 1, 1, 'planned');
+             PRAGMA user_version = 9999;"
+        ))
+        .unwrap();
+    drop(storage);
+    let storage = Storage::open_or_set_aside(&paths).unwrap();
+    let recovery = storage.recovery().unwrap();
+    assert!(recovery.set_aside);
+    assert_eq!(
+        recovery.interrupted_apply.as_deref(),
+        Some(&["test/accent".to_owned(), "test/cursor".to_owned()][..])
+    );
+}
+
 #[test]
 fn a_garbage_database_is_quarantined_and_the_active_theme_restored() {
     let (_tmp, paths) = temp_paths();

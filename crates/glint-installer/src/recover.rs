@@ -3,9 +3,9 @@
 //! index from the store after database recovery.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use glint_package::{remove_package_dir, seal_entry};
+use glint_package::{remove_package_dir, seal_entry, unseal_entry};
 use glint_storage::rusqlite::OptionalExtension;
 use glint_storage::validate_digest;
 
@@ -33,6 +33,11 @@ pub struct RecoveryReport {
     pub reindexed: Vec<String>,
     /// Store entries that failed verification and were deleted.
     pub discarded: Vec<PathBuf>,
+    /// After the database was set aside for another build
+    /// ([`Installer::open_for_safe_mode`](crate::Installer::open_for_safe_mode)):
+    /// store and trash entries that only the old database can explain, moved
+    /// next to it instead of being deleted.
+    pub set_aside: Vec<PathBuf>,
     /// Indexed packages whose store entry is missing (left in the index and
     /// reported; reinstall to repair).
     pub missing_entries: Vec<String>,
@@ -85,6 +90,11 @@ impl Installer {
     ///   database was recreated) are re-indexed if their archive hashes to
     ///   their name and their record agrees; otherwise deleted.
     ///
+    /// When the database was set aside because this build cannot use it,
+    /// nothing in the store or trash is deleted: a newer Glint may have
+    /// written what this one cannot read. Those entries move next to the old
+    /// database ([`RecoveryReport::set_aside`]).
+    ///
     /// # Errors
     ///
     /// Storage or I/O errors; recovery stops at the first and can be re-run.
@@ -136,7 +146,14 @@ impl Installer {
         }
 
         report.cleaned_staging = self.empty_dir(self.paths.staging_dir())?;
-        report.cleaned_trash = self.empty_dir(self.paths.trash_dir())?;
+        if let Some(database) = self.database_set_aside() {
+            for path in self.entries(self.paths.trash_dir())? {
+                let kept = self.set_aside_entry(&database, "trash", &path)?;
+                report.set_aside.push(kept);
+            }
+        } else {
+            report.cleaned_trash = self.empty_dir(self.paths.trash_dir())?;
+        }
         self.reconcile_store(&mut report)?;
         report.pending_apply = self.pending_apply()?;
         Ok(report)
@@ -204,39 +221,71 @@ impl Installer {
 
     /// Delete every entry in a Glint-owned directory; returns how many.
     fn empty_dir(&self, dir: PathBuf) -> Result<usize, InstallError> {
-        let mut removed = 0;
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-            Err(source) => return Err(InstallError::io("list leftovers", &dir)(source)),
-        };
-        for entry in entries {
-            let entry = entry.map_err(InstallError::io("list leftovers", &dir))?;
-            self.remove_owned(entry.path())?;
-            removed += 1;
+        let entries = self.entries(dir)?;
+        for path in &entries {
+            self.remove_owned(path.clone())?;
         }
-        Ok(removed)
+        Ok(entries.len())
+    }
+
+    /// The paths in a Glint-owned directory, sorted; none if it is missing.
+    fn entries(&self, dir: PathBuf) -> Result<Vec<PathBuf>, InstallError> {
+        let failed = || InstallError::io("list leftovers", &dir);
+        let listed = match fs::read_dir(&dir) {
+            Ok(listed) => listed,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(source) => return Err(failed()(source)),
+        };
+        let mut paths = Vec::new();
+        for entry in listed {
+            paths.push(entry.map_err(failed())?.path());
+        }
+        paths.sort();
+        Ok(paths)
+    }
+
+    /// Where the old database is, when this build could not use it.
+    fn database_set_aside(&self) -> Option<PathBuf> {
+        let recovery = self.storage.recovery()?;
+        recovery.set_aside.then(|| recovery.quarantined.clone())
+    }
+
+    /// Move a store or trash entry into `<old database>-files/<kind>/`.
+    fn set_aside_entry(
+        &self,
+        database: &Path,
+        kind: &str,
+        path: &Path,
+    ) -> Result<PathBuf, InstallError> {
+        let mut dir = database.as_os_str().to_owned();
+        dir.push("-files");
+        let dir = PathBuf::from(dir).join(kind);
+        fs::create_dir_all(&dir).map_err(InstallError::io("set entry aside", &dir))?;
+        let kept = dir.join(path.file_name().unwrap_or_default());
+        self.paths.check_within(&kept)?;
+        // A sealed directory cannot be moved.
+        let _ = unseal_entry(path);
+        fs::rename(path, &kept).map_err(InstallError::io("set entry aside", path))?;
+        Ok(kept)
     }
 
     fn reconcile_store(&mut self, report: &mut RecoveryReport) -> Result<(), InstallError> {
-        let store = self.paths.store_dir();
-        let mut on_disk = Vec::new();
-        for entry in fs::read_dir(&store).map_err(InstallError::io("list store", &store))? {
-            let entry = entry.map_err(InstallError::io("list store", &store))?;
-            on_disk.push(entry.path());
-        }
-        on_disk.sort();
-        for path in on_disk {
+        let database = self.database_set_aside();
+        for path in self.entries(self.paths.store_dir())? {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             if validate_digest(name).is_ok() && self.is_indexed(name)? {
                 continue;
             }
-            match verify_entry(&path, name) {
-                Some(record) => {
+            match (verify_entry(&path, name), &database) {
+                (Some(record), _) => {
                     insert_package(self.storage.connection(), &record)?;
                     report.reindexed.push(record.digest);
                 }
-                None => {
+                (None, Some(database)) => {
+                    let kept = self.set_aside_entry(database, "store", &path)?;
+                    report.set_aside.push(kept);
+                }
+                (None, None) => {
                     self.remove_owned(path.clone())?;
                     report.discarded.push(path);
                 }
@@ -254,7 +303,7 @@ impl Installer {
 /// A store entry is trusted for re-indexing only if its name is a digest,
 /// its archive hashes to that digest, its record names the same digest and
 /// its extracted tree is a real directory.
-fn verify_entry(path: &std::path::Path, name: &str) -> Option<StoreRecord> {
+fn verify_entry(path: &Path, name: &str) -> Option<StoreRecord> {
     validate_digest(name).ok()?;
     if !glint_storage::is_real_dir(path) || !glint_storage::is_real_dir(&path.join(ROOT_DIR)) {
         return None;

@@ -29,10 +29,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use rusqlite::ErrorCode as SqliteCode;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 
 use crate::active::{self, ActiveTheme};
-use crate::error::{ErrorCategory, StorageError};
+use crate::error::StorageError;
 use crate::paths::GlintPaths;
 
 /// One numbered schema migration.
@@ -114,6 +115,12 @@ pub struct DatabaseRecovery {
     pub quarantined: PathBuf,
     /// The active theme restored from the record, if there was one.
     pub restored_active: Option<ActiveTheme>,
+    /// True when the old database is healthy and only this build cannot use
+    /// it ([`Storage::open_or_set_aside`]); false when it is damaged.
+    pub set_aside: bool,
+    /// Set when the database that was set aside held an apply that never
+    /// finished: the settings (`adapter/setting`) that apply may have changed.
+    pub interrupted_apply: Option<Vec<String>>,
 }
 
 /// An open state database.
@@ -212,12 +219,14 @@ impl Storage {
             }
             Err(OpenFailure::Fatal(error)) => return Err(error),
         };
+        let set_aside = label == SET_ASIDE;
+        let interrupted_apply = set_aside.then(|| read_interrupted_apply(&db)).flatten();
         let quarantined = quarantine(&db, label)?;
         let (conn, schema_version) = match open_and_migrate(&db, migrations) {
             Ok(opened) => opened,
             Err(failure) => {
-                if label == SET_ASIDE {
-                    let _ = fs::rename(&quarantined, &db);
+                if set_aside {
+                    put_back(&quarantined, &db);
                 }
                 return Err(match failure {
                     OpenFailure::Fatal(error) => error,
@@ -240,6 +249,8 @@ impl Storage {
                 reason,
                 quarantined,
                 restored_active: active,
+                set_aside,
+                interrupted_apply,
             }),
         })
     }
@@ -346,6 +357,24 @@ pub fn read_active_theme(paths: &GlintPaths) -> Option<ActiveTheme> {
     active::read_record(&paths.active_record_file())
 }
 
+/// The settings an unfinished apply in the database at `db` may have changed,
+/// `None` when there is no such apply or it cannot be read.
+fn read_interrupted_apply(db: &Path) -> Option<Vec<String>> {
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    conn.query_row("SELECT 1 FROM apply_journal", [], |_| Ok(()))
+        .ok()?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT adapter || '/' || setting FROM apply_native
+              WHERE state <> 'planned' ORDER BY seq",
+        )
+        .ok()?;
+    stmt.query_map([], |row| row.get(0))
+        .ok()?
+        .collect::<Result<_, _>>()
+        .ok()
+}
+
 fn open_and_migrate(
     path: &Path,
     migrations: &[Migration],
@@ -450,8 +479,22 @@ fn missing_table(
 fn needs_another_build(error: &StorageError) -> bool {
     match error {
         StorageError::SchemaTooNew { .. } => true,
-        // A busy database is a matter of waiting.
-        StorageError::MigrationFailed { .. } => error.category() != ErrorCategory::Timeout,
+        // Not for a cause outside the database, which can go away: another
+        // process, the disk, the permissions, or memory.
+        StorageError::MigrationFailed { .. } => !matches!(
+            error.sqlite_code(),
+            Some(
+                SqliteCode::DatabaseBusy
+                    | SqliteCode::DatabaseLocked
+                    | SqliteCode::DiskFull
+                    | SqliteCode::SystemIoFailure
+                    | SqliteCode::PermissionDenied
+                    | SqliteCode::ReadOnly
+                    | SqliteCode::CannotOpen
+                    | SqliteCode::OutOfMemory
+                    | SqliteCode::FileLockingProtocolFailed
+            )
+        ),
         _ => false,
     }
 }
@@ -474,14 +517,27 @@ fn quarantine(db: &Path, label: &str) -> Result<PathBuf, StorageError> {
         target = db.with_extension(format!("sqlite3.{label}-{stamp}-{n}"));
     }
     fs::rename(db, &target).map_err(StorageError::io("move the database aside", db))?;
-    let journal = db.with_extension("sqlite3-journal");
+    let journal = journal_of(db);
     if journal.exists() {
-        let mut moved = target.clone().into_os_string();
-        moved.push("-journal");
-        fs::rename(&journal, PathBuf::from(moved)).map_err(StorageError::io(
+        fs::rename(&journal, journal_of(&target)).map_err(StorageError::io(
             "move the database journal aside",
             &journal,
         ))?;
     }
     Ok(target)
+}
+
+/// Undo [`quarantine`] when no fresh database could be made. The journal of
+/// the failed one goes first: SQLite would play it back into the old file.
+fn put_back(quarantined: &Path, db: &Path) {
+    let _ = fs::remove_file(journal_of(db));
+    let _ = fs::rename(quarantined, db);
+    let _ = fs::rename(journal_of(quarantined), journal_of(db));
+}
+
+/// SQLite's rollback journal of the database at `db`.
+fn journal_of(db: &Path) -> PathBuf {
+    let mut name = db.as_os_str().to_owned();
+    name.push("-journal");
+    PathBuf::from(name)
 }
