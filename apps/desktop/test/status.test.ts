@@ -47,6 +47,19 @@ describe("describeStatus", () => {
     expect(rows.Capabilities).toBe("0 usable of 0 advertised (headless)");
   });
 
+  it("repeats every large value in the rows, and shows none for a failure", () => {
+    const view = describeStatus(connected);
+    expect(view.vitals).toEqual([
+      { label: "Active theme", value: "official.default", note: "0.1.0, bundled-default" },
+      { label: "Installed packages", value: "1", note: "counted by the core" },
+      { label: "Capabilities", value: "0 / 0", note: "usable / advertised" },
+    ]);
+    const labels = view.rows.map((row) => row.label);
+    expect(view.rows).toContainEqual({ label: "Platform adapter", value: "headless" });
+    for (const vital of view.vitals) expect(labels).toContain(vital.label);
+    expect(describeStatus(unreachable("unavailable")).vitals).toEqual([]);
+  });
+
   it("never calls a degraded or booting core healthy", () => {
     const warned = structuredClone(connected);
     if (warned.state !== "connected") throw new Error("fixture");
