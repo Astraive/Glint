@@ -177,6 +177,20 @@ fn server_frames_match_their_fixtures() {
             ResponseBody::Status(StatusReply::new("ready", "serving", 4242, 17)),
         )),
     );
+    let counts = serde_json::from_value(serde_json::json!({
+        "refused_busy": 1, "refused_client_limit": 2, "timed_out": 4,
+    }))
+    .unwrap();
+    server(
+        "response-status-connections",
+        &ServerFrame::Response(ResponseEnvelope::ok(
+            "r1",
+            1,
+            ResponseBody::Status(
+                StatusReply::new("ready", "serving", 4242, 17).with_connections(counts),
+            ),
+        )),
+    );
     server(
         "response-unknown-request",
         &ServerFrame::Response(ResponseEnvelope::error(

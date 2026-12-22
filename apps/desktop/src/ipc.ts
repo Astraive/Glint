@@ -18,6 +18,14 @@ export interface StatusReply {
   daemon: string;
   pid: number;
   sequence: number;
+  /** Connections the core did not serve since it started; counts only. */
+  connections?: ConnectionCounts;
+}
+
+export interface ConnectionCounts {
+  refused_busy: number;
+  refused_client_limit: number;
+  timed_out: number;
 }
 
 export interface StateSummary {

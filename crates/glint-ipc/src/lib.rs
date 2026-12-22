@@ -28,7 +28,7 @@
 //! [`Control`], which runs them on the daemon, the single writer.
 //! [`Client`] is the minimal blocking client with per-request timeouts.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![warn(missing_docs)]
 
 mod client;
@@ -41,6 +41,9 @@ pub mod protocol;
 mod server;
 mod snapshot;
 mod stream;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod windows;
 
 use std::io::{self, Read, Write};
 
@@ -54,9 +57,9 @@ pub use operations::{
     ThemeListReply, ThemeRemoveReply,
 };
 pub use protocol::{
-    API_VERSION, ClientFrame, GlintRequest, Hello, Outcome, RequestEnvelope, ResponseBody,
-    ResponseEnvelope, SUPPORTED_VERSIONS, ServerFrame, ShutdownReply, SnapshotReply, StatusReply,
-    StreamEvent, VersionRange, Welcome,
+    API_VERSION, ClientFrame, ConnectionCounts, GlintRequest, Hello, Outcome, RequestEnvelope,
+    ResponseBody, ResponseEnvelope, SUPPORTED_VERSIONS, ServerFrame, ShutdownReply, SnapshotReply,
+    StatusReply, StreamEvent, VersionRange, Welcome,
 };
 pub use server::{Control, ServerHandle, ServerOptions, serve};
 pub use snapshot::{

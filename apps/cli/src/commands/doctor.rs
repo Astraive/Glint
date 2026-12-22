@@ -16,7 +16,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use glint_core::{InstanceProbe, probe_instance};
-use glint_ipc::{Client, Endpoint, SUPPORTED_VERSIONS, SnapshotReply, Transport};
+use glint_ipc::{Client, ConnectionCounts, Endpoint, SUPPORTED_VERSIONS, SnapshotReply, Transport};
 use glint_storage::GlintPaths;
 use glint_storage::rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::{Value, json};
@@ -88,6 +88,8 @@ struct CoreProbe {
     pid: Option<u32>,
     snapshot: Option<SnapshotReply>,
     server: Option<(String, u32)>,
+    /// Connections the core turned away or gave up on (COR-009).
+    connections: Option<ConnectionCounts>,
     /// A stale endpoint record was found (a core that crashed).
     stale_record: bool,
     error: Option<(String, String)>,
@@ -107,6 +109,7 @@ fn probe_core(paths: &GlintPaths) -> CoreProbe {
         pid,
         snapshot: None,
         server: None,
+        connections: None,
         stale_record: false,
         error: None,
     };
@@ -136,6 +139,7 @@ fn probe_core(paths: &GlintPaths) -> CoreProbe {
             probe.state = "running";
             probe.pid = Some(snapshot.snapshot.pid);
             probe.snapshot = Some(snapshot);
+            probe.connections = client.status().ok().and_then(|status| status.connections);
         }
         Err(error) => {
             probe.state = "unreachable";
@@ -143,6 +147,21 @@ fn probe_core(paths: &GlintPaths) -> CoreProbe {
         }
     }
     probe
+}
+
+/// What `doctor` adds about connections the core did not serve, if any.
+fn turned_away(connections: Option<ConnectionCounts>) -> String {
+    let Some(counts) = connections else {
+        return String::new();
+    };
+    let refused = counts.refused_busy + counts.refused_client_limit;
+    if refused + counts.timed_out == 0 {
+        return String::new();
+    }
+    format!(
+        "; since it started {refused} IPC connections were refused and {} timed out",
+        counts.timed_out
+    )
 }
 
 fn core_json(probe: &CoreProbe) -> Value {
@@ -155,6 +174,11 @@ fn core_json(probe: &CoreProbe) -> Value {
         "sequence": snapshot.map(|s| s.sequence),
         "server": probe.server.as_ref().map(|(name, _)| name.clone()),
         "apiVersion": probe.server.as_ref().map(|(_, version)| *version),
+        "connections": probe.connections.map(|counts| json!({
+            "refusedBusy": counts.refused_busy,
+            "refusedClientLimit": counts.refused_client_limit,
+            "timedOut": counts.timed_out,
+        })),
         "staleEndpointRecord": probe.stale_record,
         "error": probe.error.as_ref().map(|(code, message)| json!({
             "code": code,
@@ -556,7 +580,11 @@ pub fn doctor(
         "running" => check(
             "core",
             "ok",
-            format!("core running (pid {})", probe.pid.unwrap_or(0)),
+            format!(
+                "core running (pid {}){}",
+                probe.pid.unwrap_or(0),
+                turned_away(probe.connections)
+            ),
         ),
         "not-running" => check(
             "core",
