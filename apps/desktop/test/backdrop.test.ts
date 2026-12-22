@@ -9,6 +9,7 @@ import {
   drawingSize,
   GAPS,
   hexToRgb,
+  homeTextEnd,
   MAX_PIXELS,
   mayDrift,
   type MotionInput,
@@ -92,7 +93,7 @@ describe("sculptures", () => {
     for (let width = 720; width <= 2560; width += 20) {
       for (const height of [480, 720, 1440]) {
         const { x, radius, strength } = placement("home", width, height);
-        if (strength === 1) expect(x - radius).toBeGreaterThanOrEqual(660);
+        if (strength === 1) expect(x - radius).toBeGreaterThanOrEqual(homeTextEnd(width));
         else expect(strength).toBeLessThan(0.5);
       }
     }
