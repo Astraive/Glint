@@ -144,3 +144,11 @@ host and its tests run in CI.
 
 None: no public contract changes. The manager is a new, unreleased app;
 replacing UI SDK later affects only `apps/desktop`.
+
+## Pin updates
+
+The table in decision 2 stays as the pins at decision time.
+
+| Date | Pin | Checked | Not checked |
+|---|---|---|---|
+| 2026-12-22 | `typescript` `7.0.2` | Nothing in the repository imports the TypeScript API, and no `tsconfig.json` uses an option removed by 7.0. | - |
