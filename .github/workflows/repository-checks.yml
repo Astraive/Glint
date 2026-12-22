@@ -191,6 +191,10 @@ jobs:
         run: pnpm --filter @glint/types typecheck
       - name: Run surface type tests
         run: pnpm --filter @glint/types test
+      - name: Type-check the SDK package
+        run: pnpm --filter @glint/sdk typecheck
+      - name: Run SDK tests
+        run: pnpm --filter @glint/sdk test
 
   manager-ui:
     name: Manager UI (TypeScript)
