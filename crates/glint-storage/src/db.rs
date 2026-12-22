@@ -8,7 +8,9 @@
 //! the version bump and a check that its tables exist, so a failing
 //! migration rolls back completely and leaves the database readable at the
 //! previous version ([`ErrorCode::MigrationFailed`]). A database newer than
-//! this build is never touched ([`ErrorCode::SchemaTooNew`]).
+//! this build is never changed ([`ErrorCode::SchemaTooNew`]). Only safe mode,
+//! which the user asks for and which must always work, moves such a database
+//! aside and starts a fresh one ([`Storage::open_or_set_aside`]).
 //!
 //! # Corruption
 //!
@@ -30,7 +32,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 
 use crate::active::{self, ActiveTheme};
-use crate::error::StorageError;
+use crate::error::{ErrorCategory, StorageError};
 use crate::paths::GlintPaths;
 
 /// One numbered schema migration.
@@ -99,7 +101,10 @@ pub fn latest_schema_version() -> u32 {
     MIGRATIONS.last().map_or(0, |m| m.version)
 }
 
-/// What corruption recovery did when the database was opened.
+/// File name label of a healthy database that this build cannot use.
+const SET_ASIDE: &str = "set-aside";
+
+/// What recovery did when the database was opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DatabaseRecovery {
@@ -163,10 +168,31 @@ impl Storage {
         paths: &GlintPaths,
         migrations: &[Migration],
     ) -> Result<Self, StorageError> {
+        Self::open_inner(paths, migrations, false)
+    }
+
+    /// [`Storage::open`] for safe mode, which must work whatever state the
+    /// database is in: one that a newer Glint wrote or that cannot be migrated
+    /// is moved aside, unchanged, and replaced by a fresh one. The active
+    /// theme is carried over, and [`Storage::recovery`] says where the old
+    /// file is. If no fresh database can be created either, the old one is put
+    /// back.
+    ///
+    /// # Errors
+    ///
+    /// As [`Storage::open`], for causes that a fresh database does not solve.
+    pub fn open_or_set_aside(paths: &GlintPaths) -> Result<Self, StorageError> {
+        Self::open_inner(paths, MIGRATIONS, true)
+    }
+
+    fn open_inner(
+        paths: &GlintPaths,
+        migrations: &[Migration],
+        set_aside: bool,
+    ) -> Result<Self, StorageError> {
         paths.ensure_dirs()?;
         let db = paths.database_file();
-        let record = paths.active_record_file();
-        match open_and_migrate(&db, migrations) {
+        let (reason, label, active) = match open_and_migrate(&db, migrations) {
             Ok((conn, schema_version)) => {
                 let storage = Self {
                     conn,
@@ -175,36 +201,47 @@ impl Storage {
                     recovery: None,
                 };
                 storage.reconcile_record()?;
-                Ok(storage)
+                return Ok(storage);
             }
-            Err(OpenFailure::Fatal(error)) => Err(error),
             Err(OpenFailure::Corrupt(reason)) => {
-                let quarantined = quarantine(&db)?;
-                let (conn, schema_version) =
-                    open_and_migrate(&db, migrations).map_err(|failure| match failure {
-                        OpenFailure::Fatal(error) => error,
-                        OpenFailure::Corrupt(detail) => StorageError::DatabaseCorrupt(detail),
-                    })?;
-                let restored_active = active::read_record(&record);
-                if let Some(theme) = &restored_active {
-                    let tx = conn
-                        .unchecked_transaction()
-                        .map_err(StorageError::db("begin restore"))?;
-                    active::restore_in(&tx, theme)?;
-                    tx.commit().map_err(StorageError::db("commit restore"))?;
-                }
-                Ok(Self {
-                    conn,
-                    paths: paths.clone(),
-                    schema_version,
-                    recovery: Some(DatabaseRecovery {
-                        reason,
-                        quarantined,
-                        restored_active,
-                    }),
-                })
+                let active = active::read_record(&paths.active_record_file());
+                (reason, "corrupt", active)
             }
+            Err(OpenFailure::Fatal(error)) if set_aside && needs_another_build(&error) => {
+                (error.to_string(), SET_ASIDE, read_active_theme(paths))
+            }
+            Err(OpenFailure::Fatal(error)) => return Err(error),
+        };
+        let quarantined = quarantine(&db, label)?;
+        let (conn, schema_version) = match open_and_migrate(&db, migrations) {
+            Ok(opened) => opened,
+            Err(failure) => {
+                if label == SET_ASIDE {
+                    let _ = fs::rename(&quarantined, &db);
+                }
+                return Err(match failure {
+                    OpenFailure::Fatal(error) => error,
+                    OpenFailure::Corrupt(detail) => StorageError::DatabaseCorrupt(detail),
+                });
+            }
+        };
+        if let Some(theme) = &active {
+            let tx = conn
+                .unchecked_transaction()
+                .map_err(StorageError::db("begin restore"))?;
+            active::restore_in(&tx, theme)?;
+            tx.commit().map_err(StorageError::db("commit restore"))?;
         }
+        Ok(Self {
+            conn,
+            paths: paths.clone(),
+            schema_version,
+            recovery: Some(DatabaseRecovery {
+                reason,
+                quarantined,
+                restored_active: active,
+            }),
+        })
     }
 
     /// The resolved paths this database belongs to.
@@ -217,7 +254,7 @@ impl Storage {
         self.schema_version
     }
 
-    /// What corruption recovery did on open, if anything.
+    /// What recovery did on open, if anything.
     pub fn recovery(&self) -> Option<&DatabaseRecovery> {
         self.recovery.as_ref()
     }
@@ -296,7 +333,7 @@ impl Storage {
 /// database if it is readable at any known schema version, otherwise from
 /// the active-theme record.
 ///
-/// This is what recovery UI and `glint safe-mode` use when
+/// This is what diagnostics and [`Storage::open_or_set_aside`] use when
 /// [`Storage::open`] failed (for example after a failed migration).
 pub fn read_active_theme(paths: &GlintPaths) -> Option<ActiveTheme> {
     let db = paths.database_file();
@@ -408,6 +445,17 @@ fn missing_table(
     Ok(None)
 }
 
+/// True for a database that is healthy but that this build cannot use, now or
+/// on a later try.
+fn needs_another_build(error: &StorageError) -> bool {
+    match error {
+        StorageError::SchemaTooNew { .. } => true,
+        // A busy database is a matter of waiting.
+        StorageError::MigrationFailed { .. } => error.category() != ErrorCategory::Timeout,
+        _ => false,
+    }
+}
+
 fn is_corruption(error: &rusqlite::Error) -> bool {
     matches!(
         error.sqlite_error_code(),
@@ -415,22 +463,25 @@ fn is_corruption(error: &rusqlite::Error) -> bool {
     )
 }
 
-/// Move a damaged database (and its rollback journal) aside. Never deletes.
-fn quarantine(db: &Path) -> Result<PathBuf, StorageError> {
+/// Move an unusable database (and its rollback journal) aside, named with
+/// `label` and the time. Never deletes.
+fn quarantine(db: &Path, label: &str) -> Result<PathBuf, StorageError> {
     let stamp = crate::unix_now();
-    let mut target = db.with_extension(format!("sqlite3.corrupt-{stamp}"));
+    let mut target = db.with_extension(format!("sqlite3.{label}-{stamp}"));
     let mut n = 0u32;
     while target.exists() {
         n += 1;
-        target = db.with_extension(format!("sqlite3.corrupt-{stamp}-{n}"));
+        target = db.with_extension(format!("sqlite3.{label}-{stamp}-{n}"));
     }
-    fs::rename(db, &target).map_err(StorageError::io("quarantine corrupt database", db))?;
+    fs::rename(db, &target).map_err(StorageError::io("move the database aside", db))?;
     let journal = db.with_extension("sqlite3-journal");
     if journal.exists() {
         let mut moved = target.clone().into_os_string();
         moved.push("-journal");
-        fs::rename(&journal, PathBuf::from(moved))
-            .map_err(StorageError::io("quarantine database journal", &journal))?;
+        fs::rename(&journal, PathBuf::from(moved)).map_err(StorageError::io(
+            "move the database journal aside",
+            &journal,
+        ))?;
     }
     Ok(target)
 }
