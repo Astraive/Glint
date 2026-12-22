@@ -2,7 +2,9 @@
 //!
 //! The core serves one endpoint per user and data root: a named pipe on
 //! Windows, a Unix domain socket elsewhere (see [`endpoint`]), both through
-//! the portable `interprocess` crate and restricted to the current user.
+//! the portable `interprocess` crate and restricted to the current user: the
+//! OS refuses other users, and each side also checks who the other one is
+//! (SEC-002).
 //! Messages are length-prefixed JSON frames ([`codec`]) with a versioned
 //! envelope ([`protocol`]):
 //!
@@ -28,7 +30,7 @@
 //! [`Control`], which runs them on the daemon, the single writer.
 //! [`Client`] is the minimal blocking client with per-request timeouts.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![warn(missing_docs)]
 
 mod client;
@@ -40,11 +42,15 @@ pub mod operations;
 pub mod protocol;
 mod server;
 mod snapshot;
+mod stream;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod windows;
 
 use std::io::{self, Read, Write};
 
 pub use client::{Client, ClientOptions, Subscription, SubscriptionState, Update};
-pub use endpoint::{Endpoint, PIPE_SDDL, Transport};
+pub use endpoint::{Endpoint, Transport};
 pub use error::{ErrorCategory, ErrorCode, IpcError};
 pub use hub::{DEFAULT_QUEUE_CAPACITY, Hub, Next, Subscriber};
 pub use operations::{
@@ -53,9 +59,9 @@ pub use operations::{
     ThemeListReply, ThemeRemoveReply,
 };
 pub use protocol::{
-    API_VERSION, ClientFrame, GlintRequest, Hello, Outcome, RequestEnvelope, ResponseBody,
-    ResponseEnvelope, SUPPORTED_VERSIONS, ServerFrame, ShutdownReply, SnapshotReply, StatusReply,
-    StreamEvent, VersionRange, Welcome,
+    API_VERSION, ClientFrame, ConnectionCounts, GlintRequest, Hello, Outcome, RequestEnvelope,
+    ResponseBody, ResponseEnvelope, SUPPORTED_VERSIONS, ServerFrame, ShutdownReply, SnapshotReply,
+    StatusReply, StreamEvent, VersionRange, Welcome,
 };
 pub use server::{Control, ServerHandle, ServerOptions, serve};
 pub use snapshot::{
@@ -63,12 +69,12 @@ pub use snapshot::{
     SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeSummary, WarningInfo,
 };
 
-/// A raw byte stream to an endpoint, without the handshake. For
-/// conformance tests and diagnostics that must send frames the typed
-/// client never would (malformed, oversized, out of order).
+/// A raw byte stream to an endpoint, without the handshake or the check who
+/// serves it. For conformance tests and diagnostics that must send frames
+/// the typed client never would (malformed, oversized, out of order).
 #[derive(Debug)]
 pub struct RawConnection {
-    stream: interprocess::local_socket::Stream,
+    stream: stream::Stream,
 }
 
 impl RawConnection {
@@ -86,16 +92,16 @@ impl RawConnection {
 
 impl Read for RawConnection {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.stream.read(buf)
+        (&self.stream).read(buf)
     }
 }
 
 impl Write for RawConnection {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.stream.write(buf)
+        (&self.stream).write(buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.stream.flush()
+        (&self.stream).flush()
     }
 }

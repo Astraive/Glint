@@ -1,0 +1,42 @@
+[package]
+name = "glint-tests"
+description = "Shared test harness and the cross-crate integration, end-to-end and fuzz regression suites (never shipped)."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Layout and conventions: README.md in this directory (QA-001).
+[lib]
+path = "harness/lib.rs"
+
+[[test]]
+name = "integration"
+path = "integration/main.rs"
+
+[[test]]
+name = "e2e"
+path = "e2e/main.rs"
+
+[[test]]
+name = "fuzz-regressions"
+path = "fuzz-regressions/main.rs"
+
+[features]
+# Plants a panic behind the manifest fuzz check, so CI can prove that the
+# fuzzer and the regression replay both catch one (SEC-007).
+planted-panic = []
+
+[dependencies]
+glint-core = { path = "../crates/glint-core" }
+glint-package = { path = "../crates/glint-package" }
+glint-platform = { path = "../crates/glint-platform" }
+glint-schema = { path = "../crates/glint-schema" }
+glint-storage = { path = "../crates/glint-storage", features = ["fake-clock"] }
+serde_json = "1"
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

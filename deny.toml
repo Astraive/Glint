@@ -48,6 +48,13 @@ allow = ["0BSD"]
 crate = "doctest-file"
 allow = ["0BSD"]
 
+# libfuzzer-sys: bundles LLVM's libFuzzer runtime under NCSA (permissive, MIT and
+# BSD terms combined). Only fuzz/, which never ships, depends on it (SEC-007).
+# Approval: pending maintainer review of the SEC-007 change.
+[[licenses.exceptions]]
+crate = "libfuzzer-sys"
+allow = ["NCSA"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

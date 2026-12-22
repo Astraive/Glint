@@ -54,7 +54,7 @@ The planned GitHub Project is titled "Glint — Master Development Roadmap" and 
 
 - **Status values:** `Backlog`, `Ready`, `In Progress`, `In Review`, `Blocked`, `Done`.
 - **Definition of Ready:** acceptance criteria and ownership are clear, required assets and fixtures are available, all hard blockers in `depends_on` are `Done`, and atomic size is `<= L`.
-- **Definition of Done:** all acceptance evidence is reviewed and attached; milestone gates additionally require named owner sign-off and zero unresolved P0, security, or destructive-data defects.
+- **Definition of Done:** all acceptance evidence is reviewed and attached ([what counts as evidence](../tests/README.md#definition-of-done)); milestone gates additionally require named owner sign-off and zero unresolved P0, security, or destructive-data defects.
 
 ## PR title and commit conventions
 
