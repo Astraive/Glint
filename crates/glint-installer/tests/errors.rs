@@ -274,6 +274,9 @@ fn installer_codes_without_a_class_are_listed() {
         ErrorCode::OriginMismatch,
         ErrorCode::InvalidOrigin,
         ErrorCode::ProfileInvalid,
+        // Name the profile differently.
+        ErrorCode::ProfileNotFound,
+        ErrorCode::ProfileExists,
         // Something else put a file into the store.
         ErrorCode::StoreConflict,
         // Tests only.
