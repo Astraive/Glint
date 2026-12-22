@@ -127,7 +127,7 @@ define_class!(
             action: &WKNavigationAction,
             decide: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
-            let url = url_of(&unsafe { action.request() });
+            let url = url_of(unsafe { &action.request() });
             if bundle::may_navigate(&url) {
                 decide.call((WKNavigationActionPolicy::Allow,));
             } else {
@@ -167,7 +167,7 @@ define_class!(
             action: &WKNavigationAction,
             _features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            let url = url_of(&unsafe { action.request() });
+            let url = url_of(unsafe { &action.request() });
             self.ivars().blocked.borrow_mut().push(format!("Create {url}"));
             None
         }
@@ -401,6 +401,7 @@ impl App {
         // 1. The panel page with the CSP header and no other layer.
         let report = self.probe()?;
         observe("probes.csp", &report);
+        check("page_styled_and_scripted", bundle::panel_works(&report));
         check("csp_blocks_all", bundle::csp_failures(&report).is_empty());
         observe("secure_context", &report["secureContext"]);
 
@@ -572,6 +573,10 @@ impl App {
         self.pump_until(Duration::from_secs(60), || {
             self.seen.probes.borrow().is_some()
         });
+        observe(
+            "refused_by_host_during_probes",
+            format!("{:?}", self.seen.blocked.take()),
+        );
         self.seen
             .probes
             .borrow_mut()

@@ -294,6 +294,9 @@ fn serve(request: &URISchemeRequest) {
     response.set_status(status, None);
     response.set_content_type(asset.mime);
     let headers = soup::MessageHeaders::new(soup::MessageHeadersType::Response);
+    // With `nosniff` the engine judges style sheets by this header, not by the
+    // content type set above; without it the page stays unstyled.
+    headers.append("Content-Type", asset.mime);
     headers.append("X-Content-Type-Options", "nosniff");
     if let Some(csp) = asset.csp {
         headers.append("Content-Security-Policy", csp);
@@ -473,6 +476,7 @@ fn smoke(
     observe("probes.csp", &report);
     check("csp_blocks_all", bundle::csp_failures(&report).is_empty());
     check("secure_context", report["secureContext"] == true);
+    check("page_styled_and_scripted", bundle::panel_works(&report));
 
     // 2. A page without a policy, to show what the engine does on its own.
     load(view, seen, "control.html")?;
@@ -560,6 +564,10 @@ fn probe(view: &WebView, seen: &Seen) -> Result<Value, SpikeError> {
             "the page probes did not report within 60 s".to_owned(),
         ));
     }
+    observe(
+        "refused_by_host_during_probes",
+        format!("{:?}", seen.blocked.take()),
+    );
     Ok(seen.probes.borrow_mut().take().unwrap_or_default())
 }
 

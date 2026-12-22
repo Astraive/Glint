@@ -21,6 +21,9 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace Glint -Name Native -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 [DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint action, uint param, ref RECT rect, uint update);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
 '@
 [Glint.Native]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
@@ -66,12 +69,19 @@ Save-Screen 'panel.png' 60
 '== fullscreen window for 4 s =='
 $form = [System.Windows.Forms.Form]::new()
 $form.FormBorderStyle = 'None'
-$form.WindowState = 'Maximized'
+$form.StartPosition = 'Manual'
+$form.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $form.BackColor = 'DarkGreen'
-$form.TopMost = $false
-$form.Show(); $form.Activate()
+$form.Show()
+# Windows lets a background process take the foreground only after input, so
+# press and release Alt first.
+[Glint.Native]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+[Glint.Native]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+[Glint.Native]::SetForegroundWindow($form.Handle) | Out-Null
+"the fullscreen window has the foreground: $([Glint.Native]::GetForegroundWindow() -eq $form.Handle)"
 1..40 | ForEach-Object { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
 Save-Screen 'fullscreen.png' 60
+"ABN_FULLSCREENAPP seen: $(@(Select-String -Path "$Out\panel.err" -Pattern 'ABN_FULLSCREENAPP').Count -gt 0)"
 $form.Close(); $form.Dispose()
 Start-Sleep 2
 
@@ -89,7 +99,7 @@ Stop-Process -Id $panel.Id -Force
 Start-Sleep 3
 Test-Scenario 'work_area_after_kill' (Get-WorkArea) $before
 'panel log:'
-Get-Content "$Out\panel.err" | Select-String 'FULLSCREEN|TaskbarCreated|registered|NavigationCompleted|error'
+Get-Content "$Out\panel.err" | Select-String -NoEmphasis 'FULLSCREEN|TaskbarCreated|registered|NavigationCompleted|error'
 
 "failures = $($failures.Count) $($failures -join ', ')"
 exit [int]($failures.Count -gt 0)
