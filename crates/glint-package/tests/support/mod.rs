@@ -345,12 +345,41 @@ pub const GOOD_MANIFEST: &str = r#"{
 
 pub const GOOD_HTML: &str = r#"<!doctype html><html><head><script type="module" src="./main.js"></script></head><body><a href="https://example.org">site</a></body></html>"#;
 
+/// A tokens file `glint-schema` accepts (the shared corpus base document).
+pub const GOOD_TOKENS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/package-fixtures/tokens/base.json"
+));
+
+/// The `valid` or `invalid` cases of the shared tokens corpus.
+pub fn tokens_cases(group: &str) -> Vec<serde_json::Value> {
+    let corpus: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/package-fixtures/tokens/cases.json"
+    )))
+    .unwrap();
+    corpus[group].as_array().unwrap().clone()
+}
+
+/// The tokens file of a corpus case: `text`, or [`GOOD_TOKENS`] with `edits`.
+pub fn tokens_case_text(case: &serde_json::Value) -> String {
+    case["text"].as_str().map_or_else(
+        || {
+            let edits = case["edits"].as_array().unwrap();
+            edits.iter().fold(GOOD_TOKENS.to_owned(), |text, edit| {
+                text.replace(edit[0].as_str().unwrap(), edit[1].as_str().unwrap())
+            })
+        },
+        str::to_owned,
+    )
+}
+
 /// The honest baseline package every hostile fixture is derived from.
 pub fn good_entries() -> Vec<RawEntry> {
     vec![
         RawEntry::deflated("glint.json", GOOD_MANIFEST),
         RawEntry::stored("theme/", ""),
-        RawEntry::deflated("theme/tokens.json", r##"{"color":"#000"}"##),
+        RawEntry::deflated("theme/tokens.json", GOOD_TOKENS),
         RawEntry::deflated("dist/panel/index.html", GOOD_HTML),
         RawEntry::deflated("dist/panel/main.js", "import { x } from './dep.js'; x();"),
         RawEntry::deflated("dist/panel/dep.js", "export const x = () => 1;"),

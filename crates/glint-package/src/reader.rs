@@ -26,7 +26,8 @@
 //!    [known](crate::is_known_capability), every surface must pass
 //!    `glint_surfaces::surface_definitions`, every token, asset and layout
 //!    path must be a file in the archive, and so must every surface
-//!    entrypoint.
+//!    entrypoint. The tokens file must pass `glint_schema::validate_tokens`
+//!    (PKG-009).
 //! 6. **Extraction** into `<staging>/root`, one bounded entry at a time, with
 //!    a SHA-256 per file and checks on the bytes actually produced (size,
 //!    total, executable magic, remote references, active SVG content).
@@ -41,7 +42,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use glint_schema::ThemeManifest;
+use glint_schema::{MAX_TOKENS_BYTES, ThemeManifest};
 use sha2::{Digest, Sha256};
 use zip::read::{ArchiveOffset, Config};
 use zip::{CompressionMethod, ExtraField, ZipArchive};
@@ -57,7 +58,7 @@ use crate::seal;
 use crate::staging::{
     self, EXTRACTED_DIR_NAME, SOURCE_COPY_NAME, StagingDir, create_private_dir, ensure_dirs,
 };
-use crate::validate::check_manifest;
+use crate::validate::{check_manifest, check_tokens, tokens_too_large};
 
 const ZIP_LOCAL_MAGIC: &[u8; 4] = b"PK\x03\x04";
 const S_IFMT: u32 = 0o170_000;
@@ -854,7 +855,7 @@ fn check_file_directory_conflicts(metas: &[EntryMeta]) -> Result<(), PackageErro
     Ok(())
 }
 
-/// Step 5: read, parse and cross-check `glint.json`.
+/// Step 5: read, parse and cross-check `glint.json` and its tokens file.
 fn read_manifest<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     metas: &[EntryMeta],
@@ -874,7 +875,22 @@ fn read_manifest<R: Read + Seek>(
         .filter(|m| !m.is_dir)
         .map(|m| m.path.as_str())
         .collect();
-    check_manifest(bytes, &files)
+    let manifest = check_manifest(bytes, &files)?;
+    if let Some(path) = &manifest.tokens {
+        let meta = metas
+            .iter()
+            .find(|m| !m.is_dir && m.path == *path)
+            .ok_or_else(|| PackageError::MissingReferencedFile(path.clone()))?;
+        // Refused by its declared size, before anything is inflated.
+        if meta.declared_size > MAX_TOKENS_BYTES as u64 {
+            return Err(tokens_too_large(path, meta.declared_size));
+        }
+        let mut bytes = Vec::new();
+        let entry = archive.by_index(meta.index).map_err(malformed)?;
+        bounded_copy(entry, meta, limits, Some(&mut bytes), &mut io::sink())?;
+        check_tokens(path, &bytes)?;
+    }
+    Ok(manifest)
 }
 
 type Extracted = (Vec<PackageFile>, Vec<String>, u64);

@@ -21,6 +21,8 @@ const INVALID_PACKAGE: i32 = 4;
 const FAILURE: i32 = 1;
 const NOT_FOUND: i32 = 7;
 
+const TOKENS: &str = include_str!("../../../tests/package-fixtures/tokens/base.json");
+
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -133,7 +135,7 @@ fn write_theme(dir: &Path, id: &str, version: &str, panel_role: &str) {
     );
     for (name, content) in [
         ("glint.json", manifest.as_str()),
-        ("theme/tokens.json", r##"{"color":"#123456"}"##),
+        ("theme/tokens.json", TOKENS),
         (
             "dist/panel/index.html",
             "<!doctype html><html><head></head><body>panel</body></html>",

@@ -583,7 +583,7 @@ rejects!(
     scanned_text_too_large,
     with_file("dist/panel/main.js", &"x();".repeat(1024)),
     limits = PackageLimits {
-        max_scanned_text_bytes: 1024,
+        max_scanned_text_bytes: 3 * 1024,
         ..PackageLimits::default()
     },
     TextTooLarge
@@ -1287,7 +1287,7 @@ fn package_written_by_zip_crate_writer_is_accepted() {
     writer.write_all(GOOD_MANIFEST.as_bytes()).unwrap();
     writer.add_directory("theme/", options).unwrap();
     writer.start_file("theme/tokens.json", options).unwrap();
-    writer.write_all(b"{}").unwrap();
+    writer.write_all(GOOD_TOKENS.as_bytes()).unwrap();
     writer.start_file("dist/panel/index.html", options).unwrap();
     writer.write_all(GOOD_HTML.as_bytes()).unwrap();
     writer.start_file("dist/panel/main.js", options).unwrap();
