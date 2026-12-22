@@ -8,8 +8,8 @@ use glint_ipc::{
     ActiveInfo, CapabilitySummary, ClientFrame, ConfigSummary, CoreSnapshot, Delta, ErrorCode,
     GlintRequest, Hello, IpcError, OperationErrorKind, OperationFailure, PackageInfo,
     RequestEnvelope, ResponseBody, ResponseEnvelope, ServerFrame, SnapshotReply, StateSummary,
-    StatusReply, StreamEvent, ThemeActivationReply, ThemeSummary, VersionRange, WarningInfo,
-    Welcome,
+    StatusReply, StreamEvent, SurfaceFallback, SurfacePermission, SurfaceResolution,
+    ThemeActivationReply, ThemeSummary, VersionRange, WarningInfo, Welcome,
 };
 use serde_json::Value;
 
@@ -371,4 +371,51 @@ fn capability_advice_is_an_optional_v1_response_extension() {
         serde_json::from_slice::<ThemeImportReply>(&i).unwrap(),
         import
     );
+}
+
+/// Per-surface diagnostics (PRF-003) are an optional field: a frame without
+/// them still decodes, and one with them uses the documented names.
+#[test]
+fn surface_resolution_is_optional_and_uses_the_documented_fields() {
+    let old = ThemeSummary::bundled("official.default", "1.0.0", "no-active-theme");
+    let wire = serde_json::to_value(&old).unwrap();
+    assert!(wire.get("resolution").is_none());
+    assert_eq!(serde_json::from_value::<ThemeSummary>(wire).unwrap(), old);
+
+    let theme = old.with_resolution(vec![
+        SurfaceResolution::new(
+            "dock",
+            Some("dev.example.mono@1.0.0".into()),
+            Some("dev.example.glassdock@1.1.0".into()),
+            "windows.appbar",
+            "supported",
+        )
+        .with_permissions(vec![SurfacePermission {
+            id: "system.audio.read".into(),
+            granted: false,
+        }])
+        .with_fallback(Some(SurfaceFallback {
+            from: "dev.example.glassdock@1.1.0".into(),
+            reason: "digest-mismatch".into(),
+            to: Some("dev.example.mono@1.0.0".into()),
+        })),
+    ]);
+    let wire = serde_json::to_value(&theme).unwrap();
+    assert_eq!(
+        wire["resolution"],
+        serde_json::json!([{
+            "surface": "dock",
+            "source": "dev.example.mono@1.0.0",
+            "override": "dev.example.glassdock@1.1.0",
+            "host": "windows.appbar",
+            "capability": "supported",
+            "permissions": [{ "id": "system.audio.read", "granted": false }],
+            "fallback": {
+                "from": "dev.example.glassdock@1.1.0",
+                "reason": "digest-mismatch",
+                "to": "dev.example.mono@1.0.0"
+            }
+        }])
+    );
+    assert_eq!(serde_json::from_value::<ThemeSummary>(wire).unwrap(), theme);
 }

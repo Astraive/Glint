@@ -93,6 +93,12 @@ pub enum Unavailable {
         /// What the caller found wrong.
         detail: String,
     },
+    /// The host lacks a capability the release requires (the caller's
+    /// capability gate refused it).
+    Refused {
+        /// The gate's refusal.
+        detail: String,
+    },
     /// The profile lock does not pin the theme (PRF-002).
     Unlocked,
     /// The profile lock pins another version of the theme.
@@ -117,12 +123,14 @@ pub enum Unavailable {
 }
 
 impl Unavailable {
-    /// Stable kebab-case reason: `missing`, `corrupt`, `unlocked`,
-    /// `lock-version-mismatch`, `digest-mismatch` or `origin-mismatch`.
+    /// Stable kebab-case reason: `missing`, `corrupt`, `capability-refused`,
+    /// `unlocked`, `lock-version-mismatch`, `digest-mismatch` or
+    /// `origin-mismatch`.
     pub fn as_str(&self) -> &'static str {
         match self {
             Unavailable::Missing => "missing",
             Unavailable::Corrupt { .. } => "corrupt",
+            Unavailable::Refused { .. } => "capability-refused",
             Unavailable::Unlocked => "unlocked",
             Unavailable::LockVersionMismatch { .. } => "lock-version-mismatch",
             Unavailable::DigestMismatch { .. } => "digest-mismatch",
@@ -136,6 +144,7 @@ impl fmt::Display for Unavailable {
         match self {
             Unavailable::Missing => f.write_str("not installed"),
             Unavailable::Corrupt { detail } => write!(f, "corrupt: {detail}"),
+            Unavailable::Refused { detail } => write!(f, "refused: {detail}"),
             Unavailable::Unlocked => f.write_str("not pinned by the profile lock"),
             Unavailable::LockVersionMismatch { pinned } => {
                 write!(f, "the profile lock pins version {pinned}")
@@ -173,7 +182,7 @@ pub trait ThemeProvider {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ThemeSet {
     themes: BTreeMap<(String, Version), ThemeInput>,
-    corrupt: BTreeMap<(String, Version), String>,
+    unusable: BTreeMap<(String, Version), Unavailable>,
 }
 
 impl ThemeSet {
@@ -188,7 +197,7 @@ impl ThemeSet {
             theme.release.key.id().to_owned(),
             theme.release.version.clone(),
         );
-        self.corrupt.remove(&key);
+        self.unusable.remove(&key);
         self.themes.insert(key, theme);
     }
 
@@ -201,9 +210,20 @@ impl ThemeSet {
 
     /// Record that `id@version` is installed but unusable.
     pub fn mark_corrupt(&mut self, id: &str, version: Version, detail: impl Into<String>) {
+        self.mark_unusable(
+            id,
+            version,
+            Unavailable::Corrupt {
+                detail: detail.into(),
+            },
+        );
+    }
+
+    /// Record why the installed `id@version` must not be used.
+    pub fn mark_unusable(&mut self, id: &str, version: Version, reason: Unavailable) {
         let key = (id.to_owned(), version);
         self.themes.remove(&key);
-        self.corrupt.insert(key, detail.into());
+        self.unusable.insert(key, reason);
     }
 
     /// The usable theme `id@version`, if any.
@@ -220,10 +240,8 @@ impl ThemeSet {
 impl ThemeProvider for ThemeSet {
     fn lookup(&self, theme: &ThemeRef) -> ThemeLookup<'_> {
         let key = (theme.key.id().to_owned(), theme.version.clone());
-        if let Some(detail) = self.corrupt.get(&key) {
-            return ThemeLookup::Unavailable(Unavailable::Corrupt {
-                detail: detail.clone(),
-            });
+        if let Some(reason) = self.unusable.get(&key) {
+            return ThemeLookup::Unavailable(reason.clone());
         }
         match self.themes.get(&key) {
             Some(input) => ThemeLookup::Available(input),

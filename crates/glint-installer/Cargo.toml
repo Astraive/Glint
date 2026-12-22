@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 glint-package = { path = "../glint-package" }
+# Profile locks are generated from the installed releases (PRF-002).
+glint-profiles = { path = "../glint-profiles" }
 # Package identity and the ADR 0006 collision policy (INS-004).
 glint-schema = { path = "../glint-schema" }
 glint-sources = { path = "../glint-sources" }

@@ -196,7 +196,11 @@ connections the core refused or timed out since it started, without who or
 what was involved), the active profile (`theme.active`,
 from the database or the active-theme record), the theme the core presents
 (`theme.presented`, with its fallback reason), the installed count and the
-number of core warnings.
+number of core warnings. `theme.presented.resolution` explains every surface
+(PRF-003): `surface`, `source`, `override`, `host`, `capability`,
+`permissions` and `fallback`, as documented under
+[resolution diagnostics](../architecture/profile-format.md#resolution-diagnostics);
+the text output prints one line per surface.
 
 `glint doctor` (`data` shape `doctor`) adds `checks` (`paths`, `database`,
 `recovery`, `core`, `capabilities`, `theme`, each `ok`/`warn`/`fail`) and

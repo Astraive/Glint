@@ -63,6 +63,9 @@ pub enum ErrorCode {
     /// A theme lookup matched several installed releases; name a version or
     /// digest.
     Ambiguous,
+    /// The profile document is invalid: it would not read back, names one
+    /// theme at two versions, or its ID cannot name a directory.
+    ProfileInvalid,
 }
 
 impl ErrorCode {
@@ -86,6 +89,7 @@ impl ErrorCode {
         ErrorCode::BundledInvalid,
         ErrorCode::ReservedId,
         ErrorCode::Ambiguous,
+        ErrorCode::ProfileInvalid,
     ];
 
     /// The stable string form, e.g. `GLINT_INSTALL_IN_USE`.
@@ -109,6 +113,7 @@ impl ErrorCode {
             ErrorCode::BundledInvalid => "GLINT_INSTALL_BUNDLED_INVALID",
             ErrorCode::ReservedId => "GLINT_INSTALL_RESERVED_ID",
             ErrorCode::Ambiguous => "GLINT_INSTALL_AMBIGUOUS",
+            ErrorCode::ProfileInvalid => "GLINT_INSTALL_PROFILE_INVALID",
         }
     }
 }
@@ -187,6 +192,8 @@ pub enum InstallError {
         /// The matching releases as `id@version`.
         candidates: Vec<String>,
     },
+    /// The profile document cannot be used.
+    ProfileInvalid(String),
 }
 
 impl InstallError {
@@ -213,6 +220,7 @@ impl InstallError {
             InstallError::Bundled(_) => ErrorCode::BundledInvalid,
             InstallError::ReservedId(_) => ErrorCode::ReservedId,
             InstallError::Ambiguous { .. } => ErrorCode::Ambiguous,
+            InstallError::ProfileInvalid(_) => ErrorCode::ProfileInvalid,
         }
     }
 
@@ -375,6 +383,7 @@ impl fmt::Display for InstallError {
                 "{query} matches several installed releases ({}); name one as ID@VERSION",
                 candidates.join(", ")
             ),
+            InstallError::ProfileInvalid(detail) => write!(f, "invalid profile: {detail}"),
         }
     }
 }

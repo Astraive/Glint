@@ -59,6 +59,19 @@ export interface ThemeSummary {
   fallback_reason: string | null;
   surfaces: string[];
   skipped: string[];
+  /** Per-surface diagnostics (PRF-003); omitted when there are none. */
+  resolution?: SurfaceResolution[];
+}
+
+/** Why one surface is what it is; see docs/architecture/profile-format.md. */
+export interface SurfaceResolution {
+  surface: string;
+  source: string | null;
+  override: string | null;
+  host: string;
+  capability: string;
+  permissions: { id: string; granted: boolean }[];
+  fallback: { from: string; reason: string; to: string | null } | null;
 }
 
 export interface WarningInfo {

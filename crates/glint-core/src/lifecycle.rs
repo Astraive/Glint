@@ -248,6 +248,24 @@ pub mod warnings {
     pub const THEME_FALLBACK: &str = "GLINT_CORE_WARN_THEME_FALLBACK";
     /// A declared surface is hidden because its capability is unusable.
     pub const SURFACE_SKIPPED: &str = "GLINT_CORE_WARN_SURFACE_SKIPPED";
+    /// A profile file was not used, or profile, lock and installed releases
+    /// disagree (COR-011). The message starts with the finding's own code.
+    pub const PROFILE_FINDING: &str = "GLINT_CORE_WARN_PROFILE_FINDING";
+    /// Part of the profile could not be honoured, for example a surface
+    /// that fell back. The message starts with the `GLINT_RESOLVE_*` code.
+    pub const PROFILE_RESOLUTION: &str = "GLINT_CORE_WARN_PROFILE_RESOLUTION";
+    /// The installed releases differ from the locked ones. Activating the
+    /// profile again would lock them; until then the lock stays.
+    pub const LOCK_MIGRATION_OFFERED: &str = "GLINT_CORE_WARN_LOCK_MIGRATION_OFFERED";
+    /// An activation the user asked for locked another release of the same
+    /// theme version than before.
+    pub const LOCK_REPINNED: &str = "GLINT_CORE_WARN_LOCK_REPINNED";
+    /// An activation is committed, but a file that mirrors it could not be
+    /// written, or a `profile.json` the user had changed was kept aside.
+    pub const ACTIVATION_FILES: &str = "GLINT_CORE_WARN_ACTIVATION_FILES";
+    /// Partial mode applied a profile although the host lacks something a
+    /// theme requires.
+    pub const APPLIED_PARTIALLY: &str = "GLINT_CORE_WARN_APPLIED_PARTIALLY";
     /// After a theme operation (CLI-006) the theme could not be selected
     /// again; the previously selected theme stays presented.
     pub const RESELECT_FAILED: &str = "GLINT_CORE_WARN_RESELECT_FAILED";

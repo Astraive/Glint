@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use glint_schema::{
-    LocalOnlyReason, LockProblemCode, PackageKind, PackageOrigin, Profile, ProfileError,
-    ProfileErrorCode, ProfileLock, SUPPORTED_PROFILE_SCHEMA_VERSION, TokenValue, Wallpaper,
-    parse_profile, parse_profile_lock, verify_profile_lock,
+    LocalOnlyReason, LockProblemCode, PackageKey, PackageKind, PackageOrigin, Profile,
+    ProfileError, ProfileErrorCode, ProfileLock, SUPPORTED_PROFILE_SCHEMA_VERSION, ThemeRef,
+    TokenValue, Wallpaper, parse_profile, parse_profile_lock, verify_profile_lock,
 };
 use serde_json::{Value, json};
 
@@ -831,6 +831,34 @@ fn lock_writer_is_canonical_and_round_trips() {
         "{\n  \"schemaVersion\": 1,\n  \"profile\": \"work-setup\",\n  \"packages\": []\n}\n"
     );
     assert_eq!(parse_profile_lock(&empty.to_json_string()).unwrap(), empty);
+}
+
+#[test]
+fn profile_writer_is_canonical_and_round_trips() {
+    let profile = example_profile();
+    let text = profile.to_json_string();
+    assert!(text.ends_with("\n}\n") && !text.contains('\r'));
+    assert!(text.starts_with("{\n  \"schemaVersion\": 1,\n  \"id\": \"profile.custom-mix\",\n"));
+    let reread = parse_profile(&text).unwrap();
+    assert_eq!(reread, profile, "every field survives");
+    assert_eq!(reread.to_json_string(), text, "writing is a fixed point");
+
+    let mut fresh = Profile::new("work-setup", "Line one \"quoted\"").unwrap();
+    assert_eq!(
+        fresh.to_json_string(),
+        "{\n  \"schemaVersion\": 1,\n  \"id\": \"work-setup\",\n  \"name\": \"Line one \\\"quoted\\\"\"\n}\n"
+    );
+    fresh.base_theme = Some(ThemeRef::new(
+        PackageKey::new(PackageKind::Theme, "official.mono").unwrap(),
+        "1.0.0".parse().unwrap(),
+    ));
+    let written = parse_profile(&fresh.to_json_string()).unwrap();
+    assert_eq!(written.base_theme, fresh.base_theme);
+    assert_err(
+        &Profile::new("Work Setup", "x").unwrap_err(),
+        ProfileErrorCode::InvalidProfileId,
+        "/id",
+    );
 }
 
 #[test]

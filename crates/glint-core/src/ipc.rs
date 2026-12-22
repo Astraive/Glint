@@ -27,13 +27,15 @@ use glint_ipc::{
     ActiveInfo, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus, CapabilitySummary,
     ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest, Hub, IpcError, OperationErrorKind,
     OperationFailure, PackageInfo, ResponseBody, ServerHandle, ServerOptions, StateSummary,
-    StatusReply, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
-    ThemeRemoveReply, ThemeSummary, WarningInfo,
+    StatusReply, SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeActivationReply,
+    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply, ThemeSummary,
+    WarningInfo,
 };
 use glint_platform::{
     ActivationRefusal, ActivationReport, Availability, CapabilityCheck, CapabilityRole,
     CapabilitySnapshot, CheckOutcome, evaluate_manifest, registry,
 };
+use glint_profiles::SurfaceReport;
 use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths};
 use serde_json::Value;
 
@@ -303,6 +305,39 @@ fn theme_summary(selection: &ThemeSelection) -> ThemeSummary {
         selection.surfaces.iter().map(|s| s.id.clone()).collect(),
         selection.skipped.iter().map(|s| s.id.clone()).collect(),
     )
+    .with_resolution(
+        selection
+            .resolution
+            .surfaces
+            .iter()
+            .map(surface_resolution)
+            .collect(),
+    )
+}
+
+fn surface_resolution(report: &SurfaceReport) -> SurfaceResolution {
+    SurfaceResolution::new(
+        report.surface.clone(),
+        report.source.clone(),
+        report.override_theme.clone(),
+        report.host.clone(),
+        report.capability.clone(),
+    )
+    .with_permissions(
+        report
+            .permissions
+            .iter()
+            .map(|permission| SurfacePermission {
+                id: permission.id.clone(),
+                granted: permission.granted,
+            })
+            .collect(),
+    )
+    .with_fallback(report.fallback.as_ref().map(|fallback| SurfaceFallback {
+        from: fallback.from.clone(),
+        reason: fallback.reason.clone(),
+        to: fallback.to.clone(),
+    }))
 }
 
 /// Map a wire request onto the daemon's operation. Paths must be absolute:
@@ -414,6 +449,7 @@ fn activation_reply(
         safe_mode,
     );
     reply.capability_notices = capability_notices(report.checks());
+    reply.warnings.clone_from(&activated.warnings);
     reply
 }
 
@@ -659,6 +695,19 @@ fn operation_failure(error: &DaemonError) -> (OperationFailure, String) {
             (failure, without_code(&source.to_string(), source_code))
         }
         DaemonError::Operation(install) => install_failure(install),
+        DaemonError::Apply(apply) => {
+            let kind = match error.category() {
+                ErrorCategory::PermissionDenied => OperationErrorKind::PermissionDenied,
+                ErrorCategory::Unsupported => OperationErrorKind::Unsupported,
+                _ => OperationErrorKind::Failure,
+            };
+            let code = apply.code().as_str();
+            let mut failure = OperationFailure::new(code, kind);
+            if let Some(rollback) = apply.rollback() {
+                failure = failure.with_detail("rollbackComplete", rollback.is_complete());
+            }
+            (failure, without_code(&apply.to_string(), code))
+        }
         DaemonError::InvalidRequest(detail) => (
             OperationFailure::new(error.code().as_str(), OperationErrorKind::InvalidRequest),
             detail.clone(),

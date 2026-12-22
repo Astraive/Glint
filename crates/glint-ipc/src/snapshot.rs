@@ -279,6 +279,89 @@ pub struct ThemeSummary {
     pub surfaces: Vec<String>,
     /// Surface IDs left out because a capability is unusable.
     pub skipped: Vec<String>,
+    /// Why each surface is what it is (PRF-003), by surface ID. Older v1
+    /// cores omit it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolution: Vec<SurfaceResolution>,
+}
+
+/// One surface's resolution diagnostics (PRF-003), with the fields of
+/// "Resolution diagnostics" in `docs/architecture/profile-format.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct SurfaceResolution {
+    /// Surface ID.
+    pub surface: String,
+    /// The base or default release that supplies it when no override does,
+    /// `id@version`.
+    pub source: Option<String>,
+    /// The override release the profile names for it, `id@version`.
+    #[serde(rename = "override")]
+    pub override_theme: Option<String>,
+    /// The host mechanism (`headless`, `windows.appbar`, ...).
+    pub host: String,
+    /// The state of its required capability: `supported`, `read-only`,
+    /// `experimental` or the code that makes it unusable.
+    pub capability: String,
+    /// What the release that supplies it may ask permission for.
+    pub permissions: Vec<SurfacePermission>,
+    /// Set when it does not come from the release the profile asked for.
+    pub fallback: Option<SurfaceFallback>,
+}
+
+impl SurfaceResolution {
+    /// A surface without permissions or a fallback.
+    pub fn new(
+        surface: impl Into<String>,
+        source: Option<String>,
+        override_theme: Option<String>,
+        host: impl Into<String>,
+        capability: impl Into<String>,
+    ) -> Self {
+        Self {
+            surface: surface.into(),
+            source,
+            override_theme,
+            host: host.into(),
+            capability: capability.into(),
+            permissions: Vec::new(),
+            fallback: None,
+        }
+    }
+
+    /// With these declared permissions.
+    #[must_use]
+    pub fn with_permissions(mut self, permissions: Vec<SurfacePermission>) -> Self {
+        self.permissions = permissions;
+        self
+    }
+
+    /// With this fallback.
+    #[must_use]
+    pub fn with_fallback(mut self, fallback: Option<SurfaceFallback>) -> Self {
+        self.fallback = fallback;
+        self
+    }
+}
+
+/// A capability a release declares, and whether the user granted it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SurfacePermission {
+    /// Capability ID.
+    pub id: String,
+    /// Granted to exactly this release in the active profile.
+    pub granted: bool,
+}
+
+/// Why a surface fell back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SurfaceFallback {
+    /// The release that could not be used, `id@version`.
+    pub from: String,
+    /// Stable reason (`missing`, `corrupt`, `digest-mismatch`, ...).
+    pub reason: String,
+    /// The release used instead; `None` when the surface is not shown.
+    pub to: Option<String>,
 }
 
 impl ThemeSummary {
@@ -298,6 +381,7 @@ impl ThemeSummary {
             fallback_reason: Some(fallback_reason.into()),
             surfaces: Vec::new(),
             skipped: Vec::new(),
+            resolution: Vec::new(),
         }
     }
 
@@ -319,7 +403,15 @@ impl ThemeSummary {
             fallback_reason: None,
             surfaces: Vec::new(),
             skipped: Vec::new(),
+            resolution: Vec::new(),
         }
+    }
+
+    /// With these per-surface diagnostics.
+    #[must_use]
+    pub fn with_resolution(mut self, resolution: Vec<SurfaceResolution>) -> Self {
+        self.resolution = resolution;
+        self
     }
 
     /// With these presented and skipped surface IDs.

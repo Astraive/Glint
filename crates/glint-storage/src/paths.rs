@@ -249,6 +249,14 @@ impl GlintPaths {
         self.config_dir.join("config.toml")
     }
 
+    /// The directory of one profile: its `profile.json`, `profile.lock` and
+    /// the private user files the profile names. `profile_id` must be a valid
+    /// profile ID (dot-separated `a-z0-9-` segments), which can never leave
+    /// the configuration directory.
+    pub fn profile_dir(&self, profile_id: &str) -> PathBuf {
+        self.config_dir.join("profiles").join(profile_id)
+    }
+
     /// The SQLite state database.
     pub fn database_file(&self) -> PathBuf {
         self.data_dir.join("glint.sqlite3")
