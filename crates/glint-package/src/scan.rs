@@ -91,7 +91,7 @@ pub fn find_remote_reference(name: &str, bytes: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(bytes);
     let lower = text.to_ascii_lowercase();
     match extension(name).as_str() {
-        "html" | "htm" | "xhtml" | "svg" => scan_document(&lower),
+        "html" | "htm" | "xhtml" | "svg" => scan_document(&lower, &mut Budget::for_text(&lower)),
         "css" => scan_css(&lower),
         "js" | "mjs" | "cjs" => scan_js(&lower),
         _ => None,
@@ -115,23 +115,27 @@ pub fn find_active_content(name: &str, bytes: &[u8]) -> Option<String> {
     if lower.contains("javascript:") {
         return Some("javascript:".to_owned());
     }
-    visit_tags(&lower, &mut |element, attribute| match attribute {
-        None => matches!(
-            local_name(element),
-            "script" | "foreignobject" | "handler" | "listener"
-        )
-        .then(|| format!("<{element}")),
-        Some((name, value)) => {
-            let event = name.strip_prefix("on").unwrap_or("");
-            if event.starts_with(|c: char| c.is_ascii_alphanumeric()) {
-                Some(name.to_owned())
-            } else if url_prefix(&decode_references(value)).starts_with("javascript:") {
-                Some("javascript:".to_owned())
-            } else {
-                None
+    visit_tags(
+        &lower,
+        &mut Budget::for_text(&lower),
+        &mut |_, element, attribute| match attribute {
+            None => matches!(
+                local_name(element),
+                "script" | "foreignobject" | "handler" | "listener"
+            )
+            .then(|| format!("<{element}")),
+            Some((name, value)) => {
+                let event = name.strip_prefix("on").unwrap_or("");
+                if event.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+                    Some(name.to_owned())
+                } else if url_prefix(&decode_references(value)).starts_with("javascript:") {
+                    Some("javascript:".to_owned())
+                } else {
+                    None
+                }
             }
-        }
-    })
+        },
+    )
 }
 
 fn extension(name: &str) -> String {
@@ -145,8 +149,38 @@ fn local_name(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
 }
 
+/// Documents in `srcdoc` attributes that may be nested in each other.
+const MAX_NESTED_DOCUMENTS: usize = 4;
+
+/// What scanning one file may still cost. Documents nested in it share it, so
+/// nesting cannot multiply the work.
+struct Budget {
+    bytes: usize,
+    nested: usize,
+}
+
+impl Budget {
+    fn for_text(text: &str) -> Self {
+        Self {
+            bytes: text.len().saturating_mul(16),
+            nested: 0,
+        }
+    }
+
+    /// Account for reading `bytes` more; the finding when that is too many.
+    fn read(&mut self, bytes: usize) -> Option<String> {
+        match self.bytes.checked_sub(bytes) {
+            Some(left) => {
+                self.bytes = left;
+                None
+            }
+            None => Some("markup too tangled to check".to_owned()),
+        }
+    }
+}
+
 /// Judges a tag name with one of its attributes, or with none.
-type TagCheck<'a> = dyn FnMut(&str, Option<(&str, &str)>) -> Option<String> + 'a;
+type TagCheck<'a> = dyn FnMut(&mut Budget, &str, Option<(&str, &str)>) -> Option<String> + 'a;
 
 /// Call `check` for every tag in lowercase `text` (with no attribute) and for
 /// each of its attributes, as `(name, raw value)`; stop at the first finding.
@@ -155,7 +189,7 @@ type TagCheck<'a> = dyn FnMut(&str, Option<(&str, &str)>) -> Option<String> + 'a
 /// overlap; a tail that was already checked for the same kind of element is
 /// not read again, and a file that would still take disproportionate work is
 /// reported instead of being passed unchecked.
-fn visit_tags(text: &str, check: &mut TagCheck<'_>) -> Option<String> {
+fn visit_tags(text: &str, budget: &mut Budget, check: &mut TagCheck<'_>) -> Option<String> {
     let bytes = text.as_bytes();
     let until = |from: usize, stop: &dyn Fn(u8) -> bool| {
         bytes[from..]
@@ -164,7 +198,6 @@ fn visit_tags(text: &str, check: &mut TagCheck<'_>) -> Option<String> {
             .map_or(bytes.len(), |offset| from + offset)
     };
     let space = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0c);
-    let mut budget = bytes.len().saturating_mul(16);
     let mut checked = HashSet::new();
     for (start, _) in text.match_indices('<') {
         // Closing tags and comments load nothing.
@@ -173,8 +206,10 @@ fn visit_tags(text: &str, check: &mut TagCheck<'_>) -> Option<String> {
         }
         let mut at = until(start + 1, &|b| space(b) || matches!(b, b'/' | b'>'));
         let element = &text[start + 1..at];
-        let mut read = element.len();
-        if let Some(found) = check(element, None) {
+        if let Some(found) = budget
+            .read(element.len())
+            .or_else(|| check(budget, element, None))
+        {
             return Some(found);
         }
         // What an attribute means depends on these two elements only.
@@ -184,10 +219,6 @@ fn visit_tags(text: &str, check: &mut TagCheck<'_>) -> Option<String> {
             _ => 0,
         };
         loop {
-            match budget.checked_sub(read) {
-                Some(left) => budget = left,
-                None => return Some("markup too tangled to check".to_owned()),
-            }
             let name_start = until(at, &|b| !space(b) && b != b'/');
             if name_start == bytes.len()
                 || bytes[name_start] == b'>'
@@ -216,8 +247,11 @@ fn visit_tags(text: &str, check: &mut TagCheck<'_>) -> Option<String> {
                     }
                 }
             }
-            read = at - name_start;
-            if let Some(found) = check(element, Some((&text[name_start..name_end], value))) {
+            let attribute = Some((&text[name_start..name_end], value));
+            if let Some(found) = budget
+                .read(at - name_start)
+                .or_else(|| check(budget, element, attribute))
+            {
                 return Some(found);
             }
         }
@@ -282,20 +316,33 @@ fn decode_references(value: &str) -> String {
 }
 
 /// Markup with the CSS and JavaScript it may embed.
-fn scan_document(lower: &str) -> Option<String> {
-    scan_markup(lower)
+fn scan_document(lower: &str, budget: &mut Budget) -> Option<String> {
+    scan_markup(lower, budget)
         .or_else(|| scan_css(lower))
         .or_else(|| scan_js(lower))
 }
 
-fn scan_markup(lower: &str) -> Option<String> {
-    visit_tags(lower, &mut |element, attribute| {
+/// The document in a `srcdoc` attribute.
+fn scan_nested_document(lower: &str, budget: &mut Budget) -> Option<String> {
+    if budget.nested == MAX_NESTED_DOCUMENTS {
+        return Some("documents nested too deeply to check".to_owned());
+    }
+    budget.nested += 1;
+    let found = budget
+        .read(lower.len())
+        .or_else(|| scan_document(lower, budget));
+    budget.nested -= 1;
+    found
+}
+
+fn scan_markup(lower: &str, budget: &mut Budget) -> Option<String> {
+    visit_tags(lower, budget, &mut |budget, element, attribute| {
         let (name, value) = attribute?;
         let name = local_name(name);
         let decoded = decode_references(value);
         match name {
             // A whole document, and a declaration list.
-            "srcdoc" => scan_document(&decoded),
+            "srcdoc" => scan_nested_document(&decoded, budget),
             "style" => scan_css(&decoded),
             // <meta http-equiv="refresh" content="0;url=https://...">
             "content" if local_name(element) == "meta" => {
@@ -690,6 +737,15 @@ mod tests {
             assert!(started.elapsed().as_secs() < 20, "{piece}");
         }
         assert!(remote("i.html", &"<a/b=x".repeat(100_000)).is_some());
+        // The same with nested documents, which must not multiply the work.
+        for piece in ["<a/srcdoc=", "<a/style=", "<a srcdoc='<a srcdoc=\""] {
+            for count in [40, 100_000] {
+                let started = std::time::Instant::now();
+                let _ = remote("i.html", &piece.repeat(count));
+                assert!(started.elapsed().as_secs() < 20, "{piece}");
+            }
+        }
+        assert!(remote("i.html", &"<a/srcdoc=".repeat(40)).is_some());
         // Ordinary minified code stays well inside it.
         let script = format!(
             "<script>{}</script>",

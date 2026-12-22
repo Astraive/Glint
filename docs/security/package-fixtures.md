@@ -380,9 +380,10 @@ The accepted set is `known_capabilities()`: the frozen v1
 ### Remote references in UI files
 
 All produce `GLINT_PACKAGE_REMOTE_REFERENCE`. The scan is a heuristic; the
-renderer CSP (RND) is the real control. UTF-16 text, and markup so tangled that
-checking it would take disproportionate work, are refused with the same code
-instead of passing unchecked (unit tests in
+renderer CSP (RND) is the real control. UTF-16 text, markup so tangled that
+checking it would take disproportionate work, and documents nested more than
+four deep in `srcdoc` are refused with the same code instead of passing
+unchecked (unit tests in
 [`scan.rs`](../../crates/glint-package/src/scan.rs)).
 
 | Fixture | Change |
