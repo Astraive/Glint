@@ -138,12 +138,12 @@ impl Installer {
         bundled: &BundledTheme,
     ) -> Result<(InstalledPackage, bool), InstallError> {
         let digest = bundled.digest();
-        if let Some(existing) = self.package(&digest)? {
-            if self.verify(&digest).is_ok() {
-                return Ok((existing, true));
-            }
-            // Whatever is wrong with the entry, even that it cannot be read:
-            // installing the embedded bytes again repairs it.
+        // Whatever is wrong with the entry, even that it cannot be read:
+        // installing the embedded bytes again repairs it.
+        if let Some(existing) = self.package(&digest)?
+            && self.verify(&digest).is_ok()
+        {
+            return Ok((existing, true));
         }
         let cache = self.paths.cache_dir().to_path_buf();
         fs::create_dir_all(&cache).map_err(InstallError::io("create cache directory", &cache))?;
