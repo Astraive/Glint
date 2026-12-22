@@ -1,60 +1,10 @@
-//! Small filesystem helpers for Glint-owned trees.
+//! Small filesystem helpers for Glint-owned files.
 
 use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
-
-/// Remove a Glint-owned tree, clearing read-only attributes first (Windows
-/// refuses to delete read-only files). Links are removed, never followed.
-/// A missing tree is not an error.
-pub(crate) fn remove_tree(path: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    }
-    make_writable(path);
-    let meta = fs::symlink_metadata(path)?;
-    if meta.is_dir() && !meta.file_type().is_symlink() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
-    }
-}
-
-#[cfg_attr(windows, allow(clippy::permissions_set_readonly_false))]
-fn make_writable(path: &Path) {
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return;
-    };
-    if meta.file_type().is_symlink() || glint_storage::is_real_dir(path) != meta.is_dir() {
-        // A link or reparse point: never descend through it.
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = if meta.is_dir() { 0o700 } else { 0o600 };
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
-    }
-    #[cfg(not(unix))]
-    {
-        if !meta.is_dir() {
-            let mut permissions = meta.permissions();
-            permissions.set_readonly(false);
-            let _ = fs::set_permissions(path, permissions);
-        }
-    }
-    if meta.is_dir()
-        && let Ok(entries) = fs::read_dir(path)
-    {
-        for entry in entries.flatten() {
-            make_writable(&entry.path());
-        }
-    }
-}
 
 /// Mark one file read-only.
 pub(crate) fn set_file_read_only(path: &Path) -> io::Result<()> {
