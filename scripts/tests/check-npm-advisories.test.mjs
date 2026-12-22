@@ -91,14 +91,14 @@ test("incomplete, malformed and open-ended exceptions fail", () => {
 });
 
 test("low severity is reported without failing; an unknown severity fails", () => {
-  const advisory = (severity) =>
+  const advisory = (severity, range = ">=4.0.0 <5.0.0-0 || 1.0.0") =>
     file("severity.json", {
       lodash: [
         {
           url: "https://github.com/advisories/GHSA-aaaa-bbbb-cccc",
           title: "synthetic",
           severity,
-          vulnerable_versions: ">=4.0.0 <5.0.0-0 || 1.0.0",
+          vulnerable_versions: range,
         },
       ],
     });
@@ -106,6 +106,10 @@ test("low severity is reported without failing; an unknown severity fails", () =
   assert.equal(low.status, 0, low.output);
   assert.match(low.output, /REPORTED: lodash@4\.18\.1 GHSA-aaaa-bbbb-cccc low/);
   assert.equal(audit(CLEAN, { advisories: advisory("severe") }).status, 1);
+  // Ranges the script cannot read count as affected.
+  for (const range of ["4.0.0 - 5.0.0", "4.x"]) {
+    assert.equal(audit(CLEAN, { advisories: advisory("high", range) }).status, 1, range);
+  }
 });
 
 test("what cannot be audited is an error, never a pass", () => {
@@ -117,5 +121,9 @@ test("what cannot be audited is an error, never a pass", () => {
   ]) {
     const { status, output } = audit(file(name, text));
     assert.equal(status, 2, `${name}: ${output}`);
+  }
+  for (const answer of [{ error: "try again later" }, [], null, "ok"]) {
+    const { status, output } = audit(CLEAN, { advisories: file("answer.json", JSON.stringify(answer)) });
+    assert.equal(status, 2, output);
   }
 });

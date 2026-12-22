@@ -86,6 +86,8 @@ function isAffected(version, range) {
   const installed = parseVersion(version);
   return range.split("||").some((alternative) => {
     const comparators = alternative.replace(/([<>=])\s+/g, "$1").split(/[\s,]+/).filter(Boolean);
+    // A hyphen range ("1.0.0 - 2.0.0"), which this script does not read.
+    if (comparators.includes("-")) return true;
     return comparators.every((comparator) => {
       if (comparator === "*") return true;
       const [, operator, bound] = /^(<=|>=|<|>|=)?(.+)$/.exec(comparator);
@@ -112,6 +114,15 @@ function readJson(path) {
   } catch (error) {
     throw new AuditError(`cannot read ${path}: ${error.message}`);
   }
+}
+
+// The answer maps package names to lists of advisories; `{}` means none.
+function checkAdvisories(answer) {
+  const isMap = answer !== null && typeof answer === "object" && !Array.isArray(answer);
+  if (!isMap || !Object.values(answer).every(Array.isArray)) {
+    throw new AuditError("the answer is not a list of advisories");
+  }
+  return answer;
 }
 
 // Every exception needs package, advisory, reason and an expiry at most
@@ -151,9 +162,9 @@ async function main() {
   const packages = lockedPackages(readFileSync(values.lockfile, "utf8"));
   const exceptions = readJson(values.exceptions);
   const problems = checkExceptions(exceptions, today);
-  const advisories = values.advisories
-    ? readJson(values.advisories)
-    : await fetchAdvisories(packages);
+  const advisories = checkAdvisories(
+    values.advisories ? readJson(values.advisories) : await fetchAdvisories(packages),
+  );
 
   for (const [name, versions] of packages) {
     for (const advisory of advisories[name] ?? []) {
