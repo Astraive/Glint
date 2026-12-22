@@ -83,6 +83,11 @@
     `probes:${JSON.stringify({
       results,
       framesPerSecond,
+      page: {
+        background: getComputedStyle(document.body).backgroundColor,
+        clock: document.getElementById('clock')?.textContent ?? null,
+        workspaces: document.querySelectorAll('#workspaces button').length,
+      },
       origin: location.origin,
       secureContext: window.isSecureContext,
       devicePixelRatio: window.devicePixelRatio,

@@ -21,7 +21,7 @@ check() { # check <name> <actual> <expected>
   if [ "$2" = "$3" ]; then echo "check.$1 = pass ($2)"; else echo "check.$1 = FAIL ($2, expected $3)"; failures=$((failures + 1)); fi
 }
 usable() { swaymsg -r -t get_workspaces | jq -r --arg o "$1" '.[] | select(.output == $o and .visible) | .rect | "\(.x),\(.y) \(.width)x\(.height)"'; }
-layers() { swaymsg -r -t get_outputs | jq -c '[.[] | {name, scale, layers: [.layer_shell_surfaces[]? | {namespace, layer, extent}]}]'; }
+layers() { swaymsg -r -t get_tree | jq -c '[.nodes[] | {name, layers: [.layer_shell_surfaces[]? | {namespace, layer, extent}]}]'; }
 focused() { swaymsg -r -t get_tree | jq -r '[.. | objects | select(.focused? == true) | .app_id // .type] | first'; }
 wait_for() { # wait_for <command...>: up to 30 s
   for _ in $(seq 150); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 0.2; done
@@ -87,7 +87,7 @@ check panel_hidden_by_fullscreen "$(cmp -s "$out/panel.png" "$out/fullscreen.png
 swaymsg -q 'fullscreen disable'
 
 section "scale 1.25"
-swaymsg -q 'output HEADLESS-1 scale 1.25'; sleep 2
+swaymsg -q 'output HEADLESS-1 scale 1.25'; sleep 5
 layers
 check work_area_scale_1.25 "$(usable HEADLESS-1)" "0,44 1536x820"
 grim -g "0,0 1536x60" "$out/scale-1.25.png"

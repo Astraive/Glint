@@ -128,6 +128,17 @@ pub fn csp_failures(report: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The panel page must really work: styled by its style sheet, its clock
+/// ticking and the host's workspace list shown.
+pub fn panel_works(report: &Value) -> bool {
+    let page = &report["page"];
+    page["background"] == "rgb(21, 23, 28)"
+        && page["clock"]
+            .as_str()
+            .is_some_and(|clock| clock.contains(|c: char| c.is_ascii_digit()))
+        && page["workspaces"].as_u64().is_some_and(|count| count > 0)
+}
+
 /// Without a CSP, the content rules alone must stop every network load.
 pub fn content_rule_failures(report: &Value) -> Vec<String> {
     ["remoteScript", "fetch", "image", "webSocket"]
@@ -217,6 +228,16 @@ mod tests {
         assert_eq!(csp_failures(&report), ["fetch", "image"]);
         assert_eq!(content_rule_failures(&report), ["fetch"]);
         assert_eq!(csp_failures(&json!({})).len(), CSP_PROBES.len());
+    }
+
+    #[test]
+    fn an_unstyled_or_dead_page_does_not_pass() {
+        let page = |background: &str, clock: &str, workspaces: u64| json!({"page": {"background": background, "clock": clock, "workspaces": workspaces}});
+        assert!(panel_works(&page("rgb(21, 23, 28)", "10:35 PM", 2)));
+        assert!(!panel_works(&page("rgba(0, 0, 0, 0)", "10:35 PM", 2)));
+        assert!(!panel_works(&page("rgb(21, 23, 28)", "--:--", 2)));
+        assert!(!panel_works(&page("rgb(21, 23, 28)", "10:35 PM", 0)));
+        assert!(!panel_works(&json!({})));
     }
 
     #[test]
