@@ -279,10 +279,7 @@ fn base_origin<'a, P: ThemeProvider + ?Sized>(
             match (installer.package(&digest)?, installer.verify(&digest)) {
                 (Some(package), Ok(())) => Ok((origin(package), None)),
                 (None, _) => Err(FallbackReason::NotInstalled { digest }),
-                (Some(_), Err(error)) => Err(FallbackReason::IntegrityFailed {
-                    digest,
-                    detail: error.to_string(),
-                }),
+                (Some(_), Err(error)) => Err(unverified(digest, error)),
             },
         );
     };
@@ -319,6 +316,20 @@ fn base_origin<'a, P: ThemeProvider + ?Sized>(
             detail: format!("{} cannot be looked up", label(base)),
         }),
     })
+}
+
+/// Why a release that failed [`Installer::verify`] is not used.
+fn unverified(digest: String, error: InstallError) -> FallbackReason {
+    match error {
+        InstallError::StoreCorrupt { reason, .. } => FallbackReason::IntegrityFailed {
+            digest,
+            detail: reason.to_owned(),
+        },
+        other => FallbackReason::Unreadable {
+            digest,
+            detail: other.to_string(),
+        },
+    }
 }
 
 fn label(theme: &ThemeRef) -> String {
@@ -521,11 +532,7 @@ impl Themes {
     ) {
         let digest = package.digest.clone();
         if let Err(error) = installer.verify(&digest) {
-            let detail = match error {
-                InstallError::StoreCorrupt { reason, .. } => reason.to_owned(),
-                other => other.to_string(),
-            };
-            self.corrupt(theme, FallbackReason::IntegrityFailed { digest, detail });
+            self.corrupt(theme, unverified(digest, error));
             return;
         }
         let loaded = read_manifest(&package.path.join("glint.json"))

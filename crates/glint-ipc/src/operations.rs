@@ -214,6 +214,10 @@ pub struct ThemeActivationReply {
     /// Non-available capabilities; absent on replies from older servers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capability_notices: Vec<CapabilityNotice>,
+    /// Files of the committed activation that could not be written, or that
+    /// were kept aside; absent on replies from older servers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 impl ThemeActivationReply {
@@ -230,6 +234,7 @@ impl ThemeActivationReply {
             previous,
             safe_mode,
             capability_notices: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 }

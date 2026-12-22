@@ -11,13 +11,16 @@
 //! The state database holds the committed text of both documents, stored in
 //! the same transaction as the activation: that is the **last known-good
 //! profile**. The files `<config>/profiles/<id>/profile.json` and
-//! `profile.lock` are written from it right after the commit. A crash in
-//! between is finished by the next [`Installer::open`].
+//! `profile.lock` are written from it right after the commit. What a crash or
+//! a file that cannot be replaced leaves is finished by the next
+//! [`Installer::open`]; the activation stands either way.
 //!
 //! `profile.json` is the user's: a valid edit is honoured by
 //! [`Installer::profile_state`] (themes the lock does not pin are then
 //! reported, never loaded). `profile.lock` is Glint's: only the committed
 //! lock is ever used, so editing the file cannot make another release load.
+//! Replacing a `profile.json` that Glint did not write keeps the old file
+//! beside the new one as `profile.json.kept-<n>`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -25,7 +28,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use glint_package::{PackageLimits, inspect_archive_in, is_reserved_device_name};
+use glint_package::{PackageLimits, archive_files, is_reserved_device_name};
 use glint_profiles::{LockCode, generate_lock};
 use glint_schema::{
     MAX_PROFILE_BYTES, PackageKey, PackageKind, PackageRelease, Profile, ProfileLock, Sha256Digest,
@@ -38,7 +41,7 @@ use crate::bundled::{DEFAULT_THEME_ID, SAFE_MODE_PROFILE};
 use crate::error::InstallError;
 use crate::fault::FaultPoint;
 use crate::fsutil;
-use crate::install::{InstalledPackage, Installer};
+use crate::install::{InstalledPackage, Installer, unique_name};
 use crate::provenance::installed_release;
 use crate::rollback::ApplyPlan;
 
@@ -46,8 +49,9 @@ use crate::rollback::ApplyPlan;
 pub const PROFILE_FILE: &str = "profile.json";
 /// File name of the profile lock beside it.
 pub const PROFILE_LOCK_FILE: &str = "profile.lock";
-/// Where an unusable `profile.json` is kept when a new one replaces it.
-const REJECTED_FILE: &str = "profile.json.rejected";
+/// Where the user's `profile.json` is kept when a new one replaces it; a
+/// number that is not taken yet is appended.
+const KEPT_FILE: &str = "profile.json.kept";
 
 /// Stable codes for profile files that were not used as they are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -61,6 +65,12 @@ pub enum ProfileNoticeCode {
     /// `profile.lock` is missing or was changed outside Glint; the
     /// committed lock is used.
     LockFileIgnored,
+    /// The files of the last activation could not be written yet; the
+    /// committed copy is used.
+    FilesNotWritten,
+    /// `profile.json` was changed after an activation whose files are not
+    /// written yet; the activation is used.
+    FileIgnored,
 }
 
 impl ProfileNoticeCode {
@@ -70,6 +80,8 @@ impl ProfileNoticeCode {
             ProfileNoticeCode::FileMissing => "GLINT_PROFILE_FILE_MISSING",
             ProfileNoticeCode::FileRejected => "GLINT_PROFILE_FILE_REJECTED",
             ProfileNoticeCode::LockFileIgnored => "GLINT_PROFILE_LOCK_FILE_IGNORED",
+            ProfileNoticeCode::FilesNotWritten => "GLINT_PROFILE_FILES_NOT_WRITTEN",
+            ProfileNoticeCode::FileIgnored => "GLINT_PROFILE_FILE_IGNORED",
         }
     }
 }
@@ -128,6 +140,7 @@ struct Committed {
     profile_json: String,
     lock_json: String,
     files_written: bool,
+    written_json: Option<String>,
 }
 
 impl InstalledPackage {
@@ -154,6 +167,15 @@ fn required(profile_id: &str, result: Result<(), InstallError>) -> Result<(), In
     } else {
         result
     }
+}
+
+/// What the system said, without the path: these texts reach IPC clients.
+fn cause(error: &InstallError) -> String {
+    let mut cause: &dyn std::error::Error = error;
+    while let Some(source) = cause.source() {
+        cause = source;
+    }
+    cause.to_string()
 }
 
 fn invalid(detail: impl fmt::Display) -> InstallError {
@@ -213,12 +235,37 @@ impl Installer {
             lock,
             notices: Vec::new(),
         };
-        if !committed.files_written || profile_id == SAFE_MODE_PROFILE {
+        if profile_id == SAFE_MODE_PROFILE {
             return Ok(Some(state));
         }
         let dir = self.paths.profile_dir(profile_id);
+        let on_disk = read_document(&dir.join(PROFILE_FILE));
         let mut notice = |code, message| state.notices.push(ProfileNotice { code, message });
-        match read_document(&dir.join(PROFILE_FILE)) {
+        if !committed.files_written {
+            notice(
+                ProfileNoticeCode::FilesNotWritten,
+                format!(
+                    "{profile_id}/{PROFILE_FILE} and {PROFILE_LOCK_FILE} could not be written yet; the last activation applies, and Glint writes them when it starts again"
+                ),
+            );
+            let ignored = match &on_disk {
+                Ok(text) => {
+                    committed.written_json.as_ref() != Some(text)
+                        && parse_own_profile(text, profile_id).as_ref() != Ok(&state.profile)
+                }
+                Err(error) => error.kind() != io::ErrorKind::NotFound,
+            };
+            if ignored {
+                notice(
+                    ProfileNoticeCode::FileIgnored,
+                    format!(
+                        "{profile_id}/{PROFILE_FILE} is not used, because it is not the one the last activation wrote; Glint keeps it as {KEPT_FILE}-<n> when it writes the new one"
+                    ),
+                );
+            }
+            return Ok(Some(state));
+        }
+        match on_disk {
             Ok(text) if text == committed.profile_json => {}
             Ok(text) => match parse_own_profile(&text, profile_id) {
                 Ok(edited) => state.profile = edited,
@@ -257,7 +304,7 @@ impl Installer {
 
     /// Check an installed release against its content address: the stored
     /// archive still hashes to `digest` and the extracted tree holds exactly
-    /// the files of that archive.
+    /// the files of that archive. Writes nothing.
     ///
     /// # Errors
     ///
@@ -288,26 +335,21 @@ impl Installer {
                 )(error));
             }
         }
-        // The archive is the one the reader accepted at install, so a
-        // failure to stage it again is an I/O problem.
-        let candidate = inspect_archive_in(
-            &package.archive_path,
-            &PackageLimits::default(),
-            &self.staging_root(),
-        )
-        .map_err(|error| {
-            InstallError::io("read stored archive", &package.archive_path)(io::Error::other(
-                error.to_string(),
-            ))
-        })?;
+        // The archive is the one the reader accepted at install, so failing
+        // to read it now is an I/O problem.
+        let files =
+            archive_files(&package.archive_path, &PackageLimits::default()).map_err(|error| {
+                InstallError::io("read stored archive", &package.archive_path)(io::Error::other(
+                    error.to_string(),
+                ))
+            })?;
         let mut found = BTreeSet::new();
         if !list_files(&package.path, "", &mut found)
             .map_err(InstallError::io("list package tree", &package.path))?
         {
             return Err(corrupt("the extracted package tree contains a link"));
         }
-        let expected: BTreeMap<&str, &[u8; 32]> = candidate
-            .files
+        let expected: BTreeMap<&str, &[u8; 32]> = files
             .iter()
             .map(|file| (file.path.as_str(), &file.sha256))
             .collect();
@@ -406,17 +448,56 @@ impl Installer {
         profile_id: &str,
         base: &PackageRelease,
     ) -> Result<Documents, InstallError> {
-        let current = if profile_id == SAFE_MODE_PROFILE {
-            None // safe mode never depends on an earlier profile
-        } else {
-            self.profile_state(profile_id)?
-        };
-        let mut profile = match current {
-            Some(state) => state.profile,
-            None => Profile::new(profile_id, profile_id).map_err(invalid)?,
-        };
+        let mut profile = self.current_profile(profile_id)?;
         profile.base_theme = Some(ThemeRef::new(base.key.clone(), base.version.clone()));
         self.documents(profile, base)
+    }
+
+    /// What `profile_id` says now: the user's file, else the last known-good
+    /// profile, else an empty one. A committed copy that is missing (after
+    /// database recovery) or damaged never hides a valid file.
+    fn current_profile(&self, profile_id: &str) -> Result<Profile, InstallError> {
+        let empty = Profile::new(profile_id, profile_id).map_err(invalid)?;
+        if profile_id == SAFE_MODE_PROFILE {
+            return Ok(empty); // safe mode never depends on an earlier profile
+        }
+        let known_good = match self.committed(profile_id)? {
+            Some(committed) => {
+                let parsed = parse_own_profile(&committed.profile_json, profile_id).ok();
+                if !committed.files_written
+                    && let Some(profile) = parsed
+                {
+                    return Ok(profile); // the file is older than the activation
+                }
+                parsed
+            }
+            None => None,
+        };
+        Ok(self
+            .profile_file(profile_id)
+            .or(known_good)
+            .unwrap_or(empty))
+    }
+
+    /// The profile in `profile.json`, when it is there and valid.
+    fn profile_file(&self, profile_id: &str) -> Option<Profile> {
+        if profile_id == SAFE_MODE_PROFILE || is_reserved_device_name(profile_id) {
+            return None;
+        }
+        let path = self.paths.profile_dir(profile_id).join(PROFILE_FILE);
+        parse_own_profile(&read_document(&path).ok()?, profile_id).ok()
+    }
+
+    /// The lock in `profile.lock`, when it is there and valid. Only for
+    /// recovery, when the committed one is gone.
+    fn lock_file(&self, profile_id: &str) -> Option<ProfileLock> {
+        if profile_id == SAFE_MODE_PROFILE || is_reserved_device_name(profile_id) {
+            return None;
+        }
+        let path = self.paths.profile_dir(profile_id).join(PROFILE_LOCK_FILE);
+        parse_profile_lock(&read_document(&path).ok()?)
+            .ok()
+            .filter(|lock| lock.profile == profile_id)
     }
 
     /// Lock `profile` to the installed releases. `base` is its base theme
@@ -442,9 +523,11 @@ impl Installer {
         if !releases.contains(base) {
             releases.push(base.clone());
         }
-        if let Some(previous) = self.committed(&profile.id)?
-            && let Ok(previous) = parse_profile_lock(&previous.lock_json)
-        {
+        let previous = self
+            .committed(&profile.id)?
+            .and_then(|committed| parse_profile_lock(&committed.lock_json).ok())
+            .or_else(|| self.lock_file(&profile.id));
+        if let Some(previous) = previous {
             for pin in previous.packages {
                 if !releases
                     .iter()
@@ -479,11 +562,12 @@ impl Installer {
     }
 
     /// Activate the documents' profile: one transaction for the profile,
-    /// its documents and its install locks, then the files.
+    /// its documents and its install locks, then the files. Also returns what
+    /// [`mirror_activation`](Self::mirror_activation) has to say.
     pub(crate) fn commit_documents(
         &mut self,
         documents: &Documents,
-    ) -> Result<ActiveTheme, InstallError> {
+    ) -> Result<(ActiveTheme, Vec<String>), InstallError> {
         self.stage_profile_files(documents)?;
         let active = {
             let tx = self
@@ -496,10 +580,9 @@ impl Installer {
             tx.commit().map_err(InstallError::db("commit activation"))?;
             active
         };
-        self.storage.write_active_record()?;
         self.fault(FaultPoint::ActivateBeforeFiles)?;
-        self.publish_profile_files(documents.profile_id())?;
-        Ok(active)
+        let warnings = self.mirror_activation(documents.profile_id());
+        Ok((active, warnings))
     }
 
     /// Write both documents to temporary files, so an unwritable directory
@@ -513,41 +596,85 @@ impl Installer {
         required(documents.profile_id(), staged.map(drop))
     }
 
-    /// Put the documents an activation of `profile_id` just committed in
-    /// place.
-    pub(crate) fn publish_profile_files(&self, profile_id: &str) -> Result<(), InstallError> {
-        required(profile_id, self.write_profile_files(profile_id))
+    /// Bring the files that mirror an activation of `profile_id` up to date.
+    /// It is committed and stands whatever happens here, so a file that
+    /// cannot be written is a warning: the committed copy applies, and the
+    /// next open writes the file.
+    pub(crate) fn mirror_activation(&self, profile_id: &str) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if let Err(error) = self.storage.write_active_record() {
+            let error = InstallError::from(error);
+            warnings.push(format!(
+                "the active-theme record could not be written ({}); Glint tries again when it stops or starts",
+                cause(&error)
+            ));
+        }
+        match self.write_profile_files(profile_id) {
+            Ok(None) => {}
+            Ok(Some(kept)) => warnings.push(format!(
+                "{profile_id}/{PROFILE_FILE} was replaced; the file you had is kept as {kept}"
+            )),
+            // Safe mode never reads its files.
+            Err(_) if profile_id == SAFE_MODE_PROFILE => {}
+            Err(error) => warnings.push(format!(
+                "{profile_id}/{PROFILE_FILE} and {PROFILE_LOCK_FILE} could not be written ({}); the activation applies, and Glint writes them when it starts again",
+                cause(&error)
+            )),
+        }
+        warnings
     }
 
-    fn write_profile_files(&self, profile_id: &str) -> Result<(), InstallError> {
+    /// Put the committed documents of `profile_id` in place. Returns the name
+    /// of the copy when the user had changed `profile.json`.
+    fn write_profile_files(&self, profile_id: &str) -> Result<Option<String>, InstallError> {
         let Some(committed) = self.committed(profile_id)? else {
-            return Ok(());
+            return Ok(None);
         };
-        let staged =
+        // A damaged committed copy never replaces a file.
+        let profile = parse_own_profile(&committed.profile_json, profile_id).map_err(invalid)?;
+        let [lock, document] =
             self.write_temporaries(profile_id, &committed.profile_json, &committed.lock_json)?;
+        let replace = |(temporary, target): &(PathBuf, PathBuf)| {
+            fs::rename(temporary, target).map_err(InstallError::io("replace profile file", target))
+        };
+        replace(&lock)?;
+
         let dir = self.paths.profile_dir(profile_id);
         let current = dir.join(PROFILE_FILE);
-        // Never destroy a file the user may want back.
-        if current.exists()
-            && !read_document(&current)
-                .is_ok_and(|text| parse_own_profile(&text, profile_id).is_ok())
+        let on_disk = read_document(&current);
+        let parsed = on_disk
+            .as_ref()
+            .ok()
+            .and_then(|text| parse_own_profile(text, profile_id).ok());
+        let mut kept = None;
+        if parsed.as_ref() == Some(&profile) {
+            // It says the same already, perhaps in the user's own layout.
+            let _ = fs::remove_file(&document.0);
+        } else if fs::symlink_metadata(&current).is_err()
+            || (parsed.is_some() && on_disk.ok() == committed.written_json)
         {
-            let rejected = dir.join(REJECTED_FILE);
-            fs::rename(&current, &rejected)
-                .map_err(InstallError::io("keep rejected profile", &rejected))?;
+            replace(&document)?;
+        } else {
+            let name = unique_name(&dir, KEPT_FILE);
+            let copy = dir.join(&name);
+            fs::rename(&current, &copy).map_err(InstallError::io("keep profile file", &copy))?;
+            if let Err(error) = replace(&document) {
+                let _ = fs::rename(&copy, &current);
+                return Err(error);
+            }
+            kept = Some(name);
         }
-        for (temporary, target) in staged {
-            fs::rename(&temporary, &target)
-                .map_err(InstallError::io("replace profile file", &target))?;
-        }
+        // The files must survive a power loss before the database says so.
+        fsutil::sync_dir(&dir).map_err(InstallError::io("flush profile directory", &dir))?;
         self.storage
             .connection()
             .execute(
-                "UPDATE profile_documents SET files_written = 1 WHERE profile_id = ?1",
+                "UPDATE profile_documents SET files_written = 1, written_json = profile_json
+                  WHERE profile_id = ?1",
                 [profile_id],
             )
             .map_err(InstallError::db("mark profile files written"))?;
-        Ok(())
+        Ok(kept)
     }
 
     /// Finish what an interrupted activation left, and give an active
@@ -557,7 +684,7 @@ impl Installer {
     /// committed copy applies until it can.
     pub(crate) fn reconcile_profiles(&mut self) -> Result<(), InstallError> {
         for profile_id in self.unwritten_profiles()? {
-            let _ = self.write_profile_files(&profile_id);
+            self.finish_profile_files(&profile_id);
         }
         let Some(active) = self.active_theme()? else {
             return Ok(());
@@ -582,8 +709,16 @@ impl Installer {
         store_documents(&tx, &documents)?;
         tx.commit()
             .map_err(InstallError::db("commit profile recovery"))?;
-        let _ = self.write_profile_files(&active.profile_id);
+        self.finish_profile_files(&active.profile_id);
         Ok(())
+    }
+
+    fn finish_profile_files(&mut self, profile_id: &str) {
+        if let Ok(Some(kept)) = self.write_profile_files(profile_id) {
+            self.startup
+                .kept_profile_files
+                .push(format!("{profile_id}/{kept}"));
+        }
     }
 
     /// The documents of an active profile the database knows nothing about.
@@ -599,16 +734,8 @@ impl Installer {
         if is_reserved_device_name(profile_id) {
             return None;
         }
-        let dir = self.paths.profile_dir(profile_id);
-        let on_disk = (profile_id != SAFE_MODE_PROFILE)
-            .then(|| read_document(&dir.join(PROFILE_FILE)).ok())
-            .flatten()
-            .and_then(|text| parse_own_profile(&text, profile_id).ok());
-        let file_lock = on_disk
-            .as_ref()
-            .and_then(|_| read_document(&dir.join(PROFILE_LOCK_FILE)).ok())
-            .and_then(|text| parse_profile_lock(&text).ok())
-            .filter(|lock| lock.profile == profile_id);
+        let on_disk = self.profile_file(profile_id);
+        let file_lock = on_disk.as_ref().and_then(|_| self.lock_file(profile_id));
         let profile = match on_disk {
             Some(profile) => profile,
             None => fresh()?,
@@ -647,7 +774,7 @@ impl Installer {
         self.storage
             .connection()
             .query_row(
-                "SELECT profile_json, lock_json, files_written
+                "SELECT profile_json, lock_json, files_written, written_json
                    FROM profile_documents WHERE profile_id = ?1",
                 [profile_id],
                 |row| {
@@ -655,6 +782,7 @@ impl Installer {
                         profile_json: row.get(0)?,
                         lock_json: row.get(1)?,
                         files_written: row.get(2)?,
+                        written_json: row.get(3)?,
                     })
                 },
             )

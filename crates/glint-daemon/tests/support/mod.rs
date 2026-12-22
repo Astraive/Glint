@@ -140,6 +140,13 @@ pub fn tamper(path: &Path) {
     fs::write(path, "<!doctype html><html><body>tampered</body></html>").unwrap();
 }
 
+/// Put a directory in place of a file, so that reading it fails.
+pub fn make_unreadable(path: &Path) {
+    tamper(path);
+    fs::remove_file(path).unwrap();
+    fs::create_dir(path).unwrap();
+}
+
 /// `(surface, entry document)` of every presented surface.
 pub fn presented(selection: &ThemeSelection) -> Vec<(&str, &str)> {
     selection

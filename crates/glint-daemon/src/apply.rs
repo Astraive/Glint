@@ -8,9 +8,9 @@
 //! transaction ([`Installer::apply`]).
 
 use glint_installer::{
-    Activated, ApplyError, ApplyPlan, DEFAULT_ALIAS, DEFAULT_THEME_ID, InstallError,
-    InstalledPackage, Installer, NativeAdapter, NativeChange, SAFE_MODE_PROFILE, SettingRef,
-    SurfaceHost, store_digest,
+    Activated, ApplyError, ApplyPlan, DEFAULT_ALIAS, DEFAULT_THEME_ID, ErrorCode as InstallCode,
+    InstallError, InstalledPackage, Installer, NativeAdapter, NativeChange, SAFE_MODE_PROFILE,
+    SettingRef, SurfaceHost, store_digest,
 };
 use glint_platform::{ActivationRefusal, CapabilitySnapshot, evaluate_manifest};
 use glint_schema::{Profile, parse_theme_manifest};
@@ -197,9 +197,18 @@ pub(crate) fn plan(
                 .map_err(DaemonError::Operation)?;
         }
     }
-    let previous = installer
-        .profile_state(&plan.profile_id)
-        .map_err(DaemonError::Operation)?;
+    let whole = plan.profile.is_some();
+    if !whole && plan.profile_id != SAFE_MODE_PROFILE {
+        // Commit exactly what is approved, not an edit of `profile.json`
+        // made in the meantime (that file is then kept aside).
+        plan.profile = Some(desired.profile.clone());
+    }
+    let previous = match installer.profile_state(&plan.profile_id) {
+        Ok(previous) => previous,
+        // The apply replaces a damaged committed copy.
+        Err(error) if error.code() == InstallCode::ProfileInvalid => None,
+        Err(error) => return Err(DaemonError::Operation(error)),
+    };
     let lock_changes = previous.map_or_else(Vec::new, |previous| {
         lock_changes(&previous.lock, &desired.lock)
     });
@@ -218,7 +227,6 @@ pub(crate) fn plan(
         },
     )?;
     if !request.partial {
-        let whole = plan.profile.is_some();
         if let Some(refusal) = resolved
             .refusals
             .iter()

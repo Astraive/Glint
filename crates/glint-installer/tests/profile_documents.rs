@@ -246,9 +246,171 @@ fn an_unusable_profile_file_is_kept_aside_when_it_is_replaced() {
         mixed()
     );
     assert_eq!(
-        read(&file(&home, "work", "profile.json.rejected")),
+        read(&file(&home, "work", "profile.json.kept-0")),
         "{ my notes"
     );
+}
+
+/// The mixed profile as a person would write it by hand, for `id`.
+fn handwritten(id: &str) -> String {
+    format!(
+        r#"{{ "id": "{id}", "name": "Mine", "schemaVersion": 1,
+  "baseTheme": {{ "id": "{BASE}", "version": "1.0.0" }},
+  "tokenOverrides": {{}},
+  "surfaces": {{ "panel": {{ "theme": "{DOCK}", "version": "1.1.0" }} }} }}
+"#
+    )
+}
+
+#[test]
+fn a_profile_file_that_was_there_first_is_the_starting_point() {
+    let home = Home::new();
+    let mut installer = home.open();
+    install(&home, &mut installer, BASE, "1.0.0");
+    install(&home, &mut installer, DOCK, "1.1.0");
+    let next = install(&home, &mut installer, "dev.example.midnight", "2.0.0");
+    let path = file(&home, "default", PROFILE_FILE);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, handwritten("default")).unwrap();
+
+    let activated = installer.use_theme(&next).unwrap();
+    let profile = parse_profile(&read(&path)).unwrap();
+    assert_eq!(profile.name, "Mine");
+    assert_eq!(profile.surfaces, mixed().surfaces);
+    assert_eq!(profile.base_theme.unwrap().key.id(), "dev.example.midnight");
+    assert_eq!(
+        read(&file(&home, "default", "profile.json.kept-0")),
+        handwritten("default")
+    );
+    assert_eq!(activated.warnings.len(), 1, "{:?}", activated.warnings);
+    assert!(activated.warnings[0].contains("profile.json.kept-0"));
+}
+
+/// The database is lost while safe mode is active, so nothing in it says
+/// what the user's own profile was.
+#[test]
+fn a_database_lost_in_safe_mode_does_not_cost_the_user_profile() {
+    let home = Home::new();
+    let mut installer = home.open();
+    let base = install(&home, &mut installer, BASE, "1.0.0");
+    install(&home, &mut installer, DOCK, "1.1.0");
+    let next = install(&home, &mut installer, "dev.example.midnight", "2.0.0");
+    let mut plan = ApplyPlan::new("default", &base);
+    plan.profile = Some(parse_profile(&handwritten("default")).unwrap());
+    installer.apply(&plan, &mut NoSurfaces, &mut []).unwrap();
+    installer.activate("safe-mode", &base).unwrap();
+    drop(installer);
+    fs::write(home.paths.database_file(), b"not a database").unwrap();
+
+    let mut installer = home.open();
+    assert!(installer.startup_recovery().database_recovered);
+    let active = installer.active_theme().unwrap().unwrap();
+    assert_eq!(active.profile_id, "safe-mode");
+    assert_eq!(installer.profile_state("default").unwrap(), None);
+    installer.use_theme(&next).unwrap();
+    let state = installer.profile_state("default").unwrap().unwrap();
+    assert_eq!(state.profile.surfaces, mixed().surfaces);
+    assert_eq!(state.profile.name, "Mine");
+    assert!(state.notices.is_empty(), "{:?}", state.notices);
+}
+
+#[test]
+fn a_lost_database_and_base_theme_do_not_cost_the_user_profile() {
+    let home = Home::new();
+    let (mut installer, base, _dock) = activate_mixed(&home);
+    let next = install(&home, &mut installer, "dev.example.midnight", "2.0.0");
+    let archive = installer.package(&base).unwrap().unwrap().archive_path;
+    drop(installer);
+    fs::write(home.paths.database_file(), b"not a database").unwrap();
+    glint_package::unseal_package_dir(archive.parent().unwrap()).unwrap();
+    fs::write(&archive, b"other bytes").unwrap();
+
+    let mut installer = home.open();
+    assert!(installer.package(&base).unwrap().is_none());
+    assert_eq!(installer.profile_state("work").unwrap(), None);
+    installer.use_theme(&next).unwrap();
+    let state = installer.profile_state("work").unwrap().unwrap();
+    assert_eq!(state.profile.surfaces, mixed().surfaces);
+}
+
+#[test]
+fn an_edit_made_before_the_files_are_written_is_reported_and_kept() {
+    let home = Home::new();
+    let (mut installer, base, _dock) = activate_mixed(&home);
+    let next = install(&home, &mut installer, "dev.example.midnight", "2.0.0");
+    let path = file(&home, "work", PROFILE_FILE);
+    for (round, target) in [&next, &base].into_iter().enumerate() {
+        installer.set_fault_injector(|point| point == FaultPoint::ActivateBeforeFiles);
+        installer.use_theme(target).unwrap_err();
+        let codes = |installer: &Installer| -> Vec<ProfileNoticeCode> {
+            let state = installer.profile_state("work").unwrap().unwrap();
+            state.notices.iter().map(|n| n.code).collect()
+        };
+        // What Glint wrote before is no edit.
+        assert_eq!(codes(&installer), [ProfileNoticeCode::FilesNotWritten]);
+        let edit = handwritten("work").replace("Mine", &format!("Edit {round}"));
+        fs::write(&path, &edit).unwrap();
+        assert_eq!(
+            codes(&installer),
+            [
+                ProfileNoticeCode::FilesNotWritten,
+                ProfileNoticeCode::FileIgnored
+            ]
+        );
+        drop(installer);
+
+        installer = home.open();
+        let kept = format!("profile.json.kept-{round}");
+        assert_eq!(
+            installer.startup_recovery().kept_profile_files,
+            [format!("work/{kept}")]
+        );
+        assert_eq!(read(&file(&home, "work", &kept)), edit);
+        let state = installer.profile_state("work").unwrap().unwrap();
+        assert!(state.notices.is_empty(), "{:?}", state.notices);
+        assert_eq!(state.profile.name, "Work");
+    }
+    // The second copy did not replace the first.
+    assert!(read(&file(&home, "work", "profile.json.kept-0")).contains("Edit 0"));
+}
+
+#[test]
+fn a_file_that_cannot_be_replaced_does_not_fail_a_committed_activation() {
+    let home = Home::new();
+    let (mut installer, ..) = activate_mixed(&home);
+    let next = install(&home, &mut installer, "dev.example.midnight", "2.0.0");
+    let lock = file(&home, "work", PROFILE_LOCK_FILE);
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir_all(lock.join("in-the-way")).unwrap();
+
+    let activated = installer.use_theme(&next).unwrap();
+    assert_eq!(activated.warnings.len(), 1, "{:?}", activated.warnings);
+    assert!(activated.warnings[0].contains("could not be written"));
+    let active = installer.active_theme().unwrap().unwrap();
+    assert_eq!(active.package_digest, next);
+    let state = installer.profile_state("work").unwrap().unwrap();
+    assert_eq!(state.notices[0].code, ProfileNoticeCode::FilesNotWritten);
+    let base = state.profile.base_theme.unwrap();
+    assert_eq!(base.key.id(), "dev.example.midnight");
+    drop(installer);
+
+    fs::remove_dir_all(&lock).unwrap();
+    let installer = home.open();
+    let state = installer.profile_state("work").unwrap().unwrap();
+    assert!(state.notices.is_empty(), "{:?}", state.notices);
+    assert_eq!(parse_profile_lock(&read(&lock)).unwrap(), state.lock);
+}
+
+#[test]
+fn a_file_that_says_the_same_keeps_its_layout() {
+    let home = Home::new();
+    let (mut installer, base, _dock) = activate_mixed(&home);
+    let path = file(&home, "work", PROFILE_FILE);
+    let own = handwritten("work").replace("Mine", "Work");
+    fs::write(&path, &own).unwrap();
+    let activated = installer.use_theme(&base).unwrap();
+    assert!(activated.warnings.is_empty(), "{:?}", activated.warnings);
+    assert_eq!(read(&path), own);
 }
 
 #[test]
@@ -313,6 +475,9 @@ fn verification_finds_every_kind_of_change_to_a_store_entry() {
     let mut installer = home.open();
     let digest = install(&home, &mut installer, BASE, "1.0.0");
     let package = installer.package(&digest).unwrap().unwrap();
+    installer.verify(&digest).unwrap();
+    // It needs no space to extract to, so a full disk is not a damaged entry.
+    fs::remove_dir(home.paths.staging_dir()).unwrap();
     installer.verify(&digest).unwrap();
     let corrupt = |installer: &Installer, what: &str| {
         let error = installer.verify(&digest).unwrap_err();

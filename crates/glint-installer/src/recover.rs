@@ -42,6 +42,9 @@ pub struct RecoveryReport {
     pub cleaned_trash: usize,
     /// Whether the database itself was recovered from corruption on open.
     pub database_recovered: bool,
+    /// Copies kept of a `profile.json` the user had changed, when the files
+    /// of an earlier activation were written now (`<profile>/<file>`).
+    pub kept_profile_files: Vec<String>,
     /// An interrupted apply found in the journal (INS-005). The previous
     /// theme is still active; call
     /// [`Installer::recover_apply`](crate::Installer::recover_apply) with the

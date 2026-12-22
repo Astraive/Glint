@@ -492,6 +492,7 @@ fn activation_reply(
         safe_mode,
     );
     reply.capability_notices = capability_notices(report.checks());
+    reply.warnings.clone_from(&activated.warnings);
     reply
 }
 

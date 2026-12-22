@@ -476,6 +476,9 @@ fn activation(reply: &ThemeActivationReply, route: &str) -> Success {
          no native setting was changed."
     });
     append_notices(&mut text, &reply.capability_notices);
+    for warning in &reply.warnings {
+        text.push_str(&format!("\n  warning: {warning}"));
+    }
     let data = json!({
         "package": package_json(package, Some(&reply.active)),
         "active": active_json(Some(&reply.active)),
