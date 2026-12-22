@@ -13,6 +13,15 @@ pub(crate) fn set_file_read_only(path: &Path) -> io::Result<()> {
     fs::set_permissions(path, permissions)
 }
 
+/// Flush the renames made in a directory. Only Unix needs it: Windows has no
+/// way to flush a directory and journals its renames.
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
+    if cfg!(unix) {
+        fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
+}
+
 /// Lowercase hex SHA-256 of a file.
 pub(crate) fn sha256_file(path: &Path) -> io::Result<String> {
     let mut file = fs::File::open(path)?;

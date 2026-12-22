@@ -12,5 +12,8 @@ CREATE TABLE profile_documents (
     lock_json       TEXT NOT NULL,
     -- 0 from the commit until both files are in place; an open that finds
     -- 0 writes them again.
-    files_written   INTEGER NOT NULL CHECK (files_written IN (0, 1))
+    files_written   INTEGER NOT NULL CHECK (files_written IN (0, 1)),
+    -- The `profile.json` Glint last put in place. A file with any other
+    -- content was changed by the user and is never discarded.
+    written_json    TEXT
 ) STRICT;
