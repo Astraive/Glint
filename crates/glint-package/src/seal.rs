@@ -51,8 +51,9 @@ pub(crate) fn seal_file(path: &Path) -> io::Result<()> {
 }
 
 /// Make a store entry itself immutable: nothing can be added to, renamed in or
-/// deleted from `dir`. Its package tree was sealed by the reader and its other
-/// files are read-only already.
+/// deleted from `dir`. Its package tree must still have the seal the reader
+/// gave it, and its other files are read-only already; this does not seal a
+/// tree that [`unseal_package_dir`] opened.
 ///
 /// # Errors
 ///

@@ -1237,15 +1237,17 @@ fn extracted_tree_is_immutable() {
 #[test]
 fn a_sealed_entry_is_immutable_until_it_is_unsealed() {
     let sandbox = Sandbox::new(&build_zip(&good_entries()));
-    let mut candidate = inspect_archive_in(
-        &sandbox.archive,
-        &PackageLimits::default(),
-        &sandbox.staging_root,
-    )
-    .unwrap();
-    let entry = candidate.staging_dir().to_path_buf();
-    candidate.keep_staging();
-    drop(candidate);
+    let staged = || {
+        let mut candidate = inspect_archive_in(
+            &sandbox.archive,
+            &PackageLimits::default(),
+            &sandbox.staging_root,
+        )
+        .unwrap();
+        candidate.keep_staging();
+        candidate.staging_dir().to_path_buf()
+    };
+    let entry = staged();
     let before = files_under(&entry);
     let archive = entry.join("source.glint");
 
@@ -1288,9 +1290,14 @@ fn a_sealed_entry_is_immutable_until_it_is_unsealed() {
     unseal_package_dir(&moved).unwrap();
     std::fs::write(moved.join("root").join("new"), "x").unwrap();
     std::fs::write(moved.join("source.glint"), "x").unwrap();
-    seal_entry(&moved).unwrap();
     remove_package_dir(&moved).unwrap();
     assert!(!moved.exists());
+
+    // A sealed entry can be removed without unsealing it first.
+    let sealed = staged();
+    seal_entry(&sealed).unwrap();
+    remove_package_dir(&sealed).unwrap();
+    assert!(!sealed.exists());
     assert_eq!(
         unseal_entry(&moved).unwrap_err().kind(),
         std::io::ErrorKind::NotFound
