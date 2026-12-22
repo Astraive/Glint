@@ -390,12 +390,20 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 stage,
                 warnings::RECOVERY_PERFORMED,
                 format!(
-                    "rolled back {} install(s), restored {} removal(s), re-indexed {}, cleaned {} staging and {} trash entr(ies)",
+                    "rolled back {} install(s), restored {} removal(s), re-indexed {}, cleaned {} staging and {} trash entr(ies){}",
                     recovered.rolled_back_installs.len(),
                     recovered.restored_removals.len(),
                     recovered.reindexed.len(),
                     recovered.cleaned_staging,
                     recovered.cleaned_trash,
+                    if recovered.kept_profile_files.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "; kept the profile.json you changed as {}",
+                            recovered.kept_profile_files.join(", ")
+                        )
+                    },
                 ),
             );
         }
@@ -654,7 +662,8 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
     ///
     /// [`OperationError::Core`] unless the runtime is ready;
     /// [`OperationError::Daemon`] when the daemon refused or failed it
-    /// (nothing was changed).
+    /// (the previous theme stays active; a native preference that could not
+    /// be restored is named in the error).
     pub fn perform(
         &mut self,
         operation: ThemeOperation,
@@ -705,7 +714,8 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
     /// native preferences would change, the new surfaces open beside the
     /// current ones, and only then the native changes and the activation
     /// are committed. When a step fails the native preferences are restored
-    /// and the current surfaces stay.
+    /// and the current surfaces stay. After the commit nothing fails: a file
+    /// that cannot be written then is a [`warnings::ACTIVATION_FILES`].
     ///
     /// # Errors
     ///
@@ -751,8 +761,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         let result = self.daemon.apply(desired, approved, &mut host);
         let (promoted, failures) = host.finish();
         self.warn_surfaces(&failures);
-        // The surfaces are promoted exactly when the activation is
-        // committed, also when writing a mirror of it failed afterwards.
+        // The surfaces are promoted exactly when the activation is committed.
         let theme = promoted.and_then(|report| {
             self.warn_surfaces(&report.failed);
             for refusal in &refusals {
@@ -772,6 +781,15 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             self.select_presented(Some(report))
         });
         let outcome = result.map_err(OperationError::Daemon)?;
+        if let ThemeOutcome::Activated { activated, .. } = &outcome {
+            for warning in &activated.warnings {
+                self.warn(
+                    BootStage::SelectTheme,
+                    warnings::ACTIVATION_FILES,
+                    warning.clone(),
+                );
+            }
+        }
         Ok(self.operation_report(name, outcome, theme))
     }
 

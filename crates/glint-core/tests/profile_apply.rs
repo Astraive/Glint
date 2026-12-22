@@ -169,6 +169,71 @@ fn native_changes_need_approval_and_unchanged_ones_do_not() {
     assert!(desk.os.writes().is_empty());
 }
 
+/// What is approved is what is committed; an edit made while the question is
+/// open is neither used nor lost.
+#[test]
+fn an_edit_during_approval_is_kept_aside_and_not_applied() {
+    let mut desk = desk(SHOWN, None, &[]);
+    let dir = desk.home.paths.profile_dir("work");
+    let mut edited = mix();
+    edited.surfaces.clear();
+    let edit = edited.to_json_string();
+    let report = desk
+        .runtime
+        .apply_profile(request(), &mut |_| {
+            std::fs::write(dir.join("profile.json"), &edit).unwrap();
+            true
+        })
+        .unwrap();
+    assert_eq!(
+        entries(&report.theme.unwrap())[0].1,
+        "dev.example.glassdock/dock.html"
+    );
+    let kept = std::fs::read_to_string(dir.join("profile.json.kept-0")).unwrap();
+    assert_eq!(kept, edit);
+    assert!(
+        support::warnings(desk.runtime.events())
+            .iter()
+            .any(|(code, message)| *code == warnings::ACTIVATION_FILES
+                && message.contains("profile.json.kept-0"))
+    );
+}
+
+/// After the commit the new theme is active and presented, so a file that
+/// cannot be replaced is a warning and not a failure.
+#[test]
+fn a_profile_file_that_cannot_be_replaced_is_a_warning() {
+    let mut desk = desk(SHOWN, None, &[]);
+    let lock = desk.home.paths.profile_dir("work").join("profile.lock");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir_all(lock.join("in-the-way")).unwrap();
+    let report = desk
+        .runtime
+        .perform(ThemeOperation::Use { theme: NEXT.into() })
+        .unwrap();
+    let theme = report.theme.unwrap();
+    assert_eq!(theme.theme_id, NEXT);
+    assert_eq!(
+        theme.resolution.warnings[0].code,
+        "GLINT_PROFILE_FILES_NOT_WRITTEN"
+    );
+    assert_eq!(desk.runtime.shell().open_surfaces(), ["dock", "panel"]);
+    assert_eq!(
+        desk.backend.open_surfaces().len(),
+        2,
+        "the old ones are gone"
+    );
+    let installer = desk.runtime.daemon().installer().unwrap();
+    let active = installer.active_theme().unwrap().unwrap();
+    assert_ne!(active.package_digest, desk.mono);
+    assert!(
+        support::warnings(desk.runtime.events())
+            .iter()
+            .any(|(code, message)| *code == warnings::ACTIVATION_FILES
+                && message.contains("could not be written"))
+    );
+}
+
 #[test]
 fn a_failed_native_step_restores_preferences_and_the_old_surfaces() {
     let mut desk = desk(SHOWN, Some("cursor"), &[]);

@@ -263,6 +263,14 @@ pub enum FallbackReason {
         /// What did not match.
         detail: String,
     },
+    /// The active release could not be checked, because reading it from the
+    /// store failed. It may be intact.
+    Unreadable {
+        /// Its digest.
+        digest: String,
+        /// What went wrong.
+        detail: String,
+    },
     /// The installed base theme is not the release `profile.lock` pins.
     LockDrift {
         /// How they differ.
@@ -284,6 +292,7 @@ impl FallbackReason {
             FallbackReason::ManifestUnusable { .. } => "manifest-unusable",
             FallbackReason::Refused { .. } => "capability-refused",
             FallbackReason::IntegrityFailed { .. } => "integrity-failed",
+            FallbackReason::Unreadable { .. } => "package-unreadable",
             FallbackReason::LockDrift { .. } => "lock-drift",
             FallbackReason::ProfileUnusable { .. } => "profile-unusable",
         }
@@ -305,6 +314,9 @@ impl fmt::Display for FallbackReason {
             }
             FallbackReason::Refused { digest, refusal } => {
                 write!(f, "active release {digest} was refused: {refusal}")
+            }
+            FallbackReason::Unreadable { digest, detail } => {
+                write!(f, "active release {digest} could not be read: {detail}")
             }
             FallbackReason::IntegrityFailed { digest, detail } => {
                 write!(f, "active release {digest} failed verification: {detail}")
