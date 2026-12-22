@@ -131,6 +131,15 @@ fn show(options: &Options) -> Result<bool, SpikeError> {
     }
     observe("first_load_ms", started.elapsed().as_millis());
     deliver_workspaces(&view, &session);
+    if options.reload_on_scale
+        && let Some(surface) = window.surface()
+    {
+        let view = view.clone();
+        surface.connect_scale_notify(move |surface| {
+            eprintln!("scale is now {}, reloading", surface.scale());
+            view.reload();
+        });
+    }
     {
         // Polling is good enough for a spike; the product subscribes.
         let view = view.clone();

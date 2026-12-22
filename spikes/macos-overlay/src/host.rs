@@ -127,7 +127,8 @@ define_class!(
             action: &WKNavigationAction,
             decide: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
-            let url = url_of(unsafe { &action.request() });
+            let request = unsafe { action.request() };
+            let url = url_of(&request);
             if bundle::may_navigate(&url) {
                 decide.call((WKNavigationActionPolicy::Allow,));
             } else {
@@ -167,7 +168,8 @@ define_class!(
             action: &WKNavigationAction,
             _features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            let url = url_of(unsafe { &action.request() });
+            let request = unsafe { action.request() };
+            let url = url_of(&request);
             self.ivars().blocked.borrow_mut().push(format!("Create {url}"));
             None
         }
