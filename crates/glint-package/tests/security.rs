@@ -13,10 +13,11 @@
 
 mod support;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use glint_package::{
     ErrorCode as C, PackageError, PackageLimits, PathRejection as P, inspect_archive_in,
+    remove_package_dir,
 };
 use glint_schema::ErrorCode as M;
 use sha2::{Digest, Sha256};
@@ -77,13 +78,6 @@ macro_rules! rejects_manifest {
 
 fn path(name: &[u8]) -> Vec<u8> {
     good_plus(vec![RawEntry::stored(name, "x")])
-}
-
-fn non_ascii_limits() -> PackageLimits {
-    PackageLimits {
-        ascii_paths_only: false,
-        ..PackageLimits::default()
-    }
 }
 
 // ---- Path traversal, absolute, UNC and device paths -------------------------
@@ -254,9 +248,8 @@ rejects!(
 rejects!(
     device_name_superscript_com,
     path("COM\u{b9}.txt".as_bytes()),
-    limits = non_ascii_limits(),
     UnsafePath,
-    ReservedDeviceName
+    NonAscii
 );
 rejects!(
     trailing_dot_component,
@@ -590,7 +583,7 @@ rejects!(
     scanned_text_too_large,
     with_file("dist/panel/main.js", &"x();".repeat(1024)),
     limits = PackageLimits {
-        max_scanned_text_bytes: 1024,
+        max_scanned_text_bytes: 3 * 1024,
         ..PackageLimits::default()
     },
     TextTooLarge
@@ -1153,25 +1146,91 @@ fn keep_staging_leaves_the_directory_for_the_installer() {
     let staging_dir = candidate.staging_dir().to_path_buf();
     drop(candidate);
     assert!(staging_dir.join("root").join("glint.json").is_file());
-    remove_read_only_tree(&staging_dir);
+    remove_package_dir(&staging_dir).unwrap();
+    assert!(!staging_dir.exists());
+    remove_package_dir(&staging_dir).expect("removing a missing directory is not an error");
 }
 
-/// Test cleanup for a kept (read-only) staging directory.
-#[allow(clippy::permissions_set_readonly_false)]
-fn remove_read_only_tree(dir: &Path) {
-    fn writable(path: &Path) {
-        let meta = std::fs::symlink_metadata(path).unwrap();
-        let mut permissions = meta.permissions();
-        permissions.set_readonly(false);
-        std::fs::set_permissions(path, permissions).unwrap();
-        if meta.is_dir() {
-            for entry in std::fs::read_dir(path).unwrap() {
-                writable(&entry.unwrap().path());
-            }
+/// Every directory under `root`, `root` included.
+fn directories_under(root: &Path) -> Vec<PathBuf> {
+    let mut out = vec![root.to_path_buf()];
+    for entry in std::fs::read_dir(root).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_dir() {
+            out.extend(directories_under(&entry.path()));
         }
     }
-    writable(dir);
-    std::fs::remove_dir_all(dir).unwrap();
+    out
+}
+
+/// PKG-001: nothing in the extracted tree can be added, changed, renamed or
+/// removed, in any directory, on every OS. On Windows this is the inheritable
+/// access control entry on the root, including for paths over `MAX_PATH`.
+#[test]
+fn extracted_tree_is_immutable() {
+    let deep = format!("assets/{0}/{0}/note.txt", "d".repeat(100));
+    let sandbox = Sandbox::new(&good_plus(vec![
+        RawEntry::stored(&deep, "deep"),
+        RawEntry::stored("empty/", ""),
+    ]));
+    let candidate = inspect_archive_in(
+        &sandbox.archive,
+        &PackageLimits::default(),
+        &sandbox.staging_root,
+    )
+    .unwrap();
+    let root = &candidate.extracted_root;
+    let before = files_under(root);
+    assert!(before.contains(&deep));
+
+    let refused = |what: &str, path: &Path, result: std::io::Result<()>| {
+        let Err(error) = result else {
+            panic!("{what} {} was allowed", path.display());
+        };
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "{what} {}: {error}",
+            path.display()
+        );
+    };
+    let directories = directories_under(root);
+    assert_eq!(directories.len(), 8);
+    for dir in &directories {
+        refused(
+            "adding a file to",
+            dir,
+            std::fs::write(dir.join("new"), "x"),
+        );
+        refused(
+            "adding a directory to",
+            dir,
+            std::fs::create_dir(dir.join("new")),
+        );
+        if dir != root {
+            refused("renaming", dir, std::fs::rename(dir, root.join("moved")));
+            refused("removing", dir, std::fs::remove_dir_all(dir));
+        }
+    }
+    for file in &before {
+        let path = root.join(file);
+        refused("overwriting", &path, std::fs::write(&path, "x"));
+        refused(
+            "renaming",
+            &path,
+            std::fs::rename(&path, root.join("moved")),
+        );
+        refused("deleting", &path, std::fs::remove_file(&path));
+    }
+    assert_eq!(files_under(root), before);
+    for file in &candidate.files {
+        let on_disk = std::fs::read(root.join(&file.path)).unwrap();
+        assert_eq!(<[u8; 32]>::from(Sha256::digest(&on_disk)), file.sha256);
+    }
+
+    // The owner of the directory can still discard it as a whole.
+    drop(candidate);
+    assert_eq!(std::fs::read_dir(&sandbox.staging_root).unwrap().count(), 0);
 }
 
 #[test]
@@ -1228,7 +1287,7 @@ fn package_written_by_zip_crate_writer_is_accepted() {
     writer.write_all(GOOD_MANIFEST.as_bytes()).unwrap();
     writer.add_directory("theme/", options).unwrap();
     writer.start_file("theme/tokens.json", options).unwrap();
-    writer.write_all(b"{}").unwrap();
+    writer.write_all(GOOD_TOKENS.as_bytes()).unwrap();
     writer.start_file("dist/panel/index.html", options).unwrap();
     writer.write_all(GOOD_HTML.as_bytes()).unwrap();
     writer.start_file("dist/panel/main.js", options).unwrap();
@@ -1272,30 +1331,6 @@ fn anchor_links_to_remote_sites_are_allowed() {
         &sandbox.staging_root,
     )
     .expect("baseline accepted");
-}
-
-#[test]
-fn unicode_case_fold_collision_detected_when_non_ascii_allowed() {
-    let bytes = good_plus(vec![
-        RawEntry::stored("assets/\u{c9}t\u{e9}.png".as_bytes(), "upper"),
-        RawEntry::stored("assets/\u{e9}t\u{e9}.png".as_bytes(), "lower"),
-    ]);
-    let error = assert_rejected_without_writes(&bytes, &non_ascii_limits());
-    assert_eq!(error.code(), C::PathCollision, "{error}");
-}
-
-#[test]
-fn unicode_normalization_collision_is_only_caught_by_ascii_policy() {
-    // NFC "café.png" vs NFD "cafe\u{301}.png": distinct bytes, same file on
-    // macOS. The default policy rejects any non-ASCII name; with it disabled
-    // the collision is NOT detected (no Unicode normalization dependency).
-    // Documented gap; see docs/security/package-fixtures.md.
-    let bytes = good_plus(vec![
-        RawEntry::stored("assets/caf\u{e9}.png".as_bytes(), "nfc"),
-        RawEntry::stored("assets/cafe\u{301}.png".as_bytes(), "nfd"),
-    ]);
-    let error = assert_rejected_without_writes(&bytes, &PackageLimits::default());
-    assert_eq!(error.path_rejection(), Some(P::NonAscii), "{error}");
 }
 
 #[test]

@@ -56,25 +56,34 @@ OS_BINDING = re.compile(
 )
 
 # Explicit, reviewed exceptions: (workspace crate, dependency) -> reason.
-# Covers both R3/R4 (OS-binding crate) and R2 (adapter). Keep this empty unless
-# a ticket justifies an entry, and name that ticket in the reason. Example
+# Covers both R3/R4 (OS-binding crate) and R2 (adapter). Add an entry only when
+# a ticket justifies it, and name that ticket in the reason. Example
 # (not active):
 #   ("glint-storage", "windows-sys"): "STO-123: needs LockFileEx; no portable crate",
-ALLOW: dict[tuple[str, str], str] = {}
+ALLOW: dict[tuple[str, str], str] = {
+    ("glint-ipc", "windows-sys"): (
+        "COR-009, SEC-002 (ADR 0010): named pipe I/O with a deadline and the user at the "
+        "other end of a pipe, which interprocess does not offer; confined to src/windows.rs"
+    ),
+}
 
 # R5 exceptions: source file -> (predicates it may use, reason). These files
 # need a small OS branch around a portable std or crate call and must not depend
 # on an adapter (R2). Everything else goes into glint-windows/linux/macos.
 FAMILY = frozenset({"unix", "windows"})
 ALLOW_OS_CFG: dict[str, tuple[frozenset[str], str]] = {
-    "crates/glint-installer/src/fsutil.rs":
-        (FAMILY, "INS-003: undo read-only permissions before deleting a tree"),
     "crates/glint-ipc/src/endpoint.rs":
         (FAMILY | {"target_os"}, "COR-003: owner-only endpoint; macOS cannot set a socket mode at bind"),
+    "crates/glint-ipc/src/lib.rs":
+        (FAMILY, "SEC-002: declares windows.rs, the crate's one module with Win32 calls (ADR 0010)"),
+    "crates/glint-ipc/src/stream.rs":
+        (FAMILY | {"target_os"}, "COR-009, SEC-002: deadlines and peer users of pipes and sockets (ADR 0010)"),
     "crates/glint-package/src/reader.rs":
         (FAMILY, "PKG-001: staging root mode check, share mode of the private copy"),
+    "crates/glint-package/src/seal.rs":
+        (FAMILY, "PKG-001: file modes or an icacls entry make an extracted tree immutable"),
     "crates/glint-package/src/staging.rs":
-        (FAMILY, "PKG-001: private file modes and read-only sealing"),
+        (FAMILY, "PKG-001: private file modes"),
     "crates/glint-sources/src/local.rs":
         (FAMILY, "SRC-001: private mode of the scratch directory"),
     "crates/glint-storage/src/paths.rs":

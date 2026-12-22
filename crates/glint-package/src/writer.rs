@@ -17,8 +17,8 @@
 //!
 //! The packer applies the reader's rules up front so its output always passes
 //! [`crate::inspect_archive`] under the same limits: names, executables,
-//! sizes, ratios, case-folded collisions, remote references and the manifest
-//! (schema, known capabilities, referenced files). Symlinks (and Windows
+//! sizes, ratios, case-folded collisions, remote references, the manifest
+//! (schema, known capabilities, referenced files) and its tokens file. Symlinks (and Windows
 //! junctions) anywhere in the tree are refused, so nothing outside the theme
 //! root can be packed. Development junk is skipped and reported in
 //! [`PackageDigest::excluded`]; see [`is_excluded_name`].
@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
+use glint_schema::MAX_TOKENS_BYTES;
 use sha2::{Digest, Sha256};
 
 use crate::error::{PackageError, PathRejection};
@@ -42,7 +43,7 @@ use crate::path::{
 use crate::reader::check_ratio;
 use crate::scan;
 use crate::staging;
-use crate::validate::check_manifest;
+use crate::validate::{check_manifest, check_tokens, tokens_too_large};
 
 /// Directory names skipped at any depth: dependency and build caches.
 pub const EXCLUDED_DIR_NAMES: &[&str] =
@@ -310,7 +311,8 @@ fn collect(
     Ok(())
 }
 
-/// Entry count, case-folded collisions and the manifest, before writing.
+/// Entry count, case-folded collisions, the manifest and its tokens file,
+/// before writing.
 fn check_file_set(files: &[(String, PathBuf)], limits: &PackageLimits) -> Result<(), PackageError> {
     if files.len() > limits.max_entries {
         return Err(PackageError::TooManyEntries {
@@ -320,7 +322,7 @@ fn check_file_set(files: &[(String, PathBuf)], limits: &PackageLimits) -> Result
     }
     let mut folded = BTreeMap::<String, &str>::new();
     for (rel, _) in files {
-        if let Some(first) = folded.insert(fold_key(rel, limits), rel) {
+        if let Some(first) = folded.insert(fold_key(rel), rel) {
             return Err(PackageError::PathCollision {
                 first: first.to_owned(),
                 second: rel.clone(),
@@ -334,7 +336,18 @@ fn check_file_set(files: &[(String, PathBuf)], limits: &PackageLimits) -> Result
         .ok_or(PackageError::MissingManifest)?;
     let bytes = read_bounded(manifest_path, MANIFEST_NAME, limits.max_scanned_text_bytes)?;
     let names: BTreeSet<&str> = files.iter().map(|(rel, _)| rel.as_str()).collect();
-    check_manifest(bytes, &names)?;
+    let manifest = check_manifest(bytes, &names)?;
+    if let Some(tokens) = &manifest.tokens
+        && let Some((_, path)) = files.iter().find(|(rel, _)| rel == tokens)
+    {
+        let size = fs::metadata(path)
+            .map_err(PackageError::io("inspect source file"))?
+            .len();
+        if size > MAX_TOKENS_BYTES as u64 {
+            return Err(tokens_too_large(tokens, size));
+        }
+        check_tokens(tokens, &read_bounded(path, tokens, size)?)?;
+    }
     Ok(())
 }
 

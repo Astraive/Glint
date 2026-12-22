@@ -183,7 +183,7 @@ use the same codes as `theme validate`.
 ### `glint doctor` and `glint status` (CLI-003)
 
 Read-only diagnostics. They never change state: the core is asked over IPC
-with a read (`get-snapshot`), the state database is opened read-only and
+with reads (`get-snapshot`, `get-status`), the state database is opened read-only and
 only when it exists (`PRAGMA quick_check`, `user_version`, row counts), and
 the installer is never opened, so no recovery runs and the installer lock is
 never taken. Both exit 0 whatever they find (a broken installation is what
@@ -191,7 +191,9 @@ they report); exit 2 for usage, 1 when the support bundle cannot be written.
 
 `glint status` (`data` shape `status`): the core (`core.state` is `running`,
 `not-running` or `unreachable`, with pid, lifecycle, sequence, server and
-API version, or the `GLINT_IPC_*` error), the active profile (`theme.active`,
+API version, or the `GLINT_IPC_*` error; `core.connections` counts the IPC
+connections the core refused or timed out since it started, without who or
+what was involved), the active profile (`theme.active`,
 from the database or the active-theme record), the theme the core presents
 (`theme.presented`, with its fallback reason), the installed count and the
 number of core warnings.
@@ -261,7 +263,8 @@ directory) through the same pipeline the installer uses: `glint-sources`
 the strict `glint-package` reader, which checks the archive structure, the
 `glint.json` manifest (`glint-schema`), capability IDs, surface definitions
 (`glint-surfaces`), referenced files and surface entrypoints, executable
-content, remote references and active SVG content. The private staging copy is
+content, remote references, active SVG content and the design tokens file
+([design tokens](../architecture/design-tokens.md)). The private staging copy is
 removed afterwards; nothing is installed and no package script runs.
 
 Not checked yet (CRT-003): host version compatibility, surface build output
@@ -278,9 +281,15 @@ and forbidden APIs. `data.notChecked` lists them.
 | `checked`, `notChecked` | Check names that ran and that are deferred |
 
 Failures keep the most specific library code in `error.code`
-(`GLINT_MANIFEST_*` or `GLINT_SURFACE_*` over `GLINT_PACKAGE_*` over
-`GLINT_SOURCE_*`) and the whole chain in `error.details` (`sourceCode`,
-`packageCode`, `manifestCode` or `surfaceCode`, `pointer`).
+(`GLINT_MANIFEST_*`, `GLINT_SURFACE_*` or `GLINT_TOKENS_*` over
+`GLINT_PACKAGE_*` over `GLINT_SOURCE_*`) and the whole chain in
+`error.details` (`sourceCode`, `packageCode`, `manifestCode`, `surfaceCode` or
+`tokenCode`, `pointer`).
+
+For a refused tokens file `error.details.tokenProblems` lists every problem as
+`code`, `pointer` and `message`: all missing tokens and all colour pairs below
+their contrast minimum, not only the first. `glint theme import` reports the
+same error for the same package, offline and through a running core.
 
 ## Exit codes
 

@@ -1,12 +1,21 @@
 # Package security fixture suite
 
-Status: **implemented** (PKG-001, PKG-002, PKG-003, PKG-004). This page
-lists every hostile `.glint` fixture in
-[`crates/glint-package/tests/security.rs`](../../crates/glint-package/tests/security.rs)
-and
-[`crates/glint-package/tests/references.rs`](../../crates/glint-package/tests/references.rs)
-(manifest references and static content restrictions, PKG-004) and the
-stable error code each must produce. The rules behind the codes come
+Status: **implemented** (PKG-001, PKG-002, PKG-003, PKG-004, PKG-008,
+PKG-009). This page lists every hostile `.glint` fixture and the stable error
+code each must produce:
+
+- [`security.rs`](../../crates/glint-package/tests/security.rs): paths, links,
+  bombs, executables, manifests and staging (PKG-001, PKG-002);
+- [`zip_edge_cases.rs`](../../crates/glint-package/tests/zip_edge_cases.rs):
+  less common ZIP and Unicode features (PKG-008);
+- [`references.rs`](../../crates/glint-package/tests/references.rs): manifest
+  references and static content restrictions (PKG-004);
+- [`tokens.rs`](../../crates/glint-package/tests/tokens.rs): design tokens
+  files (PKG-009);
+- [`hostile_import.rs`](../../apps/cli/tests/hostile_import.rs): hostile
+  packages imported over a live profile (PKG-002).
+
+The rules behind the codes come
 from the [package security spike](../research/spikes/package-security.md).
 
 ## How the suite works
@@ -31,32 +40,41 @@ from the [package security spike](../research/spikes/package-security.md).
   extraction and no escaped file is left behind.
 - **Executables are never run.** The reader has no code path that executes
   package content. Executables and scripts are rejected by extension or magic
-  bytes; the fixtures assert the rejection and that no file remains.
-- **Invalid manifests never reach the live profile.** No profile store exists
-  yet (PRF/INS). At the reader level, an invalid or corrupt manifest is
-  rejected before extraction and leaves nothing in staging, so there is
-  nothing an installer could activate.
+  bytes; the fixtures assert the rejection and that no file remains. In
+  `hostile_import.rs` every script would create a marker file if it ran, and
+  the lifecycle scripts of an accepted `package.json` would too; the marker
+  must not exist. (On Windows the reader starts the system's own `icacls` to
+  seal the extracted tree; package content is never on its command line.)
+- **Invalid manifests never reach the live profile.** `hostile_import.rs`
+  activates a theme and then imports broken "updates" of it through the real
+  `glint` binary, once offline and once through a running `glint-daemon`. Each
+  is refused with its code, and the inventory, the active theme and every file
+  in the store, staging and trash directories are the same afterwards.
 
 ## Running it
 
 ```sh
 cargo test -p glint-package --test security
+cargo test -p glint-package --test zip_edge_cases
 cargo test -p glint-package --test references
+cargo test -p glint-package --test tokens
 cargo test -p glint-package --test roundtrip
+cargo test -p glint-cli --test hostile_import
 ```
 
-CI runs both in the `Rust workspace` job of
+CI runs them in the `Rust workspace` job of
 [`repository-checks.yml`](../../.github/workflows/repository-checks.yml) on
 `ubuntu-latest`, `windows-latest` and `macos-latest`: once inside
-`cargo test --workspace`, and again as the named step "Run package security
-fixture suite" with `--nocapture`, so any skip message is visible in the log.
+`cargo test --workspace`, and again as the named steps "Run package security
+fixture suite" and "Run hostile package imports against a live profile" with
+`--nocapture`, so any skip message is visible in the log.
 
 Results recorded so far:
 
 | Host | Result |
 |---|---|
-| Windows 11 (hands-on host, Rust 1.95.0) | `security`: 135 passed; `references`: 37 passed; `roundtrip`: 24 passed; no skips (the file-symlink test created a symlink, so it ran) |
-| Linux, macOS | **Not run locally.** CI only; record the CI run before claiming a pass |
+| Windows 11 (hands-on host, Rust 1.95.0) | `security`: 135 passed; `references`: 37 passed; `roundtrip`: 24 passed; no skips (the file-symlink test created a symlink, so it ran). Recorded before PKG-008 and PKG-009: `zip_edge_cases`, `tokens`, `hostile_import` and `extracted_tree_is_immutable` are **not run** on this host yet |
+| Windows, Linux, macOS (GitHub-hosted runners) | Every suite, on each pull request and push to `main`; the `Rust workspace` job log is the record. Hosted virtual machines, not hands-on hardware |
 
 ## Platform-specific and skippable tests
 
@@ -118,7 +136,7 @@ host, unlike the `zip` crate's own helpers.
 | `device_name_com1_json` | `COM1.json` | `ReservedDeviceName` |
 | `device_name_lpt9_dir` | `lpt9/x.txt` | `ReservedDeviceName` |
 | `device_name_conin` | `CONIN$` | `ReservedDeviceName` |
-| `device_name_superscript_com` | `COM¹.txt` (non-ASCII allowed) | `ReservedDeviceName` |
+| `device_name_superscript_com` | `COM¹.txt` | `NonAscii` |
 | `trailing_dot_component` | `assets/x.txt.` | `TrailingDotOrSpace` |
 | `trailing_space_component` | `assets /x.txt` | `TrailingDotOrSpace` |
 | `leading_space_component` | `assets/ x.txt` | `TrailingDotOrSpace` |
@@ -159,7 +177,6 @@ host, unlike the `zip` crate's own helpers.
 | `case_fold_directory_collision` | `Dist/panel/index.html` next to `dist/...` | `GLINT_PACKAGE_PATH_COLLISION` |
 | `file_and_directory_same_path` | file `assets` and `assets/x.txt` | `GLINT_PACKAGE_PATH_COLLISION` |
 | `file_shadows_directory_case_folded` | file `Assets` and `assets/x.txt` | `GLINT_PACKAGE_PATH_COLLISION` |
-| `unicode_case_fold_collision_detected_when_non_ascii_allowed` | `Été.png` and `été.png`, non-ASCII allowed | `GLINT_PACKAGE_PATH_COLLISION` |
 | `overlapping_entries_share_data` | two records share one compressed stream | `GLINT_PACKAGE_OVERLAPPING_ENTRIES` |
 | `local_and_central_names_differ` | local header says `../escaped.txt` | `GLINT_PACKAGE_MALFORMED` |
 | `nul_byte_in_local_name_only` | local header adds `<NUL>.png` to a clean central name | `GLINT_PACKAGE_MALFORMED` |
@@ -180,7 +197,7 @@ host, unlike the `zip` crate's own helpers.
 | `excessive_entry_count` | 10 007 entries | `GLINT_PACKAGE_TOO_MANY_ENTRIES` |
 | `entry_count_above_custom_limit` | baseline, `max_entries` = 3 | `GLINT_PACKAGE_TOO_MANY_ENTRIES` |
 | `end_of_central_directory_claims_too_many_entries` | end record claims 50 000 entries | `GLINT_PACKAGE_TOO_MANY_ENTRIES` (before the crate parses the directory) |
-| `scanned_text_too_large` | 4 KiB JS, `max_scanned_text_bytes` = 1 KiB | `GLINT_PACKAGE_TEXT_TOO_LARGE` |
+| `scanned_text_too_large` | 4 KiB JS, `max_scanned_text_bytes` = 3 KiB | `GLINT_PACKAGE_TEXT_TOO_LARGE` |
 
 ### Encryption and compression methods
 
@@ -211,6 +228,47 @@ host, unlike the `zip` crate's own helpers.
 | `data_descriptor_flag` | streamed entry (bit 3) | `GLINT_PACKAGE_UNSUPPORTED_ARCHIVE_FEATURE` |
 | `masked_local_headers_flag` | masked local headers (bit 13) | `GLINT_PACKAGE_UNSUPPORTED_ARCHIVE_FEATURE` |
 | `source_that_is_a_directory_is_refused` | the source path is a directory | `GLINT_PACKAGE_SOURCE_NOT_FILE` (or `GLINT_PACKAGE_IO` on Windows, which cannot open a directory as a file) |
+
+### ZIP feature decisions (`zip_edge_cases.rs`, PKG-008)
+
+Features that legal ZIP files can use and a theme package does not need. All
+are refused, on purpose: two readers that disagree on any of them see different
+files in one archive. Glint's packer writes none of them.
+
+| Feature | Fixtures | Expected |
+|---|---|---|
+| Data descriptors (flag bit 3) | stored and deflated entries written as a stream, the flag alone | `GLINT_PACKAGE_UNSUPPORTED_ARCHIVE_FEATURE` |
+| | descriptor record that no flag announces | `GLINT_PACKAGE_MALFORMED` (local and central sizes differ) |
+| ZIP64 | end record and locator; size markers in both headers, only the central one or only the local one; a ZIP64 field nothing refers to | `GLINT_PACKAGE_UNSUPPORTED_ARCHIVE_FEATURE` |
+| Archive comment | any comment | `GLINT_PACKAGE_UNSUPPORTED_ARCHIVE_FEATURE` |
+| End records planted in the comment | a copy of the real one; a whole second archive with valid offsets | `GLINT_PACKAGE_MALFORMED` |
+| Comment length that runs past the end | 9 bytes announced, none present | `GLINT_PACKAGE_MALFORMED` |
+| Data after the end record | 1 zero byte, 512 zero bytes, text, 70 000 bytes | `GLINT_PACKAGE_MALFORMED` |
+| Hardlink extra fields | PKWARE Unix `0x000d` and ASi Unix `0x756e` with a link target, in both headers or only the local one | `GLINT_PACKAGE_FORBIDDEN_EXTRA_FIELD` |
+| Hardlink by shared data | two central records for one local header | `GLINT_PACKAGE_OVERLAPPING_ENTRIES` |
+
+Accepted: extended timestamps (`0x5455`) and Info-ZIP UID/GID (`0x7875`), in
+both headers or only the local one. They change neither the package digest nor
+the content (`inert_extra_fields_do_not_change_the_result`). NTFS timestamps
+(`0x000a`) and alignment padding (`0xa11e`, `0xd935`) are allowed too.
+
+### Unicode names (`zip_edge_cases.rs`, PKG-008)
+
+Entry names are ASCII only and there is no option to allow more. File systems
+normalize and fold Unicode differently, so a collision check that is right on
+one host is wrong on another. `glint.json` holds the names people see. Each
+name below is refused with `GLINT_PACKAGE_UNSAFE_PATH` / `NonAscii`, alone and
+next to the name it could collide with.
+
+| Case | Names |
+|---|---|
+| NFC and NFD | `café.png` as U+00E9 and as `e` + U+0301 |
+| Simple case folding | `Été.png`, `été.png` |
+| Full case folding | `straße.png`, `strasse.png` |
+| Turkish dotted I | `İcon.png`, `icon.png` |
+| Compatibility letters | Kelvin sign, fullwidth `ｉ`, `ﬁ` ligature |
+| Ignorable character | zero-width joiner inside `icon.png` |
+| Hangul | syllable U+AC00 and its two jamo |
 
 ### Executables and scripts (rejected, never run)
 
@@ -249,6 +307,24 @@ All produce `GLINT_PACKAGE_EXECUTABLE_CONTENT`.
 | `manifest_references_directory` | `tokens: "theme"` (a directory) | `GLINT_PACKAGE_MISSING_REFERENCED_FILE` |
 | `manifest_references_missing_asset` | `assets.wallpaper` missing | `GLINT_PACKAGE_MISSING_REFERENCED_FILE` |
 | `manifest_reference_differs_in_case` | `theme/Tokens.json` vs `theme/tokens.json` | `GLINT_PACKAGE_MISSING_REFERENCED_FILE` |
+
+### Design tokens (`tokens.rs`, PKG-009)
+
+The file the manifest names in `tokens` must pass
+`glint_schema::validate_tokens` before anything is extracted. All produce
+`GLINT_PACKAGE_INVALID_TOKENS`; `PackageError::token_errors()` carries the
+`GLINT_TOKENS_*` codes and JSON Pointers.
+
+| Fixture | Change |
+|---|---|
+| `invalid_tokens_are_refused_by_the_reader_and_the_packer` | every invalid document of the shared [tokens corpus](../../tests/package-fixtures/README.md): malformed JSON, unknown, brand-named, missing or misplaced tokens, wrong types and values, low contrast |
+| `the_size_limit_is_checked_before_reading` | 256 KiB + 1 byte, and a declared size over the limit |
+| `tokens_that_are_not_text_are_refused` | bytes that are not UTF-8 |
+
+[`theme_validate_tokens.rs`](../../apps/cli/tests/theme_validate_tokens.rs)
+checks that `glint theme validate` and `glint theme import` report the same
+code, pointer and problems, offline and through a running core, and that a
+refusal changes nothing.
 
 ### Surface entrypoints and page entries (`references.rs`, PKG-004)
 
@@ -354,24 +430,38 @@ Accepted: `inert_svg_is_accepted`, and the default theme's `preview.svg`.
 | `symlinked_staging_root_is_refused` (Unix) | `GLINT_PACKAGE_STAGING_ROOT_INVALID` |
 | `world_writable_staging_root_is_refused` (Unix) | `GLINT_PACKAGE_STAGING_ROOT_INVALID` |
 | `good_package_extracts_read_only_with_matching_hashes` | archive SHA-256, per-file SHA-256 on disk, read-only files, nothing outside the staging root, staging removed on drop |
-| `keep_staging_leaves_the_directory_for_the_installer` | `keep_staging` hands the directory over |
+| `extracted_tree_is_immutable` | in every directory of the extracted tree, adding, overwriting, renaming and deleting files and directories is "permission denied", also below paths longer than Windows' `MAX_PATH`; dropping the candidate still removes it |
+| `keep_staging_leaves_the_directory_for_the_installer` | `keep_staging` hands the directory over; `remove_package_dir` removes it |
 | `changing_the_source_after_inspection_does_not_affect_the_candidate` | the private copy is what was validated |
 | `each_inspection_gets_its_own_staging_directory` | no staging directory is reused |
 | `identification_uses_magic_bytes_not_the_extension` | a ZIP named `.txt` is accepted |
 | `package_written_by_zip_crate_writer_is_accepted` | interop with `ZipWriter` output |
 | `anchor_links_to_remote_sites_are_allowed` | `<a href="https://...">` is navigation, not a dependency |
-| `unicode_normalization_collision_is_only_caught_by_ascii_policy` | NFC/NFD names are refused only by the ASCII default (gap below) |
 | `every_error_code_is_unique_and_prefixed` | stable code table |
 
 The packer round-trip suite
 ([`tests/roundtrip.rs`](../../crates/glint-package/tests/roundtrip.rs))
 additionally checks that packed output always passes these rules.
 
+## How the extracted tree is sealed
+
+After extraction the tree under `root/` is immutable: on Unix by mode (`0555`
+directories, `0444` files), on Windows by the read-only attribute on files plus
+one inheritable access control entry on `root/` that denies `Everyone` adding,
+changing and deleting. The entry is set with the system's `icacls`. The reader
+then attempts the denied operations itself, so a volume without access control
+(exFAT, for example) fails the import instead of leaving a tree that only looks
+sealed. The tree keeps its seal when the installer moves it into the store.
+The owner of the files can lift it, as `remove_package_dir` does; it protects
+against accidents and other users, not against a hostile process of the same
+user (see the non-goals of the [threat model](threat-model.md)).
+
+The private archive copy next to the tree is a read-only file, and the staging
+directory itself stays writable for the installer, which adds
+`install.record` before the move.
+
 ## Known gaps
 
-- **Unicode normalization.** With `ascii_paths_only = false`, NFC and NFD
-  spellings of one name are not detected as a collision. The ASCII-only
-  default is the verified policy.
 - **Handle-relative staging.** Staging creates files component by component
   with `create_new` and re-checks every directory for links, but does not use
   handle-relative opens (`openat`, `cap-std`); see the `staging` module docs.

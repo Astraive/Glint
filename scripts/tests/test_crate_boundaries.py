@@ -88,7 +88,7 @@ class Boundaries(unittest.TestCase):
         try:
             self.assertEqual(run(pkg("crates/glint-core", "glint-core", ["windows-sys"])), [])
         finally:
-            ccb.ALLOW.clear()
+            del ccb.ALLOW[("glint-core", "windows-sys")]
 
 
 class OsCfg(unittest.TestCase):
