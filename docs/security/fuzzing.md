@@ -40,7 +40,7 @@ scripts/fuzz.sh --planted-panic   # the self-check
 
 ## When it finds something
 
-A crash can be an undisclosed vulnerability, and CI logs are public. So CI prints the target, the seed and the place of the failure, but never the input.
+A crash can be an undisclosed vulnerability, and CI logs are public. So CI prints the target, the seed and the place of the failure, but never the input. The self-check prints only an input that it has just seen trigger the planted panic.
 
 1. Do not open a public issue or pull request. Repeat the run locally with the printed command; the input lands in `fuzz/artifacts/<target>/`. If it does not come back, give the run more time.
 2. Report it through the private route in [SECURITY.md](../../SECURITY.md) and triage it there.

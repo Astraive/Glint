@@ -35,6 +35,14 @@ seed_corpus() {
   done
 }
 
+# The input behind a failure may be an undisclosed vulnerability and CI logs are
+# public: show where it failed, never the bytes. libFuzzer's own output has them.
+show_failure() {
+  grep -E 'panicked at|^SUMMARY|^error|ERROR: ' "$work/log" || true
+  echo "FAIL: $1"
+  echo "Do not open a public issue; follow docs/security/fuzzing.md."
+}
+
 fuzz_all() {
   local seconds=$1 seed=$2 target failed=0
   seed_corpus
@@ -45,11 +53,7 @@ fuzz_all() {
       grep -E '^(Done|stat::)' "$work/log"
     else
       failed=1
-      # The input may be an undisclosed vulnerability and CI logs are public:
-      # show where it failed, never the bytes.
-      grep -E 'panicked at|^SUMMARY|^error|ERROR: ' "$work/log" || true
-      echo "FAIL: $target. The input is in fuzz/artifacts/$target/ of a local run with: scripts/fuzz.sh $seconds $seed"
-      echo "Do not open a public issue; follow docs/security/fuzzing.md."
+      show_failure "$target. The input is in fuzz/artifacts/$target/ of a local run with: scripts/fuzz.sh $seconds $seed"
     fi
   done
   return "$failed"
@@ -65,12 +69,15 @@ planted_panic() {
     echo "FAIL: the fuzzer did not find the planted panic"
     return 1
   fi
-  grep 'planted panic' "$work/log" || { tail -50 "$work/log"; return 1; }
+  grep '^planted panic$' "$work/log" || { show_failure "the fuzzer found something else than the planted panic"; return 1; }
   (cd fuzz && cargo "+$nightly" fuzz tmin --features planted-panic --runs 20000 manifest artifacts/manifest/crash-* -- \
     -max_total_time=60) >"$work/log" 2>&1 || true
   local minimised
   minimised=$(find fuzz/artifacts/manifest -name 'minimized-from-*' -printf '%s %p\n' | sort -n | head -1 | cut -d' ' -f2)
-  [ -n "$minimised" ] || { tail -50 "$work/log"; return 1; }
+  [ -n "$minimised" ] || { show_failure "the input was not minimised"; return 1; }
+  # Minimising may have drifted to another crash, whose input must stay private.
+  (cd fuzz && cargo "+$nightly" fuzz run --features planted-panic manifest "../$minimised") >"$work/log" 2>&1 || true
+  grep -q '^planted panic$' "$work/log" || { show_failure "the minimised input does not trigger the planted panic"; return 1; }
   echo "found and minimised to $(stat -c %s "$minimised") bytes:"
   cat "$minimised"
   echo
@@ -82,7 +89,11 @@ planted_panic() {
     echo "FAIL: the replay suite missed the planted panic"
     return 1
   fi
-  grep 'planted panic' "$work/log" || { tail -50 "$work/log"; return 1; }
+  # The replay stops at the first panic: it must be this input's.
+  if ! grep '^planted panic$' "$work/log" || [[ $(grep '^manifest: ' "$work/log" | tail -1) != */planted-now ]]; then
+    show_failure "the replay suite did not fail on the minimised input"
+    return 1
+  fi
   "${replay[@]}"
   echo "PASS: the planted panic is found, minimised and replayed"
 }
