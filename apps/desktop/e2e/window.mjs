@@ -6,8 +6,8 @@
 //
 //   node apps/desktop/e2e/window.mjs <folder with glint, glint-daemon and glint-desktop>
 //
-// It drives the page over the WebView2 debugging port and needs nothing
-// installed. Everything lives in a temporary folder except one export, which
+// It drives the page over the WebView2 debugging port, which only a debug
+// build opens, and needs nothing installed. Everything lives in a temporary folder except one export, which
 // goes to the downloads folder like a user's and is deleted again. Pictures
 // are described in the log (a coarse drawing and numbers), not stored.
 
@@ -288,8 +288,7 @@ async function main() {
   const env = {
     ...process.env,
     GLINT_HOME: home,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-allow-origins=*`,
-    WEBVIEW2_USER_DATA_FOLDER: join(work, "webview"),
+    GLINT_DESKTOP_DEBUG_PORT: String(PORT),
   };
   const core = start("glint-daemon", [], { env });
   await until("the core", () => core.log.includes("ready"));

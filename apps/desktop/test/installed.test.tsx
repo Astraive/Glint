@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { App } from "../src/App.tsx";
 import { InstalledModel } from "../src/installed/model.ts";
-import { originText, removalOf, useOf } from "../src/installed/words.ts";
+import { originText, removalOf, usageOf } from "../src/installed/words.ts";
 import { BUNDLED, CoreStub, fakeBridge, INVALID, MIDNIGHT, offered, themeOf } from "./fake-bridge.ts";
 
 /** Let every answer that is on its way arrive. */
@@ -140,7 +140,7 @@ describe("the list", () => {
     expect(originText(BUNDLED)).toBe("Comes with Glint");
     expect(originText({ origin: "local", source_kind: "local-directory", source_locator: "/home/x/themes/mono/" })).toBe("Local folder mono");
     expect(originText({ origin: "git:https://example.org/t", source_kind: "git", source_locator: "x" })).toBe("git:https://example.org/t");
-    expect(useOf(themeOf(MIDNIGHT), undefined).text).toBe("Not in use");
+    expect(usageOf(themeOf(MIDNIGHT), undefined).text).toBe("Not in use");
     expect(removalOf(themeOf(MIDNIGHT)).kind).toBe("free");
     expect(removalOf(BUNDLED).kind).toBe("default");
     expect(removalOf(themeOf(MIDNIGHT, { pinned: true, profiles: ["work"] })).kind).toBe("pinned");

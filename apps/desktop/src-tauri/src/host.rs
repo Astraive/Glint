@@ -284,13 +284,39 @@ fn log(refused: &Refused) {
     eprintln!("glint-desktop: {refused}");
 }
 
+/// Let `e2e/window.mjs` look into the page: a debug build listens on the
+/// WebView2 debugging port named in `GLINT_DESKTOP_DEBUG_PORT`. Release builds
+/// do not have this.
+#[cfg(debug_assertions)]
+fn with_debug_port<'a, R: Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    let port = std::env::var("GLINT_DESKTOP_DEBUG_PORT")
+        .ok()
+        .and_then(|port| port.parse::<u16>().ok());
+    match port {
+        // The features are the ones wry turns off when it is given no
+        // arguments. Other arguments need another data directory.
+        Some(port) => builder
+            .additional_browser_args(&format!(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+                 --remote-debugging-port={port} --remote-allow-origins=*"
+            ))
+            .data_directory(std::env::temp_dir().join(format!("glint-desktop-debug-{port}"))),
+        None => builder,
+    }
+}
+
 /// Open the one manager window.
 ///
 /// # Errors
 ///
 /// Tauri's, when the window cannot be created.
 pub fn open_window<R: Runtime, M: Manager<R>>(app: &M) -> tauri::Result<WebviewWindow<R>> {
-    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()));
+    #[cfg(debug_assertions)]
+    let builder = with_debug_port(builder);
+    let window = builder
         .title("Glint")
         .inner_size(1100.0, 720.0)
         .min_inner_size(720.0, 480.0)

@@ -10,7 +10,7 @@ import type { InstalledTheme } from "../ipc.ts";
 import { UNREACHABLE } from "../status.ts";
 import type { InstalledModel, InstalledState, Notice } from "./model.ts";
 import { QuestionDialog } from "./QuestionDialog.tsx";
-import { dateText, originText, problemText, useOf } from "./words.ts";
+import { dateText, originText, problemText, usageOf } from "./words.ts";
 
 /** The chosen file moves on to the review at once, so the input holds none. */
 const NO_FILES: File[] = [];
@@ -38,7 +38,7 @@ interface ThemeRowProps {
 }
 
 function ThemeRow({ theme, activeDigest, model, onAsk }: ThemeRowProps) {
-  const { use, text } = useOf(theme, activeDigest);
+  const { use, text } = usageOf(theme, activeDigest);
   const name = `${theme.id} ${theme.version}`;
   return (
     <li className="theme" data-use={use}>

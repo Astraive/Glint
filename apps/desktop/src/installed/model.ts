@@ -146,7 +146,7 @@ export class InstalledModel {
       );
     } else if (question.kind === "use") {
       const { review } = question;
-      await this.#act(this.#bridge.useTheme(review.digest), `${review.name} is not in use. The theme before it stays.`, (reply) =>
+      await this.#act(this.#bridge.activateTheme(review.digest), `${review.name} is not in use. The theme before it stays.`, (reply) =>
         [`${review.name} ${review.version} is in use in the profile ${reply.active.profile_id}.`, ...(reply.warnings ?? [])].join(" "),
       );
     } else {
