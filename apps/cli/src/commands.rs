@@ -259,12 +259,12 @@ fn theme_validate(path: &Path) -> Result<Success, CliError> {
             "files": staged.candidate.files.len(),
             "totalUncompressed": staged.candidate.total_uncompressed,
         },
-        "checked": ["archive-structure", "manifest-schema", "capability-ids", "surface-definitions", "referenced-files", "surface-entrypoints", "executable-content", "remote-references", "active-content"],
+        "checked": ["archive-structure", "manifest-schema", "capability-ids", "surface-definitions", "referenced-files", "design-tokens", "surface-entrypoints", "executable-content", "remote-references", "active-content"],
         "notChecked": ["host-version-compatibility", "surface-build-output", "forbidden-apis"],
     });
     let text = format!(
         "valid: {} {} ({})\n  source   {} {}\n  sha256   {}\n  files    {} ({} bytes uncompressed)\n\
-         Checked package structure and manifest only; host compatibility and build output \
+         Checked package structure, manifest and design tokens only; host compatibility and build output \
          checks are planned in CRT-003.",
         manifest.id,
         manifest.version,
@@ -315,6 +315,19 @@ pub fn source_error(error: &SourceError) -> CliError {
             code = surface.code().as_str().to_owned();
             cli_error_details.push(("surfaceCode", Value::from(code.clone())));
             cli_error_details.push(("pointer", Value::from(surface.pointer())));
+        }
+        if let [first, ..] = package.token_errors() {
+            code = first.code().as_str().to_owned();
+            cli_error_details.push(("tokenCode", Value::from(code.clone())));
+            cli_error_details.push(("pointer", Value::from(first.pointer())));
+            let problems = package.token_errors().iter().map(|problem| {
+                json!({
+                    "code": problem.code().as_str(),
+                    "pointer": problem.pointer(),
+                    "message": problem.message(),
+                })
+            });
+            cli_error_details.push(("tokenProblems", problems.collect()));
         }
     }
     // The library display starts with its own code; the CLI shows codes

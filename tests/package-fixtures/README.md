@@ -8,6 +8,7 @@ Synthetic test inputs for the Glint package and manifest parsers.
 | `manifests/valid/`, `manifests/invalid/` | SCH-002 | Golden manifest corpus shared by the Rust parser (`cargo test -p glint-schema --test fixtures`) and the TypeScript validator (`corepack pnpm@10.18.0 --filter @glint/theme-schema test`) |
 | `manifests/expectations.json` | SCH-002 | Expected warnings for every valid fixture and the expected error code and JSON Pointer for every invalid fixture, plus the full error and warning code lists |
 | `surfaces/cases.json` | SRF-001, SRF-006 | Golden surface definition cases (`surfaces.<id>` entries) with expected resolved definitions or error code and JSON Pointer, run by `cargo test -p glint-surfaces --test surface_manifest` and `corepack pnpm@10.18.0 --filter @glint/theme-schema test`. Both must match the same expectations |
+| `tokens/base.json`, `tokens/cases.json` | PKG-009 | Golden design token cases with the expected values or the complete list of error codes and JSON Pointers, run by `cargo test -p glint-schema --test tokens`, `cargo test -p glint-package --test tokens`, `cargo test -p glint-cli --test theme_validate_tokens` and `corepack pnpm@10.18.0 --filter @glint/theme-schema test`. A case edits the text of `base.json`, which is also the tokens file of the synthetic themes in the Rust tests |
 | `manifests/version-strings.json` | SCH-002 | SemVer versions and requirements both validators must accept or reject identically |
 
 The surface corpus tests execute both validators. Keep decimal and exponent

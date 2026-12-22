@@ -28,6 +28,8 @@ flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] 
 crc32fast = "1.5.5"
 
 [dev-dependencies]
+# Reads the shared design token corpus (PKG-009).
+serde_json = "1"
 tempfile = "3.27.0"
 # Host versions for the default theme compatibility test (THM-001); the same
 # crate glint-schema already uses.
