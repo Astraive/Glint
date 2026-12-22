@@ -16,7 +16,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use glint_core::{InstanceProbe, probe_instance};
-use glint_ipc::{Client, Endpoint, SUPPORTED_VERSIONS, SnapshotReply, Transport};
+use glint_ipc::{
+    Client, Endpoint, SUPPORTED_VERSIONS, SnapshotReply, SurfaceResolution, Transport,
+};
 use glint_storage::GlintPaths;
 use glint_storage::rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::{Value, json};
@@ -178,8 +180,53 @@ fn presented_json(probe: &CoreProbe) -> Value {
                 "fallbackReason": theme.fallback_reason,
                 "surfaces": theme.surfaces,
                 "skippedSurfaces": theme.skipped,
+                "resolution": theme.resolution,
             })
         })
+}
+
+/// One line per surface: the documented resolution fields (PRF-003).
+fn resolution_text(resolution: &[SurfaceResolution]) -> String {
+    let or_none = |value: &Option<String>| value.clone().unwrap_or_else(|| "none".to_owned());
+    resolution
+        .iter()
+        .map(|surface| {
+            let permissions: Vec<String> = surface
+                .permissions
+                .iter()
+                .map(|permission| {
+                    let state = if permission.granted {
+                        ""
+                    } else {
+                        " (not granted)"
+                    };
+                    format!("{}{state}", permission.id)
+                })
+                .collect();
+            format!(
+                "  {}: source {}; override {}; host {}; capability {}; permissions {}; fallback {}\n",
+                surface.surface,
+                or_none(&surface.source),
+                or_none(&surface.override_theme),
+                surface.host,
+                surface.capability,
+                if permissions.is_empty() {
+                    "none".to_owned()
+                } else {
+                    permissions.join(", ")
+                },
+                surface.fallback.as_ref().map_or_else(
+                    || "none".to_owned(),
+                    |fallback| format!(
+                        "{} ({}: {})",
+                        fallback.to.as_deref().unwrap_or("not shown"),
+                        fallback.from,
+                        fallback.reason
+                    )
+                ),
+            )
+        })
+        .collect()
 }
 
 /// What a read-only look at the state database found.
@@ -878,6 +925,7 @@ pub fn status(
                 "<redacted>"
             }
         ));
+        text.push_str(&resolution_text(&theme.resolution));
     }
     text.push_str(&format!(
         "installed: {}",

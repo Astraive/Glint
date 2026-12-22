@@ -496,11 +496,32 @@ fn doctor_and_status_read_a_running_core_over_ipc() {
     let presented = &status["data"]["theme"]["presented"];
     assert_eq!(presented["themeId"], "official.default");
     assert_eq!(presented["profile"], "safe-mode");
+    // The documented resolution fields, per surface (PRF-003). The headless
+    // host cannot show the panel and says so.
+    let panel = &presented["resolution"][0];
+    assert_eq!(panel["surface"], "panel");
+    assert_eq!(panel["source"], "official.default@0.1.0");
+    assert_eq!(panel["override"], Value::Null);
+    assert_eq!(panel["host"], "headless");
+    assert_eq!(panel["capability"], "unknown-capability");
+    assert_eq!(panel["permissions"], serde_json::json!([]));
+    assert_eq!(panel["fallback"], Value::Null);
     assert_eq!(status["data"]["packages"]["installed"], 1);
+
+    let text = env.run(&["status"]);
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        text.contains("  panel: source official.default@0.1.0; override none; host headless; "),
+        "{text}"
+    );
 
     let (doctor, stdout) = env.json(&["doctor"], OK, Some("doctor"));
     assert_redacted(&env, &stdout);
     let data = &doctor["data"];
+    assert_eq!(
+        data["theme"]["presented"]["resolution"],
+        presented["resolution"]
+    );
     assert_eq!(data["capabilities"]["adapter"], "headless");
     assert!(
         data["versions"]["core"]

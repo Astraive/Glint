@@ -235,6 +235,11 @@ fn known_warning_code(value: &str) -> bool {
             | CAPABILITIES_UNAVAILABLE
             | THEME_FALLBACK
             | SURFACE_SKIPPED
+            | PROFILE_FINDING
+            | PROFILE_RESOLUTION
+            | LOCK_MIGRATION_OFFERED
+            | LOCK_REPINNED
+            | APPLIED_PARTIALLY
             | RESELECT_FAILED
             | SURFACE_FAILED
     )
