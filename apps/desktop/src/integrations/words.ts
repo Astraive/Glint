@@ -1,7 +1,7 @@
 // The words of the Integrations page (MGR-009). Pure, so that what is not
 // offered, not granted or not known is never worded as if it were.
 
-import { CAPABILITIES, CAPABILITY_IDS, type CapabilityId } from "@glint/types/capabilities";
+import { CAPABILITY_IDS, CAPABILITY_REGISTRY, type CapabilityId } from "@glint/types/capabilities";
 import type { CapabilitySummary, CoreSnapshot, DoctorReport, SurfaceResolution, ThemeSummary } from "../ipc.ts";
 import type { StatusRow, Tone } from "../status.ts";
 
@@ -24,7 +24,7 @@ export function stateOf(state: string): { tone: Tone; text: string } {
 }
 
 function specOf(id: string) {
-  return Object.hasOwn(CAPABILITIES, id) ? CAPABILITIES[id as CapabilityId] : undefined;
+  return Object.hasOwn(CAPABILITY_REGISTRY, id) ? CAPABILITY_REGISTRY[id as CapabilityId] : undefined;
 }
 
 export interface Feature {
@@ -41,7 +41,7 @@ export function features(capabilities: CapabilitySummary): { offered: Feature[];
   const states = new Map(capabilities.states?.map(({ id, state }) => [id, state]));
   const all = CAPABILITY_IDS.map((id) => {
     const { tone, text } = stateOf(states.get(id) ?? "unknown-capability");
-    const { summary, effect } = CAPABILITIES[id];
+    const { summary, effect } = CAPABILITY_REGISTRY[id];
     return { id, summary, tone, state: text, changesSystem: effect === "os-managed-setting" };
   });
   return { offered: all.filter(({ id }) => states.has(id)), missing: all.filter(({ id }) => !states.has(id)) };
@@ -91,7 +91,7 @@ export function permissionRows(theme: ThemeSummary): PermissionRow[] {
   const rows = new Map<string, PermissionRow>();
   for (const { surface, permissions } of theme.resolution ?? []) {
     for (const { id, granted } of permissions) {
-      const row = rows.get(id) ?? { id, summary: specOf(id)?.summary ?? id, granted, surfaces: [] };
+      const row: PermissionRow = rows.get(id) ?? { id, summary: specOf(id)?.summary ?? id, granted, surfaces: [] };
       // Granted only when it is for every surface that asks.
       row.granted &&= granted;
       row.surfaces.push(surfaceName(surface));

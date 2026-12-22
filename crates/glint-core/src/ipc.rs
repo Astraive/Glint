@@ -268,7 +268,7 @@ fn booted(report: &ReadyReport) -> Delta {
         count(report.config.diagnostics.len()),
         report.config.use_default_fallback,
     );
-    config.settings = Some(settings_summary(&report.config.settings));
+    config.settings = Some(Box::new(settings_summary(&report.config.settings)));
     let mut capabilities = CapabilitySummary::new(
         report.capabilities.adapter.clone(),
         report.capabilities.generation,

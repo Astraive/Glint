@@ -123,7 +123,7 @@ describe("settings actions", () => {
   });
 
   it("names what a recovery put back", async () => {
-    const recover = async () => ({ ok: true, value: { recovered: true, restored: ["test/wallpaper"] } }) as const;
+    const recover = async () => ({ ok: true as const, value: { recovered: true, restored: ["test/wallpaper"] } });
     const model = new SettingsModel(fakeBridge({ recover }));
     model.ask("recover");
     await model.confirm();

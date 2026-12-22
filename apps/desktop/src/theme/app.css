@@ -630,15 +630,6 @@ body {
   padding-left: var(--glint-space-lg);
 }
 
-.section .rows {
-  grid-template-columns: 1fr;
-}
-
-.section .rows dd {
-  font-family: inherit;
-  font-size: inherit;
-}
-
 .section-actions {
   display: flex;
   flex-wrap: wrap;
@@ -875,6 +866,15 @@ body {
 }
 
 .review-facts dd {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.section .rows {
+  grid-template-columns: 1fr;
+}
+
+.section .rows dd {
   font-family: inherit;
   font-size: inherit;
 }

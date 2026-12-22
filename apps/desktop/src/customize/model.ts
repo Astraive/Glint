@@ -93,7 +93,7 @@ export class CustomizeModel extends Store<CustomizeState> {
   }
 
   async use(profile: Profile): Promise<void> {
-    await this.#change(this.#bridge.useProfile(profile.id), `${profile.id} is not in use. The profile before it stays.`, () => `${profile.id} is in use.`);
+    await this.#change(this.#bridge.activateProfile(profile.id), `${profile.id} is not in use. The profile before it stays.`, () => `${profile.id} is in use.`);
   }
 
   async #change<T extends ProfileChange | ActivationReply>(action: Promise<Result<T>>, failed: string, done: (value: T) => string): Promise<void> {

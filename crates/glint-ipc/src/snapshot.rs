@@ -220,7 +220,7 @@ pub struct ConfigSummary {
     /// The settings in effect that the manager shows (MGR-009). Older v1
     /// cores omit them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settings: Option<SettingsSummary>,
+    pub settings: Option<Box<SettingsSummary>>,
 }
 
 /// Settings in effect: the bundled defaults with the user's changes.
