@@ -79,6 +79,14 @@ cargo run -p glint-desktop                                # terminal 2: the mana
 
 Set the same absolute `GLINT_HOME` in both terminals to use a throwaway data root. Build the UI before the Rust crate: without `apps/desktop/dist` the crate still compiles (CI does this on Linux and macOS, where Tauri is not a dependency), but the Windows binary only prints how to build the UI. For a release-style build add `--release --features custom-protocol` (not yet exercised; installers are REL-003's). UI checks: `corepack pnpm@10.18.0 --filter @glint/desktop typecheck`, `... test` and `pnpm lint`.
 
+### The manager's backdrop
+
+`apps/desktop/src/backdrop` draws the picture behind the manager: one chrome sculpture per area, from distance functions in a single WebGL 2 shader (`shader.ts`). It is decoration. It is hidden from assistive technology and never the only sign of a state, so a page must say everything in its own text.
+
+- **A new area** needs a mark in `src/AreaMark.tsx`, a number in `SCULPTURES` (`motion.ts`) and a `sculpture()` branch in the shader; a test fails while the number is missing.
+- **Text over the backdrop** goes on the left of the page or on a `.plate`. The shader darkens the sculpture's lower left for the same reason. Colours come from `brand.css` only, as uniforms.
+- **Cost.** It draws only while something changes, plus a slow drift at about 30 frames a second while the window is focused and was used in the last 20 seconds. Slow frames lower the drawing scale and then end the drift. The Motion switch, the system's reduced motion setting and a missing WebGL 2 each leave a still picture. Frame times on a real GPU have not been recorded yet.
+
 ## Contributor safety and workflow rules
 
 - Never place `../.issues/` files, `issue.json` records, `publication-ledger.json`, `publication-ledger.lock`, derived backlog reports, personal media, proprietary fonts, or unredacted host paths inside either repository.
