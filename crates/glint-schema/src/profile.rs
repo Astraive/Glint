@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use semver::Version;
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Number, Value, json};
 
 use crate::error::{ErrorCode, ManifestError};
 use crate::identity::{IdentityErrorKind, PackageKey, PackageOrigin, PackageRelease, Sha256Digest};
@@ -271,6 +271,13 @@ pub struct ThemeRef {
     pub version: Version,
 }
 
+impl ThemeRef {
+    /// A reference to `key` at exactly `version`.
+    pub fn new(key: PackageKey, version: Version) -> Self {
+        Self { key, version }
+    }
+}
+
 /// Where the wallpaper comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -320,6 +327,103 @@ pub struct LocalOnlyRef {
 }
 
 impl Profile {
+    /// An empty profile: only the built-in default theme applies until a
+    /// base theme or surface overrides are set.
+    ///
+    /// # Errors
+    ///
+    /// [`ProfileErrorCode::InvalidProfileId`] at `/id`.
+    pub fn new(id: &str, name: impl Into<String>) -> Result<Self> {
+        Ok(Self {
+            schema_version: SUPPORTED_PROFILE_SCHEMA_VERSION,
+            id: profile_id(&Value::String(id.to_owned()), "/id")?,
+            name: name.into(),
+            description: None,
+            base_theme: None,
+            surfaces: BTreeMap::new(),
+            wallpaper: None,
+            monitors: BTreeMap::new(),
+            token_overrides: BTreeMap::new(),
+        })
+    }
+
+    /// The canonical `profile.json` text: fields in the documented order,
+    /// empty optional fields left out, two-space indentation, LF line
+    /// endings and a final newline. [`parse_profile`] reads the text of a
+    /// valid profile back to an equal profile.
+    pub fn to_json_string(&self) -> String {
+        let surfaces: Map<String, Value> = self
+            .surfaces
+            .iter()
+            .map(|(surface, theme)| {
+                (
+                    surface.clone(),
+                    json!({ "theme": theme.key.id(), "version": theme.version.to_string() }),
+                )
+            })
+            .collect();
+        let tokens: Map<String, Value> = self
+            .token_overrides
+            .iter()
+            .map(|(name, value)| {
+                let value = match value {
+                    TokenValue::String(text) => Value::String(text.clone()),
+                    TokenValue::Number(number) => Value::Number(number.clone()),
+                };
+                (name.clone(), value)
+            })
+            .collect();
+        let monitors: Map<String, Value> = self
+            .monitors
+            .iter()
+            .map(|(monitor, surfaces)| {
+                let surfaces = surfaces
+                    .iter()
+                    .map(|(surface, keys)| (surface.clone(), Value::Object(keys.clone())))
+                    .collect();
+                (monitor.clone(), Value::Object(surfaces))
+            })
+            .collect();
+        let object = |map: Map<String, Value>| (!map.is_empty()).then_some(Value::Object(map));
+        let fields = [
+            ("schemaVersion", Some(json!(self.schema_version))),
+            ("id", Some(json!(self.id))),
+            ("name", Some(json!(self.name))),
+            ("description", self.description.as_ref().map(|d| json!(d))),
+            (
+                "baseTheme",
+                self.base_theme.as_ref().map(
+                    |theme| json!({ "id": theme.key.id(), "version": theme.version.to_string() }),
+                ),
+            ),
+            ("surfaces", object(surfaces)),
+            (
+                "wallpaper",
+                self.wallpaper.as_ref().map(|wallpaper| match wallpaper {
+                    Wallpaper::UserFile { path } => json!({ "path": path }),
+                    Wallpaper::ThemeAsset { name } => json!({ "asset": name }),
+                }),
+            ),
+            ("monitors", object(monitors)),
+            ("tokenOverrides", object(tokens)),
+        ];
+        // The top level is written by hand so its order never depends on
+        // how `serde_json` was built. JSON strings escape line breaks, so
+        // indenting every line only touches the layout.
+        let lines: Vec<String> = fields
+            .into_iter()
+            .filter_map(|(name, value)| {
+                value.map(|value| {
+                    format!(
+                        "  \"{name}\": {}",
+                        format!("{value:#}").replace('\n', "\n  ")
+                    )
+                })
+            })
+            .collect();
+        format!("{{\n{}\n}}\n", lines.join(",\n"))
+    }
+
     /// Every theme the profile references, with the JSON Pointer of the
     /// reference: `/baseTheme` first, then `/surfaces/<id>` in key order.
     pub fn theme_refs(&self) -> Vec<(String, &ThemeRef)> {
