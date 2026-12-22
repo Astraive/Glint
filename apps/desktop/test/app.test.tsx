@@ -37,6 +37,12 @@ describe("App", () => {
     expect(html).not.toContain("Active theme");
   });
 
+  it("keeps the backdrop out of the accessibility tree and offers a switch for motion", () => {
+    const html = renderToStaticMarkup(<App bridge={bridge} />);
+    expect(html).toMatch(/<div class="backdrop"[^>]* aria-hidden="true"><canvas/);
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Motion /);
+  });
+
   it("names the owning ticket on pages that are not built", () => {
     const html = renderToStaticMarkup(<App bridge={bridge} />);
     // Panels other than the selected one may not render their content on
