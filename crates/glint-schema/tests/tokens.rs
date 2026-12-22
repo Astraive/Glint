@@ -1,15 +1,17 @@
 //! The semantic design token contract and `tokens.json` parser (THM-004).
 //!
-//! Run with `cargo test -p glint-schema --test tokens`.
+//! Run with `cargo test -p glint-schema --test tokens`. The golden corpus in
+//! `tests/package-fixtures/tokens/` is shared with `packages/theme-schema`,
+//! whose validator must report the same problems (PKG-009).
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 use glint_schema::{
-    BRAND_NAMES, CONTRAST_REQUIREMENTS, ColorScheme, Rgba, TOKEN_REGISTRY, TokenErrorCode,
-    TokenKind, color_pointer, contrast_ratio, css_variable_name, is_brand_name, is_token_name,
-    parse_tokens, token_spec, validate_token_value,
+    BRAND_NAMES, CONTRAST_REQUIREMENTS, ColorScheme, MAX_TOKENS_BYTES, Rgba, TOKEN_REGISTRY,
+    TokenError, TokenErrorCode, TokenKind, color_pointer, contrast_ratio, css_variable_name,
+    is_brand_name, is_token_name, parse_tokens, token_spec, validate_token_value, validate_tokens,
 };
 use serde_json::{Value, json};
 
@@ -224,6 +226,26 @@ fn json_schema_lists_exactly_the_registry() {
     };
     assert_eq!(required("/$defs/colorScheme/required"), expect(true));
     assert_eq!(required("/properties/tokens/required"), expect(false));
+    // The TypeScript value table is generated from these references.
+    for spec in TOKEN_REGISTRY {
+        let (section, definition) = match spec.kind {
+            TokenKind::Color => ("$defs/colorScheme", "color"),
+            TokenKind::Dimension => ("properties/tokens", "dimension"),
+            TokenKind::FontFamily => ("properties/tokens", "fontFamily"),
+            TokenKind::FontWeight => ("properties/tokens", "fontWeight"),
+            TokenKind::Number => ("properties/tokens", "number"),
+            TokenKind::Duration => ("properties/tokens", "duration"),
+            TokenKind::Easing => ("properties/tokens", "easing"),
+            TokenKind::Shadow => ("properties/tokens", "shadow"),
+            other => panic!("{other:?} has no schema definition"),
+        };
+        assert_eq!(
+            schema.pointer(&format!("/{section}/properties/{}/$ref", spec.name)),
+            Some(&json!(format!("#/$defs/{definition}"))),
+            "{}",
+            spec.name
+        );
+    }
     assert_eq!(schema["x-glint-status"], "proposed");
     assert_eq!(schema["additionalProperties"], false);
 }
@@ -742,4 +764,86 @@ fn single_values_validate_like_the_file() {
         err("motion.duration.fast", json!("url(x)")),
         TokenErrorCode::InvalidValue
     );
+}
+
+// ---------------------------------------------------------- shared corpus
+
+fn corpus() -> Value {
+    serde_json::from_str(&repo_file("tests/package-fixtures/tokens/cases.json")).unwrap()
+}
+
+/// The text of a corpus case: `text`, or `base.json` with its edits.
+fn corpus_text(case: &Value) -> String {
+    if let Some(text) = case["text"].as_str() {
+        return text.to_owned();
+    }
+    let mut text = repo_file("tests/package-fixtures/tokens/base.json");
+    for edit in case["edits"].as_array().expect("text or edits") {
+        let (from, to) = (edit[0].as_str().unwrap(), edit[1].as_str().unwrap());
+        assert_eq!(text.matches(from).count(), 1, "{}: {from}", case["name"]);
+        text = text.replace(from, to);
+    }
+    text
+}
+
+#[test]
+fn corpus_lists_the_error_codes_and_contrast_requirements() {
+    let corpus = corpus();
+    let codes: Vec<&str> = TokenErrorCode::ALL.iter().map(|c| c.as_str()).collect();
+    assert_eq!(corpus["errorCodes"], json!(codes));
+    let listed = corpus["contrastRequirements"].as_array().unwrap();
+    assert_eq!(listed.len(), CONTRAST_REQUIREMENTS.len());
+    for (entry, req) in listed.iter().zip(CONTRAST_REQUIREMENTS) {
+        assert_eq!(entry[0], req.foreground);
+        assert_eq!(entry[1], req.background);
+        assert_eq!(entry[2].as_f64(), Some(req.minimum));
+    }
+}
+
+#[test]
+fn corpus_documents_are_accepted_with_normalised_values() {
+    for case in corpus()["valid"].as_array().unwrap() {
+        let tokens = validate_tokens(corpus_text(case).as_bytes())
+            .unwrap_or_else(|problems| panic!("{}: {problems:?}", case["name"]));
+        for (name, value) in case["values"].as_object().unwrap() {
+            assert_eq!(
+                tokens.value(tokens.default_scheme(), name),
+                value.as_str(),
+                "{}: {name}",
+                case["name"]
+            );
+        }
+    }
+}
+
+#[test]
+fn corpus_documents_are_rejected_with_every_problem() {
+    for case in corpus()["invalid"].as_array().unwrap() {
+        let text = corpus_text(case);
+        let Err(problems) = validate_tokens(text.as_bytes()) else {
+            panic!("{} was accepted", case["name"]);
+        };
+        let reported: Vec<Value> = problems
+            .iter()
+            .map(|p| json!({ "code": p.code().as_str(), "pointer": p.pointer() }))
+            .collect();
+        assert_eq!(
+            Value::Array(reported),
+            case["problems"],
+            "{}: {problems:?}",
+            case["name"]
+        );
+        // The single-error entry point reports the first of them.
+        assert_eq!(parse_tokens(&text).unwrap_err(), problems[0]);
+    }
+}
+
+#[test]
+fn bytes_that_are_not_text_and_oversized_files_are_rejected() {
+    let first = |bytes: &[u8]| validate_tokens(bytes).unwrap_err().remove(0);
+    assert_eq!(first(b"\xff\xfe{}").code(), TokenErrorCode::InvalidJson);
+    let huge = vec![b' '; MAX_TOKENS_BYTES + 1];
+    assert_eq!(first(&huge).code(), TokenErrorCode::TooLarge);
+    assert_eq!(first(&huge), TokenError::too_large(huge.len() as u64));
+    assert_eq!(first(&huge[1..]).code(), TokenErrorCode::InvalidJson);
 }

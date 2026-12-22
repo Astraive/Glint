@@ -148,7 +148,11 @@ jobs:
       # generated at test time; see docs/security/package-fixtures.md.
       - name: Run package security fixture suite
         if: steps.workspace.outputs.present == 'true'
-        run: cargo test --locked -p glint-package --test security --test roundtrip -- --nocapture
+        run: cargo test --locked -p glint-package --test security --test zip_edge_cases --test references --test tokens --test roundtrip -- --nocapture
+      # PKG-002: the same fixtures imported by the CLI over a live profile.
+      - name: Run hostile package imports against a live profile
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo test --locked -p glint-cli --test hostile_import --test theme_validate_tokens -- --nocapture
 
       # PRJ-003: a green job here is hosted-runner evidence only. It never marks
       # a platform supported; see docs/quality/test-matrix.md.
@@ -172,9 +176,9 @@ jobs:
 
   theme-schema:
     name: TypeScript theme schema
-    # Runs @glint/theme-schema against the shared manifest and surface
-    # corpora (the Rust side runs in rust-workspace) and fails when the
-    # generated manifest types drift from schemas/glint-theme-v1.schema.json.
+    # Runs @glint/theme-schema against the shared manifest, surface
+    # and design token corpora (the Rust side runs in rust-workspace) and fails
+    # when the generated types drift from the schemas in schemas/.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -194,13 +198,13 @@ jobs:
           pnpm --version
       - name: Install dependencies from the lockfile
         run: pnpm install --frozen-lockfile
-      - name: Check generated manifest types for drift
+      - name: Check generated manifest and token types for drift
         run: pnpm --filter @glint/theme-schema check
       - name: Lint TypeScript workspace
         run: pnpm lint
       - name: Type-check the theme-schema package
         run: pnpm --filter @glint/theme-schema typecheck
-      - name: Run manifest and surface corpus parity and unit tests
+      - name: Run manifest, surface and token corpus parity and unit tests
         run: pnpm --filter @glint/theme-schema test
       # src/surfaces.ts drift is checked by `cargo test -p glint-surfaces --test typegen`
       # in the Rust job; these steps check the generated types on the TypeScript side.

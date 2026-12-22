@@ -1,8 +1,11 @@
-// Generate src/generated/manifest.ts from schemas/glint-theme-v1.schema.json,
-// the single source of truth for the manifest's TypeScript types (SCH-002).
+// Generate the TypeScript types from the JSON Schemas, their single source of
+// truth:
 //
-//   node scripts/generate-types.mjs          write the generated file
-//   node scripts/generate-types.mjs --check  exit 1 if the committed file differs
+//   src/generated/manifest.ts  schemas/glint-theme-v1.schema.json   (SCH-002)
+//   src/generated/tokens.ts    schemas/glint-tokens-v1.schema.json  (PKG-009)
+//
+//   node scripts/generate-types.mjs          write the generated files
+//   node scripts/generate-types.mjs --check  exit 1 if a committed file differs
 //
 // The generator is pinned (json-schema-to-typescript in package.json and
 // pnpm-lock.yaml), runs offline and never dereferences remote $refs.
@@ -11,12 +14,12 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile } from "json-schema-to-typescript";
+import { renderTokenTypes } from "./token-types.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(here, "..");
 const repoRoot = resolve(packageRoot, "../..");
-const schemaPath = resolve(repoRoot, "schemas/glint-theme-v1.schema.json");
-const outputPath = resolve(packageRoot, "src/generated/manifest.ts");
+const readSchema = async (name) => JSON.parse(await readFile(resolve(repoRoot, "schemas", name), "utf8"));
 
 const BANNER = [
   "// GENERATED FILE - DO NOT EDIT.",
@@ -72,8 +75,7 @@ function shapeForTypes(node, defs, pointer) {
   return out;
 }
 
-async function generate() {
-  const raw = JSON.parse(await readFile(schemaPath, "utf8"));
+async function renderManifestTypes(raw) {
   const schema = shapeForTypes(raw, raw.$defs ?? {}, "");
   // The root type is named explicitly instead of from $id or the title.
   delete schema.$id;
@@ -89,32 +91,45 @@ async function generate() {
   return body.replace(/\r\n/g, "\n");
 }
 
-const check = process.argv.includes("--check");
-const generated = await generate();
-const shown = relative(repoRoot, outputPath).replaceAll("\\", "/");
+const OUTPUTS = [
+  ["manifest.ts", "glint-theme-v1.schema.json", renderManifestTypes],
+  ["tokens.ts", "glint-tokens-v1.schema.json", renderTokenTypes],
+];
 
-if (check) {
+/** Print the first difference and return false when the committed file differs. */
+async function matches(outputPath, shown, schema, generated) {
   let committed = null;
   try {
     committed = (await readFile(outputPath, "utf8")).replace(/\r\n/g, "\n");
   } catch {
     // Missing file is drift too.
   }
-  if (committed !== generated) {
-    const a = (committed ?? "").split("\n");
-    const b = generated.split("\n");
-    const line = a.findIndex((text, index) => text !== b[index]);
-    const at = line === -1 ? Math.min(a.length, b.length) : line;
-    console.error(`DRIFT: ${shown} is out of date with schemas/glint-theme-v1.schema.json.`);
-    console.error(`First difference at line ${at + 1}:`);
-    console.error(`  committed: ${JSON.stringify(a[at] ?? "<end of file>")}`);
-    console.error(`  generated: ${JSON.stringify(b[at] ?? "<end of file>")}`);
-    console.error("Run: corepack pnpm@10.18.0 --filter @glint/theme-schema generate");
-    process.exit(1);
+  if (committed === generated) {
+    console.log(`PASS: ${shown} matches the generator output.`);
+    return true;
   }
-  console.log(`PASS: ${shown} matches the generator output.`);
-} else {
-  await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, generated, "utf8");
-  console.log(`Wrote ${shown}.`);
+  const a = (committed ?? "").split("\n");
+  const b = generated.split("\n");
+  const line = a.findIndex((text, index) => text !== b[index]);
+  const at = line === -1 ? Math.min(a.length, b.length) : line;
+  console.error(`DRIFT: ${shown} is out of date with schemas/${schema}.`);
+  console.error(`First difference at line ${at + 1}:`);
+  console.error(`  committed: ${JSON.stringify(a[at] ?? "<end of file>")}`);
+  console.error(`  generated: ${JSON.stringify(b[at] ?? "<end of file>")}`);
+  console.error("Run: corepack pnpm@10.18.0 --filter @glint/theme-schema generate");
+  return false;
+}
+
+const check = process.argv.includes("--check");
+for (const [file, schema, render] of OUTPUTS) {
+  const outputPath = resolve(packageRoot, "src/generated", file);
+  const shown = relative(repoRoot, outputPath).replaceAll("\\", "/");
+  const generated = await render(await readSchema(schema));
+  if (check) {
+    if (!(await matches(outputPath, shown, schema, generated))) process.exitCode = 1;
+  } else {
+    await mkdir(dirname(outputPath), { recursive: true });
+    await writeFile(outputPath, generated, "utf8");
+    console.log(`Wrote ${shown}.`);
+  }
 }

@@ -12,21 +12,27 @@
 //!    central record are parsed by hand. ZIP64, multiple disks, archive
 //!    comments, trailing data, data descriptors, masked headers and names
 //!    with a NUL byte are refused, and the entry budget is enforced *before*
-//!    the `zip` crate materializes the directory.
+//!    the `zip` crate materializes the directory. ZIP64 is refused in the
+//!    end records and in each entry; no package within the default limits
+//!    needs it.
 //! 4. **Structure and metadata**: duplicate names, overlapping data, local
 //!    and central header disagreement, extra fields, names, file types,
 //!    encryption, methods, declared sizes, ratios, executables and
-//!    case-folded collisions. Nothing is inflated.
+//!    case-folded collisions. The extra fields of the local headers, which
+//!    the `zip` crate does not report, follow the same rules. Nothing is
+//!    inflated.
 //! 5. **Manifest** (PKG-004, `validate` module): `glint.json` is inflated
 //!    (bounded), parsed with `glint-schema`, its capabilities must be
 //!    [known](crate::is_known_capability), every surface must pass
 //!    `glint_surfaces::surface_definitions`, every token, asset and layout
 //!    path must be a file in the archive, and so must every surface
-//!    entrypoint.
+//!    entrypoint. The tokens file must pass `glint_schema::validate_tokens`
+//!    (PKG-009).
 //! 6. **Extraction** into `<staging>/root`, one bounded entry at a time, with
 //!    a SHA-256 per file and checks on the bytes actually produced (size,
 //!    total, executable magic, remote references, active SVG content).
-//! 7. The extracted tree and the private copy are made read-only.
+//! 7. The extracted tree is made immutable and the private copy read-only
+//!    (`seal` module).
 //!
 //! Any failure removes the whole staging directory, so a rejected archive
 //! leaves nothing behind.
@@ -36,7 +42,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use glint_schema::ThemeManifest;
+use glint_schema::{MAX_TOKENS_BYTES, ThemeManifest};
 use sha2::{Digest, Sha256};
 use zip::read::{ArchiveOffset, Config};
 use zip::{CompressionMethod, ExtraField, ZipArchive};
@@ -48,10 +54,11 @@ use crate::path::{
     validate_entry_name,
 };
 use crate::scan;
+use crate::seal;
 use crate::staging::{
     self, EXTRACTED_DIR_NAME, SOURCE_COPY_NAME, StagingDir, create_private_dir, ensure_dirs,
 };
-use crate::validate::check_manifest;
+use crate::validate::{check_manifest, check_tokens, tokens_too_large};
 
 const ZIP_LOCAL_MAGIC: &[u8; 4] = b"PK\x03\x04";
 const S_IFMT: u32 = 0o170_000;
@@ -60,13 +67,24 @@ const S_IFDIR: u32 = 0o040_000;
 const S_IFLNK: u32 = 0o120_000;
 const COPY_BUFFER: usize = 64 * 1024;
 
+/// Header ID of the ZIP64 extended information extra field.
+const ZIP64_EXTRA_ID: u16 = 0x0001;
+
 /// Extra fields that are inert for extraction, besides the ones the `zip`
-/// crate parses itself (ZIP64, NTFS, extended timestamp, alignment).
-/// Everything else is refused: `0x7075` (Info-ZIP Unicode Path) silently
-/// renames entries inside the crate, `0x000d` (PKWARE Unix) can carry
-/// symlink or hardlink targets, `0x9901` is AES encryption.
+/// crate parses itself ([`PARSED_EXTRA_IDS`]). Everything else is refused:
+/// `0x7075` (Info-ZIP Unicode Path) silently renames entries inside the
+/// crate, `0x000d` (PKWARE Unix) and `0x756e` (ASi Unix) can carry symlink or
+/// hardlink targets, `0x9901` is AES encryption.
 const ALLOWED_CUSTOM_EXTRA_IDS: &[u16] = &[
     0x7875, // Info-ZIP Unix UID/GID ("ux")
+];
+
+/// Inert extra fields the `zip` crate parses itself.
+const PARSED_EXTRA_IDS: &[u16] = &[
+    0x000a, // NTFS timestamps
+    0x5455, // extended timestamp ("UT")
+    0xa11e, // data stream alignment
+    0xd935, // Android zipalign padding
 ];
 
 /// One extracted regular file.
@@ -316,13 +334,14 @@ fn stage(source: File, staging: &Path, limits: &PackageLimits) -> Result<Staged,
     };
     let mut archive = ZipArchive::with_config(config, BufReader::new(copy)).map_err(malformed)?;
     let metas = check_structure(&mut archive, limits)?;
+    check_local_extra_fields(&mut open_private_copy(&copy_path)?, &metas)?;
     let manifest = read_manifest(&mut archive, &metas, limits)?;
 
     let root = staging.join(EXTRACTED_DIR_NAME);
     create_private_dir(&root).map_err(PackageError::io("create extraction root"))?;
     let (files, directories, total_uncompressed) = extract(&mut archive, &metas, &root, limits)?;
     drop(archive);
-    staging::make_read_only(&root).map_err(PackageError::io("seal extracted tree"))?;
+    seal::seal_tree(&root).map_err(PackageError::io("seal extracted tree"))?;
 
     Ok(Staged {
         manifest,
@@ -381,7 +400,7 @@ fn copy_source(
     file.sync_all()
         .map_err(PackageError::io("flush private archive copy"))?;
     drop(file);
-    staging::make_read_only(&staging.join(SOURCE_COPY_NAME))
+    seal::seal_file(&staging.join(SOURCE_COPY_NAME))
         .map_err(PackageError::io("seal private archive copy"))?;
     Ok((hasher.finalize().into(), total))
 }
@@ -500,20 +519,21 @@ fn precheck_directory<R: Read + Seek>(
             ));
         }
         let flags = read_u16(&header, 8);
-        let name_len = usize::from(read_u16(&header, 28));
-        let rest = u64::from(read_u16(&header, 30)) + u64::from(read_u16(&header, 32));
-        let mut raw_name = vec![0u8; name_len];
-        central
-            .read_exact(&mut raw_name)
-            .map_err(|_| PackageError::Malformed("truncated central directory".into()))?;
-        let skipped = io::copy(&mut central.by_ref().take(rest), &mut io::sink())
-            .map_err(PackageError::io("read central directory"))?;
-        if skipped != rest {
-            return Err(PackageError::Malformed(
-                "truncated central directory".into(),
-            ));
-        }
-        consumed += (CENTRAL_LEN + name_len) as u64 + rest;
+        // Compressed size, uncompressed size and local header offset.
+        let zip64_marker = [20, 24, 42]
+            .iter()
+            .any(|&at| read_u32(&header, at) == u32::MAX);
+        let mut variable = |len_at: usize| {
+            let mut bytes = vec![0u8; usize::from(read_u16(&header, len_at))];
+            central
+                .read_exact(&mut bytes)
+                .map_err(|_| PackageError::Malformed("truncated central directory".into()))?;
+            Ok::<_, PackageError>(bytes)
+        };
+        let raw_name = variable(28)?;
+        let extra = variable(30)?;
+        let comment = variable(32)?;
+        consumed += (CENTRAL_LEN + raw_name.len() + extra.len() + comment.len()) as u64;
         let name = String::from_utf8_lossy(&raw_name).into_owned();
         if flags & 0x0040 != 0 {
             return Err(PackageError::Encrypted { name });
@@ -525,6 +545,9 @@ fn precheck_directory<R: Read + Seek>(
             return Err(PackageError::UnsupportedArchiveFeature(
                 "masked local headers",
             ));
+        }
+        if zip64_marker || extra_field_ids(&extra).any(|id| id == ZIP64_EXTRA_ID) {
+            return Err(PackageError::UnsupportedArchiveFeature("ZIP64"));
         }
         // The `zip` crate's header-consistency check (step 4) also refuses a
         // NUL byte, but only as a generic malformed archive. Report it here so
@@ -554,6 +577,7 @@ struct EntryMeta {
     is_dir: bool,
     declared_size: u64,
     compressed_size: u64,
+    header_start: u64,
 }
 
 /// Step 4: structure and per-entry metadata. Nothing is inflated.
@@ -598,7 +622,7 @@ fn check_structure<R: Read + Seek>(
                 })?;
             compressed_total = compressed_total.saturating_add(meta.compressed_size);
         }
-        let key = fold_key(&meta.path, limits);
+        let key = fold_key(&meta.path);
         if let Some(first) = folded.insert(key, meta.path.clone()) {
             return Err(PackageError::PathCollision {
                 first,
@@ -608,7 +632,7 @@ fn check_structure<R: Read + Seek>(
         metas.push(meta);
     }
     check_ratio("<archive>", declared_total, compressed_total, limits)?;
-    check_file_directory_conflicts(&metas, limits)?;
+    check_file_directory_conflicts(&metas)?;
     Ok(metas)
 }
 
@@ -714,21 +738,78 @@ fn check_entry_metadata<R: Read>(
         is_dir,
         declared_size,
         compressed_size,
+        header_start: entry.header_start(),
     })
 }
 
 fn forbidden_extra_id(field: &ExtraField) -> Option<u16> {
     match field {
-        ExtraField::Zip64ExtendedInformation(_)
-        | ExtraField::ExtendedTimestamp(_)
+        ExtraField::ExtendedTimestamp(_)
         | ExtraField::Ntfs(_)
         | ExtraField::DataStreamAlignment(_) => None,
+        // Already refused by the directory pre-read (step 3).
+        ExtraField::Zip64ExtendedInformation(_) => Some(ZIP64_EXTRA_ID),
         ExtraField::Custom(custom) if ALLOWED_CUSTOM_EXTRA_IDS.contains(&custom.header_id) => None,
         ExtraField::Custom(custom) => Some(custom.header_id),
         ExtraField::UnicodePath(_) => Some(0x7075),
         ExtraField::UnicodeComment(_) => Some(0x6375),
         _ => Some(0xFFFF),
     }
+}
+
+/// The header IDs of one extra-field block. A tail too short to hold a header
+/// is padding, as in the `zip` crate.
+fn extra_field_ids(block: &[u8]) -> impl Iterator<Item = u16> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        if at + 4 > block.len() {
+            return None;
+        }
+        let id = read_u16(block, at);
+        at += 4 + usize::from(read_u16(block, at + 2));
+        Some(id)
+    })
+}
+
+/// Apply the extra-field rules to every local header. A local header may
+/// carry fields its central record does not, such as a hardlink target that
+/// only a streaming extractor would honour.
+fn check_local_extra_fields<R: Read + Seek>(
+    reader: &mut R,
+    metas: &[EntryMeta],
+) -> Result<(), PackageError> {
+    const LOCAL_LEN: usize = 30;
+    let context = "read local header";
+    for meta in metas {
+        reader
+            .seek(SeekFrom::Start(meta.header_start))
+            .map_err(PackageError::io(context))?;
+        let mut header = [0u8; LOCAL_LEN];
+        reader
+            .read_exact(&mut header)
+            .map_err(PackageError::io(context))?;
+        reader
+            .seek(SeekFrom::Current(i64::from(read_u16(&header, 26))))
+            .map_err(PackageError::io(context))?;
+        let mut extra = vec![0u8; usize::from(read_u16(&header, 28))];
+        reader
+            .read_exact(&mut extra)
+            .map_err(PackageError::io(context))?;
+        for header_id in extra_field_ids(&extra) {
+            if header_id == ZIP64_EXTRA_ID {
+                return Err(PackageError::UnsupportedArchiveFeature("ZIP64"));
+            }
+            if !PARSED_EXTRA_IDS.contains(&header_id)
+                && !ALLOWED_CUSTOM_EXTRA_IDS.contains(&header_id)
+            {
+                return Err(PackageError::ForbiddenExtraField {
+                    name: meta.path.clone(),
+                    header_id,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn check_ratio(
@@ -752,20 +833,17 @@ pub(crate) fn check_ratio(
 }
 
 /// A path cannot be a file and also the parent of another entry.
-fn check_file_directory_conflicts(
-    metas: &[EntryMeta],
-    limits: &PackageLimits,
-) -> Result<(), PackageError> {
+fn check_file_directory_conflicts(metas: &[EntryMeta]) -> Result<(), PackageError> {
     let files: BTreeMap<String, &str> = metas
         .iter()
         .filter(|m| !m.is_dir)
-        .map(|m| (fold_key(&m.path, limits), m.path.as_str()))
+        .map(|m| (fold_key(&m.path), m.path.as_str()))
         .collect();
     for meta in metas {
         let mut end = 0;
         while let Some(offset) = meta.path[end..].find('/') {
             end += offset;
-            if let Some(file) = files.get(&fold_key(&meta.path[..end], limits)) {
+            if let Some(file) = files.get(&fold_key(&meta.path[..end])) {
                 return Err(PackageError::PathCollision {
                     first: (*file).to_owned(),
                     second: meta.path.clone(),
@@ -777,7 +855,7 @@ fn check_file_directory_conflicts(
     Ok(())
 }
 
-/// Step 5: read, parse and cross-check `glint.json`.
+/// Step 5: read, parse and cross-check `glint.json` and its tokens file.
 fn read_manifest<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     metas: &[EntryMeta],
@@ -797,7 +875,22 @@ fn read_manifest<R: Read + Seek>(
         .filter(|m| !m.is_dir)
         .map(|m| m.path.as_str())
         .collect();
-    check_manifest(bytes, &files)
+    let manifest = check_manifest(bytes, &files)?;
+    if let Some(path) = &manifest.tokens {
+        let meta = metas
+            .iter()
+            .find(|m| !m.is_dir && m.path == *path)
+            .ok_or_else(|| PackageError::MissingReferencedFile(path.clone()))?;
+        // Refused by its declared size, before anything is inflated.
+        if meta.declared_size > MAX_TOKENS_BYTES as u64 {
+            return Err(tokens_too_large(path, meta.declared_size));
+        }
+        let mut bytes = Vec::new();
+        let entry = archive.by_index(meta.index).map_err(malformed)?;
+        bounded_copy(entry, meta, limits, Some(&mut bytes), &mut io::sink())?;
+        check_tokens(path, &bytes)?;
+    }
+    Ok(manifest)
 }
 
 type Extracted = (Vec<PackageFile>, Vec<String>, u64);
