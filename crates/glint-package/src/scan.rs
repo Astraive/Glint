@@ -92,8 +92,8 @@ pub fn find_remote_reference(name: &str, bytes: &[u8]) -> Option<String> {
     let lower = text.to_ascii_lowercase();
     match extension(name).as_str() {
         "html" | "htm" | "xhtml" | "svg" => scan_document(&lower, &mut Budget::for_text(&lower)),
-        "css" => scan_css(&lower),
-        "js" | "mjs" | "cjs" => scan_js(&lower),
+        "css" => scan_css(&lower, &mut Budget::for_text(&lower)),
+        "js" | "mjs" | "cjs" => scan_js(&lower, &mut Budget::for_text(&lower)),
         _ => None,
     }
 }
@@ -152,8 +152,9 @@ fn local_name(name: &str) -> &str {
 /// Documents in `srcdoc` attributes that may be nested in each other.
 const MAX_NESTED_DOCUMENTS: usize = 4;
 
-/// What scanning one file may still cost. Documents nested in it share it, so
-/// nesting cannot multiply the work.
+/// What scanning one file may still cost. Every pass over its markup, styles
+/// and scripts shares it, and so do the documents nested in it, so neither
+/// repetition nor nesting can multiply the work.
 struct Budget {
     bytes: usize,
     nested: usize,
@@ -162,7 +163,7 @@ struct Budget {
 impl Budget {
     fn for_text(text: &str) -> Self {
         Self {
-            bytes: text.len().saturating_mul(16),
+            bytes: text.len().saturating_mul(32),
             nested: 0,
         }
     }
@@ -174,7 +175,7 @@ impl Budget {
                 self.bytes = left;
                 None
             }
-            None => Some("markup too tangled to check".to_owned()),
+            None => Some("text too tangled to check".to_owned()),
         }
     }
 }
@@ -318,8 +319,8 @@ fn decode_references(value: &str) -> String {
 /// Markup with the CSS and JavaScript it may embed.
 fn scan_document(lower: &str, budget: &mut Budget) -> Option<String> {
     scan_markup(lower, budget)
-        .or_else(|| scan_css(lower))
-        .or_else(|| scan_js(lower))
+        .or_else(|| scan_css(lower, budget))
+        .or_else(|| scan_js(lower, budget))
 }
 
 /// The document in a `srcdoc` attribute.
@@ -343,7 +344,7 @@ fn scan_markup(lower: &str, budget: &mut Budget) -> Option<String> {
         match name {
             // A whole document, and a declaration list.
             "srcdoc" => scan_nested_document(&decoded, budget),
-            "style" => scan_css(&decoded),
+            "style" => scan_css(&decoded, budget),
             // <meta http-equiv="refresh" content="0;url=https://...">
             "content" if local_name(element) == "meta" => {
                 refresh_target(&decoded).filter(|url| is_remote(url))
@@ -382,12 +383,14 @@ fn refresh_target(content: &str) -> Option<String> {
 /// Scan CSS as written, with escapes decoded, and with comments removed too.
 /// Each reading can hide a reference from the others: a comment may split
 /// `@import/**/"..."`, and a string may contain `/*`.
-fn scan_css(lower: &str) -> Option<String> {
-    let decoded = decode_css_escapes(lower);
-    scan_css_text(lower)
-        .or_else(|| scan_css_text(&decoded))
-        .or_else(|| scan_css_text(&without_comments(lower)))
-        .or_else(|| scan_css_text(&decode_css_escapes(&without_comments(lower))))
+fn scan_css(lower: &str, budget: &mut Budget) -> Option<String> {
+    scan_css_text(lower, budget)
+        .or_else(|| scan_css_text(&decode_css_escapes(lower), budget))
+        .or_else(|| {
+            let bare = without_comments(lower);
+            scan_css_text(&bare, budget)
+                .or_else(|| scan_css_text(&decode_css_escapes(&bare), budget))
+        })
 }
 
 /// `\68 ttps:` and `\h` (with a one-character non-hex escape) as the CSS
@@ -437,12 +440,17 @@ fn without_comments(lower: &str) -> String {
     out
 }
 
-fn scan_css_text(lower: &str) -> Option<String> {
+fn scan_css_text(lower: &str, budget: &mut Budget) -> Option<String> {
+    if let Some(found) = budget.read(lower.len()) {
+        return Some(found);
+    }
     for marker in ["url(", "@import"] {
         let mut rest = lower;
         while let Some(pos) = rest.find(marker) {
             rest = &rest[pos + marker.len()..];
-            let candidate = rest.trim_start().trim_start_matches("url(");
+            // `@import url(`; a further `url(` is a marker of its own.
+            let candidate = rest.trim_start();
+            let candidate = candidate.strip_prefix("url(").unwrap_or(candidate);
             if is_remote(candidate) {
                 let end = candidate.find([')', ';', '\n']).unwrap_or(candidate.len());
                 return Some(candidate[..end].trim().to_owned());
@@ -464,6 +472,11 @@ fn scan_css_text(lower: &str) -> Option<String> {
                 depth == 0 || matches!(c, ';' | '}')
             })
             .unwrap_or(rest.len());
+        // Every marker is tried, also one inside another, so the parts between
+        // them may be read again. They are read more slowly than the rest.
+        if let Some(found) = budget.read(end.saturating_mul(4)) {
+            return Some(found);
+        }
         for (index, part) in rest[..end].split(['"', '\'']).enumerate() {
             if index % 2 == 1 && is_remote(part) {
                 return Some(part.to_owned());
@@ -474,12 +487,30 @@ fn scan_css_text(lower: &str) -> Option<String> {
 }
 
 /// Scan JavaScript as written and with block comments removed
-/// (`import/**/"https://..."`).
-fn scan_js(lower: &str) -> Option<String> {
-    scan_js_text(lower).or_else(|| scan_js_text(&without_comments(lower)))
+/// (`import/**/("https://...")`).
+fn scan_js(lower: &str, budget: &mut Budget) -> Option<String> {
+    scan_js_text(lower, budget).or_else(|| scan_js_text(&without_comments(lower), budget))
 }
 
-fn scan_js_text(lower: &str) -> Option<String> {
+/// `text` after the spaces and comments it starts with.
+fn skip_js_space(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    loop {
+        let after = if let Some(comment) = rest.strip_prefix("/*") {
+            comment.split_once("*/").map_or("", |(_, tail)| tail)
+        } else if let Some(comment) = rest.strip_prefix("//") {
+            comment.split_once('\n').map_or("", |(_, tail)| tail)
+        } else {
+            return rest;
+        };
+        rest = after.trim_start();
+    }
+}
+
+fn scan_js_text(lower: &str, budget: &mut Budget) -> Option<String> {
+    if let Some(found) = budget.read(lower.len()) {
+        return Some(found);
+    }
     for marker in [
         "import(",
         "from",
@@ -495,7 +526,12 @@ fn scan_js_text(lower: &str) -> Option<String> {
         let mut rest = lower;
         while let Some(pos) = rest.find(marker) {
             rest = &rest[pos + marker.len()..];
-            let candidate = rest.trim_start();
+            let candidate = skip_js_space(rest);
+            let candidate = candidate.strip_prefix('(').map_or(candidate, skip_js_space);
+            // The same comment may follow several markers.
+            if let Some(found) = budget.read(rest.len() - candidate.len()) {
+                return Some(found);
+            }
             let Some(quote @ ('"' | '\'' | '`')) = candidate.chars().next() else {
                 continue;
             };
@@ -717,7 +753,15 @@ mod tests {
             assert!(remote("s.css", text).is_some(), "{text}");
         }
         assert!(remote("s.css", "a{content:'\\201C';background:url(a.png)}").is_none());
-        assert!(remote("m.js", "import/**/\"https://x.example/a.js\"").is_some());
+        for text in [
+            "import/**/\"https://x.example/a.js\"",
+            "import/**/(/* a */\"https://x.example/a.js\")",
+            "import // c\n\"https://x.example/a.js\"",
+            "export * from // a\n /* b */ // c\n 'https://x.example/a.js'",
+        ] {
+            assert!(remote("m.js", text).is_some(), "{text}");
+        }
+        assert!(remote("m.js", "import // https://x.example\n './a.js'").is_none());
     }
 
     #[test]
@@ -737,6 +781,32 @@ mod tests {
             assert!(started.elapsed().as_secs() < 20, "{piece}");
         }
         assert!(remote("i.html", &"<a/b=x".repeat(100_000)).is_some());
+        // The same with styles and scripts, alone and inside a document.
+        for (piece, name) in [
+            ("url(", "s.css"),
+            ("@import url(", "s.css"),
+            ("image-set(", "s.css"),
+            ("image-set(\"", "s.css"),
+            ("image-set('/*", "s.css"),
+            ("import//", "m.js"),
+            ("import/*", "m.js"),
+            ("import\"from'", "m.js"),
+        ] {
+            let text = piece.repeat(4 * 1024 * 1024 / piece.len());
+            for name in [name, "i.html"] {
+                let started = std::time::Instant::now();
+                let _ = remote(name, &text);
+                assert!(started.elapsed().as_secs() < 20, "{piece} in {name}");
+            }
+        }
+        assert!(remote("s.css", &"image-set(".repeat(100_000)).is_some());
+        assert!(
+            remote(
+                "s.css",
+                &format!("{}//x.example/a.png)", "url(".repeat(1000))
+            )
+            .is_some()
+        );
         // The same with nested documents, which must not multiply the work.
         for piece in ["<a/srcdoc=", "<a/style=", "<a srcdoc='<a srcdoc=\""] {
             for count in [40, 100_000] {
@@ -752,5 +822,9 @@ mod tests {
             "if(a<b&&c>d){e=\"<i>\"}".repeat(50_000)
         );
         assert_eq!(remote("i.html", &script), None);
+        // So does a sheet full of image sets.
+        let sheet = "a{background:image-set(\"a.png\" 1x,url(b.png) 2x)}".repeat(50_000);
+        assert_eq!(remote("s.css", &sheet), None);
+        assert_eq!(remote("i.html", &format!("<style>{sheet}</style>")), None);
     }
 }
