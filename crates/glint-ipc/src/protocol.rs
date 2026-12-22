@@ -426,6 +426,8 @@ pub struct ConnectionCounts {
     pub refused_busy: u64,
     /// Refused because the client process was at its own limit.
     pub refused_client_limit: u64,
+    /// Refused because the client acted as another user.
+    pub refused_user: u64,
     /// Dropped because the client stalled inside a frame, stayed silent or
     /// stopped reading.
     pub timed_out: u64,

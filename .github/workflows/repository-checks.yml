@@ -126,6 +126,23 @@ jobs:
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --workspace --locked
 
+      # SEC-002: these tests need a second OS account, so `cargo test` ignores
+      # them. Hosted runners allow `sudo` (Unix) and new local accounts
+      # (Windows).
+      - name: Check that local IPC refuses another OS user (Unix)
+        if: steps.workspace.outputs.present == 'true' && matrix.os != 'windows-latest'
+        run: cargo test --locked -p glint-ipc --test access_control -- --ignored --nocapture
+      - name: Check that local IPC refuses another OS user (Windows)
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $password = "Aa1!$([guid]::NewGuid().ToString('N'))"
+          "::add-mask::$password"
+          New-LocalUser -Name glint-ipc-other -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          $env:GLINT_TEST_OTHER_USER = 'glint-ipc-other'
+          $env:GLINT_TEST_OTHER_PASSWORD = $password
+          cargo test --locked -p glint-ipc --lib --test access_control -- --ignored --nocapture
+
       # PKG-002: the non-negotiable package security fixture suite, run as its
       # own named step on every OS because path semantics differ. Fixtures are
       # generated at test time; see docs/security/package-fixtures.md.

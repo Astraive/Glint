@@ -178,7 +178,7 @@ fn server_frames_match_their_fixtures() {
         )),
     );
     let counts = serde_json::from_value(serde_json::json!({
-        "refused_busy": 1, "refused_client_limit": 2, "timed_out": 4,
+        "refused_busy": 1, "refused_client_limit": 2, "refused_user": 3, "timed_out": 4,
     }))
     .unwrap();
     server(

@@ -150,6 +150,7 @@ struct Shared {
 struct Counters {
     refused_busy: AtomicU64,
     refused_client_limit: AtomicU64,
+    refused_user: AtomicU64,
     timed_out: AtomicU64,
 }
 
@@ -162,6 +163,7 @@ impl Counters {
         ConnectionCounts {
             refused_busy: self.refused_busy.load(Ordering::Relaxed),
             refused_client_limit: self.refused_client_limit.load(Ordering::Relaxed),
+            refused_user: self.refused_user.load(Ordering::Relaxed),
             timed_out: self.timed_out.load(Ordering::Relaxed),
         }
     }
@@ -484,6 +486,15 @@ impl<'a> Connection<'a> {
                     return;
                 }
             };
+            // Only the first frame of a connection arrives before the
+            // handshake: every one that does not complete it closes.
+            if self.api_version.is_none()
+                && let Err(error) = self.stream.verify_client()
+            {
+                count(&self.shared.counters.refused_user);
+                self.send_error(None, error);
+                return;
+            }
             if let Flow::Close = self.handle(&body) {
                 return;
             }

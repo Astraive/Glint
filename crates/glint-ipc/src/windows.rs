@@ -1,19 +1,32 @@
 //! The Win32 calls local IPC needs and `interprocess` does not offer:
-//! reads and writes with a deadline. The only unsafe code of this crate;
-//! every function wraps its calls into a safe one.
+//! reads and writes with a deadline, and who is at the other end of a pipe.
+//! The only unsafe code of this crate; every function wraps its calls into a
+//! safe one.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::ptr;
 use std::time::Instant;
 
+use widestring::U16CStr;
 use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, ERROR_PIPE_NOT_CONNECTED,
-    WAIT_OBJECT_0, WAIT_TIMEOUT,
+    LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, GetSecurityInfo, SE_KERNEL_OBJECT,
+};
+use windows_sys::Win32::Security::{
+    GetTokenInformation, OWNER_SECURITY_INFORMATION, PSID, RevertToSelf, TOKEN_QUERY, TOKEN_USER,
+    TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows_sys::Win32::System::Pipes::ImpersonateNamedPipeClient;
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, GetCurrentProcess, GetCurrentThread, OpenProcessToken, OpenThreadToken,
+    WaitForSingleObject,
+};
 use windows_sys::core::BOOL;
 
 fn check(ok: BOOL) -> io::Result<()> {
@@ -130,4 +143,103 @@ fn signalled(event: &OwnedHandle, deadline: Instant) -> bool {
             _ => return false,
         }
     }
+}
+
+/// The user running this process, as a SID string.
+pub(crate) fn current_user() -> io::Result<String> {
+    let mut token = ptr::null_mut();
+    // SAFETY: the pseudo handle needs no closing; `token` is written on
+    // success only.
+    check(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) })?;
+    // SAFETY: just opened and owned by nobody else.
+    token_user(&unsafe { OwnedHandle::from_raw_handle(token) })
+}
+
+/// The user the client of a server-side `pipe` acts as, as a SID string.
+/// Taken from the client's own token, so it cannot be claimed or go stale
+/// like a process ID. Windows records that token when the client writes, so
+/// something must have been read from the pipe first.
+pub(crate) fn client_user(pipe: BorrowedHandle<'_>) -> io::Result<String> {
+    // SAFETY: `pipe` is a live pipe handle.
+    check(unsafe { ImpersonateNamedPipeClient(pipe.as_raw_handle()) })?;
+    let mut token = ptr::null_mut();
+    // Opened as this process, not as the client: the client may only allow
+    // to be identified.
+    // SAFETY: the pseudo handle needs no closing; `token` is written on
+    // success only.
+    let opened = check(unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut token) });
+    // SAFETY: no arguments. A thread stuck with the client's identity must
+    // not go on.
+    if unsafe { RevertToSelf() } == 0 {
+        std::process::abort();
+    }
+    opened?;
+    // SAFETY: just opened and owned by nobody else.
+    token_user(&unsafe { OwnedHandle::from_raw_handle(token) })
+}
+
+/// The owner of a `pipe`, as a SID string. Only a privileged process can make
+/// another user the owner of what it creates.
+pub(crate) fn owner(pipe: BorrowedHandle<'_>) -> io::Result<String> {
+    let mut owner = ptr::null_mut();
+    let mut descriptor = ptr::null_mut();
+    // SAFETY: the two results wanted are written on success; the others are
+    // optional.
+    let code = unsafe {
+        GetSecurityInfo(
+            pipe.as_raw_handle(),
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    if code != 0 {
+        return Err(i32::try_from(code).map_or_else(
+            |_| io::ErrorKind::Other.into(),
+            io::Error::from_raw_os_error,
+        ));
+    }
+    // SAFETY: the owner's SID, inside `descriptor`.
+    let owner = unsafe { sid_string(owner) };
+    // SAFETY: allocated by `GetSecurityInfo`; `owner` is a copy by now.
+    unsafe { LocalFree(descriptor) };
+    owner
+}
+
+fn token_user(token: &OwnedHandle) -> io::Result<String> {
+    // A `TOKEN_USER` and the SID it points to (at most 68 bytes), aligned.
+    let mut buffer = [0_u64; 16];
+    let mut needed = 0;
+    // SAFETY: the buffer is writable for the size given.
+    check(unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            buffer.as_mut_ptr().cast(),
+            size_of_val(&buffer) as u32,
+            &mut needed,
+        )
+    })?;
+    // SAFETY: filled with a `TOKEN_USER`, for which it is aligned.
+    let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+    // SAFETY: the user's SID, inside `buffer`.
+    unsafe { sid_string(user.User.Sid) }
+}
+
+/// # Safety
+///
+/// `sid` must point to a valid SID.
+unsafe fn sid_string(sid: PSID) -> io::Result<String> {
+    let mut text = ptr::null_mut();
+    // SAFETY: a valid SID, by contract; `text` is written on success only.
+    check(unsafe { ConvertSidToStringSidW(sid, &mut text) })?;
+    // SAFETY: a NUL-terminated string, freed below after it was copied.
+    let string = unsafe { U16CStr::from_ptr_str(text) }.to_string_lossy();
+    // SAFETY: allocated by `ConvertSidToStringSidW`.
+    unsafe { LocalFree(text.cast()) };
+    Ok(string)
 }

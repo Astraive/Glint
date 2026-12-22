@@ -36,8 +36,8 @@ pub enum ErrorCode {
     /// request connection).
     #[serde(rename = "GLINT_IPC_PROTOCOL_VIOLATION")]
     ProtocolViolation,
-    /// The OS refused access to the endpoint (another user's core, or a
-    /// restricted caller).
+    /// The OS refused access to the endpoint, or the other end runs as
+    /// another user (another user's core or client, or a restricted caller).
     #[serde(rename = "GLINT_IPC_PERMISSION_DENIED")]
     PermissionDenied,
     /// No core is reachable: no endpoint record, nothing listening, or the

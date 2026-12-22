@@ -25,6 +25,7 @@ export interface StatusReply {
 export interface ConnectionCounts {
   refused_busy: number;
   refused_client_limit: number;
+  refused_user: number;
   timed_out: number;
 }
 

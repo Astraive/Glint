@@ -627,6 +627,7 @@
             "required": [
               "refusedBusy",
               "refusedClientLimit",
+              "refusedUser",
               "timedOut"
             ],
             "properties": {
@@ -636,6 +637,10 @@
               },
               "refusedClientLimit": {
                 "description": "The client process was at its own connection limit.",
+                "type": "integer"
+              },
+              "refusedUser": {
+                "description": "The client acted as another user.",
                 "type": "integer"
               },
               "timedOut": {
