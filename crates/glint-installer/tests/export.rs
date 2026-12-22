@@ -208,7 +208,10 @@ fn foreign_archive_exports_byte_identically_and_reimports_idempotently() {
 
     let again = install(&home, &mut installer, out.clone());
     assert_eq!(again, installed);
-    assert_eq!(installer.installed().unwrap(), [installed.clone()]);
+    assert_eq!(
+        installer.installed().unwrap(),
+        std::slice::from_ref(&installed)
+    );
 
     let other = Home::new();
     let mut fresh = other.open();

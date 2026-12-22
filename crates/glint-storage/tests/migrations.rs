@@ -250,7 +250,10 @@ fn an_unusable_database_is_set_aside_only_on_request() {
         let recovery = storage.recovery().unwrap().clone();
         assert!(recovery.reason.starts_with(code.as_str()), "{recovery:?}");
         assert_eq!(recovery.restored_active, theme);
-        assert_eq!(databases_aside(&paths), [recovery.quarantined.clone()]);
+        assert_eq!(
+            databases_aside(&paths),
+            std::slice::from_ref(&recovery.quarantined)
+        );
         let kept = Connection::open(&recovery.quarantined).unwrap();
         let kept: i64 = kept
             .query_row("PRAGMA user_version", [], |r| r.get(0))
