@@ -450,8 +450,11 @@ impl App {
         }
 
         // 5. The content process dies: the host must survive, notice, recover.
-        // The caller kills it when it sees this line; only public API is used here.
-        println!("smoke.waiting_for_content_process_kill = 20 s");
+        // smoke.sh kills it when it sees this line. The process ID comes from a
+        // private getter, which is fine for a spike and never for the product.
+        // SAFETY: the getter takes nothing and returns a pid_t.
+        let process: i32 = unsafe { msg_send![&*self.view, _webProcessIdentifier] };
+        println!("smoke.kill_content_process = {process}");
         let noticed = self.pump_until(Duration::from_secs(20), || self.seen.terminations.get() > 0);
         observe("terminations", self.seen.terminations.get());
         if noticed {

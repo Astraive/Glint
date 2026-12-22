@@ -111,11 +111,21 @@ swaymsg -q 'output HEADLESS-1 scale 1'; sleep 5
 echo "text pixels after going back to 1: $(text_pixels HEADLESS-1 scale-1-again)"
 kill "$panel"; wait "$panel" 2>/dev/null || true
 wait_for panel_gone || true
-"$spike" --reload-on-scale & panel=$!
-sleep 6
-swaymsg -q 'output HEADLESS-1 scale 1.25'; sleep 5
-echo "text pixels when the page reloads on a scale change: $(text_pixels HEADLESS-1 scale-1.25-reloaded)"
-swaymsg -q 'output HEADLESS-1 scale 1'; sleep 5
+# Which layer loses the picture: the same change with other renderers.
+for variant in GSK_RENDERER=cairo WEBKIT_DISABLE_DMABUF_RENDERER=1 "GSK_RENDERER=cairo WEBKIT_DISABLE_DMABUF_RENDERER=1"; do
+  # shellcheck disable=SC2086 # the variants are lists of assignments
+  env $variant "$spike" 2>/dev/null & panel=$!
+  sleep 6
+  before=$(text_pixels HEADLESS-1 variant)
+  swaymsg -q 'output HEADLESS-1 scale 1.25'; sleep 5
+  echo "text pixels with $variant: $before, after the change: $(text_pixels HEADLESS-1 variant)"
+  swaymsg -q 'output HEADLESS-1 scale 1'
+  kill "$panel"; wait "$panel" 2>/dev/null || true
+  wait_for panel_gone || true
+done
+"$spike" 2>/dev/null & panel=$!
+wait_for panel_shown || true
+sleep 2
 
 section "killed without cleanup"
 kill -9 "$panel"; wait "$panel" 2>/dev/null || true

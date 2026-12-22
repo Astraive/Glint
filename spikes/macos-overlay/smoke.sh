@@ -15,10 +15,12 @@ sw_vers
 smoke=$!
 # Kill the renderer when the spike asks for it, as a crash would.
 for _ in $(seq 600); do
-  if grep -q waiting_for_content_process_kill "$out/smoke.txt"; then
-    ps -axo pid,rss,comm | grep -E 'com.apple.WebKit|spike-macos-overlay' | grep -v grep || true
-    # The newest one is this spike's; Safari must not lose its tabs.
-    pkill -9 -n -f com.apple.WebKit.WebContent || true
+  renderer=$(sed -n 's/^smoke.kill_content_process = //p' "$out/smoke.txt")
+  if [ -n "$renderer" ]; then
+    # Process ID, resident size in KiB, command. WebKit's processes belong to
+    # launchd, so other applications' ones are listed as well.
+    pgrep -f 'com.apple.WebKit|spike-macos-overlay' | xargs ps -o pid,rss,comm -p
+    kill -9 "$renderer"
     break
   fi
   kill -0 "$smoke" 2>/dev/null || break
@@ -34,7 +36,8 @@ echo "== screen while the panel runs =="
 panel=$!
 sleep 6
 screencapture -x "$out/screen.png" || echo "screencapture is not permitted here"
+before=$(pgrep -f com.apple.WebKit.WebContent | wc -l | tr -d ' ')
 kill -9 "$panel"
 sleep 2
-echo "content processes left after kill -9: $(pgrep -f com.apple.WebKit.WebContent | wc -l | tr -d ' ')"
+echo "content processes before and after kill -9: $before, $(pgrep -f com.apple.WebKit.WebContent | wc -l | tr -d ' ')"
 exit "$status"
