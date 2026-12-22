@@ -162,10 +162,17 @@ impl Client {
     /// `GLINT_IPC_BUSY`, `GLINT_IPC_TIMEOUT` or a protocol error.
     pub fn connect_with(endpoint: &Endpoint, options: ClientOptions) -> Result<Self, IpcError> {
         let stream = Arc::new(endpoint.connect()?);
+        // Checked before the reader starts, which holds the connection until
+        // the server closes it: another user's server is left at once.
+        let verified = stream.verify_server();
+        if let Err(error) = &verified
+            && error.code() == ErrorCode::PermissionDenied
+        {
+            return Err(error.clone());
+        }
         let frames = spawn_reader(Arc::clone(&stream));
         let hello = ClientFrame::Hello(Hello::new(options.versions, options.client_name.clone()));
-        stream
-            .verify_server()
+        verified
             .and_then(|()| write(&stream, &hello))
             .map_err(|error| parting_error(&frames, options.timeout, error))?;
         let welcome = match receive(&frames, options.timeout)? {
