@@ -1255,6 +1255,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "glint-tests"
+version = "0.0.0"
+dependencies = [
+ "glint-core",
+ "glint-package",
+ "glint-platform",
+ "glint-schema",
+ "glint-storage",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
