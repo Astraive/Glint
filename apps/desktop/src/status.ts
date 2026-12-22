@@ -1,6 +1,7 @@
 // Turns a DaemonStatus into what the Home page shows. Pure, so the honest
 // wording for every failure category is unit tested.
 
+import { INSTALLER_FAILURES, type InstallerFailureCode } from "@glint/types/installer-failures";
 import type { DaemonStatus, ProblemCategory } from "./ipc.ts";
 
 export type Tone = "ok" | "attention" | "down";
@@ -42,6 +43,16 @@ const UNREACHABLE: Record<ProblemCategory, { headline: string; detail: string }>
   },
 };
 
+/**
+ * What an installer failure means and what to do about it (INS-006). A class
+ * that only a newer core knows has no text here; its code is still shown.
+ */
+export function failureText(failure: string | undefined): string | undefined {
+  if (failure === undefined || !Object.hasOwn(INSTALLER_FAILURES, failure)) return undefined;
+  const { message, hint } = INSTALLER_FAILURES[failure as InstallerFailureCode];
+  return `${message} ${hint}`;
+}
+
 function yesNo(value: boolean): string {
   return value ? "yes" : "no";
 }
@@ -75,6 +86,8 @@ export function describeStatus(status: DaemonStatus): StatusView {
     const theme = snapshot.theme;
     rows.push({ label: "Active theme", value: `${theme.theme_id} ${theme.version} (${theme.origin})` });
     if (theme.fallback_reason) rows.push({ label: "Fallback reason", value: theme.fallback_reason });
+    const advice = failureText(theme.failure);
+    if (advice) rows.push({ label: "What to do", value: advice });
     rows.push({ label: "Surfaces", value: theme.surfaces.length > 0 ? theme.surfaces.join(", ") : "none" });
   } else {
     rows.push({ label: "Active theme", value: "not selected yet" });
@@ -102,6 +115,9 @@ export function describeStatus(status: DaemonStatus): StatusView {
       ? "Connected to the Glint core over local IPC. Values below are read from it, not cached."
       : "Connected, but the core is not ready. Values below are what it has published so far.",
     rows,
-    warnings: snapshot.warnings.map(({ code, message }) => ({ code, message })),
+    warnings: snapshot.warnings.map(({ code, message, failure }) => {
+      const advice = failureText(failure);
+      return { code, message: advice ? `${message}. ${advice}` : message };
+    }),
   };
 }

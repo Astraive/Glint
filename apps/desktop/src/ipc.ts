@@ -48,6 +48,8 @@ export interface ThemeSummary {
   revision: number | null;
   digest: string | null;
   fallback_reason: string | null;
+  /** Class of the reason in the installer error taxonomy (INS-006), if it has one. */
+  failure?: string;
   surfaces: string[];
   skipped: string[];
   /** Per-surface diagnostics (PRF-003); omitted when there are none. */
@@ -69,6 +71,8 @@ export interface WarningInfo {
   stage: string;
   code: string;
   message: string;
+  /** Class in the installer error taxonomy (INS-006), if it has one. */
+  failure?: string;
 }
 
 export interface CoreSnapshot {
