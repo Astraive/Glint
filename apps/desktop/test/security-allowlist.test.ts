@@ -35,7 +35,7 @@ async function callAll(invoke: Invoke): Promise<string[]> {
   await bridge.themes();
   await bridge.review({ offer: 0 });
   await bridge.importTheme(0, "d");
-  await bridge.useTheme("d");
+  await bridge.activateTheme("d");
   await bridge.pinTheme("d", true);
   await bridge.removeTheme("d", false);
   await bridge.exportTheme("d");
@@ -59,7 +59,7 @@ describe("command allow-list", () => {
         () => Promise.reject(text),
         () => null,
       );
-      const answer = await bridge.useTheme("d");
+      const answer = await bridge.activateTheme("d");
       expect(answer).toMatchObject({ ok: false, problem: { code: COMMAND_REFUSED, category: "permission-denied" } });
       expect(log).toHaveBeenLastCalledWith(`glint-desktop: ${COMMAND_REFUSED}: refused the command theme_use`);
     }

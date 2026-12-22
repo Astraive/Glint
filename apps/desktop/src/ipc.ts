@@ -235,7 +235,7 @@ export interface Bridge {
   review(target: { offer: number } | { digest: string }): Promise<Result<ThemeReview>>;
   /** Install a file on offer, only if it still has the reviewed digest. */
   importTheme(offer: number, digest: string): Promise<Result<ImportReply>>;
-  useTheme(digest: string): Promise<Result<ActivationReply>>;
+  activateTheme(digest: string): Promise<Result<ActivationReply>>;
   pinTheme(digest: string, pinned: boolean): Promise<Result<InstalledTheme>>;
   /** `fallback`: also when profiles use it; they get the default theme. */
   removeTheme(digest: string, fallback: boolean): Promise<Result<RemoveReply>>;
@@ -351,7 +351,7 @@ export function commandBridge(invoke: Invoke, openChannel: OpenChannel): Bridge 
     themes: () => call("theme_list"),
     review: (target) => call("theme_review", { ...target }),
     importTheme: (offer, digest) => call("theme_import", { offer, digest }),
-    useTheme: (digest) => call("theme_use", { digest }),
+    activateTheme: (digest) => call("theme_use", { digest }),
     pinTheme: (digest, pinned) => call("theme_pin", { digest, pinned }),
     removeTheme: (digest, fallback) => call("theme_remove", { digest, fallback }),
     exportTheme: (digest) => call("theme_export", { digest }),

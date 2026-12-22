@@ -90,7 +90,7 @@ export function fakeBridge(own: Partial<Bridge> = {}): Bridge {
     themes: async () => ({ ok: true, value: { packages: [], active: null } }),
     review: unused,
     importTheme: unused,
-    useTheme: unused,
+    activateTheme: unused,
     pinTheme: unused,
     removeTheme: unused,
     exportTheme: unused,

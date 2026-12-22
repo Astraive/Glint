@@ -42,7 +42,7 @@ export function dateText(seconds: number): string {
 
 export type Use = "active" | "used" | "unused";
 
-export function useOf(theme: InstalledTheme, activeDigest: string | undefined): { use: Use; text: string } {
+export function usageOf(theme: InstalledTheme, activeDigest: string | undefined): { use: Use; text: string } {
   if (theme.digest === activeDigest) return { use: "active", text: "In use" };
   if (theme.profiles?.length) return { use: "used", text: `Used by ${theme.profiles.join(", ")}` };
   return { use: "unused", text: "Not in use" };
