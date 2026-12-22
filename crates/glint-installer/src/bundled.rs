@@ -100,6 +100,29 @@ pub struct Activated {
     pub warnings: Vec<String>,
 }
 
+/// What [`Installer::remove_with_fallback`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Removed {
+    /// The removed release.
+    pub package: InstalledPackage,
+    /// Profiles that used it and got the default theme instead.
+    pub moved_profiles: Vec<String>,
+    /// Profile files that could not be written, or that were kept aside.
+    pub warnings: Vec<String>,
+}
+
+impl Removed {
+    /// `package` was removed and no profile had used it.
+    pub fn unused(package: InstalledPackage) -> Self {
+        Self {
+            package,
+            moved_profiles: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+}
+
 impl Activated {
     /// The activation of `package` that `outcome` committed.
     pub fn from_apply(package: InstalledPackage, outcome: ApplyOutcome) -> Self {
@@ -258,6 +281,47 @@ impl Installer {
             package,
             active,
             previous,
+            warnings,
+        })
+    }
+
+    /// Remove a release even though profiles use it: they get the bundled
+    /// default theme in its place first (INS-009). Only for a user who saw
+    /// the profiles that [`remove`](Self::remove) lists. The bundled default
+    /// theme itself has no fallback, so for it this is `remove`.
+    ///
+    /// # Errors
+    ///
+    /// As [`remove`](Self::remove), except that profiles refuse nothing but
+    /// an apply that waits to be recovered still does. When the removal
+    /// itself fails after the profiles changed, the release stays installed
+    /// and the profiles keep the default theme.
+    pub fn remove_with_fallback(
+        &mut self,
+        digest: &str,
+        bundled: &BundledTheme,
+    ) -> Result<Removed, InstallError> {
+        let package = self
+            .package(digest)?
+            .ok_or_else(|| InstallError::NotInstalled(digest.to_owned()))?;
+        if package.pinned {
+            return Err(InstallError::Pinned(digest.to_owned()));
+        }
+        let mut moved_profiles = self.profiles_using(digest)?;
+        let mut warnings = Vec::new();
+        if digest == bundled.digest() || self.pending_profile(digest)?.is_some() {
+            moved_profiles.clear();
+        }
+        if !moved_profiles.is_empty() {
+            let fallback = self.ensure_bundled(bundled)?;
+            let removed = self.installed_base(digest)?;
+            let fallback = self.installed_base(&fallback.digest)?;
+            warnings = self.replace_in_profiles(&moved_profiles, &removed, &fallback)?;
+        }
+        self.remove(digest)?;
+        Ok(Removed {
+            package,
+            moved_profiles,
             warnings,
         })
     }

@@ -253,6 +253,8 @@ fn installer_codes_without_a_class_are_listed() {
         ErrorCode::NotInstalled,
         ErrorCode::StoreCorrupt,
         ErrorCode::InUse,
+        ErrorCode::Pinned,
+        ErrorCode::NotAsReviewed,
         ErrorCode::IdentityConflict,
         ErrorCode::ReservedId,
         ErrorCode::FilesystemFull,

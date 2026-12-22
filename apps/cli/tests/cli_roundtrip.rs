@@ -266,7 +266,6 @@ fn import_list_export_reimport_preserves_manifest_and_hash() {
     assert_eq!(refused["error"]["kind"], "dependency-conflict");
     assert_eq!(refused["error"]["code"], "GLINT_INSTALL_IN_USE");
     assert_eq!(refused["error"]["details"]["profiles"][0], "default");
-
     env.json(&["theme", "use", "default"], OK, Some("themeActivation"));
     let removed = env.json(
         &["theme", "remove", &format!("sha256:{digest}")],
@@ -623,4 +622,33 @@ fn capability_preflight_preserves_active_and_reports_optional_degradation() {
         text.contains("surface.panel (optional): disabled (unknown-capability)"),
         "{text}"
     );
+}
+
+/// A theme in use is refused with the profiles that use it; `--fallback` is
+/// the explicit way to remove it and gives them the default theme (INS-009).
+#[test]
+fn a_used_theme_is_removed_only_with_a_fallback() {
+    let env = Env::new();
+    let archive = env.theme_archive("dev.example.user", "1.0.0");
+    env.json(&["theme", "import", archive.to_str().unwrap()], OK, None);
+    env.json(&["theme", "use", "dev.example.user"], OK, None);
+    let refused = env.json(
+        &["theme", "remove", "dev.example.user"],
+        DEPENDENCY_CONFLICT,
+        None,
+    );
+    assert_eq!(refused["error"]["details"]["profiles"], json!(["default"]));
+
+    let removed = env.json(
+        &["theme", "remove", "--fallback", "dev.example.user"],
+        OK,
+        Some("themeRemove"),
+    );
+    assert_eq!(removed["data"]["movedProfiles"], json!(["default"]));
+    let list = env.json(&["theme", "list"], OK, Some("themeList"));
+    let packages = list["data"]["packages"].as_array().unwrap();
+    assert_eq!(packages.len(), 1);
+    assert_eq!(packages[0]["id"], "official.default");
+    assert_eq!(list["data"]["active"]["profile"], "default");
+    assert_eq!(list["data"]["active"]["digest"], packages[0]["digest"]);
 }

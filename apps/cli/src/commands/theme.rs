@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use glint_core::ActivationTarget;
 use glint_installer::{
-    ErrorCode as InstallCode, InstallError, InstalledPackage, Installer, InstallerFailure,
+    ErrorCode as InstallCode, InstallError, InstalledPackage, Installer, InstallerFailure, Removed,
     is_bundled,
 };
 use glint_ipc::{
@@ -84,6 +84,7 @@ pub fn import(input: &str) -> Result<Success, CliError> {
         Route::Daemon(mut client) => {
             let request = GlintRequest::ThemeImport {
                 path: absolute(path)?.to_string_lossy().into_owned(),
+                reviewed: None,
             };
             match ipc::request(&mut client, request)? {
                 ResponseBody::ThemeImported(reply) => *reply,
@@ -296,8 +297,9 @@ fn export_via_core(
 }
 
 /// `glint theme remove ID`: remove an installed release that no profile
-/// uses.
-pub fn remove(query: &str) -> Result<Success, CliError> {
+/// uses. With `--fallback` also one that is used: its profiles get the bundled
+/// default theme first (INS-009).
+pub fn remove(query: &str, fallback: bool) -> Result<Success, CliError> {
     let paths = paths()?;
     let route = ipc::route(&paths, true)?;
     let route_name = route.name();
@@ -305,6 +307,7 @@ pub fn remove(query: &str) -> Result<Success, CliError> {
         Route::Daemon(mut client) => {
             let request = GlintRequest::ThemeRemove {
                 theme: query.to_owned(),
+                fallback,
             };
             match ipc::request(&mut client, request)? {
                 ResponseBody::ThemeRemoved(reply) => reply,
@@ -316,26 +319,45 @@ pub fn remove(query: &str) -> Result<Success, CliError> {
             let package = installer
                 .find(query)
                 .map_err(|error| install_error(&error))?;
-            installer
-                .remove(&package.digest)
-                .map_err(|error| install_error(&error))?;
+            let removed = if fallback {
+                installer.remove_with_fallback(&package.digest, &DEFAULT_THEME)
+            } else {
+                installer
+                    .remove(&package.digest)
+                    .map(|()| Removed::unused(package))
+            }
+            .map_err(|error| install_error(&error))?;
+            let package = removed.package;
             ThemeRemoveReply::new(package.id, package.version, package.digest)
+                .with_fallback(removed.moved_profiles, removed.warnings)
         }
     };
-    Ok(Success {
-        text: format!(
-            "removed: {} {} ({})",
-            removed.id, removed.version, removed.digest
-        ),
-        data: json!({
-            "removed": {
-                "id": removed.id,
-                "version": removed.version,
-                "digest": removed.digest,
-            },
-            "route": route_name,
-        }),
-    })
+    let mut text = format!(
+        "removed: {} {} ({})",
+        removed.id, removed.version, removed.digest
+    );
+    let mut data = json!({
+        "removed": {
+            "id": removed.id,
+            "version": removed.version,
+            "digest": removed.digest,
+        },
+        "route": route_name,
+    });
+    if !removed.moved_profiles.is_empty() {
+        text.push_str(&format!(
+            "\n  now on the default theme: {}",
+            removed.moved_profiles.join(", ")
+        ));
+        data["movedProfiles"] = json!(removed.moved_profiles);
+    }
+    for warning in &removed.warnings {
+        text.push_str(&format!("\n  warning: {warning}"));
+    }
+    if !removed.warnings.is_empty() {
+        data["warnings"] = json!(removed.warnings);
+    }
+    Ok(Success { text, data })
 }
 
 /// `glint theme use ID|default`: activate an installed release (the bundled
