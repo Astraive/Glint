@@ -6,9 +6,9 @@ This file lists every third-party dependency recorded in `Cargo.lock` and the in
 
 It is an inventory of declared package metadata, not legal advice and not a release notice bundle. Where a package declares an `OR` expression, the license column shows the whole expression; the policy accepts a package when at least one alternative is on the allow-list. No Glint release exists yet, so no release-time NOTICE file has been produced (planned under REL-009).
 
-## Rust crates (381)
+## Rust crates (403)
 
-Source: `cargo metadata --locked`, which covers every target platform in `Cargo.lock`, excluding Glint's own workspace crates. Enforced by `deny.toml`.
+Source: `cargo metadata --locked --all-features`, which covers every target platform and optional dependency in `Cargo.lock`, excluding Glint's own workspace crates. Enforced by `deny.toml`.
 
 | Crate | Version | License (declared) |
 |---|---|---|
@@ -111,19 +111,32 @@ Source: `cargo metadata --locked`, which covers every target platform in `Cargo.
 | gdk-pixbuf | 0.22.11 | MIT |
 | gdk-pixbuf-sys | 0.22.9 | MIT |
 | gdk-sys | 0.19.0 | MIT |
+| gdk4 | 0.11.5 | MIT |
+| gdk4-sys | 0.11.5 | MIT |
 | gdkwayland-sys | 0.19.0 | MIT |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 |
 | gio | 0.22.11 | MIT |
 | gio-sys | 0.22.11 | MIT |
+| gl | 0.14.0 | Apache-2.0 |
+| gl_generator | 0.14.0 | Apache-2.0 |
 | glib | 0.22.11 | MIT |
 | glib-macros | 0.22.11 | MIT |
 | glib-sys | 0.22.11 | MIT |
 | glob | 0.3.4 | MIT OR Apache-2.0 |
 | gobject-sys | 0.22.9 | MIT |
+| graphene-rs | 0.22.8 | MIT |
+| graphene-sys | 0.22.9 | MIT |
+| gsk4 | 0.11.5 | MIT |
+| gsk4-sys | 0.11.5 | MIT |
 | gtk | 0.19.0 | MIT |
 | gtk-sys | 0.19.0 | MIT |
 | gtk3-macros | 0.19.0 | MIT |
+| gtk4 | 0.11.5 | MIT |
+| gtk4-layer-shell | 0.9.0 | MIT |
+| gtk4-layer-shell-sys | 0.7.0 | MIT |
+| gtk4-macros | 0.11.5 | MIT |
+| gtk4-sys | 0.11.5 | MIT |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
 | heck | 0.5.0 | MIT OR Apache-2.0 |
 | html5ever | 0.40.1 | MIT OR Apache-2.0 |
@@ -152,6 +165,8 @@ Source: `cargo metadata --locked`, which covers every target platform in `Cargo.
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | javascriptcore-rs | 2.1.0 | MIT |
 | javascriptcore-rs-sys | 2.1.0 | MIT |
+| javascriptcore6 | 0.6.0 | MIT |
+| javascriptcore6-sys | 0.6.0 | MIT |
 | jni | 0.21.1 | MIT/Apache-2.0 |
 | jni-sys | 0.3.1 | MIT OR Apache-2.0 |
 | jni-sys | 0.4.1 | MIT OR Apache-2.0 |
@@ -160,6 +175,7 @@ Source: `cargo metadata --locked`, which covers every target platform in `Cargo.
 | json-patch | 5.0.0 | MIT/Apache-2.0 |
 | jsonptr | 0.8.2 | MIT OR Apache-2.0 |
 | keyboard-types | 0.8.3 | MIT OR Apache-2.0 |
+| khronos_api | 3.1.0 | Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
 | libredox | 0.1.25 | MIT |
 | libsqlite3-sys | 0.40.0 | MIT |
@@ -193,11 +209,14 @@ Source: `cargo metadata --locked`, which covers every target platform in `Cargo.
 | objc2-core-image | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-location | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-text | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-core-video | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-encode | 4.1.0 | MIT |
 | objc2-exception-helper | 0.1.1 | Zlib OR Apache-2.0 OR MIT |
 | objc2-foundation | 0.3.2 | MIT |
 | objc2-io-surface | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-javascript-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-security | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-ui-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-user-notifications | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-web-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
@@ -345,6 +364,8 @@ Source: `cargo metadata --locked`, which covers every target platform in `Cargo.
 | web-time | 1.1.0 | MIT OR Apache-2.0 |
 | webkit2gtk | 3.1.0 | MIT |
 | webkit2gtk-sys | 3.1.0 | MIT |
+| webkit6 | 0.6.1 | MIT |
+| webkit6-sys | 0.6.0 | MIT |
 | webview2-com | 0.39.1 | MIT |
 | webview2-com-macros | 0.8.1 | MIT |
 | webview2-com-sys | 0.39.1 | MIT |
@@ -381,6 +402,7 @@ Source: `cargo metadata --locked`, which covers every target platform in `Cargo.
 | wit-bindgen | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | writeable | 0.6.4 | Unicode-3.0 |
 | wry | 0.58.2 | Apache-2.0 OR MIT |
+| xml-rs | 0.8.29 | MIT |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
 | zerofrom | 0.1.8 | Unicode-3.0 |
