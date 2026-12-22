@@ -92,9 +92,10 @@ Candidates:
    else bumps `api_version`, and servers keep answering the older versions
    they list in `supported`.
 
-7. **Deadlines and limits (COR-009).** The server gives a client 5 s to
-   complete its handshake and 5 s for the rest of any frame it has started
-   (one deadline for the whole frame, so single bytes do not extend it),
+7. **Deadlines and limits (COR-009).** The server gives a client 5 s from
+   the connection to complete its handshake and 5 s for the rest of any later
+   frame it has started (one deadline for the whole frame, so single bytes do
+   not extend it),
    30 s of silence between requests, and 5 s to take a frame the server
    sends. Time the host spends on a request does not count, and a
    subscription has no idle deadline because heartbeats show whether it is
@@ -142,8 +143,10 @@ Candidates:
   same user can still fill the pool together. A same-user process is trusted
   as much as the user (threat model, non-goals).
 - The pipe belongs to the user even when the core runs elevated, which is
-  still not supported. Clients and cores of the same user at different
-  elevation have not been tested.
+  still not supported. Hosted Windows runners are elevated, so CI also serves
+  a client as a new standard account, without `SeImpersonatePrivilege`.
+  Clients and cores of the same user at different elevation have not been
+  tested.
 
 ## Alternatives considered
 

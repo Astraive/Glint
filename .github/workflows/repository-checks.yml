@@ -142,6 +142,33 @@ jobs:
           $env:GLINT_TEST_OTHER_USER = 'glint-ipc-other'
           $env:GLINT_TEST_OTHER_PASSWORD = $password
           cargo test --locked -p glint-ipc --lib --test access_control -- --ignored --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          # Everything above runs elevated. A core normally runs as a standard
+          # user, who may not impersonate others, so serve that account too.
+          Add-LocalGroupMember -Group Users -Member glint-ipc-other
+          $dir = (New-Item -ItemType Directory C:\glint-ipc-other).FullName
+          icacls $dir /grant 'glint-ipc-other:(OI)(CI)M' | Out-Null
+          $programs = cargo test --locked -p glint-ipc --test access_control --test server_deadlines --no-run --message-format=json |
+            ConvertFrom-Json | Where-Object { $_.executable }
+          $programs | ForEach-Object { Copy-Item $_.executable "$dir\$($_.target.name).exe" }
+          Set-Content "$dir\run.cmd" @'
+          @echo off
+          set TEMP=%~dp0
+          set TMP=%~dp0
+          %SystemRoot%\System32\whoami.exe /groups
+          %SystemRoot%\System32\whoami.exe /priv
+          %~dp0access_control.exe --exact the_same_user_is_served
+          %~dp0server_deadlines.exe --exact one_client_process_cannot_take_every_slot
+          '@
+          $credential = [pscredential]::new('glint-ipc-other', (ConvertTo-SecureString $password -AsPlainText -Force))
+          $process = Start-Process cmd.exe "/d /c $dir\run.cmd > $dir\out.txt 2>&1" -Credential $credential -WorkingDirectory $dir -PassThru
+          if (-not $process.WaitForExit(120000)) { throw 'the standard account did not finish' }
+          $output = Get-Content -Raw "$dir\out.txt"
+          $output
+          # S-1-16-8192 is the medium integrity level: not elevated.
+          if ($output -notmatch 'S-1-16-8192' -or $output -match 'SeImpersonatePrivilege') { throw 'not a standard user' }
+          if ([regex]::Matches($output, 'test result: ok\. 1 passed').Count -ne 2) { throw 'a standard user was not served' }
 
       # PKG-002: the non-negotiable package security fixture suite, run as its
       # own named step on every OS because path semantics differ. Fixtures are
