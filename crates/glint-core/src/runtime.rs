@@ -9,7 +9,7 @@ use glint_daemon::{
     FlushReport, LockChange, StateReport, ThemeOperation, ThemeOrigin, ThemeOutcome,
     ThemeSelection, UserConfig,
 };
-use glint_installer::SurfaceHost;
+use glint_installer::{StoredProfile, SurfaceHost};
 use glint_profiles::{ResolveCode, Severity};
 use glint_shell::{
     CloseReport, PresentReport, PresentRequest, ShellError, ShellService, SurfaceFailure,
@@ -697,6 +697,32 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 let request = ApplyRequest::new(ApplyTarget::SafeMode).allow_partial();
                 return self.run_apply(name, request, &mut |_| false);
             }
+            ThemeOperation::ProfileUse { profile } => {
+                let request = ApplyRequest::new(ApplyTarget::Stored(profile));
+                return self.run_apply(name, request, &mut |_| false);
+            }
+            // The active profile is what the shell shows.
+            ThemeOperation::ProfileSetSurface {
+                profile,
+                surface,
+                theme,
+            } if self.stored_profile(&profile).is_some_and(|p| p.active) => {
+                let request = ApplyRequest::new(ApplyTarget::Surface {
+                    profile: profile.clone(),
+                    surface,
+                    theme,
+                });
+                let mut report = self.run_apply(name, request, &mut |_| false)?;
+                if let ThemeOutcome::Activated { activated, .. } = &report.outcome
+                    && let Some(stored) = self.stored_profile(&profile)
+                {
+                    report.outcome = ThemeOutcome::ProfileChanged {
+                        warnings: activated.warnings.clone(),
+                        profile: Box::new(stored),
+                    };
+                }
+                return Ok(report);
+            }
             _ => {}
         }
         let changes_state = operation.changes_state();
@@ -726,6 +752,15 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         }
         let theme = self.reselect_theme();
         Ok(self.operation_report(name, outcome, theme))
+    }
+
+    fn stored_profile(&mut self, profile: &str) -> Option<StoredProfile> {
+        match self.daemon.theme_operation(ThemeOperation::ProfileList) {
+            Ok(ThemeOutcome::ProfilesListed(profiles)) => profiles
+                .into_iter()
+                .find(|stored| stored.profile.id == profile),
+            _ => None,
+        }
     }
 
     /// Apply a profile as one transaction (COR-006): the daemon plans the

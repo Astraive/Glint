@@ -41,7 +41,7 @@ pub fn paths() -> Result<GlintPaths, CliError> {
 /// operations and a corrupt database before any command runs. A core that
 /// started after routing holds the lock: that is exit 6, never a silent
 /// retry.
-fn open(paths: &GlintPaths) -> Result<Installer, CliError> {
+pub fn open(paths: &GlintPaths) -> Result<Installer, CliError> {
     open_with(paths, Installer::open)
 }
 
@@ -485,7 +485,7 @@ pub fn recover() -> Result<Success, CliError> {
     })
 }
 
-fn activation_reply(body: ResponseBody) -> Result<ThemeActivationReply, CliError> {
+pub fn activation_reply(body: ResponseBody) -> Result<ThemeActivationReply, CliError> {
     match body {
         ResponseBody::ThemeActivated(reply) => Ok(*reply),
         other => Err(ipc::unexpected(&other)),
@@ -501,7 +501,7 @@ fn offline_activation(
     })
 }
 
-fn activation(reply: &ThemeActivationReply, route: &str) -> Success {
+pub fn activation(reply: &ThemeActivationReply, route: &str) -> Success {
     let package = &reply.package;
     let mut text = format!(
         "{}: {} {} (profile {})",

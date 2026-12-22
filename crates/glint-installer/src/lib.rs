@@ -82,7 +82,8 @@ pub use failure::InstallerFailure;
 pub use fault::{FaultInjector, FaultPoint};
 pub use install::{InstallOptions, InstalledPackage, Installer};
 pub use profile::{
-    PROFILE_FILE, PROFILE_LOCK_FILE, ProfileNotice, ProfileNoticeCode, ProfileState, store_digest,
+    PROFILE_FILE, PROFILE_LOCK_FILE, ProfileNotice, ProfileNoticeCode, ProfileState, StoredProfile,
+    store_digest,
 };
 pub use provenance::{package_origin, signing_name};
 pub use recover::RecoveryReport;

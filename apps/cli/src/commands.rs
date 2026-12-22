@@ -1,6 +1,7 @@
 //! Command handlers. Each is thin wiring onto the library crates.
 
 mod doctor;
+mod profile;
 mod theme;
 
 use std::fs;
@@ -49,6 +50,15 @@ fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Succes
         ["theme", "export"] => theme::export(&invocation.args[0], invocation.option("output")),
         ["theme", "remove"] => theme::remove(&invocation.args[0], invocation.flag("fallback")),
         ["theme", "use"] => theme::use_theme(&invocation.args[0]),
+        ["profile", "list"] => profile::list(),
+        ["profile", "create"] => profile::create(&invocation.args[0], invocation.option("theme")),
+        ["profile", "set-surface"] => profile::set_surface(
+            &invocation.args[0],
+            &invocation.args[1],
+            invocation.args.get(2).map(String::as_str),
+            invocation.flag("clear"),
+        ),
+        ["profile", "use"] => profile::use_profile(&invocation.args[0]),
         ["safe-mode"] => theme::safe_mode(),
         ["recover"] => theme::recover(),
         ["doctor"] => doctor::doctor(invocation, json, terminal),
