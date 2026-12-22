@@ -239,6 +239,7 @@ files in one archive. Glint's packer writes none of them.
 | | descriptor record that no flag announces | `GLINT_PACKAGE_MALFORMED` (local and central sizes differ) |
 | ZIP64 | end record and locator; size markers in both headers, only the central one or only the local one; a ZIP64 field nothing refers to | `GLINT_PACKAGE_UNSUPPORTED_ARCHIVE_FEATURE` |
 | Archive comment | any comment | `GLINT_PACKAGE_UNSUPPORTED_ARCHIVE_FEATURE` |
+| Entry comment | any comment in the central directory | `GLINT_PACKAGE_UNSUPPORTED_ARCHIVE_FEATURE` |
 | End records planted in the comment | a copy of the real one; a whole second archive with valid offsets | `GLINT_PACKAGE_MALFORMED` |
 | Comment length that runs past the end | 9 bytes announced, none present | `GLINT_PACKAGE_MALFORMED` |
 | Data after the end record | 1 zero byte, 512 zero bytes, text, 70 000 bytes | `GLINT_PACKAGE_MALFORMED` |
@@ -379,7 +380,10 @@ The accepted set is `known_capabilities()`: the frozen v1
 ### Remote references in UI files
 
 All produce `GLINT_PACKAGE_REMOTE_REFERENCE`. The scan is a heuristic; the
-renderer CSP (RND) is the real control.
+renderer CSP (RND) is the real control. UTF-16 text, and markup so tangled that
+checking it would take disproportionate work, are refused with the same code
+instead of passing unchecked (unit tests in
+[`scan.rs`](../../crates/glint-package/src/scan.rs)).
 
 | Fixture | Change |
 |---|---|
@@ -395,9 +399,18 @@ renderer CSP (RND) is the real control.
 | `script_src_after_slash` (`references.rs`) | `<script/src="https://...">` |
 | `file_url_script_src` (`references.rs`) | `<script src="file:///C:/...">` |
 | `remote_stylesheet_after_quoted_attribute` (`references.rs`) | `<link rel="stylesheet"href="https://...">` |
+| `script_src_after_quoted_bracket` (`references.rs`) | `<script data-when="a>b" src="https://...">` |
+| `stylesheet_after_quoted_bracket` (`references.rs`) | `<link title="x>y" rel="stylesheet" href="https://...">` |
+| `script_src_after_decoy_in_quotes` (`references.rs`) | `<script title=" src='./x' " src="https://...">` |
+| `script_src_with_mixed_slashes` (`references.rs`) | `<script src="/\cdn.example.com/a.js">` |
+| `script_src_with_newline_in_scheme` (`references.rs`) | a line break inside `https:` |
+| `script_src_with_character_reference` (`references.rs`) | `<script src="&#104;ttps://...">` |
+| `script_in_srcdoc` (`references.rs`) | an escaped remote script inside `<iframe srcdoc>` |
 | `anchor_ping_beacon` (`references.rs`) | `<a href="#top" ping="https://...">` |
 | `css_remote_image_set` (`references.rs`) | CSS `image-set("https://..." 1x)` |
 | `css_remote_import_without_url` (`references.rs`) | CSS `@import "https://..."` |
+| `css_remote_import_after_comment` (`references.rs`) | CSS `@import/**/"https://..."` |
+| `css_escaped_remote_url` (`references.rs`) | CSS `url("\68 ttps://...")` |
 | `js_remote_websocket` (`references.rs`) | `new WebSocket('wss://...')` |
 | `svg_remote_image` (`references.rs`) | SVG `<image href="https://...">` |
 | `svg_remote_stylesheet_instruction` (`references.rs`) | `<?xml-stylesheet href="https://..."?>` |
@@ -414,6 +427,7 @@ script.
 | `svg_script` | `<script>` |
 | `svg_foreign_object` | `<foreignObject>` |
 | `svg_event_handler` | `onload="..."` |
+| `svg_event_handler_after_quoted_bracket` | `<rect data-a="a>b" onload="...">` |
 | `svg_javascript_url` | `href="javascript:..."` |
 | `svg_entity_declaration` | `<!ENTITY ...>` in the internal DTD |
 
@@ -450,12 +464,14 @@ changing and deleting. The entry is set with the system's `icacls`. The reader
 then attempts the denied operations itself, so a volume without access control
 (exFAT, for example) fails the import instead of leaving a tree that only looks
 sealed. The tree keeps its seal when the installer moves it into the store.
-The owner of the files can lift it, as `remove_package_dir` does; it protects
+There the installer seals the whole entry the same way (`seal_entry`), so the
+archive copy and `install.record` cannot be changed or deleted either and
+nothing can be added beside them. The owner of the files can lift it, as `remove_package_dir` does; it protects
 against accidents and other users, not against a hostile process of the same
 user (see the non-goals of the [threat model](threat-model.md)).
 
-The private archive copy next to the tree is a read-only file, and the staging
-directory itself stays writable for the installer, which adds
+Until then the private archive copy next to the tree is a read-only file, and
+the staging directory itself stays writable for the installer, which adds
 `install.record` before the move.
 
 ## Known gaps
@@ -463,9 +479,10 @@ directory itself stays writable for the installer, which adds
 - **Handle-relative staging.** Staging creates files component by component
   with `create_new` and re-checks every directory for links, but does not use
   handle-relative opens (`openat`, `cap-std`); see the `staging` module docs.
-- **Remote-reference and active-content scans** are heuristics (no `eval`,
-  string-built URLs, `fetch(variable)`, HTML character references or CSS
-  escapes); the renderer CSP is the control. Gzipped `.svgz` files are not
+- **Remote-reference and active-content scans** are heuristics: they read
+  markup, character references, CSS escapes and comments as a browser does,
+  but not `eval`, string-built URLs, `fetch(variable)` or JavaScript string
+  escapes; the renderer CSP is the control. Gzipped `.svgz` files are not
   scanned.
 - **References inside UI files.** Only paths in `glint.json` are checked for
   existence; a local `<script src="./missing.js">` inside an entrypoint is
