@@ -391,10 +391,10 @@ artifacts (REL-007) are the only planned binary distribution path.
 |---|---|---|---|---|---|
 | B10.1 | E | Untrusted pull requests reach secrets or write tokens | Workflows use `permissions: contents: read`, `persist-credentials: false`, no `pull_request_target` | PRJ-001 | **Implemented**: [`security-analysis.yml`](../../.github/workflows/security-analysis.yml), [`repository-checks.yml`](../../.github/workflows/repository-checks.yml) |
 | B10.2 | T | A moved tag in a GitHub Action | Actions pinned to full commit SHAs; Dependabot for Actions | PRJ-001, REL-009 | **Implemented** (pins and [`dependabot.yml`](../../.github/dependabot.yml) for Actions and pip) |
-| B10.3 | T | Vulnerable or malicious Rust or npm dependency | Exact pins for security-critical crates (`zip = "=9.10.0"` with a reduced feature set, re-run the behaviour tests on upgrade); advisory and license gate | PKG-001, REL-002, REL-009 | Partly mitigated (REL-002). The [license and dependency workflow](../../.github/workflows/license-and-dependency-policy.yml) runs `cargo deny` for Rust advisories, licenses, bans and sources; its npm license and lockfile inventory checks are not npm vulnerability scanning. **Gap (npm advisories)** |
+| B10.3 | T | Vulnerable or malicious Rust or npm dependency | Exact pins for security-critical crates (`zip = "=9.10.0"` with a reduced feature set, re-run the behaviour tests on upgrade); advisory and license gate | PKG-001, REL-002, REL-009, REL-010 | **Implemented** for known vulnerabilities: the [license and dependency workflow](../../.github/workflows/license-and-dependency-policy.yml) runs `cargo deny` for Rust advisories, licenses, bans and sources, and the [npm advisory gate](../dependency-policy.md#advisories) on every locked npm package. A malicious release without an advisory is caught by review only |
 | B10.4 | S | Users cannot tell a real Glint binary from a repackaged one | Signed artifacts and SBOMs; macOS notarization | REL-007, REL-005, MAC-007 | Planned |
 | B10.5 | R | Vulnerability reports go to public issues | Private reporting route | PRJ-001 | **Implemented**: [SECURITY.md](../../SECURITY.md) |
-| B10.6 | T | Parsers miss malformed input that unit fixtures do not cover | Fuzz the manifest parser and archive reader | [SEC-007](https://github.com/Astraive/Glint/issues/113) | Planned; not evidenced as a running release gate |
+| B10.6 | T | Parsers miss malformed input that unit fixtures do not cover | Fuzz the manifest parser and archive reader | [SEC-007](https://github.com/Astraive/Glint/issues/113) | **Implemented** in CI: the [Fuzzing workflow](../../.github/workflows/fuzz.yml) covers the manifest, profile and lock parsers and the archive reader ([procedure](fuzzing.md)). The token, config and IPC parsers are not fuzzed |
 
 ## Evidence index
 
@@ -412,7 +412,9 @@ These checks do not sign off a release.
 | Manager webview lockdown: embedded origin only, CSP, two allow-listed read-only commands, no Tauri core permission | Implemented (scaffold; no runtime refusal test) | [`tauri.conf.json`](../../apps/desktop/src-tauri/tauri.conf.json), [`capabilities/main.json`](../../apps/desktop/src-tauri/capabilities/main.json), [`navigation.rs`](../../apps/desktop/src-tauri/src/navigation.rs) | `cargo test -p glint-desktop`; launched on the Windows 11 host against a running and a stopped core (MGR-001) |
 | Package reader limits and staging | Development tests; release-gate verification pending | [Package security tests](../../crates/glint-package/tests/security.rs) | `cargo test -p glint-package --test security` |
 | Local IPC and CLI routing | Development tests; remaining boundary checks in B7 | [Daemon IPC tests](../../apps/daemon/tests/ipc.rs), [CLI tests](../../apps/cli/tests/ipc_client.rs) | `cargo test -p glint-daemon-app --test ipc`, `cargo test -p glint-cli --test ipc_client` |
-| CI least privilege and pinned actions | Implemented | [`security-analysis.yml`](../../.github/workflows/security-analysis.yml) | by inspection; no automated check enforces these settings |
+| CI least privilege and pinned actions | Implemented | [`security-analysis.yml`](../../.github/workflows/security-analysis.yml) | `python scripts/check-dependency-policy.py` for the pins; permissions by inspection |
+| Fuzzing of the manifest, profile and lock parsers and the archive reader | Runs in CI; a release-gate input | [Fuzzing](fuzzing.md) | [Fuzzing workflow](../../.github/workflows/fuzz.yml); `cargo test -p glint-tests --test fuzz-regressions` |
+| npm advisory gate | Implemented | [Dependency policy](../dependency-policy.md#advisories) | `node --test scripts/tests/check-npm-advisories.test.mjs` |
 | Private vulnerability reporting | Implemented | [SECURITY.md](../../SECURITY.md) | inspection |
 
 ## Non-goals
@@ -500,8 +502,6 @@ completed mitigation; unassigned work is still a proposal.
 
 | Open control or gap | Covers | Tracking |
 |---|---|---|
-| Fuzz the manifest parser and `.glint` reader in CI | B10.6; planned release gate | [SEC-007](https://github.com/Astraive/Glint/issues/113) |
-| npm advisory gate (the Rust side is the `cargo deny` "Dependency policy" job) | B10.3; no npm vulnerability audit runs yet | REL-009 scope extension or a new SEC ticket, M0 |
 | Name and test non-CSP exfiltration channels: external link hand-off, app launch arguments and URLs, WebRTC, DNS prefetch and preconnect | B4.5, R3 | Extend RND-002 and RND-006 acceptance criteria; WIN-011 for launch arguments |
 | Webview runtime version floor and update policy (Evergreen WebView2, minimum WebKitGTK and WKWebView) | B4.7, R1 | RND epic or REL-003, M2 |
 | Per-trust-group webview profile and storage partition | B4.6 | [RND-011](https://github.com/Astraive/Glint/issues/238) |

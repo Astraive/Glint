@@ -9,7 +9,7 @@ Glint has **unreleased development source** on `main`. Source builds are not sup
 | Released binaries (`0.x` / `1.x`) | None yet | No published binary releases. Release prerequisites remain tracked in the backlog. |
 | `main` (unreleased source) | Active development baseline | CLI, daemon, Windows manager scaffold, shared workspace code, repository tooling, and CI configuration. |
 
-Development tests, including tests for `.glint` archive extraction limits, do not establish production readiness. Renderer confinement, archive extraction limits, permission-bridge enforcement, fuzzing, and binary signing remain subject to **release-gate verification**.
+Development tests, including tests for `.glint` archive extraction limits, do not establish production readiness. Parsers of untrusted files are [fuzzed in CI](docs/security/fuzzing.md); a run without findings is one input to the release gate, not a guarantee. Renderer confinement, archive extraction limits, permission-bridge enforcement, and binary signing remain subject to **release-gate verification**.
 
 ## Reporting a Vulnerability (Private Route Only)
 

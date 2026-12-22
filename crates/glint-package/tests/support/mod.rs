@@ -336,6 +336,11 @@ impl Sandbox {
         std::fs::create_dir(dir.path().join("staging")).unwrap();
         let archive = dir.path().join("input").join("fixture.glint");
         std::fs::write(&archive, bytes).unwrap();
+        // The fuzz job sets this to collect every fixture as a seed (SEC-007).
+        if let Some(seeds) = std::env::var_os("GLINT_FUZZ_SEED_DIR") {
+            let name = format!("{:08x}-{}", crc32fast::hash(bytes), bytes.len());
+            std::fs::write(Path::new(&seeds).join(name), bytes).unwrap();
+        }
         let staging_root = dir.path().join("staging");
         Self {
             dir,
