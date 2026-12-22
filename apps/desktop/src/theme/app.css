@@ -52,7 +52,7 @@ body {
   position: absolute;
   top: 8%;
   right: 5%;
-  width: min(34vw, 52vh);
+  width: min(30vw, 48vh);
   aspect-ratio: 1;
   border-radius: 50%;
   background: conic-gradient(
@@ -73,7 +73,7 @@ body {
 .shell {
   position: relative;
   display: grid;
-  grid-template-columns: 216px 1fr;
+  grid-template-columns: 220px 1fr;
   height: 100%;
 }
 
@@ -83,7 +83,8 @@ body {
   gap: var(--glint-space-xl);
   min-height: 0;
   overflow-y: auto;
-  padding: var(--glint-space-xl) 0 var(--glint-space-xl) var(--glint-space-lg);
+  /* 4px on the right keeps focus rings from being cut off. */
+  padding: var(--glint-space-xl) 4px var(--glint-space-xl) var(--glint-space-lg);
 }
 
 .wordmark {
@@ -394,6 +395,11 @@ body {
   margin: clamp(20px, 4.5vh, 40px) 0 clamp(20px, 4vh, 32px);
 }
 
+.vitals > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .vitals dt {
   color: var(--glint-text-secondary);
   font-size: var(--glint-font-size-small);
@@ -405,6 +411,7 @@ body {
 }
 
 .vitals strong {
+  overflow-wrap: anywhere;
   font-family: var(--font-family-display);
   font-size: 28px;
   font-weight: 400;
@@ -521,9 +528,14 @@ body {
 
 /* Small windows (the minimum is 720 x 480) */
 
-@media (max-width: 899px) {
+/* The same limit as NARROW in backdrop/motion.ts. */
+@media (max-width: 999px) {
+  .backdrop[data-mode="plain"]::after {
+    opacity: 0.25;
+  }
+
   .shell {
-    grid-template-columns: 188px 1fr;
+    grid-template-columns: 192px 1fr;
   }
 
   .lead {
@@ -555,9 +567,25 @@ body {
     display: none;
   }
 
-  .nav-item[data-selected] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-    color: CanvasText;
+  .nav-indicator,
+  .scheme-indicator {
+    display: none;
+  }
+
+  .nav-item[data-selected],
+  .scheme button[data-checked] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .nav-item:focus-visible,
+  .scheme button:focus-visible {
+    outline-color: CanvasText;
+  }
+
+  .tone-mark {
+    --glint-text-primary: CanvasText;
+    forced-color-adjust: none;
   }
 }

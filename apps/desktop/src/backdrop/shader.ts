@@ -138,7 +138,7 @@ vec3 metal(float v) {
 float studio(vec3 r, vec3 light) {
   float w = r.y + 0.18 * sin(2.3 * r.x + 1.1 * r.z + 0.4 * sin(u_time * 0.2)) + 0.05 * sin(6.0 * r.x - 3.0 * r.z);
   float e = 0.07 + 0.95 * smoothstep(0.12, 0.3, w) * (1.0 - smoothstep(0.62, 0.92, w));
-  e += 0.34 * smoothstep(-0.08, -0.75, w) * (1.0 - 0.6 * smoothstep(-0.8, -1.0, w));
+  e += 0.34 * (1.0 - smoothstep(-0.75, -0.08, w)) * (0.4 + 0.6 * smoothstep(-1.0, -0.8, w));
   e += 0.5 * smoothstep(0.55, 0.75, r.x) * smoothstep(-0.5, 0.1, r.y) * (1.0 - smoothstep(0.1, 0.2, w));
   float l = max(dot(r, light), 0.0);
   return e + 1.4 * pow(l, 90.0) + 0.35 * pow(l, 12.0);
@@ -184,7 +184,7 @@ void main() {
       float shade = 0.0;
       for (int i = 1; i <= 3; i++) shade += (0.09 * float(i) - scene(p + n * 0.09 * float(i))) / float(1 << i);
       shade = clamp(1.0 - 1.6 * shade, 0.15, 1.0);
-      float graze = pow(1.0 - max(-dot(dir, n), 0.0), 3.0);
+      float graze = pow(1.0 - clamp(-dot(dir, n), 0.0, 1.0), 3.0);
       vec3 light = normalize(vec3(-0.55 + 0.5 * u_tilt.x, 0.75 + 0.35 * u_tilt.y, -0.5));
       float e = studio(reflect(dir, n), light);
       float dark = mix(e, 0.3, 0.75 * graze) * (0.55 + 0.45 * shade) * shade;

@@ -61,6 +61,17 @@ export function scaleOf({ level, smooth }: Quality): number {
   return smooth ? (SCALES[level] ?? 1) : 1;
 }
 
+/** Frames looked at before the scale is judged. */
+export const SAMPLE = 12;
+
+/** After this long at a reduced quality, using the window again earns a fresh try. */
+export const RETRY_AFTER_MS = 300_000;
+
+/** The typical frame. One long gap (a hidden window, sleep) does not count. */
+export function typicalFrame(samples: readonly number[]): number {
+  return [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)] ?? 0;
+}
+
 export function nextQuality(quality: Quality, frameMs: number): Quality {
   if (frameMs <= SLOW_FRAME_MS || !quality.smooth) return quality;
   return quality.level < SCALES.length - 1 ? { level: quality.level + 1, smooth: true } : { ...quality, smooth: false };
@@ -75,13 +86,19 @@ export interface Placement {
   strength: number;
 }
 
+/** Below this width (app.css has the same limit) words and sculpture share the page. */
+export const NARROW = 1000;
+
+/** Home's words end here; the sculpture starts to the right of it. */
+const HOME_TEXT_END = 660;
+
 /** Home leaves room for the readings; the other pages give it the stage. */
 export function placement(area: string, width: number, height: number): Placement {
-  const narrow = width < 900;
+  const narrow = width < NARROW;
   const stage = area === "home" ? { x: 0.81, y: 0.38, size: 0.29 } : { x: 0.76, y: 0.42, size: 0.34 };
   const radius = Math.min(height * stage.size, width * (narrow ? 0.17 : 0.2));
   return {
-    x: narrow ? width - radius * 1.05 : width * stage.x,
+    x: narrow ? width - radius * 1.05 : Math.max(width * stage.x, area === "home" ? HOME_TEXT_END + radius * 1.06 : 0),
     y: height * stage.y,
     radius,
     // A small window puts words in front of it, so it steps back.
