@@ -40,6 +40,8 @@
   --glint-background-default: light-dark(var(--brand-frost), var(--brand-obsidian));
   --glint-background-subtle: light-dark(var(--brand-white), var(--brand-graphite));
   --glint-surface-default: light-dark(var(--brand-white), var(--brand-graphite));
+  /* Panels over the backdrop: clear enough to feel it, solid enough to read on. */
+  --glint-surface-overlay: light-dark(rgb(255 255 255 / 80%), rgb(24 26 32 / 82%));
   --glint-surface-raised: light-dark(var(--brand-white), var(--brand-gunmetal));
   --glint-text-primary: light-dark(var(--brand-obsidian), var(--brand-frost));
   --glint-text-secondary: light-dark(var(--brand-gunmetal), var(--brand-silver));
@@ -51,7 +53,14 @@
   --glint-accent-subtle: light-dark(var(--brand-chrome), var(--brand-gunmetal));
   --glint-focus-ring: light-dark(var(--brand-obsidian), var(--brand-chrome));
 
-  --glint-font-family-base: system-ui, "Segoe UI", sans-serif;
+  /* Polished metal for the one selected thing: text-on-accent reads on every stop. */
+  --metal-edge: light-dark(var(--brand-obsidian), var(--brand-silver));
+  --metal-shine: light-dark(var(--brand-titanium-deep), var(--brand-white));
+  --metal-body: light-dark(var(--brand-gunmetal), var(--brand-chrome));
+  --metal: linear-gradient(105deg, var(--metal-edge), var(--metal-shine) 34%, var(--metal-body) 52%, var(--metal-edge));
+
+  --glint-font-family-base: "Segoe UI Variable Text", system-ui, "Segoe UI", sans-serif;
+  --font-family-display: "Segoe UI Variable Display", system-ui, "Segoe UI", sans-serif;
   --glint-font-family-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   --glint-font-size-small: 12px;
   --glint-font-size-base: 14px;
@@ -63,10 +72,13 @@
   --glint-space-xl: 24px;
   --glint-radius-sm: 4px;
   --glint-radius-md: 8px;
+  --glint-radius-lg: 14px;
   --glint-border-width: 1px;
   --glint-focus-width: 2px;
   --glint-focus-offset: 2px;
   --glint-motion-duration-fast: 100ms;
+  --glint-motion-duration-normal: 280ms;
+  --glint-motion-duration-slow: 620ms;
   --glint-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -78,8 +90,16 @@
   color-scheme: dark;
 }
 
+:root[data-motion="off"] {
+  --glint-motion-duration-fast: 0ms;
+  --glint-motion-duration-normal: 0ms;
+  --glint-motion-duration-slow: 0ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --glint-motion-duration-fast: 0ms;
+    --glint-motion-duration-normal: 0ms;
+    --glint-motion-duration-slow: 0ms;
   }
 }
