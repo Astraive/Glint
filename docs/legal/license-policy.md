@@ -56,6 +56,7 @@ Adding an exception (a `[[licenses.exceptions]]` entry in `deny.toml`, or a chan
 |---|---|---|---|
 | `recvmsg` 1.0.0 | 0BSD | Windows-only dependency of `interprocess`, the local IPC transport ([ADR 0010](../adr/0010-interprocess-for-local-ipc.md), COR-003). 0BSD is public-domain-like: no conditions at all, so it is strictly more permissive than MIT and already allowed for npm. Scoped to this crate instead of widening the Rust allow-list. | Pending maintainer review of the COR-003 change |
 | `doctest-file` 1.1.1 | 0BSD | Proc-macro dependency of `interprocess` (documentation includes); same reasoning. | Pending maintainer review of the COR-003 change |
+| `libfuzzer-sys` 0.4.13 | (MIT OR Apache-2.0) AND NCSA | Bundles LLVM's libFuzzer runtime. NCSA combines the MIT and BSD-3-Clause terms and asks only for attribution. Used by `fuzz/` alone, a separate workspace that never ships (SEC-007). | Pending maintainer review of the SEC-007 change |
 
 ## Apache-2.0 NOTICE and attribution
 
@@ -94,5 +95,7 @@ To refresh the inventory after a dependency change, run `pnpm install --frozen-l
 - The inventory records declared package metadata. It does not read license files, so a package that declares the wrong license is not caught.
 - It is not an SBOM in SPDX or CycloneDX format. Producing one for a release is planned work under REL-009.
 - Advisory data comes from the live RustSec database, so the "Dependency policy" job can start failing without any change in this repository; it also runs on a weekly schedule for that reason.
+- The `fuzz/` workspace is checked by `cargo deny` in the "Fuzzing" workflow. It never ships, so the inventory leaves it out.
+- npm advisories are checked separately; see the [dependency policy](../dependency-policy.md#advisories).
 - Only dependencies that exist are checked. Dependencies of the future SDK and library are not covered until added.
 - npm per-OS native binary packages (Biome, Rolldown, Lightning CSS, TypeScript) are inventoried as one `<platform>` row per family from the host's install; the check verifies the host's package license only. Vite's optional single-OS packages `fsevents` (macOS) and `napi-windows-process-start-time` (Windows) are left out of the inventory and the check; both declare MIT.

@@ -22,6 +22,8 @@ from the [package security spike](../research/spikes/package-security.md).
   code from `glint-schema` for invalid manifests and the `GLINT_SURFACE_*`
   code plus JSON Pointer from `glint-surfaces` for invalid surfaces. "Some
   error" is never accepted.
+- **Reused as fuzz seeds.** With `GLINT_FUZZ_SEED_DIR` set, every sandbox also
+  drops its archive there; see [fuzzing](fuzzing.md).
 - **No writes.** Each case runs `inspect_archive_in` inside a fresh temporary
   sandbox (`input/fixture.glint` plus an empty `staging/` root) and snapshots
   the whole sandbox before and after. The tree must be identical afterwards
