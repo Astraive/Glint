@@ -145,6 +145,9 @@ fn local_name(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
 }
 
+/// Judges a tag name with one of its attributes, or with none.
+type TagCheck<'a> = dyn FnMut(&str, Option<(&str, &str)>) -> Option<String> + 'a;
+
 /// Call `check` for every tag in lowercase `text` (with no attribute) and for
 /// each of its attributes, as `(name, raw value)`; stop at the first finding.
 ///
@@ -152,10 +155,7 @@ fn local_name(name: &str) -> &str {
 /// overlap; a tail that was already checked for the same kind of element is
 /// not read again, and a file that would still take disproportionate work is
 /// reported instead of being passed unchecked.
-fn visit_tags(
-    text: &str,
-    check: &mut dyn FnMut(&str, Option<(&str, &str)>) -> Option<String>,
-) -> Option<String> {
+fn visit_tags(text: &str, check: &mut TagCheck<'_>) -> Option<String> {
     let bytes = text.as_bytes();
     let until = |from: usize, stop: &dyn Fn(u8) -> bool| {
         bytes[from..]
