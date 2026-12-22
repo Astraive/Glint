@@ -41,6 +41,7 @@ serde_json = "1"
 # WebView2. The product host that will do the same is WIN-004.
 [target.'cfg(windows)'.dev-dependencies]
 glint-installer = { path = "../glint-installer" }
+glint-package = { path = "../glint-package" }
 glint-renderer = { path = "../glint-renderer" }
 glint-sources = { path = "../glint-sources" }
 glint-storage = { path = "../glint-storage" }

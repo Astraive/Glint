@@ -1346,6 +1346,7 @@ name = "glint-windows"
 version = "0.0.0"
 dependencies = [
  "glint-installer",
+ "glint-package",
  "glint-platform",
  "glint-renderer",
  "glint-sources",
