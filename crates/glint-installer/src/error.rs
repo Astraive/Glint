@@ -33,6 +33,10 @@ pub enum ErrorCode {
     /// The package is the active theme or pinned by a profile; removal is
     /// refused.
     InUse,
+    /// The user asked to keep the package; removal is refused.
+    Pinned,
+    /// The package is not the one the user reviewed.
+    NotAsReviewed,
     /// Something unexpected already occupies the package's store entry.
     StoreConflict,
     /// A fault injector stopped the operation at a named point, simulating a
@@ -79,6 +83,8 @@ impl ErrorCode {
         ErrorCode::OriginMismatch,
         ErrorCode::NotInstalled,
         ErrorCode::InUse,
+        ErrorCode::Pinned,
+        ErrorCode::NotAsReviewed,
         ErrorCode::StoreConflict,
         ErrorCode::Interrupted,
         ErrorCode::IdentityConflict,
@@ -103,6 +109,8 @@ impl ErrorCode {
             ErrorCode::OriginMismatch => "GLINT_INSTALL_ORIGIN_MISMATCH",
             ErrorCode::NotInstalled => "GLINT_INSTALL_NOT_INSTALLED",
             ErrorCode::InUse => "GLINT_INSTALL_IN_USE",
+            ErrorCode::Pinned => "GLINT_INSTALL_PINNED",
+            ErrorCode::NotAsReviewed => "GLINT_INSTALL_NOT_AS_REVIEWED",
             ErrorCode::StoreConflict => "GLINT_INSTALL_STORE_CONFLICT",
             ErrorCode::Interrupted => "GLINT_INSTALL_INTERRUPTED",
             ErrorCode::IdentityConflict => "GLINT_INSTALL_IDENTITY_CONFLICT",
@@ -153,6 +161,15 @@ pub enum InstallError {
         digest: String,
         /// Profiles that reference it.
         profiles: Vec<String>,
+    },
+    /// Removal refused: the user pinned this package.
+    Pinned(String),
+    /// The source holds another package than the user reviewed.
+    NotAsReviewed {
+        /// Digest of the reviewed package.
+        reviewed: String,
+        /// Digest of the package that is there now.
+        found: String,
     },
     /// The store entry is occupied unexpectedly.
     StoreConflict(PathBuf),
@@ -210,6 +227,8 @@ impl InstallError {
             InstallError::OriginMismatch(_) => ErrorCode::OriginMismatch,
             InstallError::NotInstalled(_) => ErrorCode::NotInstalled,
             InstallError::InUse { .. } => ErrorCode::InUse,
+            InstallError::Pinned(_) => ErrorCode::Pinned,
+            InstallError::NotAsReviewed { .. } => ErrorCode::NotAsReviewed,
             InstallError::StoreConflict(_) => ErrorCode::StoreConflict,
             InstallError::Interrupted(_) => ErrorCode::Interrupted,
             InstallError::IdentityConflict { .. } => ErrorCode::IdentityConflict,
@@ -330,8 +349,19 @@ impl fmt::Display for InstallError {
             InstallError::NotInstalled(digest) => write!(f, "no installed package {digest}"),
             InstallError::InUse { digest, profiles } => write!(
                 f,
-                "package {digest} is used by profile(s) {}; switch or unpin first",
+                "package {digest} is used by profile(s) {}; switch them to another theme first, \
+                 or remove it with the default theme as their fallback",
                 profiles.join(", ")
+            ),
+            InstallError::Pinned(digest) => {
+                write!(
+                    f,
+                    "package {digest} is pinned; unpin it on the manager's Installed page first"
+                )
+            }
+            InstallError::NotAsReviewed { reviewed, found } => write!(
+                f,
+                "the package changed since it was reviewed ({reviewed} then, {found} now)"
             ),
             InstallError::StoreConflict(path) => {
                 write!(

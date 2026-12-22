@@ -87,6 +87,8 @@ pub struct InstalledPackage {
     pub signing: String,
     /// Unix time the source was read.
     pub retrieved_at: i64,
+    /// The user asked to keep this release (INS-009); it cannot be removed.
+    pub pinned: bool,
 }
 
 /// Options for [`Installer::install_with`].
@@ -439,24 +441,28 @@ impl Installer {
     ///
     /// [`ErrorCode::NotInstalled`](crate::ErrorCode::NotInstalled),
     /// [`ErrorCode::InUse`](crate::ErrorCode::InUse) while the active profile
-    /// or any profile (base theme or install lock) references it, I/O and
-    /// storage errors. On every error the package stays installed.
+    /// or any profile (base theme or install lock) references it,
+    /// [`ErrorCode::Pinned`](crate::ErrorCode::Pinned) while the user keeps
+    /// it, I/O and storage errors. On every error the package stays
+    /// installed.
     pub fn remove(&mut self, digest: &str) -> Result<(), InstallError> {
-        if self.package(digest)?.is_none() {
-            return Err(InstallError::NotInstalled(digest.to_owned()));
-        }
-        let mut profiles = self.referencing_profiles(digest)?;
-        if let Some(pending) = self.pending_apply()?
-            && pending.target_digest == digest
-            && !profiles.contains(&pending.target_profile_id)
+        let package = self
+            .package(digest)?
+            .ok_or_else(|| InstallError::NotInstalled(digest.to_owned()))?;
+        let mut profiles = self.profiles_using(digest)?;
+        if let Some(profile) = self.pending_profile(digest)?
+            && !profiles.contains(&profile)
         {
-            profiles.push(pending.target_profile_id);
+            profiles.push(profile);
         }
         if !profiles.is_empty() {
             return Err(InstallError::InUse {
                 digest: digest.to_owned(),
                 profiles,
             });
+        }
+        if package.pinned {
+            return Err(InstallError::Pinned(digest.to_owned()));
         }
         let store_entry = self.paths.store_dir().join(digest);
         let trash_name = unique_name(&self.paths.trash_dir(), digest);
@@ -502,6 +508,37 @@ impl Installer {
         // Committed; a failure here only leaves trash for the next recovery.
         let _ = remove_package_dir(&trash_entry);
         Ok(())
+    }
+
+    /// The profile an unfinished apply was giving `digest` to.
+    pub(crate) fn pending_profile(&self, digest: &str) -> Result<Option<String>, InstallError> {
+        Ok(self
+            .pending_apply()?
+            .filter(|pending| pending.target_digest == digest)
+            .map(|pending| pending.target_profile_id))
+    }
+
+    /// Keep an installed release (`true`) or stop keeping it (INS-009). A
+    /// pinned release cannot be removed, whether or not a profile uses it.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::NotInstalled`](crate::ErrorCode::NotInstalled) or storage
+    /// errors.
+    pub fn set_pinned(
+        &mut self,
+        digest: &str,
+        pinned: bool,
+    ) -> Result<InstalledPackage, InstallError> {
+        self.storage
+            .connection()
+            .execute(
+                "UPDATE packages SET pinned = ?2 WHERE digest = ?1",
+                params![digest, pinned],
+            )
+            .map_err(InstallError::db("pin package"))?;
+        self.package(digest)?
+            .ok_or_else(|| InstallError::NotInstalled(digest.to_owned()))
     }
 
     /// One installed package by digest.
@@ -632,8 +669,12 @@ impl Installer {
     }
 
     /// Profiles that reference `digest` as base theme or through an install
-    /// lock, sorted.
-    fn referencing_profiles(&self, digest: &str) -> Result<Vec<String>, InstallError> {
+    /// lock, sorted. The release cannot be removed while there is one.
+    ///
+    /// # Errors
+    ///
+    /// Storage errors.
+    pub fn profiles_using(&self, digest: &str) -> Result<Vec<String>, InstallError> {
         let conn = self.storage.connection();
         let mut stmt = conn
             .prepare(
@@ -739,6 +780,7 @@ impl Installer {
             local_path: record.local_path.clone(),
             signing: record.signing.clone(),
             retrieved_at: record.retrieved_at,
+            pinned: false,
         }
     }
 
@@ -759,12 +801,16 @@ impl Installer {
             signing: row.get(12)?,
             retrieved_at: row.get(13)?,
         };
-        Ok(self.installed_from(&record))
+        Ok(InstalledPackage {
+            pinned: row.get(14)?,
+            ..self.installed_from(&record)
+        })
     }
 }
 
 const PACKAGE_COLUMNS: &str = "digest, kind, package_id, version, archive_size, source_kind, \
-     source_locator, installed_at, origin, registry, git_commit, local_path, signing, retrieved_at";
+     source_locator, installed_at, origin, registry, git_commit, local_path, signing, retrieved_at, \
+     pinned";
 
 pub(crate) fn insert_package(
     conn: &glint_storage::rusqlite::Connection,
