@@ -46,7 +46,7 @@ and `python scripts/check-repository.py` all pass.
 
 | Item | Choice |
 |---|---|
-| Crate | [`zip`](https://crates.io/crates/zip) (zip-rs/zip2) **`=9.8.1`** (latest on crates.io at spike time) |
+| Crate | [`zip`](https://crates.io/crates/zip) (zip-rs/zip2) **`=9.8.1`** (latest on crates.io at spike time); the current pin is `=9.10.0`, see [Upgrade to 9.10.0](#upgrade-to-9100) |
 | Features | `default-features = false`, `features = ["deflate-flate2-zlib-rs"]` |
 | Methods compiled | Stored (0) and Deflate (8) only, using the pure-Rust `zlib-rs` 0.6.8 backend via `flate2` 1.1.11 |
 | Excluded | `aes-crypto`, `bzip2`, `deflate64`, `lzma`, `xz`, `ppmd`, `zstd`, `time`, `deflate-zopfli` (the default set pulls all of them) |
@@ -64,7 +64,7 @@ metadata, and the validator rejects them before reading
 `async_zip` were not evaluated hands-on. The validator owns every security
 decision and uses the crate only to parse records and inflate data, so
 swapping the parser later is cheap. PKG-001 should pin the exact version
-(`=9.8.1`) and re-run `zip_crate_behaviour.rs` on every upgrade.
+(`=9.8.1` at spike time, now `=9.10.0`) and re-run `zip_crate_behaviour.rs` on every upgrade.
 
 ## Recommended `PackageLimits` defaults
 
@@ -218,6 +218,31 @@ The crate's own `ZipArchive::extract*` helpers were deliberately **not** used.
 PKG-001 must not use them either: they follow the `enclosed_name()` rules
 above, which depend on the host.
 
+### Upgrade to 9.10.0
+
+The table above was measured on 9.8.1 on the Windows 11 host and has not been
+measured by hand again. `zip_crate_behaviour.rs` runs against the current pin
+in the workspace tests. These are the differences between the 9.8.1 and 9.10.0
+sources that matter to a reader, found by comparing the two:
+
+- `validate_header_consistency()` now refuses a NUL byte in a local or central
+  name. The error is generic, so both validators look for a NUL byte first and
+  keep reporting `UnsafePath` with `ControlChar`. A NUL byte only in the local
+  name stays `Malformed`. The new test is
+  `nul_byte_in_name_is_refused_only_by_the_consistency_check`.
+- `validate_header_consistency()` now also refuses an entry with a duplicate
+  ZIP64, Unicode Path or AES extra field. Such an entry is `Malformed` before
+  the extra-field allow-list sees it.
+- A truncated ZIP64 extra field is now an error.
+- A 13-byte extended timestamp field with fewer flag bits set is now accepted.
+  The validators never use timestamps.
+- A multi-disk end record can no longer be bypassed by falling back to an
+  earlier end record. The validators already refuse multi-disk archives before
+  the crate parses anything.
+
+`by_index()`, `by_index_raw()` and the path helpers still do not check header
+consistency by default.
+
 ## Fixture coverage
 
 Each row maps one plan obligation to the hostile fixtures in
@@ -296,6 +321,7 @@ PKG-001 builds `crates/glint-package` with
     `mangled_name` behaviour does (see the table above). The
     `#[cfg(not(windows))]` test records the expected difference until CI or
     real hardware runs it.
-11. **Crate pinning.** Pin `zip = "=9.8.1"` with the reduced feature set, and
-    gate upgrades on `zip_crate_behaviour.rs`. Run `cargo deny` or advisory
-    checks against the remaining transitive dependencies.
+11. **Crate pinning.** Pin `zip` exactly (`=9.8.1` at spike time, now
+    `=9.10.0`) with the reduced feature set, and gate upgrades on
+    `zip_crate_behaviour.rs`. Run `cargo deny` or advisory checks against the
+    remaining transitive dependencies.

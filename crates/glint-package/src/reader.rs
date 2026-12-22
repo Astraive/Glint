@@ -10,9 +10,9 @@
 //!    only this copy, so the caller's file can change without effect.
 //! 3. **Directory pre-read**: the end-of-central-directory record and every
 //!    central record are parsed by hand. ZIP64, multiple disks, archive
-//!    comments, trailing data, data descriptors and masked headers are
-//!    refused, and the entry budget is enforced *before* the `zip` crate
-//!    materializes the directory.
+//!    comments, trailing data, data descriptors, masked headers and names
+//!    with a NUL byte are refused, and the entry budget is enforced *before*
+//!    the `zip` crate materializes the directory.
 //! 4. **Structure and metadata**: duplicate names, overlapping data, local
 //!    and central header disagreement, extra fields, names, file types,
 //!    encryption, methods, declared sizes, ratios, executables and
@@ -502,9 +502,9 @@ fn precheck_directory<R: Read + Seek>(
         let flags = read_u16(&header, 8);
         let name_len = usize::from(read_u16(&header, 28));
         let rest = u64::from(read_u16(&header, 30)) + u64::from(read_u16(&header, 32));
-        let mut name = vec![0u8; name_len];
+        let mut raw_name = vec![0u8; name_len];
         central
-            .read_exact(&mut name)
+            .read_exact(&mut raw_name)
             .map_err(|_| PackageError::Malformed("truncated central directory".into()))?;
         let skipped = io::copy(&mut central.by_ref().take(rest), &mut io::sink())
             .map_err(PackageError::io("read central directory"))?;
@@ -514,7 +514,7 @@ fn precheck_directory<R: Read + Seek>(
             ));
         }
         consumed += (CENTRAL_LEN + name_len) as u64 + rest;
-        let name = String::from_utf8_lossy(&name).into_owned();
+        let name = String::from_utf8_lossy(&raw_name).into_owned();
         if flags & 0x0040 != 0 {
             return Err(PackageError::Encrypted { name });
         }
@@ -525,6 +525,14 @@ fn precheck_directory<R: Read + Seek>(
             return Err(PackageError::UnsupportedArchiveFeature(
                 "masked local headers",
             ));
+        }
+        // The `zip` crate's header-consistency check (step 4) also refuses a
+        // NUL byte, but only as a generic malformed archive. Report it here so
+        // it stays the path refusal of Glint's own name rules.
+        if raw_name.contains(&0)
+            && let Err(reason) = validate_entry_name(&raw_name, limits)
+        {
+            return Err(PackageError::UnsafePath { name, reason });
         }
     }
     if consumed != u64::from(cd_size) {
@@ -567,7 +575,7 @@ fn check_structure<R: Read + Seek>(
     if archive.has_overlapping_files().map_err(malformed)? {
         return Err(PackageError::OverlappingEntries);
     }
-    // Not enforced by default in zip 9.8.1: local headers must match the
+    // Not enforced by default by the zip crate: local headers must match the
     // central directory and no local entry may be missing from it, or a
     // streaming extractor and this reader would see different files.
     archive
