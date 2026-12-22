@@ -7,7 +7,7 @@ notices below are required by those components' licenses and must ship with
 any redistribution of the manager (see docs/legal/license-policy.md).
 
 -------------------------------------------------------------------------------
-UI SDK: @ui-sdk/react and @ui-sdk/core, version 0.1.0-beta.13
+UI SDK: @ui-sdk/react and @ui-sdk/core, version 0.1.0-beta.18
 https://ui-sdk.dev  (source: https://github.com/vercel-labs/ui)
 
    Copyright 2026 Vercel, Inc.
