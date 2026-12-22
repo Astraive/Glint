@@ -120,10 +120,10 @@ pub fn find_active_content(name: &str, bytes: &[u8]) -> Option<String> {
         &mut Budget::for_text(&lower),
         &mut |_, element, attribute| match attribute {
             None => matches!(
-                local_name(element),
+                element.local,
                 "script" | "foreignobject" | "handler" | "listener"
             )
-            .then(|| format!("<{element}")),
+            .then(|| format!("<{}", element.name)),
             Some((name, value)) => {
                 let event = name.strip_prefix("on").unwrap_or("");
                 if event.starts_with(|c: char| c.is_ascii_alphanumeric()) {
@@ -180,8 +180,17 @@ impl Budget {
     }
 }
 
+/// A tag name as written and without its prefix. Split once per tag: a name can
+/// be as long as the file.
+#[derive(Clone, Copy)]
+struct Element<'a> {
+    name: &'a str,
+    local: &'a str,
+}
+
 /// Judges a tag name with one of its attributes, or with none.
-type TagCheck<'a> = dyn FnMut(&mut Budget, &str, Option<(&str, &str)>) -> Option<String> + 'a;
+type TagCheck<'a> =
+    dyn FnMut(&mut Budget, Element<'_>, Option<(&str, &str)>) -> Option<String> + 'a;
 
 /// Call `check` for every tag in lowercase `text` (with no attribute) and for
 /// each of its attributes, as `(name, raw value)`; stop at the first finding.
@@ -206,15 +215,19 @@ fn visit_tags(text: &str, budget: &mut Budget, check: &mut TagCheck<'_>) -> Opti
             continue;
         }
         let mut at = until(start + 1, &|b| space(b) || matches!(b, b'/' | b'>'));
-        let element = &text[start + 1..at];
+        let name = &text[start + 1..at];
+        let element = Element {
+            name,
+            local: local_name(name),
+        };
         if let Some(found) = budget
-            .read(element.len())
+            .read(at - start)
             .or_else(|| check(budget, element, None))
         {
             return Some(found);
         }
         // What an attribute means depends on these two elements only.
-        let kind = match local_name(element) {
+        let kind = match element.local {
             "a" => 1u8,
             "meta" => 2,
             _ => 0,
@@ -346,12 +359,12 @@ fn scan_markup(lower: &str, budget: &mut Budget) -> Option<String> {
             "srcdoc" => scan_nested_document(&decoded, budget),
             "style" => scan_css(&decoded, budget),
             // <meta http-equiv="refresh" content="0;url=https://...">
-            "content" if local_name(element) == "meta" => {
+            "content" if element.local == "meta" => {
                 refresh_target(&decoded).filter(|url| is_remote(url))
             }
             // An `<a href>` is navigation, not a dependency, but `<a ping>`
             // sends a request when the link is followed.
-            _ if local_name(element) == "a" && name != "ping" => None,
+            _ if element.local == "a" && name != "ping" => None,
             // Lists of URLs.
             "srcset" | "imagesrcset" | "ping" | "archive" => decoded
                 .split(|c: char| c == ',' || c.is_ascii_whitespace())
@@ -781,6 +794,17 @@ mod tests {
             assert!(started.elapsed().as_secs() < 20, "{piece}");
         }
         assert!(remote("i.html", &"<a/b=x".repeat(100_000)).is_some());
+        // One endless element name in front of many attributes.
+        for attributes in ["*/", "new "] {
+            let half = 2 * 1024 * 1024;
+            let text = "<".repeat(half) + &attributes.repeat(half / attributes.len());
+            for name in ["i.html", "i.svg"] {
+                let started = std::time::Instant::now();
+                let _ = remote(name, &text);
+                let _ = find_active_content(name, text.as_bytes());
+                assert!(started.elapsed().as_secs() < 20, "{attributes} in {name}");
+            }
+        }
         // The same with styles and scripts, alone and inside a document.
         for (piece, name) in [
             ("url(", "s.css"),
