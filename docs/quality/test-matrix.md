@@ -46,7 +46,7 @@ Every row without hardware is **pending** and stays `not-run` until someone runs
 | Rust | 1.95.0, components `rustfmt` and `clippy`, minimal profile | [rust-toolchain.toml](../../rust-toolchain.toml); applied on CI by the Rust setup action |
 | Node.js | `>=24.0.0` | `engines` in [package.json](../../package.json) |
 | pnpm | 10.18.0 | `packageManager` in [package.json](../../package.json) |
-| Biome (TypeScript lint) | 2.6.8, exact | `devDependencies` in [package.json](../../package.json) and [biome.json](../../biome.json); run with `pnpm lint` |
+| Biome (TypeScript lint) | 2.6.11, exact | `devDependencies` in [package.json](../../package.json) and [biome.json](../../biome.json); run with `pnpm lint` |
 | Python | 3.12 on CI (repository checks); 3.12+ locally | `python-version` in [repository-checks.yml](../../.github/workflows/repository-checks.yml); [development guide](../development.md) |
 | PowerShell | 7+ (`pwsh`) | [development guide](../development.md) |
 
