@@ -480,3 +480,109 @@ fn a_crash_after_commit_keeps_the_new_theme_and_leaves_nothing_pending() {
             .is_none()
     );
 }
+
+/// Make a statement on Glint's own tables fail, as a full disk would.
+fn break_table(installer: &glint_installer::Installer, when: &str) {
+    installer
+        .storage()
+        .connection()
+        .execute_batch(&format!(
+            "CREATE TRIGGER broken {when} BEGIN SELECT RAISE(ABORT, 'injected'); END;"
+        ))
+        .unwrap();
+}
+
+fn mend(installer: &glint_installer::Installer) {
+    installer
+        .storage()
+        .connection()
+        .execute_batch("DROP TRIGGER broken;")
+        .unwrap();
+}
+
+#[test]
+fn a_failed_commit_takes_the_native_changes_back() {
+    for when in [
+        "BEFORE INSERT ON profile_documents",
+        "BEFORE UPDATE ON apply_native WHEN new.state = 'applied' AND new.seq = 1",
+        "BEFORE UPDATE ON apply_native WHEN new.state = 'applying' AND new.seq = 1",
+    ] {
+        let home = Home::new();
+        let mut installer = home.open();
+        let staged = home.stage(&installer, ID, "1.0.0");
+        let digest = installer
+            .install(staged.candidate, staged.origin)
+            .unwrap()
+            .digest;
+        let os = os_with(ORIGINAL);
+        let plan = ApplyPlan::new("default", &digest)
+            .with_native(NativeChange::new("wallpaper", "image", "new.png"))
+            .with_native(NativeChange::new("cursor", "scheme", "neon"));
+        let mut surfaces = MockSurfaces::default();
+
+        break_table(&installer, when);
+        let error = installer
+            .apply(&plan, &mut surfaces, &mut adapters(&os))
+            .unwrap_err();
+        assert_eq!(error.code(), ApplyErrorCode::Install, "{when}: {error}");
+        assert_eq!(read(&os, "wallpaper/image"), "old.png", "{when}");
+        assert_eq!(read(&os, "cursor/scheme"), "classic", "{when}");
+        assert_eq!((surfaces.current, surfaces.staged), (None, None), "{when}");
+        assert_eq!(installer.active_theme().unwrap(), None, "{when}");
+        assert!(installer.pending_apply().unwrap().is_none(), "{when}");
+
+        // The next change is not refused.
+        mend(&installer);
+        installer
+            .apply(&plan, &mut MockSurfaces::default(), &mut adapters(&os))
+            .unwrap();
+        assert_eq!(read(&os, "cursor/scheme"), "neon");
+    }
+}
+
+#[test]
+fn a_failed_commit_names_what_it_could_not_take_back() {
+    let home = Home::new();
+    let mut installer = home.open();
+    let staged = home.stage(&installer, ID, "1.0.0");
+    let digest = installer
+        .install(staged.candidate, staged.origin)
+        .unwrap()
+        .digest;
+    let os = os_with(ORIGINAL);
+    let plan = ApplyPlan::new("default", &digest).with_native(NativeChange::new(
+        "wallpaper",
+        "image",
+        "new.png",
+    ));
+
+    break_table(&installer, "BEFORE INSERT ON profile_documents");
+    let mut locked = MockAdapter::new("wallpaper", &os);
+    locked.fail_restore = true;
+    let error = installer
+        .apply(&plan, &mut MockSurfaces::default(), &mut [Box::new(locked)])
+        .unwrap_err();
+    assert_eq!(error.code(), ApplyErrorCode::RollbackIncomplete, "{error}");
+    let left = &error.rollback().unwrap().not_restored;
+    assert_eq!(left[0].setting.setting, "image");
+    assert_eq!(
+        error.install_error().unwrap().code(),
+        ErrorCode::Storage,
+        "{error}"
+    );
+    mend(&installer);
+
+    // The journal cannot be cleared either: the change stays journalled, the
+    // error says so and recovery still works.
+    break_table(&installer, "BEFORE DELETE ON apply_native");
+    let error = installer
+        .apply(&plan, &mut MockSurfaces::default(), &mut adapters(&os))
+        .unwrap_err();
+    assert_eq!(error.code(), ApplyErrorCode::RollbackIncomplete, "{error}");
+    assert!(error.rollback().is_none());
+    assert!(error.to_string().contains("still journalled"), "{error}");
+    assert!(installer.pending_apply().unwrap().is_some());
+    mend(&installer);
+    installer.recover_apply(&mut adapters(&os)).unwrap();
+    assert!(installer.pending_apply().unwrap().is_none());
+}

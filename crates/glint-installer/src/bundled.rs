@@ -94,6 +94,9 @@ pub struct Activated {
     pub active: ActiveTheme,
     /// What was active before, if anything.
     pub previous: Option<ActiveTheme>,
+    /// What could not be written after the activation was committed, or was
+    /// kept aside. The activation stands.
+    pub warnings: Vec<String>,
 }
 
 impl Activated {
@@ -103,6 +106,7 @@ impl Activated {
             package,
             active: outcome.active,
             previous: outcome.previous,
+            warnings: outcome.warnings,
         }
     }
 }
@@ -127,8 +131,9 @@ impl Installer {
         if let Some(existing) = self.package(&digest)? {
             match self.verify(&digest) {
                 Ok(()) => return Ok(existing),
-                Err(InstallError::StoreCorrupt { .. }) => self.forget_damaged(&digest)?,
-                Err(error) => return Err(error),
+                // Whatever is wrong with the entry, even that it cannot be
+                // read: the embedded bytes replace it.
+                Err(_) => self.forget_damaged(&digest)?,
             }
         }
         let cache = self.paths.cache_dir().to_path_buf();
@@ -245,11 +250,12 @@ impl Installer {
             .ok_or_else(|| InstallError::NotInstalled(digest.to_owned()))?;
         let previous = self.active_theme()?;
         let profile = self.target_profile()?;
-        let active = self.activate(&profile, digest)?;
+        let (active, warnings) = self.activate_reporting(&profile, digest)?;
         Ok(Activated {
             package,
             active,
             previous,
+            warnings,
         })
     }
 
@@ -276,11 +282,12 @@ impl Installer {
     pub fn safe_mode(&mut self, bundled: &BundledTheme) -> Result<Activated, InstallError> {
         let package = self.ensure_bundled(bundled)?;
         let previous = self.active_theme()?;
-        let active = self.activate(SAFE_MODE_PROFILE, &package.digest)?;
+        let (active, warnings) = self.activate_reporting(SAFE_MODE_PROFILE, &package.digest)?;
         Ok(Activated {
             package,
             active,
             previous,
+            warnings,
         })
     }
 

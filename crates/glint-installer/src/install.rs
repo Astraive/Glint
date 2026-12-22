@@ -328,8 +328,8 @@ impl Installer {
             tx.commit().map_err(InstallError::db("commit install"))?;
         }
         if let Some(documents) = &documents {
-            self.storage.write_active_record()?;
-            self.publish_profile_files(documents.profile_id())?;
+            // Reported by `profile_state` until it is put right.
+            let _ = self.mirror_activation(documents.profile_id());
         }
         self.fault(FaultPoint::InstallAfterCommit)?;
         Ok(self.installed_from(&record))
@@ -459,12 +459,25 @@ impl Installer {
     /// [`ErrorCode::NotInstalled`](crate::ErrorCode::NotInstalled) for this
     /// release or another one the profile names,
     /// [`ErrorCode::ProfileInvalid`](crate::ErrorCode::ProfileInvalid),
-    /// storage and I/O errors.
+    /// storage and I/O errors; the previous theme then stays active. Files
+    /// that cannot be written once the activation is committed are no error;
+    /// [`profile_state`](Self::profile_state) reports them.
     pub fn activate(
         &mut self,
         profile_id: &str,
         digest: &str,
     ) -> Result<ActiveTheme, InstallError> {
+        self.activate_reporting(profile_id, digest)
+            .map(|(active, _)| active)
+    }
+
+    /// [`activate`](Self::activate), with the warnings of
+    /// [`mirror_activation`](Self::mirror_activation).
+    pub(crate) fn activate_reporting(
+        &mut self,
+        profile_id: &str,
+        digest: &str,
+    ) -> Result<(ActiveTheme, Vec<String>), InstallError> {
         let base = self.installed_base(digest)?;
         let documents = self.documents_with_base(profile_id, &base)?;
         self.commit_documents(&documents)
@@ -690,7 +703,7 @@ fn dir_name(path: &Path) -> Result<String, InstallError> {
 }
 
 /// `<base>-<n>` that does not exist yet in `dir`.
-fn unique_name(dir: &Path, base: &str) -> String {
+pub(crate) fn unique_name(dir: &Path, base: &str) -> String {
     (0u32..)
         .map(|n| format!("{base}-{n}"))
         .find(|name| fs::symlink_metadata(dir.join(name)).is_err())
