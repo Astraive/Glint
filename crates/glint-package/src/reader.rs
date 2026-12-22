@@ -267,6 +267,42 @@ pub fn inspect_archive_in(
     }
 }
 
+/// The regular files of an archive that this reader accepted before, with the
+/// digest of their content. Extracts and writes nothing. The caller has
+/// checked that the archive is still the same one; the content rules are not
+/// applied again.
+///
+/// # Errors
+///
+/// Returns a [`PackageError`] when the archive cannot be read.
+pub fn archive_files(
+    path: &Path,
+    limits: &PackageLimits,
+) -> Result<Vec<PackageFile>, PackageError> {
+    let mut archive = open_archive(open_source(path, limits)?)?;
+    let metas = check_structure(&mut archive, limits)?;
+    let mut files = Vec::with_capacity(metas.len());
+    for meta in metas.iter().filter(|meta| !meta.is_dir) {
+        let entry = archive.by_index(meta.index).map_err(malformed)?;
+        let (size, sha256) = bounded_copy(entry, meta, limits, None, &mut io::sink())?;
+        files.push(PackageFile {
+            path: meta.path.clone(),
+            size,
+            sha256,
+        });
+    }
+    Ok(files)
+}
+
+fn open_archive(file: File) -> Result<ZipArchive<BufReader<File>>, PackageError> {
+    // Known(0): never let the crate "detect" an offset, which would accept
+    // data prepended before the archive (polyglot EXE+ZIP files).
+    let config = Config {
+        archive_offset: ArchiveOffset::Known(0),
+    };
+    ZipArchive::with_config(config, BufReader::new(file)).map_err(malformed)
+}
+
 fn check_staging_root(root: &Path) -> Result<(), PackageError> {
     if !staging::is_real_dir(root) {
         return Err(PackageError::StagingRootInvalid(root.to_path_buf()));
@@ -327,12 +363,7 @@ fn stage(source: File, staging: &Path, limits: &PackageLimits) -> Result<Staged,
     let mut copy = open_private_copy(&copy_path)?;
     precheck_directory(&mut copy, archive_size, limits)?;
 
-    // Known(0): never let the crate "detect" an offset, which would accept
-    // data prepended before the archive (polyglot EXE+ZIP files).
-    let config = Config {
-        archive_offset: ArchiveOffset::Known(0),
-    };
-    let mut archive = ZipArchive::with_config(config, BufReader::new(copy)).map_err(malformed)?;
+    let mut archive = open_archive(copy)?;
     let metas = check_structure(&mut archive, limits)?;
     check_local_extra_fields(&mut open_private_copy(&copy_path)?, &metas)?;
     let manifest = read_manifest(&mut archive, &metas, limits)?;
