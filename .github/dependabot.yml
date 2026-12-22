@@ -1,3 +1,6 @@
+# Owned by REL-009; policy: docs/dependency-policy.md. Dependabot cannot add the
+# required suffix itself, so a maintainer renames each PR title to end with
+# [REL-009]; the title check fails until then. Nothing here merges automatically.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -5,15 +8,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
-    # Maintainers add a real stable ticket ID to each PR title before merge.
-    # Dependabot cannot generate the repository's required ticket suffix.
   - package-ecosystem: pip
     directory: /.github
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
   - package-ecosystem: cargo
-    directory: /
+    directories: [/, /fuzz]
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
