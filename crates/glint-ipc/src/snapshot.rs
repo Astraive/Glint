@@ -217,6 +217,37 @@ pub struct ConfigSummary {
     pub diagnostics: u64,
     /// `shell.use_default_fallback`.
     pub use_default_fallback: bool,
+    /// The settings in effect that the manager shows (MGR-009). Older v1
+    /// cores omit them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<SettingsSummary>,
+}
+
+/// Settings in effect: the bundled defaults with the user's changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsSummary {
+    /// `app.startup`: `user-session` or `manual`.
+    pub startup: String,
+    /// `registry.auto_sync`.
+    pub auto_sync: bool,
+    /// `registry.cache_ttl`, in seconds.
+    pub cache_ttl_seconds: u64,
+    /// The configured theme registries, by name.
+    pub sources: Vec<SourceSummary>,
+}
+
+/// One configured theme registry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceSummary {
+    /// Its name in the configuration.
+    pub name: String,
+    /// Its `https` address, which never holds credentials.
+    pub url: String,
+    /// The branch it reads; absent for the repository's default one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// It is the one unnamed themes come from.
+    pub default: bool,
 }
 
 impl ConfigSummary {
@@ -230,6 +261,7 @@ impl ConfigSummary {
             user_config: user_config.into(),
             diagnostics,
             use_default_fallback,
+            settings: None,
         }
     }
 }
@@ -248,6 +280,20 @@ pub struct CapabilitySummary {
     pub usable: u64,
     /// The discovery error's stable code, if discovery failed.
     pub discovery_error: Option<String>,
+    /// Every advertised capability with its state (MGR-009). Older v1 cores
+    /// omit it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<CapabilityState>,
+}
+
+/// What the host offers of one capability.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapabilityState {
+    /// The registered capability ID.
+    pub id: String,
+    /// `supported`, `read-only`, `experimental` or the stable code that makes
+    /// it unusable, such as `permission-required`.
+    pub state: String,
 }
 
 impl CapabilitySummary {
@@ -265,6 +311,7 @@ impl CapabilitySummary {
             advertised,
             usable,
             discovery_error,
+            states: Vec::new(),
         }
     }
 }

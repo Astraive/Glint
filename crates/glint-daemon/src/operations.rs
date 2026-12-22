@@ -137,6 +137,8 @@ pub struct ThemeReview {
     pub license: String,
     /// Operating systems the author supports.
     pub platforms: Vec<Platform>,
+    /// The surfaces it has, by ID.
+    pub surfaces: Vec<String>,
     /// Capabilities it cannot run without.
     pub required: Vec<String>,
     /// Capabilities it uses when it may.
@@ -443,6 +445,7 @@ fn declared(manifest: &ThemeManifest, snapshot: &CapabilitySnapshot) -> ThemeRev
         author: manifest.author.clone(),
         license: manifest.license.clone(),
         platforms: manifest.compatibility.platforms.clone(),
+        surfaces: manifest.surfaces.keys().cloned().collect(),
         advisory: evaluate_manifest(manifest, snapshot),
         required: manifest.required_capabilities.clone(),
         optional: manifest.optional_capabilities.clone(),

@@ -564,7 +564,7 @@ pub fn package_info(package: &InstalledPackage) -> PackageInfo {
 }
 
 /// The wire form of the active profile.
-pub fn active_info(active: &ActiveTheme) -> ActiveInfo {
+fn active_info(active: &ActiveTheme) -> ActiveInfo {
     ActiveInfo::new(
         active.profile_id.clone(),
         active.package_digest.clone(),
@@ -594,7 +594,7 @@ fn package_json(package: &PackageInfo, active: Option<&ActiveInfo>) -> Value {
 }
 
 /// `{profile, digest, revision}` or `null`.
-pub fn active_json(active: Option<&ActiveInfo>) -> Value {
+fn active_json(active: Option<&ActiveInfo>) -> Value {
     active.map_or(Value::Null, |a| {
         json!({
             "profile": a.profile_id,

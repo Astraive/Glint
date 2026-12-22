@@ -284,6 +284,7 @@ impl DaemonService for Daemon {
             user_config,
             diagnostics: resolved.diagnostics,
             use_default_fallback: resolved.config.shell.use_default_fallback,
+            settings: resolved.config.clone(),
         };
         self.config = Some(resolved.config);
         self.status = DaemonStatus::Configured;
@@ -304,6 +305,7 @@ impl DaemonService for Daemon {
                 .iter()
                 .filter(|capability| capability.availability.is_usable())
                 .count(),
+            capabilities: snapshot.iter().cloned().collect(),
             adapter_error,
         };
         self.status = DaemonStatus::CapabilitiesKnown;
