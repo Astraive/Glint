@@ -63,7 +63,7 @@ across the contract (`GLINT_DAEMON_*`, `GLINT_SHELL_*`, and the wrapped
    (`themes/default/glint.json`, embedded in the binary) with a typed
    `FallbackReason`: `no-active-theme`, `not-installed`,
    `manifest-unusable`, `capability-refused`, `integrity-failed`,
-   `lock-drift` or `profile-unusable`. With
+   `package-unreadable`, `lock-drift` or `profile-unusable`. With
    `shell.use_default_fallback = false` the boot fails with
    `GLINT_DAEMON_FALLBACK_DISABLED` instead of presenting anything.
    Surfaces whose required capability is unusable are left out and listed.
@@ -74,7 +74,7 @@ Degraded outcomes are `LifecycleEvent::Warning`s with stable
 `GLINT_CORE_WARN_*` codes (recovered database, recovery work, journalled
 apply, rejected config, config diagnostics, capabilities unavailable, theme
 fallback, profile finding, profile resolution, lock migration offered, lock
-repinned, applied partially, surface skipped, surface failed). A failed stage closes the shell
+repinned, activation files, applied partially, surface skipped, surface failed). A failed stage closes the shell
 and the daemon, sets `failed:<stage>` and returns a `CoreError` with the
 stage, a category (unsupported, permission-denied, unavailable, timeout,
 failure) and the component's own code. An interrupted apply found at
@@ -106,12 +106,20 @@ one transaction. A client's `theme-use` and `safe-mode` take the same path.
    while the new one takes it.
 5. **Native changes**, one by one.
 6. **Commit** the activation with its `profile.json` and `profile.lock`, then
-   `promote`: the old surfaces close.
+   `promote`: the old surfaces close. From here the change stands: a file
+   that cannot be written, or a `profile.json` kept aside, is a warning
+   (`GLINT_CORE_WARN_ACTIVATION_FILES`, `warnings` in the reply to the
+   client), not a failure.
 
-A failure in 4 or 5 discards the new surfaces, shows the old ones as before
+What the approved plan says is what is committed. An edit of `profile.json`
+made while the question is open is kept aside.
+
+A failure in 4 to 6, up to the commit itself, discards the new surfaces, shows the old ones as before
 and restores the preferences in reverse order
 (`GLINT_DAEMON_APPLY_FAILED`, wrapping the `GLINT_APPLY_*` code and the
-rollback report). A crash leaves the old profile active and the journal for
+rollback report). When Glint's own state could not be written, the error is
+the storage error, or `GLINT_APPLY_ROLLBACK_INCOMPLETE` when a preference
+could not be restored either. A crash leaves the old profile active and the journal for
 the next boot.
 
 `ApplyRequest::allow_partial` is the explicit partial mode: missing hard

@@ -251,13 +251,20 @@ Every activation writes `profile.json` and `profile.lock` into
 
 - **Committed copy.** The exact text of both documents is stored in the state
   database in the transaction that activates the profile. That copy is the
-  last known-good profile. The files are written right after the commit; an
-  interrupted write is finished the next time the installer opens.
+  last known-good profile. The files are written right after the commit. The
+  activation stands whether or not that works: a file that cannot be written
+  is reported as a warning and written the next time the installer opens.
 - **`profile.json` is yours.** A valid edit is honoured at the next boot, as
   far as the lock allows: a theme the lock does not pin is reported
-  (`GLINT_PROFILE_LOCK_*`) and falls back. A missing or invalid file is
-  replaced by the last known-good profile with a finding, and an invalid one
-  is kept as `profile.json.rejected` when Glint next writes the profile.
+  (`GLINT_PROFILE_LOCK_*`) and falls back. For a missing or invalid file the
+  last known-good profile applies, with a finding.
+- **Glint never discards a `profile.json` it did not write.** An activation
+  starts from the file, also when the database knows nothing about the profile
+  (restored dotfiles, a recreated database). When the new content differs, the
+  old file is kept beside it as `profile.json.kept-<n>`, never replacing an
+  earlier copy, and a warning names it. An edit made while an activation waits
+  for approval is not part of what was approved, so it is kept the same way
+  and not applied.
 - **`profile.lock` is Glint's.** Only the committed lock is used, so editing
   the file cannot make another release load.
 - **Locking happens on activation only.** Applying a profile, or
@@ -274,6 +281,8 @@ Every activation writes `profile.json` and `profile.lock` into
 | `GLINT_PROFILE_FILE_MISSING` | `profile.json` is missing; the last known-good profile applies |
 | `GLINT_PROFILE_FILE_REJECTED` | `profile.json` cannot be read or is invalid; the last known-good profile applies |
 | `GLINT_PROFILE_LOCK_FILE_IGNORED` | `profile.lock` is missing or was changed outside Glint; the committed lock applies |
+| `GLINT_PROFILE_FILES_NOT_WRITTEN` | The files of the last activation could not be written yet; the activation applies |
+| `GLINT_PROFILE_FILE_IGNORED` | `profile.json` was changed after such an activation; it is not used and will be kept as `profile.json.kept-<n>` |
 | `GLINT_DAEMON_WARN_TOKENS_INVALID` | A theme's token file does not parse; the default palette applies |
 
 ## Resolution diagnostics
