@@ -4,53 +4,56 @@ This page records which operating systems and checks are real today, which are n
 
 **Rule:** a compatibility claim attaches to a tested matrix row, never to an OS family. Only claim an environment after a real test passes there. A row that has not been exercised is `not-run`, and `not-run` is never reported as a pass.
 
-Status values: `real` (executed and recorded), `ci` (runs on a hosted runner only), `not-run` (no hardware or never executed), `n/a` (no workspace to run yet).
+Status values: `real` (executed and recorded), `ci` (ran on a hosted runner only), `not-run` (never executed), `pending` (not run because no hardware exists for it yet).
 
 ## Hosts that exist today
 
-| Host | Kind | Pinned detail | Used for |
+| Host | Kind | Version | Used for |
 |---|---|---|---|
 | Windows 11 Home Single Language | Physical, hands-on | OS version 10.0.26300; 1 monitor, 1920x1080, 125% scale (see [spike environment](../research/spikes/windows-appbar.md#environment)) | Hands-on and visual checks, local fmt/clippy/test |
-| `windows-latest` | GitHub-hosted runner | Image floats with GitHub | Compile and test in CI |
-| `ubuntu-latest` | GitHub-hosted runner | Image floats with GitHub | Compile and test in CI; repository quality job |
-| `macos-latest` | GitHub-hosted runner | Image floats with GitHub | Compile and test in CI |
+| `windows-latest` | GitHub-hosted runner | Windows Server 2025, 10.0.26100; image `windows-2025-vs2026` 20261213.340.1 | Compile and test in CI |
+| `ubuntu-latest` | GitHub-hosted runner | Ubuntu 26.04.1 LTS; image `ubuntu-26.04` 20261214.36.1 | Compile and test in CI; repository checks, fuzzing |
+| `macos-latest` | GitHub-hosted runner | macOS 26.7.3 (25G342), Apple Silicon; image `macos-26-arm64` 20261215.0569.1 | Compile and test in CI |
 
-Runner images are not pinned to a fixed version; CI records `rustc --version` and `cargo --version` in each Rust job so the actual compiler is visible in the log. Pin a runner image only when a failure is traced to an image change.
+Runner images move with GitHub and are not pinned. The versions above were read from the logs of [run 51025491682](https://github.com/Astraive/Glint/actions/runs/51025491682) (2026-12-22); the "Set up job" step of every run names the image it used, and each Rust job prints `rustc --version` and `cargo --version`. Pin a runner image only when a failure is traced to an image change.
 
-CI is not native-platform verification. Linux and macOS Rust jobs are named "compile and test only", every Rust job writes that caveat to its step summary, and cargo runs with `--locked` so `Cargo.lock` is enforced. The Rust jobs run only when a `Cargo.toml` exists; otherwise they report "not applicable", which is not a pass (see [repository-checks.yml](../../.github/workflows/repository-checks.yml)).
+CI is not native-platform verification. Linux and macOS are **compile-only platforms**: the Rust jobs carry that label, and Glint claims no more for them than that the workspace, `glint-linux` and `glint-macos` included, builds there. The portable tests that also run in those jobs never touch a desktop. Every Rust job writes this caveat to its step summary, and cargo runs with `--locked` so `Cargo.lock` is enforced (see [repository-checks.yml](../../.github/workflows/repository-checks.yml)).
 
 ## Matrix: OS and environment by check
 
-Columns: **fmt / clippy / test** is `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`. **Hands-on** is a person exercising real desktop integration. **Visual** is a person (or recorded capture) confirming what is on screen.
+**Pinned version** is the exact environment a row stands for. A result from another version belongs in a new row, or needs the pin moved in the same pull request. For a row without hardware the pin is the version to install first, chosen on 2026-12-22 as the current stable release; it says nothing about support.
 
-| Platform | Environment | fmt / clippy / test | Hands-on | Visual | Pinned details still to record |
-|---|---|---|---|---|---|
-| Windows | Windows 11 10.0.26300, one display at 125% | real (local) and ci (`windows-latest`) | real for the SPK-001 and SPK-008 code spikes; product hosts not-run | not-run (pending SPK-002) | Second display/DPI combination not-run |
-| Linux | Arch, Hyprland (Wayland) | ci (`ubuntu-latest`, compile only) | not-run (no hardware) | not-run | Compositor build, GPU, scale |
-| Linux | KDE Plasma (Wayland) | ci (`ubuntu-latest`) | not-run (no hardware) | not-run | Plasma version, session type |
-| Linux | GNOME (Wayland) | ci (`ubuntu-latest`) | not-run (no hardware) | not-run | GNOME Shell version, extension state |
-| Linux | Sway (Wayland) | ci (`ubuntu-latest`, portable workspace fixtures) | not-run (no hardware) | not-run | Compositor version, protocols advertised |
-| Linux | Niri (Wayland) | ci (`ubuntu-latest`, portable workspace fixtures) | not-run (no hardware) | not-run | Compositor version, protocols advertised |
-| Linux | One X11 session | ci (`ubuntu-latest`) | not-run (no hardware) | not-run | Window manager, desktop environment |
-| macOS | Apple Silicon | ci (`macos-latest`, compile only) | not-run (no hardware) | not-run | macOS version |
-| macOS | Intel | not-run (no runner or hardware assigned) | not-run (no hardware) | not-run | macOS version |
+**fmt / clippy / test** is `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`. **Hands-on** is a person exercising real desktop integration. **Visual** is a person (or recorded capture) confirming what is on screen.
 
-The `ci` entries describe the workflow as configured. They only execute once a Cargo workspace is on the branch being checked; before that they are `n/a`. Linux and macOS rows therefore support no claim beyond "it compiled and its unit tests passed on a hosted runner", and no desktop-integration claim at all.
+| Platform | Environment | Pinned version | fmt / clippy / test | Hands-on | Visual | Status |
+|---|---|---|---|---|---|---|
+| Windows | Windows 11, one display at 125% | 10.0.26300 | real (local) and ci (`windows-latest`) | real for the SPK-001 and SPK-008 code spikes; product hosts not-run | not-run (pending SPK-002) | Hands-on host. Second display/DPI combination not-run |
+| Linux | Arch, Hyprland (Wayland) | Arch snapshot 2026-12-21; Hyprland 0.57.2 | ci (`ubuntu-latest`, no compositor) | not-run | not-run | **Pending hardware** |
+| Linux | KDE Plasma (Wayland) | Arch snapshot 2026-12-21; Plasma 6.8.4 | ci (`ubuntu-latest`, no compositor) | not-run | not-run | **Pending hardware** |
+| Linux | GNOME (Wayland) | Arch snapshot 2026-12-21; GNOME Shell 51.2, no extensions | ci (`ubuntu-latest`, no compositor) | not-run | not-run | **Pending hardware** |
+| Linux | Sway (Wayland) | Arch snapshot 2026-12-21; Sway 1.12 | ci (`ubuntu-latest`, recorded IPC fixtures only) | not-run | not-run | **Pending hardware** |
+| Linux | Niri (Wayland) | Arch snapshot 2026-12-21; Niri 26.04 | ci (`ubuntu-latest`, recorded IPC fixtures only) | not-run | not-run | **Pending hardware** |
+| Linux | X11 session, Xfce | Arch snapshot 2026-12-21; X.Org Server 26.1.0, xfwm4 4.20.0 | ci (`ubuntu-latest`, no X server) | not-run | not-run | **Pending hardware** |
+| macOS | Apple Silicon | macOS 26.7.3 (25G342), the version CI runs | ci (`macos-latest`, no AppKit UI) | not-run | not-run | **Pending hardware** |
+| macOS | Intel | macOS 26.7.4, from the last release line that supports Intel | not-run (no runner assigned) | not-run | not-run | **Pending hardware** |
 
-Every row without hardware is **pending** and stays `not-run` until someone runs it on real hardware and attaches evidence.
+The Linux rows share one distribution so that a difference between them comes from the desktop. "Arch snapshot" is that day's [Arch Linux Archive](https://wiki.archlinux.org/title/Arch_Linux_Archive) state, which fixes every other package too: kernel, Mesa, PipeWire, portals. The desktop versions were read from Arch's package pages; nobody has installed the snapshot yet, so the first person to use a row confirms them with `pacman -Q` and corrects the pin if needed. GPU, display and scale are properties of the machine; record them with the run, because they cannot be chosen before one exists.
+
+A pending row stays `not-run` until someone runs it on real hardware and attaches evidence. The `ci` entries support no claim beyond "it compiled and its portable tests passed on a hosted runner".
 
 ## Pinned toolchains
 
 | Tool | Pin | Where it is pinned |
 |---|---|---|
 | Rust | 1.95.0, components `rustfmt` and `clippy`, minimal profile | [rust-toolchain.toml](../../rust-toolchain.toml); applied on CI by the Rust setup action |
-| Node.js | `>=24.0.0` | `engines` in [package.json](../../package.json) |
+| Rust for fuzzing | nightly-2026-12-15, with `cargo-fuzz` 0.13.2 | [fuzz/rust-toolchain.toml](../../fuzz/rust-toolchain.toml), [fuzz.yml](../../.github/workflows/fuzz.yml) |
+| Node.js | 24.24.0 on CI; `>=24.0.0` accepted | [.node-version](../../.node-version); `engines` in [package.json](../../package.json) |
 | pnpm | 10.18.0 | `packageManager` in [package.json](../../package.json) |
 | Biome (TypeScript lint) | 2.6.11, exact | `devDependencies` in [package.json](../../package.json) and [biome.json](../../biome.json); run with `pnpm lint` |
 | Python | 3.12 on CI (repository checks); 3.12+ locally | `python-version` in [repository-checks.yml](../../.github/workflows/repository-checks.yml); [development guide](../development.md) |
 | PowerShell | 7+ (`pwsh`) | [development guide](../development.md) |
 
-`Node >=24` is a floor, not an exact version: record the exact `node --version` with any evidence. Manager UI dependencies are pinned exactly per [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md) (supersedes ADR 0003).
+Record the exact `node --version` with evidence from a machine that does not use the pin. Manager UI dependencies are pinned exactly per [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md) (supersedes ADR 0003).
 
 ## Recording environment evidence for spikes
 
