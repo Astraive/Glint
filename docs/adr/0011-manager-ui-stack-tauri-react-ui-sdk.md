@@ -148,8 +148,10 @@ replacing UI SDK later affects only `apps/desktop`.
 
 ## Pin updates
 
-The table in decision 2 stays as the pins at decision time.
+Decision 7 asks for each new UI SDK pin to be recorded here. The table in
+decision 2 stays as the pins at decision time.
 
 | Date | Pin | Checked | Not checked |
 |---|---|---|---|
+| 2026-12-22 | `@ui-sdk/react` and `@ui-sdk/core` `0.1.0-beta.18` | The changelog entries for beta.14 to beta.18 and the beta.13 and beta.18 packages were compared for the parts the manager uses (button, tabs, segmented control, toggle, preferences, colour scheme and local storage): no breaking entry, and no removed or renamed export, data attribute or CSS variable. Behaviour changes: arrow keys skip hidden tabs, a selected tab scrolls fully into view, and an indicator keeps its last box while hidden. `LICENSE` is unchanged and there is still no `NOTICE` file. Typecheck, tests and build pass in CI. On a hosted `windows-latest` runner the debug manager, with the chrome backdrop, opened, read a running core over IPC, switched all eight areas by click, moved with Arrow Down, Home and End, and applied each colour scheme, with no console error. That runner has reduced motion on, so the Motion switch and the animation were not exercised. | Hands-on launch on the Windows host |
 | 2026-12-22 | `typescript` `7.0.2` | Nothing in the repository imports the TypeScript API, and no `tsconfig.json` uses an option removed by 7.0. | - |

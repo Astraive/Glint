@@ -69,6 +69,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Manager UI SDK pin moved from `0.1.0-beta.13` to `0.1.0-beta.18` for `@ui-sdk/react` and `@ui-sdk/core` together (`[REL-009]`), as [ADR 0011](docs/adr/0011-manager-ui-stack-tauri-react-ui-sdk.md#pin-updates) requires. No manager code changes; the license text and the absence of a NOTICE file were checked again.
 - The extracted package tree is immutable on Windows too (`[PKG-001]`): an inheritable deny entry on its root covers adding, changing and deleting files and directories, and staging fails if the volume does not enforce it. Before, only the files were marked read-only. `glint_package::remove_package_dir` lifts the seal; the installer uses it for the store, staging and trash.
 - Package paths are ASCII only, without an opt-out: `PackageLimits::ascii_paths_only` is removed, because the opt-in mode did not detect NFC/NFD or full case-fold collisions (`[PKG-008]`).
 - `glint theme export` refuses an installed theme whose tokens file does not pass validation (`GLINT_INSTALL_EXPORT_FAILED`), because the packer checks tokens too (`[PKG-009]`). This affects only themes installed before the check existed; they still work and can be removed.

@@ -64,17 +64,17 @@ Apache-2.0 section 4 requires that a redistribution include a copy of the licens
 
 ### UI SDK
 
-Glint's manager UI (`apps/desktop`, MGR-001) uses UI SDK per [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md), which supersedes [ADR 0003](../adr/0003-ui-sdk-for-glint-manager-ui.md): `@ui-sdk/react` and `@ui-sdk/core`, licensed Apache-2.0, pinned exactly to `0.1.0-beta.13`.
+Glint's manager UI (`apps/desktop`, MGR-001) uses UI SDK per [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md), which supersedes [ADR 0003](../adr/0003-ui-sdk-for-glint-manager-ui.md): `@ui-sdk/react` and `@ui-sdk/core`, licensed Apache-2.0, pinned exactly to `0.1.0-beta.18`.
 
 | Package | Version | License | Status |
 |---|---|---|---|
-| `@ui-sdk/react` | 0.1.0-beta.13 (exact) | Apache-2.0 | **Production dependency** of `@glint/desktop`; bundled into the `glint-desktop` binary |
-| `@ui-sdk/core` | 0.1.0-beta.13 (exact) | Apache-2.0 | **Production dependency** of `@glint/desktop` |
+| `@ui-sdk/react` | 0.1.0-beta.18 (exact) | Apache-2.0 | **Production dependency** of `@glint/desktop`; bundled into the `glint-desktop` binary |
+| `@ui-sdk/core` | 0.1.0-beta.18 (exact) | Apache-2.0 | **Production dependency** of `@glint/desktop` |
 
 Both are in the generated [third-party inventory](third-party-inventory.md) with scope `production` and are covered by `pnpm licenses:check`. Obligations:
 
 1. Keep the exact pin; upgrades follow the beta upgrade policy in ADR 0011 (REL-009 owns the release-wide policy).
-2. Ship the license text and notices with every redistribution of the manager. UI SDK ships **no `NOTICE` file** (checked for `0.1.0-beta.13`); its Apache-2.0 text is reproduced in [`apps/desktop/licenses/ui-sdk-LICENSE.txt`](../../apps/desktop/licenses/ui-sdk-LICENSE.txt) and its copyright notice (`Copyright 2026 Vercel, Inc.`) in [`apps/desktop/NOTICE`](../../apps/desktop/NOTICE). The release bundle (`THIRD_PARTY_NOTICES.md`, REL-009) must include both. Re-check for a `NOTICE` file on every upgrade.
+2. Ship the license text and notices with every redistribution of the manager. UI SDK ships **no `NOTICE` file** (checked for `0.1.0-beta.18`); its Apache-2.0 text is reproduced in [`apps/desktop/licenses/ui-sdk-LICENSE.txt`](../../apps/desktop/licenses/ui-sdk-LICENSE.txt) and its copyright notice (`Copyright 2026 Vercel, Inc.`) in [`apps/desktop/NOTICE`](../../apps/desktop/NOTICE). The release bundle (`THIRD_PARTY_NOTICES.md`, REL-009) must include both. Re-check for a `NOTICE` file on every upgrade.
 3. Do not modify or strip copyright headers from UI SDK code. If any UI SDK file is ever modified, mark it as changed as section 4(b) requires. Glint uses it unmodified from npm.
 4. Do not use UI SDK's name or marks to imply endorsement of Glint (section 6); `apps/desktop/NOTICE` says so.
 

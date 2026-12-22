@@ -420,8 +420,8 @@ Source: `pnpm licenses list --json`. "Scope" is `production` for packages reacha
 | @types/react | 19.3.4 | MIT | production |
 | @types/react-dom | 19.3.0 | MIT | development |
 | @typescript/typescript-<platform> | 7.0.2 | Apache-2.0 | development |
-| @ui-sdk/core | 0.1.0-beta.13 | Apache-2.0 | production |
-| @ui-sdk/react | 0.1.0-beta.13 | Apache-2.0 | production |
+| @ui-sdk/core | 0.1.0-beta.18 | Apache-2.0 | production |
+| @ui-sdk/react | 0.1.0-beta.18 | Apache-2.0 | production |
 | @vitejs/plugin-react | 6.3.1 | MIT | development |
 | @vitest/mocker | 5.1.2 | MIT | development |
 | @vitest/spy | 5.1.2 | MIT | development |
