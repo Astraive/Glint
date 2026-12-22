@@ -200,7 +200,7 @@ pub enum PathRejection {
     ComponentTooLong,
     /// Not valid UTF-8.
     NotUtf8,
-    /// Non-ASCII while `ascii_paths_only` is set.
+    /// A character outside ASCII; package paths are ASCII only.
     NonAscii,
     /// A control character or NUL.
     ControlChar,
