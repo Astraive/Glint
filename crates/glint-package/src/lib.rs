@@ -28,7 +28,8 @@
 //! `GLINT_MANIFEST_*` diagnostic from `glint-schema`
 //! ([`PackageError::manifest_error`]); surface problems carry the
 //! `GLINT_SURFACE_*` diagnostic from `glint-surfaces`
-//! ([`PackageError::surface_error`]).
+//! ([`PackageError::surface_error`]); tokens problems carry their
+//! `GLINT_TOKENS_*` diagnostics ([`PackageError::token_errors`]).
 //!
 //! # Example
 //!

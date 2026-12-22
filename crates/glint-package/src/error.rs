@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use glint_schema::ManifestError;
+use glint_schema::{ManifestError, TokenError};
 use glint_surfaces::SurfaceError;
 
 /// Stable, machine-readable package error codes.
@@ -98,6 +98,10 @@ pub enum ErrorCode {
     /// content: a script, `foreignObject`, an event-handler attribute, a
     /// `javascript:` URL or an XML entity declaration.
     ActiveContent,
+    /// The manifest's tokens file fails `glint-schema` validation; see
+    /// [`PackageError::token_errors`] for the `GLINT_TOKENS_*` codes and JSON
+    /// Pointers.
+    InvalidTokens,
 }
 
 impl ErrorCode {
@@ -137,6 +141,7 @@ impl ErrorCode {
         ErrorCode::PackDestinationInvalid,
         ErrorCode::InvalidSurface,
         ErrorCode::ActiveContent,
+        ErrorCode::InvalidTokens,
     ];
 
     /// The stable string form, e.g. `GLINT_PACKAGE_UNSAFE_PATH`.
@@ -176,6 +181,7 @@ impl ErrorCode {
             ErrorCode::PackDestinationInvalid => "GLINT_PACKAGE_PACK_DESTINATION_INVALID",
             ErrorCode::InvalidSurface => "GLINT_PACKAGE_INVALID_SURFACE",
             ErrorCode::ActiveContent => "GLINT_PACKAGE_ACTIVE_CONTENT",
+            ErrorCode::InvalidTokens => "GLINT_PACKAGE_INVALID_TOKENS",
         }
     }
 }
@@ -393,6 +399,14 @@ pub enum PackageError {
         /// The offending construct, e.g. `<script`.
         construct: String,
     },
+    /// The tokens file fails schema validation.
+    InvalidTokens {
+        /// The tokens file.
+        name: String,
+        /// Every problem reported by `glint_schema::validate_tokens`, in
+        /// document order; never empty.
+        problems: Vec<TokenError>,
+    },
 }
 
 impl PackageError {
@@ -433,6 +447,7 @@ impl PackageError {
             PackageError::PackDestinationInvalid(_) => ErrorCode::PackDestinationInvalid,
             PackageError::InvalidSurface(_) => ErrorCode::InvalidSurface,
             PackageError::ActiveContent { .. } => ErrorCode::ActiveContent,
+            PackageError::InvalidTokens { .. } => ErrorCode::InvalidTokens,
         }
     }
 
@@ -451,6 +466,15 @@ impl PackageError {
         match self {
             PackageError::InvalidSurface(error) => Some(error),
             _ => None,
+        }
+    }
+
+    /// The `glint-schema` diagnostics behind [`ErrorCode::InvalidTokens`], in
+    /// document order; empty for every other error.
+    pub fn token_errors(&self) -> &[TokenError] {
+        match self {
+            PackageError::InvalidTokens { problems, .. } => problems,
+            _ => &[],
         }
     }
 
@@ -565,6 +589,13 @@ impl fmt::Display for PackageError {
             PackageError::ActiveContent { name, construct } => {
                 write!(f, "{name:?} contains active content {construct:?}")
             }
+            PackageError::InvalidTokens { name, problems } => {
+                write!(f, "invalid tokens in {name:?}")?;
+                for (index, problem) in problems.iter().enumerate() {
+                    write!(f, "{} {problem}", if index == 0 { ":" } else { ";" })?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -575,6 +606,9 @@ impl std::error::Error for PackageError {
             PackageError::Io { source, .. } => Some(source),
             PackageError::InvalidManifest(error) => Some(error),
             PackageError::InvalidSurface(error) => Some(error),
+            PackageError::InvalidTokens { problems, .. } => problems
+                .first()
+                .map(|error| error as &(dyn std::error::Error + 'static)),
             _ => None,
         }
     }
