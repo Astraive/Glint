@@ -342,6 +342,62 @@ rejects!(
     RemoteReference
 );
 rejects!(
+    script_src_after_quoted_bracket,
+    with_file(
+        "dist/panel/index.html",
+        r#"<script data-when="a>b" src="https://cdn.example.com/a.js"></script>"#
+    ),
+    RemoteReference
+);
+rejects!(
+    stylesheet_after_quoted_bracket,
+    with_file(
+        "dist/panel/index.html",
+        r#"<link title="x>y" rel="stylesheet" href="https://cdn.example.com/a.css">"#
+    ),
+    RemoteReference
+);
+rejects!(
+    script_src_after_decoy_in_quotes,
+    with_file(
+        "dist/panel/index.html",
+        r#"<script title=" src='./x' " src="https://cdn.example.com/a.js"></script>"#
+    ),
+    RemoteReference
+);
+rejects!(
+    script_src_with_mixed_slashes,
+    with_file(
+        "dist/panel/index.html",
+        r#"<script src="/\cdn.example.com/a.js"></script>"#
+    ),
+    RemoteReference
+);
+rejects!(
+    script_src_with_newline_in_scheme,
+    with_file(
+        "dist/panel/index.html",
+        "<script src=\"ht\ntps://cdn.example.com/a.js\"></script>"
+    ),
+    RemoteReference
+);
+rejects!(
+    script_src_with_character_reference,
+    with_file(
+        "dist/panel/index.html",
+        r#"<script src="&#104;ttps://cdn.example.com/a.js"></script>"#
+    ),
+    RemoteReference
+);
+rejects!(
+    script_in_srcdoc,
+    with_file(
+        "dist/panel/index.html",
+        r#"<iframe srcdoc="&lt;script src='https://cdn.example.com/a.js'&gt;"></iframe>"#
+    ),
+    RemoteReference
+);
+rejects!(
     anchor_ping_beacon,
     with_file(
         "dist/panel/index.html",
@@ -362,6 +418,22 @@ rejects!(
     good_plus(vec![RawEntry::deflated(
         "dist/panel/style.css",
         r#"@import "https://fonts.example.com/f.css";"#
+    )]),
+    RemoteReference
+);
+rejects!(
+    css_remote_import_after_comment,
+    good_plus(vec![RawEntry::deflated(
+        "dist/panel/style.css",
+        r#"@import/**/"https://fonts.example.com/f.css";"#
+    )]),
+    RemoteReference
+);
+rejects!(
+    css_escaped_remote_url,
+    good_plus(vec![RawEntry::deflated(
+        "dist/panel/style.css",
+        r#"body { background: url("\68 ttps://cdn.example.com/bg.png"); }"#
     )]),
     RemoteReference
 );
@@ -408,6 +480,11 @@ rejects!(
     ActiveContent
 );
 rejects!(
+    svg_event_handler_after_quoted_bracket,
+    svg(r#"<svg xmlns="http://www.w3.org/2000/svg"><rect data-a="a>b" onload="alert(1)"/></svg>"#),
+    ActiveContent
+);
+rejects!(
     svg_javascript_url,
     svg(
         r#"<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"><rect/></a></svg>"#
@@ -421,6 +498,26 @@ rejects!(
     ),
     ActiveContent
 );
+
+/// The packer and the reader share the scan, so a theme cannot be packed into
+/// an archive its own reader refuses.
+#[test]
+fn the_packer_refuses_what_a_quoted_bracket_would_hide() {
+    let dir = tempfile::tempdir().unwrap();
+    let theme = dir.path().join("theme");
+    for entry in good_entries().iter().filter(|e| !e.name.ends_with(b"/")) {
+        let path = theme.join(std::str::from_utf8(&entry.name).unwrap());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, &entry.data).unwrap();
+    }
+    let page = theme.join("dist/panel/index.html");
+    let script = r#"<script data-when="a>b" src="https://cdn.example.com/a.js"></script>"#;
+    std::fs::write(page, script).unwrap();
+    let out = dir.path().join("theme.glint");
+    let error = glint_package::pack_directory(&theme, &out).unwrap_err();
+    assert_eq!(error.code(), C::RemoteReference, "{error}");
+    assert!(!out.exists());
+}
 
 #[test]
 fn inert_svg_is_accepted() {
