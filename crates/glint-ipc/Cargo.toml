@@ -9,8 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 # COR-003, ADR 0010. The transport is `interprocess` (a portable crate:
-# named pipes on Windows, Unix domain sockets elsewhere), so this core crate
-# names no OS-binding crate itself (module-boundaries R3). It does not
+# named pipes on Windows, Unix domain sockets elsewhere). It does not
 # depend on glint-core, glint-daemon or glint-shell: the wire types are its
 # own plain data and glint-core maps runtime state onto them.
 [dependencies]
@@ -19,10 +18,30 @@ interprocess = { version = "2.4.9", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 
+# Unix: safe wrappers for this process's user (SEC-002) and, on macOS, the
+# client's process ID (COR-009), which `interprocess` does not report there.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32.0", default-features = false, features = ["user"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { version = "0.32.0", default-features = false, features = ["socket"] }
+
 # Windows: the named pipe's security descriptor is parsed from SDDL, which
-# interprocess takes as a NUL-terminated UTF-16 string.
+# interprocess takes as a NUL-terminated UTF-16 string. `windows-sys` is this
+# crate's reviewed exception to module-boundaries R3 (see ALLOW in
+# scripts/check-crate-boundaries.py): pipe I/O with a deadline (COR-009) and
+# the user at the other end of a pipe (SEC-002), all in src/windows.rs.
 [target.'cfg(windows)'.dependencies]
 widestring = "1.2.0"
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
