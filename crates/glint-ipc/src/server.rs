@@ -32,6 +32,7 @@ use crate::protocol::{
     ClientFrame, GlintRequest, Outcome, ResponseBody, ResponseEnvelope, SUPPORTED_VERSIONS,
     ServerFrame, ShutdownReply, SnapshotReply, StatusReply, StreamEvent, Welcome,
 };
+use crate::stream::Stream;
 
 /// Actions the host performs for the server.
 pub trait Control: Send + Sync + 'static {
@@ -247,11 +248,11 @@ fn accept_loop(listener: &LocalSocketListener, stop: &AtomicBool, shared: &Arc<S
                     thread::Builder::new()
                         .name("glint-ipc-conn".into())
                         .spawn(move || {
-                            let mut stream = stream;
+                            let stream = Stream::new(stream);
                             if previous >= conn.options.max_connections {
-                                refuse_busy(&mut stream, conn.options.max_connections);
+                                refuse_busy(&stream, conn.options.max_connections);
                             } else {
-                                Connection::new(&mut stream, &conn).run();
+                                Connection::new(&mut &stream, &conn).run();
                             }
                             conn.connections.fetch_sub(1, Ordering::SeqCst);
                         });
@@ -270,14 +271,14 @@ fn accept_loop(listener: &LocalSocketListener, stop: &AtomicBool, shared: &Arc<S
     }
 }
 
-fn refuse_busy(stream: &mut LocalSocketStream, limit: usize) {
+fn refuse_busy(mut stream: &Stream, limit: usize) {
     let error = IpcError::new(
         ErrorCode::Busy,
         format!("the core is serving its maximum of {limit} connections"),
     );
     let frame = ServerFrame::Response(ResponseEnvelope::error(None, SUPPORTED_VERSIONS.max, error));
     if let Ok(bytes) = encode_frame(&frame, MAX_RESPONSE_BYTES) {
-        let _ = codec::write_frame(stream, &bytes);
+        let _ = codec::write_frame(&mut stream, &bytes);
     }
 }
 
