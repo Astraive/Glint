@@ -357,6 +357,97 @@ fn any_failure_to_load_the_profile_selects_the_default_theme() {
     assert!(!daemon.select_theme().unwrap().is_fallback());
 }
 
+/// The apply replaces a damaged committed copy instead of failing on it, and
+/// starts from the user's file, which is still good.
+#[test]
+fn a_damaged_committed_copy_does_not_block_theme_use() {
+    for damage in ["lock_json = 'x'", "profile_json = 'x', lock_json = 'x'"] {
+        let home = Home::new();
+        home.install_mix();
+        activate_mix(&home);
+        {
+            let installer = Installer::open(&home.paths).unwrap();
+            installer
+                .storage()
+                .connection()
+                .execute(&format!("UPDATE profile_documents SET {damage}"), [])
+                .unwrap();
+        }
+        let mut daemon = Daemon::new(host(SHOWN));
+        assert!(boot(&mut daemon, &home.paths).is_fallback(), "{damage}");
+        let plan = daemon
+            .plan_apply(ApplyRequest::new(ApplyTarget::Theme(MONO.into())))
+            .unwrap();
+        daemon.apply(plan, false, &mut NoSurfaces).unwrap();
+        let selection = daemon.select_theme().unwrap();
+        assert!(!selection.is_fallback(), "{damage}");
+        assert_eq!(
+            presented(&selection)[0].1,
+            "dev.example.glassdock/dock.html"
+        );
+        assert!(codes(&selection).is_empty(), "{:?}", codes(&selection));
+    }
+}
+
+/// A release that cannot be read is not presented either, but it is not
+/// called tampered with.
+#[test]
+fn an_unreadable_base_theme_falls_back_with_its_own_reason() {
+    let home = Home::new();
+    let (mono, _) = home.install_mix();
+    activate_mix(&home);
+    make_unreadable(&home.paths.store_dir().join(&mono).join("source.glint"));
+    let mut daemon = Daemon::new(host(SHOWN));
+    let selection = boot(&mut daemon, &home.paths);
+    assert_eq!(selection.theme_id, "official.default");
+    let ThemeOrigin::BundledDefault { reason } = &selection.origin else {
+        panic!("expected the default theme, got {:?}", selection.origin);
+    };
+    assert_eq!(reason.as_str(), "package-unreadable", "{reason}");
+}
+
+/// A real version 5 database, made by the migrations of that version, with
+/// an active profile.
+#[test]
+fn a_version_5_database_is_upgraded_with_its_active_profile() {
+    let home = Home::new();
+    let (mono, _) = home.install_mix();
+    // The store stays, its index is rebuilt from it.
+    fs::remove_file(home.paths.database_file()).unwrap();
+    {
+        let mut storage = glint_storage::Storage::open_with_migrations(
+            &home.paths,
+            &glint_storage::MIGRATIONS[..5],
+        )
+        .unwrap();
+        assert_eq!(storage.schema_version(), 5);
+        storage.set_active_theme("work", &mono).unwrap();
+        storage.set_active_theme("work", &mono).unwrap();
+    }
+    let mut daemon = Daemon::new(host(SHOWN));
+    let selection = boot(&mut daemon, &home.paths);
+    match &selection.origin {
+        ThemeOrigin::Installed {
+            profile_id,
+            digest,
+            revision,
+            ..
+        } => {
+            assert_eq!((profile_id.as_str(), digest, *revision), ("work", &mono, 2));
+        }
+        other => panic!("expected the profile, got {other:?}"),
+    }
+    assert!(codes(&selection).is_empty(), "{:?}", codes(&selection));
+    let installer = daemon.installer().unwrap();
+    assert_eq!(
+        installer.storage().schema_version(),
+        glint_storage::latest_schema_version()
+    );
+    let state = installer.profile_state("work").unwrap().unwrap();
+    assert_eq!(state.profile.base_theme.unwrap().key.id(), MONO);
+    assert_eq!(state.lock.packages.len(), 1);
+}
+
 #[test]
 fn a_theme_activated_by_an_older_version_gets_its_lock_on_the_next_open() {
     let home = Home::new();

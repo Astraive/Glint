@@ -62,6 +62,24 @@ fn safe_mode_installs_repairs_and_activates_the_bundled_theme() {
 }
 
 #[test]
+fn safe_mode_repairs_a_bundled_theme_that_cannot_even_be_read() {
+    let home = Home::new();
+    let theme = bundled(&home);
+    let mut installer = home.open();
+    let package = installer.ensure_bundled(&theme).unwrap();
+    // A directory in place of the archive: reading it is an I/O error, not a
+    // digest that differs.
+    glint_package::unseal_package_dir(package.path.parent().unwrap()).unwrap();
+    fs::remove_file(&package.archive_path).unwrap();
+    fs::create_dir(&package.archive_path).unwrap();
+    let error = installer.verify(&package.digest).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Io, "{error}");
+
+    installer.safe_mode(&theme).unwrap();
+    installer.verify(&package.digest).unwrap();
+}
+
+#[test]
 fn use_theme_targets_the_user_profile_not_safe_mode() {
     let home = Home::new();
     let theme = bundled(&home);

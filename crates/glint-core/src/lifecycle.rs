@@ -264,6 +264,9 @@ pub mod warnings {
     /// An activation the user asked for locked another release of the same
     /// theme version than before.
     pub const LOCK_REPINNED: &str = "GLINT_CORE_WARN_LOCK_REPINNED";
+    /// An activation is committed, but a file that mirrors it could not be
+    /// written, or a `profile.json` the user had changed was kept aside.
+    pub const ACTIVATION_FILES: &str = "GLINT_CORE_WARN_ACTIVATION_FILES";
     /// Partial mode applied a profile although the host lacks something a
     /// theme requires.
     pub const APPLIED_PARTIALLY: &str = "GLINT_CORE_WARN_APPLIED_PARTIALLY";
