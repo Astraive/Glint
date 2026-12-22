@@ -16,6 +16,8 @@ publish.workspace = true
 [dependencies]
 glint-installer = { path = "../glint-installer" }
 glint-platform = { path = "../glint-platform" }
+# Composition resolver, locks and per-surface diagnostics (COR-011, PRF-003).
+glint-profiles = { path = "../glint-profiles" }
 glint-schema = { path = "../glint-schema" }
 # Staging for `theme-import` requests (CLI-006).
 glint-sources = { path = "../glint-sources" }
