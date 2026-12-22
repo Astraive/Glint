@@ -211,6 +211,15 @@ pub enum InstallError {
     },
     /// The profile document cannot be used.
     ProfileInvalid(String),
+    /// Removing a release failed after the profiles that used it had moved
+    /// away from it. The release stays installed; the profiles stay moved.
+    /// Its code and category are those of `source`.
+    NotRemoved {
+        /// The profiles that no longer use it.
+        moved_profiles: Vec<String>,
+        /// Why it was not removed.
+        source: Box<InstallError>,
+    },
 }
 
 impl InstallError {
@@ -240,6 +249,7 @@ impl InstallError {
             InstallError::ReservedId(_) => ErrorCode::ReservedId,
             InstallError::Ambiguous { .. } => ErrorCode::Ambiguous,
             InstallError::ProfileInvalid(_) => ErrorCode::ProfileInvalid,
+            InstallError::NotRemoved { source, .. } => source.code(),
         }
     }
 
@@ -263,6 +273,7 @@ impl InstallError {
             {
                 ErrorCategory::PermissionDenied
             }
+            InstallError::NotRemoved { source, .. } => source.category(),
             _ => ErrorCategory::Failure,
         }
     }
@@ -296,6 +307,7 @@ impl InstallError {
     pub fn storage_error(&self) -> Option<&StorageError> {
         match self {
             InstallError::Storage(error) => Some(error),
+            InstallError::NotRemoved { source, .. } => source.storage_error(),
             _ => None,
         }
     }
@@ -325,6 +337,17 @@ impl From<StorageError> for InstallError {
 
 impl fmt::Display for InstallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let InstallError::NotRemoved {
+            moved_profiles,
+            source,
+        } = self
+        {
+            return write!(
+                f,
+                "{source}. The package stays installed; these profiles no longer use it: {}",
+                moved_profiles.join(", ")
+            );
+        }
         write!(f, "{}: ", self.code())?;
         match self {
             InstallError::Storage(error) => write!(f, "{error}"),
@@ -414,6 +437,7 @@ impl fmt::Display for InstallError {
                 candidates.join(", ")
             ),
             InstallError::ProfileInvalid(detail) => write!(f, "invalid profile: {detail}"),
+            InstallError::NotRemoved { .. } => Ok(()), // written above
         }
     }
 }
@@ -425,6 +449,7 @@ impl std::error::Error for InstallError {
             InstallError::Io { source, .. } => Some(source),
             InstallError::Export(error) => Some(error),
             InstallError::Bundled(error) => Some(error),
+            InstallError::NotRemoved { source, .. } => Some(source.as_ref()),
             _ => None,
         }
     }

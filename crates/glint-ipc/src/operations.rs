@@ -291,7 +291,8 @@ pub struct ThemeRemoveReply {
     pub version: String,
     /// The removed release's digest.
     pub digest: String,
-    /// Profiles that used it and got the default theme instead (INS-009).
+    /// Profiles that no longer use it (INS-009): the default theme is their
+    /// base theme now, or a surface went back to the base theme they have.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved_profiles: Vec<String>,
     /// Profile files that could not be written, or that were kept aside.
@@ -315,8 +316,8 @@ impl ThemeRemoveReply {
         }
     }
 
-    /// With the profiles that got the default theme, and what to know about
-    /// their files.
+    /// With the profiles that no longer use it, and what to know about their
+    /// files.
     #[must_use]
     pub fn with_fallback(mut self, moved_profiles: Vec<String>, warnings: Vec<String>) -> Self {
         self.moved_profiles = moved_profiles;

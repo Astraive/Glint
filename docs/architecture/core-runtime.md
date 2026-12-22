@@ -46,7 +46,9 @@ across the contract (`GLINT_DAEMON_*`, `GLINT_SHELL_*`, and the wrapped
    [single instance](#single-instance)), before anything opens the
    database.
 3. `open-state`: the daemon opens the database (migrating, or quarantining a
-   corrupt one), takes the installer lock and runs `recover_pending`.
+   corrupt one), takes the installer lock and runs `recover_pending`. Installed
+   themes and the active theme come back after a quarantine. Pins live only in
+   the database, so the warning says that nothing is pinned any more.
 4. `resolve-config`: bundled defaults plus the user `config.toml`. A
    rejected user config is a warning and the defaults apply.
 5. `discover-capabilities`: through the daemon's `CapabilityAdapter`. Until

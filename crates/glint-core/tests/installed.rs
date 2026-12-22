@@ -10,14 +10,16 @@ mod support;
 use std::thread;
 
 use glint_core::{
-    CoreIpc, GlintPaths, RuntimeOptions, ShutdownSignal, headless_runtime, operation_channel,
+    CoreIpc, Daemon, GlintPaths, HeadlessBackend, RuntimeOptions, ShutdownSignal, headless_runtime,
+    operation_channel,
 };
+use glint_installer::FaultPoint;
 use glint_ipc::{
     CapabilityNoticeRole, CapabilityNoticeStatus, Client, GlintRequest, IpcError, PackageInfo,
     ResponseBody, ReviewTarget, ThemeReviewReply,
 };
 use remove_packages::remove_packages;
-use support::write_theme;
+use support::{Home, write_theme};
 
 const ID: &str = "dev.example.reviewed";
 
@@ -176,4 +178,57 @@ fn a_package_is_reviewed_installed_kept_and_removed_over_ipc() {
     ipc.close("stopped");
     server.stop();
     remove_packages(paths.data_dir());
+}
+
+/// Its profiles have moved to the default theme by then, so that is what the
+/// core shows and reports, and the answer says which profiles they are.
+#[test]
+fn a_failed_removal_reports_the_theme_that_is_left() {
+    let home = Home::new();
+    let daemon =
+        Daemon::headless().with_fault_injector(|point| point == FaultPoint::RemoveAfterJournal);
+    let mut runtime = home.runtime(daemon, &HeadlessBackend::new());
+    let ipc = CoreIpc::new();
+    ipc.publish_ready(runtime.start().unwrap());
+    home.import(&mut runtime, ID, "1.0.0", &["panel"], &[]);
+    let signal = ShutdownSignal::new();
+    let (sender, inbox) = operation_channel();
+    let server = ipc
+        .serve_with_operations(&home.paths, &signal, sender)
+        .unwrap();
+    let paths = home.paths.clone();
+    let client = thread::spawn(move || {
+        let mut client = Client::connect(&paths).unwrap();
+        client
+            .request(GlintRequest::ThemeUse { theme: ID.into() })
+            .unwrap();
+        let failed = client
+            .request(GlintRequest::ThemeRemove {
+                theme: ID.into(),
+                fallback: true,
+            })
+            .unwrap_err();
+        assert_eq!(code(&failed), "GLINT_INSTALL_INTERRUPTED");
+        assert_eq!(
+            failed.operation().unwrap().details["movedProfiles"],
+            serde_json::json!(["default"])
+        );
+        assert!(failed.message().contains("no longer use it: default"));
+        let ResponseBody::Theme(theme) = client.request(GlintRequest::GetTheme).unwrap() else {
+            panic!("theme");
+        };
+        assert_eq!(theme.theme_id, "official.default");
+        assert!(
+            listed(&mut client)
+                .iter()
+                .any(|package| package.id == ID && package.profiles.is_empty())
+        );
+        client.shutdown().unwrap();
+    });
+    let report = runtime.run_serving(&signal, &inbox).unwrap();
+    client.join().unwrap();
+    assert!(report.is_clean());
+    ipc.close("stopped");
+    server.stop();
+    remove_packages(home.paths.data_dir());
 }

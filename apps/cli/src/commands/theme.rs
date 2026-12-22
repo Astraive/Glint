@@ -346,7 +346,7 @@ pub fn remove(query: &str, fallback: bool) -> Result<Success, CliError> {
     });
     if !removed.moved_profiles.is_empty() {
         text.push_str(&format!(
-            "\n  now on the default theme: {}",
+            "\n  no longer used by: {} (the default theme, or the profile's own, takes its place)",
             removed.moved_profiles.join(", ")
         ));
         data["movedProfiles"] = json!(removed.moved_profiles);
@@ -657,6 +657,9 @@ pub fn install_error(error: &InstallError) -> CliError {
         }
         InstallError::InUse { profiles, .. } => {
             cli = cli.with_detail("profiles", profiles.clone());
+        }
+        InstallError::NotRemoved { moved_profiles, .. } => {
+            cli = cli.with_detail("movedProfiles", moved_profiles.clone());
         }
         _ => {}
     }

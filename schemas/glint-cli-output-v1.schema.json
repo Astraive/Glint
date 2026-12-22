@@ -649,7 +649,7 @@
         ],
         "properties": {
           "movedProfiles": {
-            "description": "With `--fallback` only: the profiles that used the release and got the default theme instead.",
+            "description": "With `--fallback` only: the profiles that no longer use the release. The default theme is their base theme now, or a surface went back to the base theme they have.",
             "type": "array",
             "items": {
               "type": "string",

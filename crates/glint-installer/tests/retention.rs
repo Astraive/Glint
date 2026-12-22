@@ -10,8 +10,8 @@ mod support;
 use std::fs;
 
 use glint_installer::{
-    ApplyPlan, BundledTheme, ErrorCode, InstallError, InstallOptions, InstalledPackage, Installer,
-    SurfaceHost,
+    ApplyPlan, BundledTheme, ErrorCode, FaultPoint, InstallError, InstallOptions, InstalledPackage,
+    Installer, SurfaceHost,
 };
 use glint_schema::parse_profile;
 use support::Home;
@@ -162,6 +162,32 @@ fn removing_a_used_release_gives_its_profiles_the_default_theme() {
     let installer = home.open();
     assert!(installer.startup_recovery().is_clean());
     assert!(installer.startup_recovery().missing_entries.is_empty());
+}
+
+#[test]
+fn a_removal_that_fails_after_the_profiles_moved_names_them() {
+    let home = Home::new();
+    let mut installer = home.open();
+    let bundled = bundled(&home);
+    let kept = install(&home, &mut installer, ID, "1.0.0");
+    installer.activate("away", &kept.digest).unwrap();
+    installer.set_fault_injector(|point| point == FaultPoint::RemoveAfterJournal);
+    let failed = installer
+        .remove_with_fallback(&kept.digest, &bundled)
+        .unwrap_err();
+    let InstallError::NotRemoved { moved_profiles, .. } = &failed else {
+        panic!("expected the moved profiles, got {failed}");
+    };
+    assert_eq!(moved_profiles, &["away"]);
+    assert_eq!(failed.code(), ErrorCode::Interrupted);
+    let text = failed.to_string();
+    assert!(text.ends_with("no longer use it: away"), "{text}");
+    assert!(text.starts_with("GLINT_INSTALL_INTERRUPTED: "), "{text}");
+    assert!(installer.package(&kept.digest).unwrap().is_some());
+    assert_eq!(
+        installer.active_theme().unwrap().unwrap().package_digest,
+        bundled.digest()
+    );
 }
 
 #[test]
