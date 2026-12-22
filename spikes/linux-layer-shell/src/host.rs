@@ -136,6 +136,10 @@ fn show(options: &Options) -> Result<bool, SpikeError> {
         let (window, view) = (window.clone(), view.clone());
         surface.connect_scale_notify(move |_| match cure.as_str() {
             "reload" => view.reload(),
+            "new-process" => {
+                view.terminate_web_process();
+                view.reload();
+            }
             "remap" => {
                 window.set_visible(false);
                 window.present();

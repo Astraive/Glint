@@ -113,7 +113,7 @@ kill "$panel"; wait "$panel" 2>/dev/null || true
 wait_for panel_gone || true
 # The same change with other renderers, and with cures inside the process.
 for variant in "GSK_RENDERER=cairo WEBKIT_DISABLE_DMABUF_RENDERER=1" GLINT_SPIKE_ON_SCALE=reload \
-  GLINT_SPIKE_ON_SCALE=reattach GLINT_SPIKE_ON_SCALE=remap; do
+  GLINT_SPIKE_ON_SCALE=reattach GLINT_SPIKE_ON_SCALE=remap GLINT_SPIKE_ON_SCALE=new-process; do
   # shellcheck disable=SC2086 # the variants are lists of assignments
   env $variant "$spike" 2>/dev/null & panel=$!
   sleep 6
