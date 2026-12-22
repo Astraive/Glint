@@ -239,3 +239,33 @@ fn active_token_is_rejected_by_other_bus_and_other_topic() {
     assert_eq!(first.publish(&token, volume(34)), Ok(1));
     assert_eq!(emit(&mut other, &other_starts, volume(90)), Ok(1));
 }
+
+#[test]
+fn added_reading_types_have_topic_and_validate_bounds() {
+    use glint_events::{Battery, Workspaces};
+
+    assert_eq!(Battery::new(101, false), None);
+    for (percent, charging) in [(0, false), (100, true)] {
+        let battery = Battery::new(percent, charging).unwrap();
+        assert_eq!(battery.percent(), percent);
+        assert_eq!(battery.charging(), charging);
+        assert_eq!(SystemEvent::Battery(battery).topic(), Topic::Battery);
+    }
+
+    assert_eq!(Workspaces::new(0, 0), None);
+    assert_eq!(Workspaces::new(0, 3), None);
+    assert_eq!(Workspaces::new(4, 3), None);
+    for (active, count) in [(1, 1), (3, 3)] {
+        let workspaces = Workspaces::new(active, count).unwrap();
+        assert_eq!(workspaces.active(), active);
+        assert_eq!(workspaces.count(), count);
+        assert_eq!(
+            SystemEvent::Workspaces(workspaces).topic(),
+            Topic::Workspaces
+        );
+    }
+    assert_eq!(
+        SystemEvent::Clock { unix_seconds: -1 }.topic(),
+        Topic::Clock
+    );
+}

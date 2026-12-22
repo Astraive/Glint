@@ -17,6 +17,10 @@
 //!   manifest root, in the style of `glint-schema`;
 //! - the portable [`SurfaceBackend`] lifecycle with session-specific placement
 //!   discovery and an OS-free [`HeadlessBackend`] (SRF-002);
+//! - a pure [`SurfacePlacement::resolve`] geometry pass over a host display
+//!   snapshot (SRF-003);
+//! - portable [`select_surface`] fallback selection and [`recover_surface`]
+//!   backend recovery following a renderer crash (SRF-004);
 //! - **TypeScript types** ([`typescript_module`]) for
 //!   `packages/types/src/surfaces.ts`, generated from the same definitions
 //!   and drift-checked by `tests/typegen.rs`.
@@ -50,9 +54,9 @@
 //!
 //! # Out of scope
 //!
-//! Resolving
-//! placements against monitors and work areas (SRF-003) and fallback to
-//! default surfaces (SRF-004) build on these types.
+//! Acquiring native display snapshots, reacting to native topology events,
+//! and connecting renderer crash notifications to recovery build on these
+//! types.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -110,10 +114,13 @@ macro_rules! vocab {
 mod backend;
 mod behavior;
 mod catalog;
+mod conflicts;
 mod definition;
 mod entrypoint;
 mod error;
+mod fallback;
 mod json;
+mod layout;
 mod placement;
 mod typegen;
 
@@ -128,12 +135,23 @@ pub use catalog::{
     CATALOG, CUSTOM_PREFIX, CUSTOM_SURFACE_CAPABILITY, CatalogEntry, CustomSurfaceId,
     MAX_SURFACE_ID_LEN, StandardSurface, SurfaceKind,
 };
+pub use conflicts::{
+    ReservationDecision, ReservationDeferral, ReservationObservation, plan_reservation,
+};
 pub use definition::{
     DEFINITION_FIELDS, SurfaceCapabilities, SurfaceDefinition, parse_surface_id,
     surface_definitions,
 };
 pub use entrypoint::MAX_ENTRYPOINT_LEN;
 pub use error::{SurfaceError, SurfaceErrorCode};
+pub use fallback::{
+    CrashDiagnostic, RecoveryOutcome, RequiredSurfaceUnavailable, SurfaceSelection, SurfaceSource,
+    recover_surface, select_surface,
+};
+pub use layout::{
+    DisplayGeometry, DisplayRotation, DisplayTopology, LayoutError, LayoutRequest, LogicalPoint,
+    LogicalRect, LogicalSize, PhysicalInsets, PhysicalRect, ResolvedPlacement,
+};
 pub use placement::{
     Anchor, MAX_LOGICAL_PX, MAX_MARGIN_PX, MonitorTarget, PLACEMENT_FIELDS, PlacementKind,
     SurfacePlacement,

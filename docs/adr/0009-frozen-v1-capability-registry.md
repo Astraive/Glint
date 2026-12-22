@@ -1,18 +1,20 @@
 # ADR 0009: Frozen v1 capability registry
 
-- **Status:** Proposed
-- **Date:** 2026-11-24
+- **Status:** Accepted
+- **Date:** 2026-12-17
 - **Ticket:** CAP-005
 - **Supersedes:** none
 - **Superseded by:** none
 - **Plan label affected:** RECOMMENDED (the capability namespace list) and RESEARCH REQUIRED ("Which permissions/capability names will be frozen for SDK v1?", capability names only)
 - **Plan sections affected:** [Capability namespaces](../plan/02-architecture/capabilities-permissions-and-errors.md#capability-namespaces), [Open design choices requiring evidence](../plan/06-engineering/risks-feasibility-and-tradeoffs.md#open-design-choices-requiring-evidence) (question 4)
 
-> **Maintainer sign-off needed.** This ADR is *Proposed*. The registry is
-> implemented and enforced (`crates/glint-platform/src/registry.rs`, tests in
-> `crates/glint-platform/tests/registry.rs`) so it can be reviewed against
-> running tests. Points marked **[sign-off]** are choices a maintainer must
-> confirm or change before SDK v1 ships.
+> **Maintainer decision (2026-12-17):** Accepted the registry as proposed.
+> The canonical surface IDs are `surface.notification` and
+> `surface.desktop`. Change events stay with their corresponding read IDs.
+> Ordinary network details stay under `system.network.read`; SSID remains
+> separately scoped under `system.network.ssid`. This freezes the capability
+> vocabulary and grouping for SDK v1, not permissions, platform support,
+> or activation.
 
 ## Context
 
@@ -58,13 +60,13 @@ grant scopes (CAP-004) are out of scope.
    Compared with the plan list:
    - `surface.notification-overlay` and `surface.desktop-widget` are **not**
      registered; the catalog names `surface.notification` and
-     `surface.desktop` are. **[sign-off]**
+     `surface.desktop` are.
    - `system.network.ssid` (high sensitivity, permission-required under the
      Windows location consent), `system.battery.read` and
      `system.power.source.read` are added on SPK-010 evidence.
    - Change events are part of the matching `read` ID; no `*.events` or
      `*.device-events` IDs exist. Network details (level, interface type,
-     cost) are part of `system.network.read`. **[sign-off]**
+     cost) are part of `system.network.read`.
 4. **Unknown IDs fail closed everywhere.** `CapabilityId::parse` stays a
    syntax check and `glint-schema` stays syntax-only (it cannot depend on
    `glint-platform`). Every consumer applies the registry: the package

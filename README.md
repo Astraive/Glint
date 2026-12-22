@@ -103,3 +103,7 @@ These are design commitments from [docs/plan/](docs/plan/README.md). See the cur
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — community participation standards
 - [VERSIONING.md](VERSIONING.md) — independent application SemVer and draft format versioning
 - [CHANGELOG.md](CHANGELOG.md) — `[Unreleased]` implementation and repository changes
+
+## Documentation index
+
+- [Repository documentation](docs/documentation-index.md)

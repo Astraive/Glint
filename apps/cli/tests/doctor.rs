@@ -107,6 +107,68 @@ impl Env {
     }
 }
 
+#[test]
+fn doctor_reports_only_the_active_profiles_lock_count() {
+    let env = Env::new();
+    let (_, empty_report) = env.json(&["doctor"], OK, Some("doctor"));
+    assert!(empty_report.contains("active profile install locks: unavailable"));
+    let paths = glint_storage::GlintPaths::under_root(env.home()).unwrap();
+    drop(glint_storage::Storage::open(&paths).unwrap());
+    let connection = glint_storage::rusqlite::Connection::open(paths.database_file()).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO profiles VALUES
+                ('fixture-active-profile', 'Private A', 'base-a', 0, 0),
+                ('fixture-other-profile', 'Private B', 'base-b', 0, 0);
+             INSERT INTO install_locks VALUES
+                ('fixture-active-profile', 'fixture-private-digest-a'),
+                ('fixture-other-profile', 'fixture-private-digest-b'),
+                ('fixture-other-profile', 'fixture-private-digest-c');",
+        )
+        .unwrap();
+
+    let report = || {
+        let (envelope, stdout) = env.json(&["doctor"], OK, Some("doctor"));
+        let data = &envelope["data"];
+        assert_eq!(data["storage"]["pins"], 3, "v1 aggregate stays intact");
+        let message = data["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|check| check["id"] == "database")
+            .expect("database diagnostic")["message"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for private in ["fixture-active-profile", "fixture-other-profile"] {
+            assert!(
+                !message.contains(private),
+                "lock diagnostic leaked {private}"
+            );
+        }
+        assert!(!stdout.contains("fixture-private-digest"));
+        message
+    };
+
+    assert!(report().contains("active profile install locks: no active profile"));
+    connection
+        .execute(
+            "INSERT INTO active_profile VALUES (1, 'fixture-active-profile', 0)",
+            [],
+        )
+        .unwrap();
+    assert!(report().contains("active profile install locks: 1"));
+
+    connection
+        .execute(
+            "UPDATE install_locks SET profile_id = 'fixture-other-profile'
+             WHERE profile_id = 'fixture-active-profile'",
+            [],
+        )
+        .unwrap();
+    assert!(report().contains("active profile install locks: 0"));
+}
+
 /// Fail if `text` contains any sensitive value, in any spelling a JSON
 /// encoder or a path API could produce.
 fn assert_redacted(env: &Env, text: &str) {
@@ -168,6 +230,62 @@ fn offline_doctor_and_status_are_redacted_and_valid() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn doctor_does_not_export_an_unrecognized_desktop_hint() {
+    let env = Env::new();
+    let hint = "FixtureOpaqueDesktop42";
+    let display = "FixtureOpaqueDisplay84";
+    let output = env
+        .command(&["doctor", "--json", "-o", "session-bundle.json"])
+        .env("XDG_CURRENT_DESKTOP", hint)
+        .env("XDG_SESSION_TYPE", "wayland")
+        .env("WAYLAND_DISPLAY", display)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(OK));
+    assert!(output.stderr.is_empty());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let bundle = fs::read_to_string(env.work().join("session-bundle.json")).unwrap();
+    let envelope: Value = serde_json::from_str(&stdout).unwrap();
+    let bundle_json: Value = serde_json::from_str(&bundle).unwrap();
+    let schema = output_schema();
+    assert!(schema::validate(&schema, &envelope).is_empty());
+    assert!(schema::validate_at(&schema, "#/$defs/data/doctor", &bundle_json["report"]).is_empty());
+    for report in [&envelope["data"], &bundle_json["report"]] {
+        assert_eq!(report["system"]["compositor"], Value::Null);
+        assert_eq!(report["system"]["wayland"], "detected");
+        assert_eq!(report["protocols"]["wayland"], "not-checked");
+    }
+    for output in [&stdout, &bundle] {
+        assert!(!output.contains(hint));
+        assert!(!output.contains(display));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn doctor_reduces_recognized_and_conflicting_desktop_hints_to_safe_values() {
+    let env = Env::new();
+    for (hint, expected) in [
+        ("fixture-vendor:GNOME:gnome", Value::from("gnome")),
+        ("Sway:Niri", Value::Null),
+    ] {
+        let output = env
+            .command(&["doctor", "--json"])
+            .env("XDG_CURRENT_DESKTOP", hint)
+            .env("USER", "gnome")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(OK));
+        assert!(output.stderr.is_empty());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let envelope: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(envelope["data"]["system"]["compositor"], expected);
+        assert!(!stdout.contains("fixture-vendor"));
+    }
+}
+
 #[test]
 fn sensitive_output_needs_confirmation() {
     let env = Env::new();
@@ -219,6 +337,40 @@ fn the_support_bundle_is_redacted() {
     let errors = schema::validate_at(&output_schema(), "#/$defs/data/doctor", &bundle["report"]);
     assert!(errors.is_empty(), "{errors:#?}");
     assert_eq!(bundle["report"]["redacted"], true);
+}
+
+#[test]
+fn doctor_and_bundle_keep_placeholder_when_user_name_collides() {
+    let env = Env::new();
+    let output = env
+        .command(&["doctor", "-o", "bundle.json", "--json"])
+        .env_clear()
+        .env("GLINT_HOME", env.home())
+        .env("HOME", env.user_home())
+        .env("USER", "cache")
+        .env("HOSTNAME", HOST)
+        .output()
+        .expect("run glint");
+    assert_eq!(output.status.code(), Some(OK));
+    assert!(output.stderr.is_empty());
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let bundle_text = fs::read_to_string(env.work().join("bundle.json")).unwrap();
+    assert_redacted(&env, &stdout);
+    assert_redacted(&env, &bundle_text);
+    let doctor: Value = serde_json::from_str(&stdout).unwrap();
+    let bundle: Value = serde_json::from_str(&bundle_text).unwrap();
+    for report in [&doctor["data"], &bundle["report"]] {
+        let errors = schema::validate_at(&output_schema(), "#/$defs/data/doctor", report);
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+    assert_eq!(
+        [
+            doctor["data"]["paths"]["cache"]["path"].as_str(),
+            bundle["report"]["paths"]["cache"]["path"].as_str(),
+        ],
+        [Some("<glint-cache>"); 2]
+    );
 }
 
 #[test]

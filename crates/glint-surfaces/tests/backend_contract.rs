@@ -8,10 +8,18 @@ fn surface(id: &str) -> SurfaceDefinition {
     SurfaceDefinition::parse(id, &json!({"entry":"index.html"})).unwrap()
 }
 
+fn panel_with_reservation(reserve: Option<bool>) -> SurfaceDefinition {
+    let mut raw = json!({"entry": "index.html"});
+    if let Some(value) = reserve {
+        raw["behavior"] = json!({"reserveWorkArea": value});
+    }
+    SurfaceDefinition::parse("panel", &raw).unwrap()
+}
+
 #[test]
 fn fake_host_can_hide_and_show_without_recreating() {
     let mut host = HeadlessBackend::with_placements([PlacementKind::Edge]);
-    let panel = surface("panel");
+    let panel = panel_with_reservation(Some(true));
     host.create(&panel).unwrap();
     assert_eq!(host.reservations(), 0);
     assert_eq!(
@@ -34,6 +42,41 @@ fn fake_host_can_hide_and_show_without_recreating() {
         host.show("panel").unwrap_err().kind,
         BackendErrorKind::Failure
     );
+}
+
+#[test]
+fn omitted_and_explicit_false_edge_reservations_stay_zero_through_lifecycle() {
+    for reserve in [None, Some(false)] {
+        let mut host = HeadlessBackend::new();
+        host.create(&panel_with_reservation(reserve)).unwrap();
+        for _ in 0..2 {
+            assert!(
+                !host.show("panel").unwrap().reserves_work_area,
+                "{reserve:?}"
+            );
+            assert_eq!(host.reservations(), 0);
+            host.hide("panel").unwrap();
+            assert_eq!(host.reservations(), 0);
+        }
+        assert!(!host.show("panel").unwrap().reserves_work_area);
+        host.destroy("panel").unwrap();
+        assert!(host.open_surfaces().is_empty());
+        assert_eq!(host.reservations(), 0);
+        assert_eq!(host.opened_total(), 1);
+    }
+}
+
+#[test]
+fn non_edge_definitions_cannot_simulate_a_reservation() {
+    let mut host = HeadlessBackend::new();
+    let mut launcher = surface("launcher");
+    // Even when a caller constructs a definition directly, only an edge can reserve.
+    launcher.behavior.reserve_work_area = true;
+    assert_eq!(launcher.placement.kind, PlacementKind::Floating);
+    host.create(&launcher).unwrap();
+    assert!(!host.show("launcher").unwrap().reserves_work_area);
+    assert_eq!(host.reservations(), 0);
+    host.destroy("launcher").unwrap();
 }
 
 #[test]
