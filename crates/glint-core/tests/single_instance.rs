@@ -266,8 +266,12 @@ fn a_crashed_owner_never_leaves_a_stale_lock() {
     let (_tmp, paths) = home();
     let mut child = spawn_holder(root_of(&paths));
     let crashed = child.id();
+    // `wait` closes the child's stdin first, which asks it for a clean
+    // release. Hold the pipe so that only the kill can end it.
+    let stdin = child.stdin.take();
     child.kill().unwrap();
     child.wait().unwrap();
+    drop(stdin);
     // The OS released the lock; the stale owner record is replaced.
     assert!(paths.instance_owner_file().exists());
     let lock = InstanceLock::acquire(&paths).unwrap();
