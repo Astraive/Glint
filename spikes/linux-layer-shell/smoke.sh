@@ -109,6 +109,13 @@ sleep 6
 echo "text pixels of a panel started at 1.25: $(text_pixels HEADLESS-1 scale-1.25-started)"
 swaymsg -q 'output HEADLESS-1 scale 1'; sleep 5
 echo "text pixels after going back to 1: $(text_pixels HEADLESS-1 scale-1-again)"
+kill "$panel"; wait "$panel" 2>/dev/null || true
+wait_for panel_gone || true
+"$spike" --reload-on-scale & panel=$!
+sleep 6
+swaymsg -q 'output HEADLESS-1 scale 1.25'; sleep 5
+echo "text pixels when the page reloads on a scale change: $(text_pixels HEADLESS-1 scale-1.25-reloaded)"
+swaymsg -q 'output HEADLESS-1 scale 1'; sleep 5
 
 section "killed without cleanup"
 kill -9 "$panel"; wait "$panel" 2>/dev/null || true

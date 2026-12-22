@@ -13,10 +13,11 @@ mod bundle;
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 mod host;
 
-const USAGE: &str = "usage: spike-linux-layer-shell [--smoke] [--output <connector>]\n\
+const USAGE: &str = "usage: spike-linux-layer-shell [--smoke] [--output <connector>] [--reload-on-scale]\n\
   (no flags)           show the panel until its Quit button or a signal\n\
   --smoke              probe the policy, print observations and exit\n\
-  --output <connector> put the panel on this output, for example DP-1";
+  --output <connector> put the panel on this output, for example DP-1\n\
+  --reload-on-scale    reload the page when the scale of its output changes";
 
 fn main() -> ExitCode {
     let options = match bundle::parse_args(std::env::args().skip(1), "--output") {

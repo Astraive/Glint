@@ -153,6 +153,8 @@ pub fn content_rule_failures(report: &Value) -> Vec<String> {
 pub struct Options {
     pub smoke: bool,
     pub help: bool,
+    /// Linux only: reload the page when the output's scale changes.
+    pub reload_on_scale: bool,
     pub value: Option<String>,
 }
 
@@ -162,6 +164,7 @@ pub fn parse_args(args: impl Iterator<Item = String>, valued: &str) -> Result<Op
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--smoke" => options.smoke = true,
+            "--reload-on-scale" => options.reload_on_scale = true,
             "--help" | "-h" => options.help = true,
             flag if flag == valued => {
                 options.value = Some(
@@ -254,6 +257,7 @@ mod tests {
             Options {
                 smoke: true,
                 help: false,
+                reload_on_scale: false,
                 value: Some("DP-1".to_owned())
             }
         );
