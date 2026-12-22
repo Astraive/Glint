@@ -1,5 +1,7 @@
 # Contributing to Glint
 
+Before adding or renaming files or identifiers, read the [naming conventions](docs/standards/naming-conventions.md).
+
 Thank you for contributing to Glint (`Astraive/Glint`). Before writing code or documentation, read [README.md](README.md), the planning entrypoint [docs/plan/README.md](docs/plan/README.md), [docs/development.md](docs/development.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Repository Stage and Scope

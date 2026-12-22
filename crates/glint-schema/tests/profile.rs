@@ -202,13 +202,13 @@ fn machine_specific_monitor_keys_are_local_only() {
         "/monitors",
         json!({
             "primary": { "panel": {} },
-            "dell-u2720q-a1b2": { "dock": { "visible": false } }
+            "display-fixture-a1b2": { "dock": { "visible": false } }
         }),
     );
     let profile = parse_profile(&doc.to_string()).unwrap();
     let refs = profile.local_only_refs();
     assert_eq!(refs.len(), 1);
-    assert_eq!(refs[0].pointer, "/monitors/dell-u2720q-a1b2");
+    assert_eq!(refs[0].pointer, "/monitors/display-fixture-a1b2");
     assert_eq!(refs[0].reason, LocalOnlyReason::MachineMonitor);
     let exported = profile.without_local_only();
     assert_eq!(exported.monitors.keys().collect::<Vec<_>>(), ["primary"]);
