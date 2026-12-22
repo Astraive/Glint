@@ -394,9 +394,9 @@ Source: `cargo metadata --locked`, which covers every target platform in `Cargo.
 | zlib-rs | 0.6.8 | Zlib |
 | zmij | 1.0.23 | MIT |
 
-## npm packages (62)
+## npm packages (63)
 
-Source: `pnpm licenses list --json`. "Scope" is `production` for packages reachable from a production dependency and `development` otherwise. `production` packages are the manager UI's runtime dependencies (`@glint/desktop`, bundled into the `glint-desktop` binary, [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md)); everything else is build, lint or test tooling that does not ship. Per-OS native binary packages (Biome, Rolldown, Lightning CSS) are collapsed into one row per family and the optional `fsevents` (macOS only) and `napi-windows-process-start-time` (Windows only) are left out, so the file is identical on every OS.
+Source: `pnpm licenses list --json`. "Scope" is `production` for packages reachable from a production dependency and `development` otherwise. `production` packages are the manager UI's runtime dependencies (`@glint/desktop`, bundled into the `glint-desktop` binary, [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md)); everything else is build, lint or test tooling that does not ship. Per-OS native binary packages (Biome, Rolldown, Lightning CSS, TypeScript) are collapsed into one row per family and the optional `fsevents` (macOS only) and `napi-windows-process-start-time` (Windows only) are left out, so the file is identical on every OS.
 
 | Package | Version | License (declared) | Scope |
 |---|---|---|---|
@@ -419,6 +419,7 @@ Source: `pnpm licenses list --json`. "Scope" is `production` for packages reacha
 | @types/node | 24.19.2 | MIT | development |
 | @types/react | 19.3.4 | MIT | production |
 | @types/react-dom | 19.3.0 | MIT | development |
+| @typescript/typescript-<platform> | 7.0.2 | Apache-2.0 | development |
 | @ui-sdk/core | 0.1.0-beta.13 | Apache-2.0 | production |
 | @ui-sdk/react | 0.1.0-beta.13 | Apache-2.0 | production |
 | @vitejs/plugin-react | 6.3.1 | MIT | development |
@@ -457,7 +458,7 @@ Source: `pnpm licenses list --json`. "Scope" is `production` for packages reacha
 | tinybench | 6.2.5 | MIT | development |
 | tinyexec | 1.5.1 | MIT | development |
 | tinyglobby | 0.2.17 | MIT | development |
-| typescript | 5.9.3 | Apache-2.0 | development |
+| typescript | 7.0.2 | Apache-2.0 | development |
 | undici-types | 7.24.6 | MIT | development |
 | vite | 8.4.4 | MIT | development |
 | vitest | 5.1.2 | MIT | development |
