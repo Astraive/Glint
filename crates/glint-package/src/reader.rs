@@ -26,7 +26,8 @@
 //! 6. **Extraction** into `<staging>/root`, one bounded entry at a time, with
 //!    a SHA-256 per file and checks on the bytes actually produced (size,
 //!    total, executable magic, remote references, active SVG content).
-//! 7. The extracted tree and the private copy are made read-only.
+//! 7. The extracted tree is made immutable and the private copy read-only
+//!    (`seal` module).
 //!
 //! Any failure removes the whole staging directory, so a rejected archive
 //! leaves nothing behind.
@@ -48,6 +49,7 @@ use crate::path::{
     validate_entry_name,
 };
 use crate::scan;
+use crate::seal;
 use crate::staging::{
     self, EXTRACTED_DIR_NAME, SOURCE_COPY_NAME, StagingDir, create_private_dir, ensure_dirs,
 };
@@ -322,7 +324,7 @@ fn stage(source: File, staging: &Path, limits: &PackageLimits) -> Result<Staged,
     create_private_dir(&root).map_err(PackageError::io("create extraction root"))?;
     let (files, directories, total_uncompressed) = extract(&mut archive, &metas, &root, limits)?;
     drop(archive);
-    staging::make_read_only(&root).map_err(PackageError::io("seal extracted tree"))?;
+    seal::seal_tree(&root).map_err(PackageError::io("seal extracted tree"))?;
 
     Ok(Staged {
         manifest,
@@ -381,7 +383,7 @@ fn copy_source(
     file.sync_all()
         .map_err(PackageError::io("flush private archive copy"))?;
     drop(file);
-    staging::make_read_only(&staging.join(SOURCE_COPY_NAME))
+    seal::seal_file(&staging.join(SOURCE_COPY_NAME))
         .map_err(PackageError::io("seal private archive copy"))?;
     Ok((hasher.finalize().into(), total))
 }

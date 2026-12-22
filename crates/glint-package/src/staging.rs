@@ -2,7 +2,8 @@
 //!
 //! Every import gets a fresh, uniquely named directory under a caller-chosen
 //! staging root. It holds the private copy of the archive and the extracted
-//! tree, and is removed on drop unless the caller keeps it.
+//! tree, and is removed on drop unless the caller keeps it. The extracted
+//! tree becomes immutable once it is complete (see the `seal` module).
 //!
 //! # Creation discipline (no `cap-std`)
 //!
@@ -35,6 +36,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::PackageError;
+use crate::seal::remove_package_dir;
 
 /// Name of the private archive copy inside a staging directory.
 pub(crate) const SOURCE_COPY_NAME: &str = "source.glint";
@@ -91,7 +93,7 @@ impl StagingDir {
 impl Drop for StagingDir {
     fn drop(&mut self) {
         if self.armed {
-            remove_tree(&self.path);
+            let _ = remove_package_dir(&self.path);
         }
     }
 }
@@ -177,68 +179,4 @@ pub(crate) fn create_file(base: &Path, relative: &str) -> Result<File, PackageEr
                 }
             }
         })
-}
-
-/// Mark a tree read-only: files on every host, directories on Unix too.
-/// Links are never followed.
-pub(crate) fn make_read_only(path: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() || is_reparse_point(&meta) {
-        return Err(io::Error::other("link inside staging"));
-    }
-    if meta.is_dir() {
-        for entry in fs::read_dir(path)? {
-            make_read_only(&entry?.path())?;
-        }
-    }
-    set_read_only(path, &meta, true)
-}
-
-#[cfg_attr(windows, allow(clippy::permissions_set_readonly_false))]
-fn set_read_only(path: &Path, meta: &fs::Metadata, read_only: bool) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = match (meta.is_dir(), read_only) {
-            (true, true) => 0o555,
-            (true, false) => 0o700,
-            (false, true) => 0o444,
-            (false, false) => 0o600,
-        };
-        fs::set_permissions(path, fs::Permissions::from_mode(mode))
-    }
-    #[cfg(not(unix))]
-    {
-        // Windows: only the file read-only attribute exists; clearing it is
-        // not "world writable" (ACLs are unchanged), so the lint is moot.
-        if meta.is_dir() {
-            return Ok(());
-        }
-        let mut permissions = meta.permissions();
-        permissions.set_readonly(read_only);
-        fs::set_permissions(path, permissions)
-    }
-}
-
-/// Best-effort removal of a staging tree, restoring write permission first.
-/// Links are removed, never followed.
-pub(crate) fn remove_tree(path: &Path) {
-    fn make_writable(path: &Path) {
-        let Ok(meta) = fs::symlink_metadata(path) else {
-            return;
-        };
-        if meta.file_type().is_symlink() || is_reparse_point(&meta) {
-            return;
-        }
-        let _ = set_read_only(path, &meta, false);
-        if meta.is_dir()
-            && let Ok(entries) = fs::read_dir(path)
-        {
-            for entry in entries.flatten() {
-                make_writable(&entry.path());
-            }
-        }
-    }
-    make_writable(path);
-    let _ = fs::remove_dir_all(path);
 }

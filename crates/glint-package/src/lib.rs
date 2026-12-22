@@ -49,6 +49,7 @@ mod limits;
 mod path;
 mod reader;
 mod scan;
+mod seal;
 mod staging;
 mod validate;
 mod writer;
@@ -64,6 +65,7 @@ pub use reader::{
     PackageCandidate, PackageFile, VerifiedPackageMetadata, default_staging_root, inspect_archive,
     inspect_archive_in,
 };
+pub use seal::remove_package_dir;
 pub use validate::{is_known_capability, known_capabilities};
 pub use writer::{
     EXCLUDED_DIR_NAMES, EXCLUDED_FILE_NAMES, EXCLUDED_FILE_PREFIXES, PackageDigest,

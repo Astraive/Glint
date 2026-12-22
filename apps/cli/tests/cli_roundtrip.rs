@@ -339,10 +339,13 @@ fn safe_mode_always_selects_the_bundled_default_theme() {
     assert_eq!(safe["data"]["active"]["digest"], bundled.as_str());
     assert_eq!(safe["data"]["previous"]["digest"], user_digest);
 
-    // Damaged store entry: the bundled theme is repaired from the binary.
+    // Damaged store entry (the package tree is gone): the bundled theme is
+    // repaired from the binary.
     let entry = env.home().join("data").join("store").join(&bundled);
-    make_writable(&entry);
-    fs::remove_dir_all(entry.join("root")).unwrap();
+    let archive = fs::read(entry.join("source.glint")).unwrap();
+    glint_package::remove_package_dir(&entry).unwrap();
+    fs::create_dir(&entry).unwrap();
+    fs::write(entry.join("source.glint"), archive).unwrap();
     let safe = env.json(&["safe-mode"], OK, Some("themeActivation"));
     assert_eq!(safe["data"]["active"]["digest"], bundled.as_str());
     assert!(entry.join("root").join("glint.json").is_file());
@@ -432,29 +435,6 @@ fn human_output_and_errors() {
     assert_eq!(code, NOT_FOUND);
     assert!(stdout.is_empty());
     assert!(stderr.starts_with("error[not-found]:"), "{stderr}");
-}
-
-fn make_writable(path: &Path) {
-    let mut permissions = fs::metadata(path).unwrap().permissions();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        // Owner read/write (+ search for directories); never world-writable.
-        let mode = if path.is_dir() { 0o700 } else { 0o600 };
-        permissions.set_mode(mode);
-    }
-    #[cfg(not(unix))]
-    {
-        // On Windows `set_readonly(false)` only clears the read-only attribute.
-        #[allow(clippy::permissions_set_readonly_false)]
-        permissions.set_readonly(false);
-    }
-    fs::set_permissions(path, permissions).unwrap();
-    if path.is_dir() {
-        for entry in fs::read_dir(path).unwrap() {
-            make_writable(&entry.unwrap().path());
-        }
-    }
 }
 
 #[test]
