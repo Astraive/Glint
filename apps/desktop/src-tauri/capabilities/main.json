@@ -1,8 +1,20 @@
 {
   "identifier": "main",
-  "description": "MGR-001: the manager window may call the two read-only core commands and nothing else. No Tauri core plugin permission (window, event, path, webview, app, ...) is granted, and remote origins get no IPC access.",
+  "description": "MGR-001, MGR-012: the manager window may call the commands below and nothing else. No Tauri core plugin permission (window, event, path, webview, app, ...) is granted, and remote origins get no IPC access. Every entry needs a case in tests/security_allowlist.rs.",
   "local": true,
   "windows": ["main"],
   "platforms": ["windows"],
-  "permissions": ["allow-daemon-status", "allow-daemon-ping"]
+  "permissions": [
+    "allow-daemon-status",
+    "allow-daemon-ping",
+    "allow-watch-files",
+    "allow-offer-file",
+    "allow-theme-list",
+    "allow-theme-review",
+    "allow-theme-import",
+    "allow-theme-use",
+    "allow-theme-pin",
+    "allow-theme-remove",
+    "allow-theme-export"
+  ]
 }
