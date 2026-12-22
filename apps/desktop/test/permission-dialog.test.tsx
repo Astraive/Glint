@@ -76,15 +76,15 @@ describe("questions", () => {
     const install = questionTexts({ kind: "install", offer, review: MIDNIGHT });
     expect(install.title).toBe("Install Midnight?");
     expect(install.answers).toEqual([{ text: "Install" }]);
-    expect(renderToStaticMarkup(<>{install.details}</>)).toContain("system.audio.write");
+    expect(renderToStaticMarkup(install.details)).toContain("system.audio.write");
     const use = questionTexts({ kind: "use", review: MIDNIGHT });
     expect(use.title).toBe("Use Midnight?");
-    expect(renderToStaticMarkup(<>{use.details}</>)).toContain("system.audio.write");
+    expect(renderToStaticMarkup(use.details)).toContain("system.audio.write");
   });
 
   it("names the profiles that use a theme and offers the default theme", () => {
     const used = questionTexts({ kind: "remove", theme: themeOf(MIDNIGHT, { profiles: ["home", "work"] }) });
-    expect(renderToStaticMarkup(<>{used.details}</>)).toContain("<li>home</li><li>work</li>");
+    expect(renderToStaticMarkup(used.details)).toContain("<li>home</li><li>work</li>");
     expect(used.answers).toEqual([{ text: "Remove and use the default theme", fallback: true }]);
     expect(questionTexts({ kind: "remove", theme: themeOf(MIDNIGHT, { pinned: true }) }).answers).toEqual([]);
     expect(questionTexts({ kind: "remove", theme: themeOf(MIDNIGHT) }).answers).toEqual([{ text: "Remove" }]);

@@ -83,6 +83,10 @@ Facts at decision time (checked with `npm view` and `cargo metadata` on
    granted. Navigation outside the embedded origin is cancelled, and the
    CSP is `default-src 'none'` with `'self'` for scripts, styles, images and
    fonts and only Tauri's IPC origin for `connect-src`.
+   *Extended 2026-12-22 (MGR-002, MGR-012):* the allow-list also holds typed
+   theme operations that the core carries out. They take a digest or the
+   number of a file the user handed over, never a path or a command. Every
+   entry needs a case in `src-tauri/tests/security_allowlist.rs`.
 6. **Platforms.** Tauri is a `cfg(windows)` dependency. On Linux and macOS
    the crate builds and tests its portable IPC bridge and the binary reports
    the platform as unsupported. This keeps the workspace CI green without
