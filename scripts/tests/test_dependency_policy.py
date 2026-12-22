@@ -37,6 +37,12 @@ class DependencyPolicy(unittest.TestCase):
             self.assertEqual(len(out), 1, uses)
             self.assertIn(message, out[0])
 
+    def test_other_yaml_forms_of_uses_fail(self):
+        for line in ["- {uses: actions/checkout@v4}", "- {name: x, uses: actions/checkout@v4}",
+                     '- "uses": actions/checkout@v4', "- uses : actions/checkout@v4", "- uses:"]:
+            self.assertEqual(len(policy.check_actions("w", f"steps:\n  {line}\n")), 1, line)
+        self.assertEqual(policy.check_actions("w", "# uses: x\n- run: echo uses:x # uses: y\n"), [])
+
     def test_every_ecosystem_must_be_watched(self):
         config = (SCRIPTS.parent / ".github" / "dependabot.yml").read_text(encoding="utf-8")
         self.assertEqual(policy.check_dependabot(config), [])

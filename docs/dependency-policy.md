@@ -4,7 +4,7 @@ How Glint keeps its dependencies fresh and refuses known-vulnerable ones. REL-00
 
 ## Updates
 
-Dependabot ([dependabot.yml](../.github/dependabot.yml)) opens weekly pull requests for Cargo (the workspace and `fuzz/`), npm, GitHub Actions and the pip packages CI uses.
+Dependabot ([dependabot.yml](../.github/dependabot.yml)) opens weekly pull requests for Cargo (the workspace and `fuzz/`), npm, GitHub Actions and the pip packages CI uses. It does not watch the pnpm lockfile of the WebView2 spike (`spikes/webview2-baseline/web`): that spike is finished, and its versions belong to the measurements it recorded. The npm advisory gate still audits it.
 
 1. **Title.** A Dependabot pull request must end with `[REL-009]`, for example `build(deps): bump tempfile from 3.27.0 to 3.28.0 [REL-009]`. Dependabot cannot add the suffix, so a maintainer renames the pull request before merging. The title check fails until then and reruns on the edit. Merges follow [ADR 0012](adr/0012-normal-merge-commits.md): a merge commit, not a squash.
 2. **Review.** Read the changelog of every direct dependency that moves. A green run, the advisory gate included, is necessary but never sufficient: no dependency bump merges automatically.
