@@ -12,7 +12,6 @@ mod default_theme;
 mod error;
 mod ipc;
 mod output;
-mod redact;
 
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;

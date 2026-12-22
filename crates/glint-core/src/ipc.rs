@@ -28,19 +28,20 @@ use glint_installer::{
 };
 use glint_ipc::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
-    CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest, Hub, IpcError,
-    LockedTheme, OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo,
+    CapabilityState, CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest,
+    Hub, IpcError, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo,
     ProfileChangeReply, ProfileInfo, ProfileListReply, ProfileTheme, Publisher, ResponseBody,
-    ServerHandle, ServerOptions, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
-    SurfaceResolution, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
-    ThemePinReply, ThemeRemoveReply, ThemeReviewReply, ThemeSummary, WarningInfo,
+    ServerHandle, ServerOptions, SettingsSummary, SourceSummary, StateSummary, StatusReply,
+    SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeActivationReply, ThemeExportReply,
+    ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
+    ThemeSummary, WarningInfo,
 };
 use glint_platform::{
-    ActivationRefusal, ActivationReport, Availability, CapabilityCheck, CapabilityRole,
+    ActivationRefusal, ActivationReport, Availability, Capability, CapabilityCheck, CapabilityRole,
     CapabilitySnapshot, CheckOutcome, IntegrationEffect, evaluate_manifest, registry,
 };
 use glint_profiles::SurfaceReport;
-use glint_schema::ThemeRef;
+use glint_schema::{AppConfig, Startup, ThemeRef};
 use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths};
 use serde_json::Value;
 
@@ -262,12 +263,13 @@ fn booted(report: &ReadyReport) -> Delta {
         UserConfig::Rejected { .. } => "rejected",
         _ => "unknown",
     };
-    let config = ConfigSummary::new(
+    let mut config = ConfigSummary::new(
         user_config,
         count(report.config.diagnostics.len()),
         report.config.use_default_fallback,
     );
-    let capabilities = CapabilitySummary::new(
+    config.settings = Some(settings_summary(&report.config.settings));
+    let mut capabilities = CapabilitySummary::new(
         report.capabilities.adapter.clone(),
         report.capabilities.generation,
         count(report.capabilities.advertised),
@@ -278,11 +280,55 @@ fn booted(report: &ReadyReport) -> Delta {
             .as_ref()
             .map(|error| error.code().as_str().to_owned()),
     );
+    capabilities.states = report
+        .capabilities
+        .capabilities
+        .iter()
+        .map(capability_state)
+        .collect();
     Delta::Booted {
         state,
         config,
         capabilities,
         theme: Box::new(theme_summary(&report.theme)),
+    }
+}
+
+fn settings_summary(config: &AppConfig) -> SettingsSummary {
+    SettingsSummary {
+        startup: match config.app.startup {
+            Startup::Manual => "manual",
+            _ => "user-session",
+        }
+        .to_owned(),
+        auto_sync: config.registry.auto_sync,
+        cache_ttl_seconds: config.registry.cache_ttl.as_secs(),
+        sources: config
+            .registries
+            .iter()
+            .map(|(name, registry)| SourceSummary {
+                name: name.clone(),
+                url: registry.url.clone(),
+                branch: registry.branch.clone(),
+                default: *name == config.registry.default,
+            })
+            .collect(),
+    }
+}
+
+/// Its state as a stable name. The adapter's own words stay in the core.
+fn capability_state(capability: &Capability) -> CapabilityState {
+    let state = match &capability.availability {
+        Availability::Supported => "supported",
+        Availability::ReadOnly => "read-only",
+        Availability::Experimental => "experimental",
+        Availability::PermissionRequired => "permission-required",
+        Availability::Unavailable { reason } => reason.kind().code().as_str(),
+        _ => "unknown-capability",
+    };
+    CapabilityState {
+        id: capability.id.as_str().to_owned(),
+        state: state.to_owned(),
     }
 }
 
@@ -521,6 +567,7 @@ fn review_reply(review: ThemeReview) -> ThemeReviewReply {
     let mut permissions = declared(&review.required, CapabilityNoticeRole::Required);
     permissions.extend(declared(&review.optional, CapabilityNoticeRole::Optional));
     ThemeReviewReply {
+        surfaces: review.surfaces,
         permissions,
         capability_notices: advisory_notices(&review.advisory),
         platforms: review

@@ -484,6 +484,9 @@ pub struct PermissionInfo {
 /// installing or using a theme (MGR-004).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeReviewReply {
+    /// The surfaces it has, by ID. Older v1 cores omit them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub surfaces: Vec<String>,
     /// Manifest `id`.
     pub id: String,
     /// Manifest `version`.

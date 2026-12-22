@@ -47,7 +47,7 @@ pub(crate) fn desktop_hint(value: &str) -> Option<&'static str> {
 }
 
 /// Replaces user-identifying substrings with placeholders.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Redactor {
     /// `(needle case-mapped, placeholder)`, longest needle first.
     rules: Vec<(String, &'static str)>,

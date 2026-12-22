@@ -67,8 +67,9 @@ pub use protocol::{
 };
 pub use server::{Control, ServerHandle, ServerOptions, serve};
 pub use snapshot::{
-    CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, MAX_SNAPSHOT_WARNINGS, StateSummary,
-    SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeSummary, WarningInfo,
+    CapabilityState, CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, MAX_SNAPSHOT_WARNINGS,
+    SettingsSummary, SourceSummary, StateSummary, SurfaceFallback, SurfacePermission,
+    SurfaceResolution, ThemeSummary, WarningInfo,
 };
 
 /// A raw byte stream to an endpoint, without the handshake or the check who

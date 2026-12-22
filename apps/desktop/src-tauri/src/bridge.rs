@@ -8,16 +8,21 @@
 //! instead of a stale value. The wire types are forwarded as they are:
 //! `glint-ipc` already leaves paths out of them.
 
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use glint_diagnostics::{Findings, support_bundle};
 use glint_ipc::{
-    Client, ClientOptions, CoreSnapshot, Endpoint, GlintRequest, IpcError, PackageInfo,
-    ResponseBody, ReviewTarget, StatusReply, ThemeActivationReply, ThemeExportReply,
-    ThemeImportReply, ThemeListReply, ThemeRemoveReply, ThemeReviewReply,
+    ApplyRecoveryReply, Client, ClientOptions, CoreSnapshot, Endpoint, GlintRequest, IpcError,
+    PackageInfo, ProfileChangeReply, ProfileListReply, ResponseBody, ReviewTarget, StatusReply,
+    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
+    ThemeReviewReply,
 };
 use glint_storage::{GlintPaths, StorageError};
 use serde::Serialize;
+use serde_json::Value;
 
 /// How long the manager waits for the handshake and for each answer.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -163,6 +168,47 @@ pub enum PingResult {
     },
 }
 
+/// What the Integrations, Settings and welcome pages show about this
+/// computer (MGR-009, MGR-011).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SystemReport {
+    /// The `data` of `glint doctor --json`, always redacted.
+    pub report: Value,
+    /// What Glint's cache directory holds; `null` when it cannot be read.
+    pub cache: Option<CacheUse>,
+    /// The connected monitors; `null` when the system does not tell.
+    pub monitors: Option<Vec<Monitor>>,
+}
+
+/// The files in Glint's cache directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct CacheUse {
+    /// How many.
+    pub files: u64,
+    /// Their size together, in bytes.
+    pub bytes: u64,
+}
+
+/// One connected monitor.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Monitor {
+    /// Width in physical pixels.
+    pub width: u32,
+    /// Height in physical pixels.
+    pub height: u32,
+    /// Scale factor (1.5 for 150%).
+    pub scale: f64,
+    /// It is the primary one.
+    pub primary: bool,
+}
+
+/// Where a report was saved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SavedReport {
+    /// The new file.
+    pub path: String,
+}
+
 /// Where the manager looks for the core: `GLINT_HOME` or the OS
 /// directories, exactly like the daemon.
 #[derive(Debug, Clone)]
@@ -202,10 +248,7 @@ impl Bridge {
     fn connect_for(&self, timeout: Duration) -> Result<Client, Problem> {
         let paths = self.paths.as_ref().map_err(Clone::clone)?;
         let endpoint = Endpoint::read(paths).map_err(|error| Problem::from(&error))?;
-        let options = ClientOptions::default()
-            .with_timeout(timeout)
-            .with_name(CLIENT_NAME);
-        Client::connect_with(&endpoint, options).map_err(|error| Problem::from(&error))
+        Client::connect_with(&endpoint, options(timeout)).map_err(|error| Problem::from(&error))
     }
 
     /// `get-status` and `get-snapshot` on one fresh connection.
@@ -294,10 +337,7 @@ impl Bridge {
     ///
     /// Why the core did not answer or refused; the theme before stays then.
     pub fn use_theme(&self, digest: String) -> Result<ThemeActivationReply, Problem> {
-        match self.operate(GlintRequest::ThemeUse { theme: digest })? {
-            ResponseBody::ThemeActivated(reply) => Ok(*reply),
-            _ => Err(unexpected()),
-        }
+        self.activate(GlintRequest::ThemeUse { theme: digest })
     }
 
     /// `theme-pin`: the release as it is now.
@@ -342,13 +382,7 @@ impl Bridge {
     pub fn export(&self, digest: String, folder: &Path) -> Result<ThemeExportReply, Problem> {
         let package = self.review_installed(&digest)?;
         let stem = format!("{}-{}", package.id, package.version);
-        let destination = (1u32..)
-            .map(|n| match n {
-                1 => folder.join(format!("{stem}.glint")),
-                n => folder.join(format!("{stem} ({n}).glint")),
-            })
-            .find(|path| !path.exists())
-            .ok_or_else(unexpected)?;
+        let destination = free_path(folder, &stem, "glint")?;
         let request = GlintRequest::ThemeExport {
             theme: digest,
             destination: text(&destination),
@@ -357,6 +391,149 @@ impl Bridge {
             ResponseBody::ThemeExported(reply) => Ok(reply),
             _ => Err(unexpected()),
         }
+    }
+
+    /// `safe-mode`: the bundled default theme in a profile of its own.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer or refused.
+    pub fn safe_mode(&self) -> Result<ThemeActivationReply, Problem> {
+        self.activate(GlintRequest::SafeMode)
+    }
+
+    /// `recover-apply`: undo a change that was interrupted.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer, or what could not be restored.
+    pub fn recover(&self) -> Result<ApplyRecoveryReply, Problem> {
+        match self.operate(GlintRequest::RecoverApply)? {
+            ResponseBody::ApplyRecovered(reply) => Ok(reply),
+            _ => Err(unexpected()),
+        }
+    }
+
+    /// `profile-list` (PRF-004).
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer.
+    pub fn profiles(&self) -> Result<ProfileListReply, Problem> {
+        match self.operate(GlintRequest::ProfileList)? {
+            ResponseBody::ProfileList(reply) => Ok(reply),
+            _ => Err(unexpected()),
+        }
+    }
+
+    /// `profile-create` with an installed theme as its base.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer or refused.
+    pub fn create_profile(
+        &self,
+        profile: String,
+        theme: String,
+    ) -> Result<ProfileChangeReply, Problem> {
+        self.change_profile(GlintRequest::ProfileCreate {
+            profile,
+            theme: Some(theme),
+        })
+    }
+
+    /// `profile-set-surface`; without a theme the surface goes back to the
+    /// profile's base theme.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer or refused; nothing changed then.
+    pub fn set_surface(
+        &self,
+        profile: String,
+        surface: String,
+        theme: Option<String>,
+    ) -> Result<ProfileChangeReply, Problem> {
+        self.change_profile(GlintRequest::ProfileSetSurface {
+            profile,
+            surface,
+            theme,
+        })
+    }
+
+    fn change_profile(&self, request: GlintRequest) -> Result<ProfileChangeReply, Problem> {
+        match self.operate(request)? {
+            ResponseBody::ProfileChanged(reply) => Ok(reply),
+            _ => Err(unexpected()),
+        }
+    }
+
+    /// `profile-use`.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer or refused; the profile before stays then.
+    pub fn use_profile(&self, profile: String) -> Result<ThemeActivationReply, Problem> {
+        self.activate(GlintRequest::ProfileUse { profile })
+    }
+
+    fn activate(&self, request: GlintRequest) -> Result<ThemeActivationReply, Problem> {
+        match self.operate(request)? {
+            ResponseBody::ThemeActivated(reply) => Ok(*reply),
+            _ => Err(unexpected()),
+        }
+    }
+
+    /// Ask the core to shut down, as `glint-daemon` does when it is stopped.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer.
+    pub fn stop_core(&self) -> Result<bool, Problem> {
+        self.connect()?
+            .shutdown()
+            .map_err(|error| Problem::from(&error))
+    }
+
+    fn findings(&self) -> Findings {
+        glint_diagnostics::doctor(
+            self.paths.as_ref().map_err(|problem| &problem.message),
+            options(self.timeout),
+            false,
+        )
+    }
+
+    /// What `glint doctor --json` reports, redacted, and the cache's size.
+    /// Works without a core and sends nothing anywhere.
+    pub fn system_report(&self, monitors: Option<Vec<Monitor>>) -> SystemReport {
+        SystemReport {
+            report: self.findings().finish().0,
+            cache: self
+                .paths
+                .as_ref()
+                .ok()
+                .and_then(|paths| cache_use(paths.cache_dir()).ok()),
+            monitors,
+        }
+    }
+
+    /// Write the support bundle of `glint doctor -o` into `folder`, under a
+    /// name that is free there. It is always redacted.
+    ///
+    /// # Errors
+    ///
+    /// A failure when the file cannot be written.
+    pub fn save_report(&self, folder: &Path) -> Result<SavedReport, Problem> {
+        let findings = self.findings();
+        let redactor = findings.redactor().clone();
+        let bundle = support_bundle(&findings.finish().0, &redactor);
+        let path = free_path(folder, "glint-diagnostics", "json")?;
+        File::create_new(&path)
+            .and_then(|mut file| file.write_all(&bundle))
+            .map_err(|error| {
+                Problem::bridge_failed(format!("the report could not be saved: {error}"))
+            })?;
+        Ok(SavedReport { path: text(&path) })
     }
 
     /// `ping` on a fresh connection.
@@ -374,6 +551,45 @@ impl Bridge {
             Err(problem) => PingResult::Unreachable { problem },
         }
     }
+}
+
+fn options(timeout: Duration) -> ClientOptions {
+    ClientOptions::default()
+        .with_timeout(timeout)
+        .with_name(CLIENT_NAME)
+}
+
+/// A name in `folder` that nothing has yet.
+fn free_path(folder: &Path, stem: &str, extension: &str) -> Result<PathBuf, Problem> {
+    (1u32..)
+        .map(|n| match n {
+            1 => folder.join(format!("{stem}.{extension}")),
+            n => folder.join(format!("{stem} ({n}).{extension}")),
+        })
+        .find(|path| !path.exists())
+        .ok_or_else(unexpected)
+}
+
+/// Count the files under `dir`; links are not followed.
+fn cache_use(dir: &Path) -> io::Result<CacheUse> {
+    let mut found = CacheUse::default();
+    let entries = match fs::read_dir(dir) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(found),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            let below = cache_use(&entry.path())?;
+            found.files += below.files;
+            found.bytes += below.bytes;
+        } else if kind.is_file() {
+            found.files += 1;
+            found.bytes += entry.metadata()?.len();
+        }
+    }
+    Ok(found)
 }
 
 fn text(path: &Path) -> String {

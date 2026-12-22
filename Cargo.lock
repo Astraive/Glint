@@ -1031,10 +1031,10 @@ dependencies = [
  "crc32fast",
  "flate2",
  "glint-core",
+ "glint-diagnostics",
  "glint-installer",
  "glint-ipc",
  "glint-package",
- "glint-platform",
  "glint-schema",
  "glint-sources",
  "glint-storage",
@@ -1088,6 +1088,7 @@ dependencies = [
 name = "glint-desktop"
 version = "0.0.0"
 dependencies = [
+ "glint-diagnostics",
  "glint-ipc",
  "glint-storage",
  "serde",
@@ -1095,6 +1096,18 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tempfile",
+]
+
+[[package]]
+name = "glint-diagnostics"
+version = "0.0.0"
+dependencies = [
+ "glint-core",
+ "glint-ipc",
+ "glint-platform",
+ "glint-schema",
+ "glint-storage",
+ "serde_json",
 ]
 
 [[package]]
