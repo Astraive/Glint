@@ -53,13 +53,8 @@ jobs:
             fuzz
           # A new nightly warning is not a finding.
           rustflags: ''
-      - name: Install cargo-fuzz and the nightly toolchain
-        run: |
-          cargo install cargo-fuzz --version 0.13.2 --locked
-          cd fuzz
-          rustup toolchain install
-          rustc --version
-          cargo fuzz --version
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
       - name: Prove that a planted panic is found and replayed
         run: scripts/fuzz.sh --planted-panic
       - name: Fuzz every target

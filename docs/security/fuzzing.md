@@ -44,7 +44,7 @@ A crash can be an undisclosed vulnerability, and CI logs are public. So CI print
 
 1. Do not open a public issue or pull request. Repeat the run locally with the printed command; the input lands in `fuzz/artifacts/<target>/`. If it does not come back, give the run more time.
 2. Report it through the private route in [SECURITY.md](../../SECURITY.md) and triage it there.
-3. Minimise it from `fuzz/`: `cargo fuzz tmin <target> artifacts/<target>/<file>`.
+3. Minimise it from `fuzz/`: `cargo +nightly fuzz tmin <target> artifacts/<target>/<file>`.
 4. Fix the defect and, in the same pull request, commit the minimised input as `tests/fuzz-regressions/<target>/<short-description>`. Give it a `.json` extension only if it is valid JSON, because the repository check parses those files.
 
 `tests/fuzz-regressions/manifest/planted-panic.json` came out of the self-check, not out of a real defect.

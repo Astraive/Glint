@@ -4,14 +4,16 @@
 #   scripts/fuzz.sh SECONDS [SEED]      every target, SECONDS each
 #   scripts/fuzz.sh --planted-panic     prove that a planted panic is caught
 #
-# Needs Linux, rustup and cargo-fuzz; the nightly toolchain comes from
-# fuzz/rust-toolchain.toml. See docs/security/fuzzing.md.
+# Needs Linux, rustup and cargo-fuzz; see docs/security/fuzzing.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-unset RUSTUP_TOOLCHAIN
+
+# libFuzzer instrumentation needs nightly. Product code never builds with it.
+nightly=nightly-2026-12-15
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+planted=tests/fuzz-regressions/manifest/planted-now
+trap 'rm -rf "$work" "$planted"' EXIT
 targets=(manifest profile profile_lock archive)
 # A hang is an input that takes 10 s; no single allocation may pass 64 MiB,
 # above every limit the checks configure.
@@ -38,7 +40,7 @@ fuzz_all() {
   seed_corpus
   for target in "${targets[@]}"; do
     echo "== $target: $seconds s, seed $seed"
-    if (cd fuzz && cargo fuzz run "$target" "$work/$target" -- \
+    if (cd fuzz && cargo "+$nightly" fuzz run "$target" "$work/$target" -- \
       "${limits[@]}" -max_total_time="$seconds" -seed="$seed" -print_final_stats=1) >"$work/log" 2>&1; then
       grep -E '^(Done|stat::)' "$work/log"
     else
@@ -54,19 +56,17 @@ fuzz_all() {
 }
 
 planted_panic() {
-  local new=tests/fuzz-regressions/manifest/planted-now
-  trap 'rm -rf "$work" "$new"' EXIT
   mkdir "$work/manifest"
   cp tests/package-fixtures/manifests/valid/* "$work/manifest"
   rm -rf fuzz/artifacts/manifest
 
-  if (cd fuzz && cargo fuzz run --features planted-panic manifest "$work/manifest" -- \
+  if (cd fuzz && cargo "+$nightly" fuzz run --features planted-panic manifest "$work/manifest" -- \
     "${limits[@]}" -max_total_time=300) >"$work/log" 2>&1; then
     echo "FAIL: the fuzzer did not find the planted panic"
     return 1
   fi
   grep 'planted panic' "$work/log" || { tail -50 "$work/log"; return 1; }
-  (cd fuzz && cargo fuzz tmin --features planted-panic --runs 20000 manifest artifacts/manifest/crash-* -- \
+  (cd fuzz && cargo "+$nightly" fuzz tmin --features planted-panic --runs 20000 manifest artifacts/manifest/crash-* -- \
     -max_total_time=60) >"$work/log" 2>&1 || true
   local minimised
   minimised=$(find fuzz/artifacts/manifest -name 'minimized-from-*' -printf '%s %p\n' | sort -n | head -1 | cut -d' ' -f2)
@@ -76,7 +76,7 @@ planted_panic() {
   echo
 
   # As a committed regression it fails while the defect exists and passes after.
-  cp "$minimised" "$new"
+  cp "$minimised" "$planted"
   local replay=(cargo test --locked -p glint-tests --test fuzz-regressions)
   if "${replay[@]}" --features planted-panic -- --exact committed_crashers_stay_fixed >"$work/log" 2>&1; then
     echo "FAIL: the replay suite missed the planted panic"
@@ -88,10 +88,14 @@ planted_panic() {
 }
 
 case "${1:-}" in
-  --planted-panic) planted_panic ;;
-  [1-9]*) fuzz_all "$1" "${2:-$((RANDOM + 1))}" ;;
+  --planted-panic | [1-9]*) rustup toolchain install "$nightly" --profile minimal ;;
   *)
     sed -n '4,5s/^# *//p' "$0" >&2
     exit 2
     ;;
 esac
+if [ "$1" = --planted-panic ]; then
+  planted_panic
+else
+  fuzz_all "$1" "${2:-$((RANDOM + 1))}"
+fi
