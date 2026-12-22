@@ -310,7 +310,20 @@ pub fn inspect<R: Read + Seek>(
     if archive.has_overlapping_files()? {
         return Err(PackageError::OverlappingEntries);
     }
-    // Not enforced by default in `zip` 9.8.1: local headers must match the
+    // The crate's consistency check below also refuses a NUL byte in a name,
+    // but only as a generic malformed archive; report the name rule instead.
+    for index in 0..archive.len() {
+        let entry = archive.by_index_raw(index)?;
+        if entry.name_raw().contains(&0)
+            && let Err(reason) = validate_entry_name(entry.name_raw(), limits)
+        {
+            return Err(PackageError::UnsafePath {
+                name: String::from_utf8_lossy(entry.name_raw()).into_owned(),
+                reason,
+            });
+        }
+    }
+    // Not enforced by default by the `zip` crate: local headers must match the
     // central directory and no local header may be missing from it. Without
     // this, a streaming extractor and this reader can see different files.
     archive

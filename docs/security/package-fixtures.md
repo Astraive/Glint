@@ -160,6 +160,7 @@ host, unlike the `zip` crate's own helpers.
 | `unicode_case_fold_collision_detected_when_non_ascii_allowed` | `Été.png` and `été.png`, non-ASCII allowed | `GLINT_PACKAGE_PATH_COLLISION` |
 | `overlapping_entries_share_data` | two records share one compressed stream | `GLINT_PACKAGE_OVERLAPPING_ENTRIES` |
 | `local_and_central_names_differ` | local header says `../escaped.txt` | `GLINT_PACKAGE_MALFORMED` |
+| `nul_byte_in_local_name_only` | local header adds `<NUL>.png` to a clean central name | `GLINT_PACKAGE_MALFORMED` |
 | `local_entry_hidden_from_central_directory` | local entry missing from the central directory | `GLINT_PACKAGE_MALFORMED` |
 
 ### Compression bombs and size budgets
