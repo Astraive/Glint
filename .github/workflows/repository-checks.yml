@@ -20,7 +20,7 @@ jobs:
         run: |
           set +e
           build() { cargo test --locked -p glint-ipc --no-run "$@" 2>&1 | tee build.log; }
-          exe() { sed -n "s/.*Executable tests.$1.rs (\(.*\))/\1/p" build.log | tail -1 | tr '\\' '/'; }
+          exe() { grep -o "target.debug.deps.$1-[0-9a-f]*.exe" build.log | tail -1 | tr '\\' '/'; }
           repeat() { # name, exe, times, filter
             ok=0; hung=0; failed=0
             for i in $(seq 1 $3); do timeout 40 "$2" $4 > run.log 2>&1; c=$?; case $c in 0) ok=$((ok+1));; 124) hung=$((hung+1)); grep "running for over\|FAILED" run.log;; *) failed=$((failed+1)); grep "FAILED\|panicked" run.log;; esac; done
