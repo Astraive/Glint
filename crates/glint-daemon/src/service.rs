@@ -11,14 +11,14 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use glint_installer::{RecoveryReport, RollbackReport, SurfaceHost};
+use glint_installer::{InstallerFailure, RecoveryReport, RollbackReport, SurfaceHost};
 use glint_platform::{ActivationRefusal, ActivationReport, CapabilityError, CapabilityId};
 use glint_schema::{ConfigDiagnostic, ConfigErrorCode};
 use glint_storage::{ActiveTheme, GlintPaths};
 use glint_surfaces::SurfaceDefinition;
 
 use crate::apply::{ApplyRequest, DesiredState};
-use crate::error::DaemonError;
+use crate::error::{DaemonError, refusal_failure};
 use crate::operations::{ThemeOperation, ThemeOutcome};
 use crate::resolution::ProfileResolution;
 
@@ -286,6 +286,19 @@ impl FallbackReason {
             FallbackReason::IntegrityFailed { .. } => "integrity-failed",
             FallbackReason::LockDrift { .. } => "lock-drift",
             FallbackReason::ProfileUnusable { .. } => "profile-unusable",
+        }
+    }
+
+    /// The class of this reason in the installer error taxonomy (INS-006).
+    /// `None` when nothing is wrong or the reason itself is all there is.
+    pub fn failure(&self) -> Option<InstallerFailure> {
+        match self {
+            FallbackReason::NoActiveTheme | FallbackReason::ProfileUnusable { .. } => None,
+            FallbackReason::NotInstalled { .. } => Some(InstallerFailure::SourceNotFound),
+            FallbackReason::ManifestUnusable { .. } => Some(InstallerFailure::InvalidManifest),
+            FallbackReason::Refused { refusal, .. } => Some(refusal_failure(refusal)),
+            FallbackReason::IntegrityFailed { .. } => Some(InstallerFailure::HashMismatch),
+            FallbackReason::LockDrift { .. } => Some(InstallerFailure::DependencyConflict),
         }
     }
 }

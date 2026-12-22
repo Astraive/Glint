@@ -48,9 +48,9 @@ pub use endpoint::{Endpoint, PIPE_SDDL, Transport};
 pub use error::{ErrorCategory, ErrorCode, IpcError};
 pub use hub::{DEFAULT_QUEUE_CAPACITY, Hub, Next, Subscriber};
 pub use operations::{
-    ActiveInfo, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus, OperationErrorKind,
-    OperationFailure, PackageInfo, ThemeActivationReply, ThemeExportReply, ThemeImportReply,
-    ThemeListReply, ThemeRemoveReply,
+    ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
+    OperationErrorKind, OperationFailure, PackageInfo, ThemeActivationReply, ThemeExportReply,
+    ThemeImportReply, ThemeListReply, ThemeRemoveReply,
 };
 pub use protocol::{
     API_VERSION, ClientFrame, GlintRequest, Hello, Outcome, RequestEnvelope, ResponseBody,
