@@ -47,11 +47,11 @@ pub struct Problem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
     /// The profiles that use a release that was not removed.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub profiles: Vec<String>,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    pub profiles: Box<[String]>,
     /// The profiles that no longer use a release whose removal then failed.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub moved_profiles: Vec<String>,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    pub moved_profiles: Box<[String]>,
 }
 
 /// The code for a failure inside the manager itself (a worker thread that
@@ -71,8 +71,8 @@ impl Problem {
             category: "failure",
             message: message.into(),
             failure: None,
-            profiles: Vec::new(),
-            moved_profiles: Vec::new(),
+            profiles: Box::default(),
+            moved_profiles: Box::default(),
         }
     }
 }
