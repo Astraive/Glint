@@ -205,7 +205,8 @@ with a read (`get-snapshot`), the state database is opened read-only and
 only when it exists (`PRAGMA quick_check`, `user_version`, row counts), and
 the installer is never opened, so no recovery runs and the installer lock is
 never taken. Both exit 0 whatever they find (a broken installation is what
-they report); exit 2 for usage, 1 when the support bundle cannot be written.
+they report); exit 2 for usage, 1 when the support bundle cannot be written
+(5 when access is refused, 15 when the disk is full).
 
 `glint status` (`data` shape `status`): the core (`core.state` is `running`,
 `not-running` or `unreachable`, with pid, lifecycle, sequence, server and

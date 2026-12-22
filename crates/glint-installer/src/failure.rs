@@ -211,6 +211,17 @@ impl InstallerFailure {
         }
     }
 
+    /// The class of an I/O error: a full disk or a refused access.
+    pub fn of_io(error: &io::Error) -> Option<Self> {
+        match error.kind() {
+            io::ErrorKind::StorageFull => Some(InstallerFailure::FilesystemFull),
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                Some(InstallerFailure::PermissionDenied)
+            }
+            _ => None,
+        }
+    }
+
     /// The class of a staging error.
     pub fn of_source(error: &SourceError) -> Option<Self> {
         if let Some(package) = error.package_error() {
@@ -254,14 +265,11 @@ impl fmt::Display for InstallerFailure {
 fn of_cause(error: &(dyn Error + 'static)) -> Option<InstallerFailure> {
     let mut next = Some(error);
     while let Some(error) = next {
-        if let Some(io) = error.downcast_ref::<io::Error>() {
-            match io.kind() {
-                io::ErrorKind::StorageFull => return Some(InstallerFailure::FilesystemFull),
-                io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
-                    return Some(InstallerFailure::PermissionDenied);
-                }
-                _ => {}
-            }
+        if let Some(failure) = error
+            .downcast_ref::<io::Error>()
+            .and_then(InstallerFailure::of_io)
+        {
+            return Some(failure);
         }
         if let Some(sqlite) = error.downcast_ref::<rusqlite::Error>()
             && sqlite.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull)

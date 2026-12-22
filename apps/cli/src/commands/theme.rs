@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 
 use glint_core::ActivationTarget;
 use glint_installer::{
-    ErrorCode as InstallCode, InstallError, InstalledPackage, Installer, is_bundled,
+    ErrorCode as InstallCode, InstallError, InstalledPackage, Installer, InstallerFailure,
+    is_bundled,
 };
 use glint_ipc::{
     ActiveInfo, CapabilityNotice, GlintRequest, PackageInfo, ResponseBody, ThemeActivationReply,
@@ -554,13 +555,6 @@ pub fn active_json(active: Option<&ActiveInfo>) -> Value {
     })
 }
 
-fn category_kind(category: ErrorCategory) -> ErrorKind {
-    match category {
-        ErrorCategory::PermissionDenied => ErrorKind::PermissionDenied,
-        _ => ErrorKind::Failure,
-    }
-}
-
 /// Strip the library's own `CODE: ` prefix from a display string.
 fn message(display: &str, code: &str) -> String {
     display
@@ -573,12 +567,10 @@ fn message(display: &str, code: &str) -> String {
 /// Map a storage error to a CLI error.
 pub fn storage_error(error: &StorageError) -> CliError {
     let code = error.code().as_str();
-    CliError::new(
-        category_kind(error.category()),
-        code,
-        message(&error.to_string(), code),
-    )
-    .with_detail("storageCode", code)
+    let refused = error.category() == ErrorCategory::PermissionDenied;
+    CliError::new(ErrorKind::Failure, code, message(&error.to_string(), code))
+        .with_detail("storageCode", code)
+        .with_failure(refused.then_some(InstallerFailure::PermissionDenied))
 }
 
 /// Map an installer error to a CLI error, keeping the most specific code

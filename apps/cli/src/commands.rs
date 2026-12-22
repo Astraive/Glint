@@ -332,12 +332,12 @@ fn theme_validate(input: &str) -> Result<Success, CliError> {
 }
 
 fn io_error(error: &io::Error, what: &str) -> CliError {
-    let kind = if error.kind() == io::ErrorKind::PermissionDenied {
-        ErrorKind::PermissionDenied
-    } else {
-        ErrorKind::Failure
-    };
-    CliError::new(kind, codes::IO, format!("could not {what}: {error}"))
+    CliError::new(
+        ErrorKind::Failure,
+        codes::IO,
+        format!("could not {what}: {error}"),
+    )
+    .with_failure(InstallerFailure::of_io(error))
 }
 
 /// Map a `glint-sources` error to a CLI error, keeping the most specific

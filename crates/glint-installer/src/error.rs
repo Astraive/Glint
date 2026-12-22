@@ -48,8 +48,8 @@ pub enum ErrorCode {
     /// A store entry no longer matches its content address or record
     /// (tampered with or damaged on disk). Reinstall the package.
     StoreCorrupt,
-    /// Exporting failed: the package could not be re-packed or the exported
-    /// archive did not pass the reader; see [`InstallError::package_error`].
+    /// Exporting failed: the stored archive could not be copied, or the copy
+    /// did not pass the reader; see [`InstallError::package_error`].
     ExportFailed,
     /// The export destination is not a file path (a directory, or no file
     /// name).
@@ -177,7 +177,7 @@ pub enum InstallError {
         /// What did not match.
         reason: &'static str,
     },
-    /// Re-packing or reading back an export failed.
+    /// Copying or reading back an export failed.
     Export(glint_package::PackageError),
     /// The export destination is unusable.
     ExportDestinationInvalid(PathBuf),
