@@ -35,7 +35,7 @@ use glint_ipc::{
 };
 use glint_platform::{
     ActivationRefusal, ActivationReport, Availability, CapabilityCheck, CapabilityRole,
-    CapabilitySnapshot, CheckOutcome, evaluate_manifest, registry,
+    CapabilitySnapshot, CheckOutcome, IntegrationEffect, evaluate_manifest, registry,
 };
 use glint_profiles::SurfaceReport;
 use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths};
