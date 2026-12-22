@@ -61,7 +61,8 @@ pub use path::{
     validate_entry_name,
 };
 pub use reader::{
-    PackageCandidate, PackageFile, default_staging_root, inspect_archive, inspect_archive_in,
+    PackageCandidate, PackageFile, VerifiedPackageMetadata, default_staging_root, inspect_archive,
+    inspect_archive_in,
 };
 pub use validate::{is_known_capability, known_capabilities};
 pub use writer::{

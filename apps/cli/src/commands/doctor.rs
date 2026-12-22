@@ -27,7 +27,7 @@ use crate::cli::Invocation;
 use crate::error::{CliError, ErrorKind, codes};
 use crate::ipc;
 use crate::output::{OUTPUT_SCHEMA_VERSION, Success};
-use crate::redact::Redactor;
+use crate::redact::{Redactor, desktop_hint, known_discovery_code, known_lifecycle, known_origin};
 
 /// What diagnostics never collect, so they cannot leak it.
 const NOT_COLLECTED: &[&str] = &[
@@ -192,6 +192,7 @@ struct DbInspection {
     packages: Option<u64>,
     profiles: Option<u64>,
     pins: Option<u64>,
+    active_profile_locks: ActiveProfileLocks,
     pending_installs: Option<u64>,
     pending_applies: Option<u64>,
     error: Option<String>,
@@ -216,7 +217,38 @@ fn count_rows(conn: &Connection, table: &str) -> Option<u64> {
     .and_then(|n| u64::try_from(n).ok())
 }
 
-fn inspect_database(paths: &GlintPaths) -> DbInspection {
+#[derive(Default)]
+enum ActiveProfileLocks {
+    #[default]
+    Unavailable,
+    NoActiveProfile,
+    Count(u64),
+}
+
+fn inspect_active_profile_locks(conn: &Connection) -> ActiveProfileLocks {
+    // Select only numbers, and read the active profile and its locks in one
+    // query. An active profile without locks still produces a zero count.
+    match conn
+        .query_row(
+            "SELECT COUNT(l.digest)
+             FROM active_profile AS a
+             LEFT JOIN install_locks AS l ON l.profile_id = a.profile_id
+             WHERE a.singleton = 1
+             GROUP BY a.profile_id",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()
+    {
+        Ok(Some(count)) => {
+            u64::try_from(count).map_or(ActiveProfileLocks::Unavailable, ActiveProfileLocks::Count)
+        }
+        Ok(None) => ActiveProfileLocks::NoActiveProfile,
+        Err(_) => ActiveProfileLocks::Unavailable,
+    }
+}
+
+fn inspect_database(paths: &GlintPaths, include_active_profile_locks: bool) -> DbInspection {
     let path = paths.database_file();
     let mut found = DbInspection {
         present: path.is_file(),
@@ -255,6 +287,14 @@ fn inspect_database(paths: &GlintPaths) -> DbInspection {
     found.packages = count_rows(&conn, "packages");
     found.profiles = count_rows(&conn, "profiles");
     found.pins = count_rows(&conn, "install_locks");
+    if include_active_profile_locks
+        && found.quick_check.as_deref() == Some("ok")
+        && found
+            .schema_version
+            .is_some_and(|v| (1..=glint_storage::latest_schema_version()).contains(&v))
+    {
+        found.active_profile_locks = inspect_active_profile_locks(&conn);
+    }
     found.pending_installs = count_rows(&conn, "install_journal");
     found.pending_applies = count_rows(&conn, "apply_journal");
     found
@@ -277,7 +317,7 @@ fn dir_json(path: &Path) -> Value {
 fn system_json() -> Value {
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     // Session and desktop hints only; values are reduced to a fixed
-    // vocabulary or a short identifier, never echoed raw.
+    // vocabulary, never echoed raw, and never prove protocol support.
     let session = if cfg!(windows) {
         match env("SESSIONNAME") {
             Some(name) if name.eq_ignore_ascii_case("console") => "console",
@@ -296,17 +336,11 @@ fn system_json() -> Value {
         }
     };
     let compositor = if cfg!(windows) {
-        Some("dwm".to_owned())
+        Some("dwm")
     } else if cfg!(target_os = "macos") {
-        Some("quartz".to_owned())
+        Some("quartz")
     } else {
-        env("XDG_CURRENT_DESKTOP").map(|desktop| {
-            desktop
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
-                .take(64)
-                .collect::<String>()
-        })
+        env("XDG_CURRENT_DESKTOP").as_deref().and_then(desktop_hint)
     };
     json!({
         "os": std::env::consts::OS,
@@ -448,15 +482,21 @@ pub fn doctor(
     });
 
     // Storage (read-only).
-    let db = inspect_database(paths);
+    let db = inspect_database(paths, true);
     let latest = glint_storage::latest_schema_version();
-    checks.push(match (&db.error, db.present, db.schema_version) {
+    let mut database_check = match (&db.error, db.present, db.schema_version) {
         (Some(error), _, _) => check(
             "database",
             "fail",
-            format!("the state database cannot be read: {error}; the next start quarantines and recreates it"),
+            format!(
+                "the state database cannot be read: {error}; the next start quarantines and recreates it"
+            ),
         ),
-        (None, false, _) => check("database", "ok", "no state database yet (nothing installed)"),
+        (None, false, _) => check(
+            "database",
+            "ok",
+            "no state database yet (nothing installed)",
+        ),
         (None, true, _) if db.quick_check.as_deref() != Some("ok") => check(
             "database",
             "fail",
@@ -476,7 +516,16 @@ pub fn doctor(
             format!("schema {version}; migrations to {latest} run at the next start"),
         ),
         _ => check("database", "ok", format!("schema {latest}, quick_check ok")),
-    });
+    };
+    database_check
+        .message
+        .push_str("; active profile install locks: ");
+    match db.active_profile_locks {
+        ActiveProfileLocks::Unavailable => database_check.message.push_str("unavailable"),
+        ActiveProfileLocks::NoActiveProfile => database_check.message.push_str("no active profile"),
+        ActiveProfileLocks::Count(count) => database_check.message.push_str(&count.to_string()),
+    }
+    checks.push(database_check);
 
     // Installer recovery state.
     let staging = entries(&paths.staging_dir());
@@ -535,7 +584,10 @@ pub fn doctor(
             "fail",
             format!(
                 "discovery failed ({}); nothing is usable",
-                caps.discovery_error.as_deref().unwrap_or("")
+                caps.discovery_error
+                    .as_deref()
+                    .filter(|code| known_discovery_code(code))
+                    .unwrap_or("<redacted>")
             ),
         ),
         Some(caps) if caps.usable == 0 => check(
@@ -680,7 +732,7 @@ fn protocols_json() -> Value {
 }
 
 /// Finish the report and, with `-o PATH`, also write it as a support
-/// bundle (redacted exactly like the output).
+/// bundle. The shared file is always redacted, even on confirmed sensitive stdout.
 fn write_bundle(
     invocation: &Invocation,
     mut data: Value,
@@ -695,11 +747,21 @@ fn write_bundle(
     let path = Path::new(output);
     data["bundle"] = json!({ "path": path.display().to_string() });
     let success = finish(data, text, sensitive, redactor);
+    // Only stdout inherits sensitive consent. Both views use the same snapshot.
+    let mut report = if sensitive {
+        redactor.value(success.data.clone())
+    } else {
+        success.data.clone()
+    };
+    report["redacted"] = Value::Bool(true);
+    report["privacy"]["redacted"] = Value::Bool(true);
+    // The recipient doesn't need the sender's transfer directory or filename.
+    report["bundle"] = Value::Null;
     let bundle = json!({
         "kind": "glint-support-bundle",
         "bundleVersion": 1,
         "glintVersion": env!("CARGO_PKG_VERSION"),
-        "report": success.data,
+        "report": report,
     });
     let mut bytes = serde_json::to_vec_pretty(&bundle).unwrap_or_default();
     bytes.push(b'\n');
@@ -715,16 +777,11 @@ fn write_bundle(
     })?;
     let mut text = success.text;
     text.push_str(&format!(
-        "\nSupport bundle written to {} ({}).",
+        "\nSupport bundle written to {} (redacted).",
         if sensitive {
             output.to_owned()
         } else {
             redactor.text(output)
-        },
-        if sensitive {
-            "includes sensitive values"
-        } else {
-            "redacted"
         }
     ));
     Ok(Success {
@@ -741,10 +798,17 @@ pub fn status(
     terminal: Terminal,
 ) -> Result<Success, CliError> {
     let sensitive = include_sensitive(invocation, json, terminal)?;
-    let paths = super::theme::paths()?;
+    let paths = super::theme::paths().map_err(|mut error| {
+        if !sensitive {
+            // No resolved roots yet: do not echo arbitrary failing path metadata.
+            // Keep the storage code, failure kind, details.storageCode and exit code.
+            error.message = "Glint's directories cannot be resolved; check the configured paths (GLINT_HOME must be absolute)".to_owned();
+        }
+        error
+    })?;
     let redactor = Redactor::for_user(Some(&paths));
     let probe = probe_core(&paths);
-    let db = inspect_database(&paths);
+    let db = inspect_database(&paths, false);
     let active = glint_storage::read_active_theme(&paths);
     let installed = probe
         .snapshot
@@ -778,7 +842,9 @@ pub fn status(
             probe
                 .snapshot
                 .as_ref()
-                .map_or("unknown", |s| s.snapshot.lifecycle.as_str())
+                .map(|s| s.snapshot.lifecycle.as_str())
+                .filter(|state| known_lifecycle(state))
+                .unwrap_or("unknown")
         ),
         "not-running" => "core: not running (state commands work offline)\n".to_owned(),
         _ => format!(
@@ -804,7 +870,13 @@ pub fn status(
     {
         text.push_str(&format!(
             "presented: {} {} ({})\n",
-            theme.theme_id, theme.version, theme.origin
+            theme.theme_id,
+            theme.version,
+            if known_origin(&theme.origin) {
+                &theme.origin
+            } else {
+                "<redacted>"
+            }
         ));
     }
     text.push_str(&format!(

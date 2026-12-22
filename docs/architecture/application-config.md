@@ -101,14 +101,21 @@ of the format. Files over 256 KiB are refused.
   `allow`.
 - The official registry URL is a placeholder on the reserved `.invalid`
   domain until the library location is decided (maintainer decision).
-- The ticket proposes `crates/glint-core/src/config.rs`. No `glint-core`
-  crate exists yet, and parsing and merging are pure, so they live in
-  `glint-schema` next to the other formats; file locations, reloading and
-  applying the policy belong to the future core.
+- Parsing and merging live in `glint-schema`. At [startup](core-runtime.md#boot-sequence),
+  `glint-core` runs the daemon's `resolve-config` stage. The daemon reads the
+  user `config.toml` from the resolved configuration directory and merges it
+  with the embedded defaults. If reading, parsing or merging the user layer
+  fails, the daemon uses the defaults and reports the rejection. Its config
+  report records the file path, whether the user layer was absent, applied
+  or rejected, and any merge diagnostics.
 
 ## Distinct documents
 
-`config.toml` configures the application, `registry.json` indexes packages,
-`glint.json` describes one package and `profile.json` describes the active
-composition. Each has its own schema and parser and none is read through
-another's (see [profile format](profile-format.md)).
+`config.toml` configures the application, `glint.json` describes one package
+and `profile.json` describes the active composition (see [profile format](profile-format.md)).
+Each is parsed independently. `registry.json` is a discovery index with a
+[separate draft schema](https://github.com/Astraive/glint-library/blob/9d3db25803f6891455accb7d82e96a1413f0ffc0/schemas/registry-v1.schema.json);
+defining a registry in `config.toml` does not load its index. Runtime
+[registry configuration](https://github.com/Astraive/Glint/issues/151) and
+[index fetching and caching](https://github.com/Astraive/Glint/issues/132)
+are tracked separately.

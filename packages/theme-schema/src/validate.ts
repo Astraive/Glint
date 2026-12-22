@@ -3,6 +3,8 @@
 // both validators stop at the same first problem. Object keys are visited in
 // UTF-8 byte order because serde_json's map is sorted that way.
 
+import type { SurfaceDefinition } from "@glint/types/surfaces";
+
 import {
   ManifestRejection,
   reject,
@@ -10,8 +12,10 @@ import {
   type ManifestWarning,
 } from "./codes.ts";
 import type { ThemeManifest } from "./generated/manifest.ts";
+import { asciiLower, byteLength, child, compareUtf8, isIdSegment, pathProblem } from "./json-helpers.ts";
 import { isValidVersion, isValidVersionRequirement } from "./semver.ts";
 import { parseStrictJson, toPlain, type JsonObject, type JsonValue } from "./strict-json.ts";
+import { parseSurfaceDefinition, SurfaceRejection, type SurfaceError } from "./surfaces.ts";
 
 /** Largest accepted manifest, in UTF-8 bytes (1 MiB). */
 export const MAX_MANIFEST_BYTES = 1024 * 1024;
@@ -45,11 +49,6 @@ const TOP_LEVEL_FIELDS = [
 ];
 const CAPABILITY_NAMESPACES = ["surface", "system", "desktop", "native", "host"];
 const PLATFORMS = ["windows", "linux", "macos"];
-const RESERVED_DEVICE_NAMES = [
-  "con", "prn", "aux", "nul",
-  "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
-  "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-];
 
 const MAX_ID_LEN = 128;
 const MAX_NAME_LEN = 128;
@@ -61,31 +60,12 @@ const MAX_PATH_LEN = 512;
 const MAX_KEY_LEN = 64;
 const MAX_CAPABILITY_LEN = 128;
 
-const encoder = new TextEncoder();
-const byteLength = (text: string): number => encoder.encode(text).length;
 const charCount = (text: string): number => [...text].length;
 /** Rust `str::trim().is_empty()`: Unicode White_Space only (U+FEFF is not). */
 const isBlank = (text: string): boolean => /^\p{White_Space}*$/u.test(text);
 /** Rust `char::is_control`: general category Cc. */
 const hasControl = (text: string): boolean => /\p{Cc}/u.test(text);
 const hasWhitespace = (text: string): boolean => /\p{White_Space}/u.test(text);
-const asciiLower = (text: string): string => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
-
-/** Order of Rust `String` keys: byte-wise UTF-8, i.e. by code point. */
-function compareUtf8(a: string, b: string): number {
-  const x = [...a];
-  const y = [...b];
-  for (let i = 0; i < Math.min(x.length, y.length); i += 1) {
-    const d = (x[i]?.codePointAt(0) ?? 0) - (y[i]?.codePointAt(0) ?? 0);
-    if (d !== 0) return d;
-  }
-  return x.length - y.length;
-}
-
-/** RFC 6901 child pointer: `~` becomes `~0` and `/` becomes `~1`. */
-function child(parent: string, key: string): string {
-  return `${parent}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
-}
 
 function typeName(value: JsonValue): string {
   return value.type;
@@ -209,11 +189,6 @@ function kind(root: Obj): void {
   if (text !== "theme") {
     reject("GLINT_MANIFEST_WRONG_KIND", pointer, `expected kind "theme", found ${JSON.stringify(text)}`);
   }
-}
-
-/** `[a-z0-9]+(-[a-z0-9]+)*` */
-function isIdSegment(segment: string): boolean {
-  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(segment);
 }
 
 function isValidId(id: string): boolean {
@@ -370,26 +345,9 @@ function capabilities(root: Obj, key: string, exclude: readonly string[]): strin
   return out;
 }
 
-function pathProblem(path: string): string | null {
-  if (path === "") return "path must not be empty";
-  if (byteLength(path) > MAX_PATH_LEN) return "path is too long";
-  if (path.startsWith("/")) return "path must be relative to the package root";
-  if (path.includes("\\")) return "use `/` as the separator; `\\` is not allowed";
-  if (path.includes(":")) return "`:` is not allowed (drive letters, URLs and alternate data streams)";
-  if (/[\p{Cc}*?"<>|]/u.test(path)) return "path contains a character that is not portable";
-  for (const segment of path.split("/")) {
-    if (segment === "") return "path must not contain empty segments or a trailing `/`";
-    if (segment === "." || segment === "..") return "`.` and `..` segments are not allowed";
-    if (segment.endsWith(".") || segment.endsWith(" ")) return "segments must not end with `.` or a space";
-    const stem = segment.split(".")[0] ?? segment;
-    if (RESERVED_DEVICE_NAMES.includes(asciiLower(stem))) return "segment is a reserved device name";
-  }
-  return null;
-}
-
 function packagePath(value: JsonValue, pointer: string): string {
   const path = asString(value, pointer);
-  const problem = pathProblem(path);
+  const problem = pathProblem(path, MAX_PATH_LEN);
   if (problem !== null) {
     reject(
       "GLINT_MANIFEST_INVALID_PATH",
@@ -449,7 +407,7 @@ function surfaces(root: Obj): number {
   return ids.length;
 }
 
-function check(text: string): ValidationResult {
+function check(text: string): { root: Obj; manifest: ThemeManifest; warnings: ManifestWarning[] } {
   const size = byteLength(text);
   if (size > MAX_MANIFEST_BYTES) {
     reject("GLINT_MANIFEST_TOO_LARGE", "", `manifest is ${size} bytes; the limit is ${MAX_MANIFEST_BYTES}`);
@@ -495,7 +453,7 @@ function check(text: string): ValidationResult {
     reject("GLINT_MANIFEST_MISSING_FIELD", "/renderer", "`renderer` is required when `surfaces` declares any surface");
   }
 
-  return { ok: true, manifest: toPlain(document) as ThemeManifest, warnings };
+  return { root, manifest: toPlain(document) as ThemeManifest, warnings };
 }
 
 /**
@@ -505,9 +463,41 @@ function check(text: string): ValidationResult {
  */
 export function validateThemeManifest(text: string): ValidationResult {
   try {
-    return check(text);
+    const { manifest, warnings } = check(text);
+    return { ok: true, manifest, warnings };
   } catch (error) {
     if (error instanceof ManifestRejection) return { ok: false, error: error.diagnostic };
+    throw error;
+  }
+}
+
+export type SurfaceValidationResult =
+  | {
+      readonly ok: true;
+      readonly manifest: ThemeManifest;
+      readonly warnings: ManifestWarning[];
+      readonly surfaces: SurfaceDefinition[];
+    }
+  | { readonly ok: false; readonly error: ManifestError | SurfaceError };
+
+/**
+ * Content-only creator preflight: apply manifest validation first, then
+ * resolve all surface definitions like the host. Keep the parsed JSON nodes
+ * for the second stage so decimal and exponent literals are not rounded into
+ * integers. This does not check package files, platform or grant availability.
+ */
+export function validateThemeManifestWithSurfaces(text: string): SurfaceValidationResult {
+  try {
+    const { root, manifest, warnings } = check(text);
+    const declarations = root.optionalObject("surfaces");
+    const surfaces = declarations === undefined
+      ? []
+      : declarations.sortedKeys().map((id) => parseSurfaceDefinition(id, declarations.required(id)));
+    return { ok: true, manifest, warnings, surfaces };
+  } catch (error) {
+    if (error instanceof ManifestRejection || error instanceof SurfaceRejection) {
+      return { ok: false, error: error.diagnostic };
+    }
     throw error;
   }
 }

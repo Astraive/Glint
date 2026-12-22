@@ -11,11 +11,16 @@
 use std::path::{Path, PathBuf};
 
 use glint_installer::{
-    Activated, BundledTheme, ExportedPackage, Imported, InstalledPackage, Installer,
+    Activated, BundledTheme, ExportedPackage, Imported, InstallError, InstalledPackage, Installer,
 };
+use glint_platform::{
+    ActivationRefusal, ActivationReport, CapabilitySnapshot, evaluate_manifest, gate_activation,
+};
+use glint_schema::parse_theme_manifest;
 use glint_sources::{LocalSource, PackageSource, ThemeSource};
 use glint_storage::ActiveTheme;
 
+use crate::daemon::{BUNDLED_DEFAULT_MANIFEST, HEADLESS_ADAPTER, read_manifest};
 use crate::error::DaemonError;
 
 /// The bundled default theme archive, packed from `themes/default` at build
@@ -98,6 +103,8 @@ pub enum ThemeOutcome {
     Imported {
         /// The installed release.
         imported: Imported,
+        /// Informational only: import never activates or grants a capability.
+        advisory: Result<ActivationReport, ActivationRefusal>,
         /// The active profile (unchanged by an import).
         active: Option<ActiveTheme>,
     },
@@ -105,6 +112,8 @@ pub enum ThemeOutcome {
     Activated {
         /// The activation.
         activated: Activated,
+        /// The exact preflight verdict that authorized the write.
+        report: ActivationReport,
         /// Activated in the `safe-mode` profile.
         safe_mode: bool,
     },
@@ -131,10 +140,96 @@ fn absolute(path: &Path, what: &'static str) -> Result<(), DaemonError> {
     }
 }
 
-/// Run `operation` on `installer` with `bundled` as the default theme.
+/// Which user-requested activation to perform.
+#[derive(Debug, Clone, Copy)]
+pub enum ActivationTarget<'a> {
+    /// A digest, installed release, or the official default alias.
+    Use(&'a str),
+    /// Explicitly enter the bundled recovery profile.
+    SafeMode,
+}
+
+impl ActivationTarget<'_> {
+    /// Run offline with no discovered capabilities, never guessed capabilities.
+    pub fn offline(
+        self,
+        installer: &mut Installer,
+    ) -> Result<(Activated, ActivationReport), DaemonError> {
+        self.activate(installer, &CapabilitySnapshot::empty(HEADLESS_ADAPTER))
+    }
+
+    fn activate(
+        self,
+        installer: &mut Installer,
+        snapshot: &CapabilitySnapshot,
+    ) -> Result<(Activated, ActivationReport), DaemonError> {
+        let installed = match self {
+            Self::Use(query)
+                if query != glint_installer::DEFAULT_ALIAS
+                    && query != glint_installer::DEFAULT_THEME_ID =>
+            {
+                Some(installer.find(query).map_err(DaemonError::Operation)?)
+            }
+            _ => None,
+        };
+        let manifest = match &installed {
+            Some(package) => {
+                let path = package.path.join("glint.json");
+                read_manifest(&path).map_err(|source| {
+                    DaemonError::Operation(if source.kind() == std::io::ErrorKind::InvalidData {
+                        InstallError::StoreCorrupt {
+                            digest: package.digest.clone(),
+                            reason: "unusable installed manifest",
+                        }
+                    } else {
+                        InstallError::Io {
+                            context: "read installed manifest",
+                            path,
+                            source,
+                        }
+                    })
+                })?
+            }
+            None => parse_theme_manifest(BUNDLED_DEFAULT_MANIFEST)
+                .map_err(|error| DaemonError::DefaultThemeInvalid(error.to_string()))?,
+        };
+        // No installer mutation (not even installing the bundled default) before
+        // the gate passes. No fallback is substituted for the requested release.
+        gate_activation(&manifest, snapshot, |report| {
+            let activated = match self {
+                Self::SafeMode => installer.safe_mode(&BUNDLED_DEFAULT_THEME),
+                Self::Use(_) => {
+                    let package = match installed {
+                        Some(package) => package,
+                        None => installer.ensure_bundled(&BUNDLED_DEFAULT_THEME)?,
+                    };
+                    installer.use_theme(&package.digest)
+                }
+            }?;
+            Ok((activated, report.clone()))
+        })
+        .map_err(|refusal| DaemonError::ActivationRefused(Box::new(refusal)))?
+        .map_err(DaemonError::Operation)
+    }
+
+    fn outcome(
+        self,
+        installer: &mut Installer,
+        snapshot: &CapabilitySnapshot,
+    ) -> Result<ThemeOutcome, DaemonError> {
+        let (activated, report) = self.activate(installer, snapshot)?;
+        Ok(ThemeOutcome::Activated {
+            activated,
+            report,
+            safe_mode: matches!(self, Self::SafeMode),
+        })
+    }
+}
+
+/// Run on the daemon's installer using its latest discovered capabilities.
 pub(crate) fn run(
     installer: &mut Installer,
-    bundled: &BundledTheme,
+    snapshot: &CapabilitySnapshot,
     operation: ThemeOperation,
 ) -> Result<ThemeOutcome, DaemonError> {
     match operation {
@@ -152,25 +247,16 @@ pub(crate) fn run(
             let staged = LocalSource::new()
                 .stage(&source, &installer.staging_root())
                 .map_err(DaemonError::Source)?;
-            let imported = installer.import(staged.candidate, staged.origin, bundled)?;
+            let advisory = evaluate_manifest(&staged.candidate.manifest, snapshot);
+            let imported =
+                installer.import(staged.candidate, staged.origin, &BUNDLED_DEFAULT_THEME)?;
             Ok(ThemeOutcome::Imported {
                 imported,
+                advisory,
                 active: installer.active_theme()?,
             })
         }
-        ThemeOperation::Use { theme } => {
-            let wants_default = theme == glint_installer::DEFAULT_ALIAS
-                || theme == glint_installer::DEFAULT_THEME_ID;
-            let digest = if wants_default {
-                installer.ensure_bundled(bundled)?.digest
-            } else {
-                installer.find(&theme)?.digest
-            };
-            Ok(ThemeOutcome::Activated {
-                activated: installer.use_theme(&digest)?,
-                safe_mode: false,
-            })
-        }
+        ThemeOperation::Use { theme } => ActivationTarget::Use(&theme).outcome(installer, snapshot),
         ThemeOperation::Remove { theme } => {
             let package = installer.find(&theme)?;
             installer.remove(&package.digest)?;
@@ -183,9 +269,6 @@ pub(crate) fn run(
                 exported: installer.export(&package.digest, &destination)?,
             })
         }
-        ThemeOperation::SafeMode => Ok(ThemeOutcome::Activated {
-            activated: installer.safe_mode(bundled)?,
-            safe_mode: true,
-        }),
+        ThemeOperation::SafeMode => ActivationTarget::SafeMode.outcome(installer, snapshot),
     }
 }

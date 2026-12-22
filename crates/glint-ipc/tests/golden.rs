@@ -300,3 +300,61 @@ fn every_request_type_is_listed_and_round_trips() {
         );
     }
 }
+
+#[test]
+fn capability_advice_is_an_optional_v1_response_extension() {
+    use glint_ipc::{
+        CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus, ThemeImportReply,
+    };
+    use serde::{Deserialize, Serialize};
+
+    // Frozen pre-CAP-003 v1 payloads: exact original fields; unknown response
+    // fields are ignored as allowed by ADR 0010 §6.
+    #[derive(Serialize, Deserialize)]
+    struct LegacyActivation {
+        package: PackageInfo,
+        active: ActiveInfo,
+        previous: Option<ActiveInfo>,
+        safe_mode: bool,
+    }
+    #[derive(Serialize, Deserialize)]
+    struct LegacyImport {
+        package: PackageInfo,
+        already_installed: bool,
+        active: Option<ActiveInfo>,
+    }
+
+    let (_, frame) = fixture("response-theme-activated");
+    let old_activation = frame["result"]["ok"]["payload"].clone();
+    let old_import = serde_json::json!({"package": old_activation["package"], "already_installed": false, "active": null});
+    let mut activation: ThemeActivationReply =
+        serde_json::from_value(old_activation.clone()).unwrap();
+    let mut import: ThemeImportReply = serde_json::from_value(old_import.clone()).unwrap();
+    assert!(activation.capability_notices.is_empty() && import.capability_notices.is_empty());
+    let notice = CapabilityNotice {
+        id: "surface.panel".into(),
+        role: CapabilityNoticeRole::Optional,
+        status: CapabilityNoticeStatus::Disabled,
+        reason: "permission-required".into(),
+    };
+    activation.capability_notices.push(notice.clone());
+    import.capability_notices.push(notice);
+    let a = serde_json::to_vec(&activation).unwrap();
+    let i = serde_json::to_vec(&import).unwrap();
+    assert_eq!(
+        serde_json::to_value(serde_json::from_slice::<LegacyActivation>(&a).unwrap()).unwrap(),
+        old_activation
+    );
+    assert_eq!(
+        serde_json::to_value(serde_json::from_slice::<LegacyImport>(&i).unwrap()).unwrap(),
+        old_import
+    );
+    assert_eq!(
+        serde_json::from_slice::<ThemeActivationReply>(&a).unwrap(),
+        activation
+    );
+    assert_eq!(
+        serde_json::from_slice::<ThemeImportReply>(&i).unwrap(),
+        import
+    );
+}

@@ -117,6 +117,137 @@ layer-shell exclusive zone where advertised. Whether a host can honour a
 placement or focus policy is a host capability reported by the surface
 backend (SRF-002), never assumed from this format.
 
+## Host lifecycle (SRF-002)
+
+`glint_surfaces::SurfaceBackend` operates on a validated definition and its
+surface ID. Hosts advertise the placement kinds they can attempt in this
+session via `supports_placement`: edge, floating, desktop, overlay and popup.
+This does not grant permissions, promise exact z-order, choose fallback
+geometry, or establish that an OS host is available.
+
+1. `create` rejects an unsupported placement with `BackendErrorKind::Unsupported`
+   before allocating resources. A supported definition is created hidden,
+   without a reservation. A second create cannot overwrite a live ID.
+2. `show` makes the surface visible and reports whether it holds a
+   reservation; `hide` relinquishes it but leaves the ID allocated. Both
+   can be repeated without duplicating a reservation.
+3. `destroy` releases an allocated surface, visible or hidden. Failures
+   retain the previous state and their kind: unsupported, permission-denied,
+   unavailable, timeout or failure.
+
+The shell re-exports this internal Rust contract. It creates and shows each
+surface, destroys failed presentations, and retains any failed cleanup for
+another `close_all` call. `HeadlessBackend` simulates placement support and
+counts one **logical** reservation per visible edge to exercise cleanup.
+It creates no windows and does not change the desktop or measure native support.
+`cargo test -p glint-surfaces --test backend_contract` exercises the fake;
+shell integration is covered by `cargo test -p glint-shell --test shell`.
+No manifest, capability registry, SDK or IPC format changes.
+
+## Portable fallback and crash recovery (SRF-004)
+
+For each requested ID, `glint_surfaces::select_surface` tries the active
+theme's definition, then the bundled default's definition for the same ID.
+Its read-only compatibility check receives the package source as well as
+the definition, because equal relative entry paths can belong to different
+packages. If neither qualifies, an optional surface is omitted; a required
+surface reports any typed rejection reasons. This does not opt out of the
+theme activation capability gate. With those bundled definitions present,
+a launcher-only theme can supply the launcher while requests for panel,
+control center, and notifications select the compatible defaults. The
+current bundled manifest supplies only the panel; the full matrix in the
+tests uses synthetic bundled definitions.
+
+For a crash reported on a mounted surface, `glint_surfaces::recover_surface`
+releases the old allocation (including its reservation) before creating
+and showing a compatible default. If unmount fails, the default is not
+attempted. If show fails, recovery tries to release the hidden allocation
+and reports any cleanup failure separately. A crashed default does not
+immediately restart itself. Every outcome is returned as a typed crash
+diagnostic. The caller still owns renderer event routing, package loading,
+and presentation state; the helpers do not wire themselves into a desktop.
+
+`cargo test -p glint-surfaces --test fallback` covers the portable matrix
+with synthetic definitions and a headless backend, not native windows.
+
+## Logical geometry (SRF-003)
+
+`SurfacePlacement::resolve(&topology, &request)` resolves a parsed placement
+plus trusted runtime inputs into one or more `ResolvedPlacement` records. It
+has no OS calls or cached coordinates. On a display, primary/active monitor,
+work area, scale or reservation change, replace the snapshot and call it
+again. The caller is responsible for acquiring these snapshots and applying
+new geometry to the host; this resolver does not subscribe to native display
+events, register reservations, or determine host capability or z-order.
+
+- **Coordinates:** the adapter supplies each display's signed logical
+  top-left in a shared desktop space (right/down positive) plus scale in
+  physical pixels per logical pixel. The physical size, work area and
+  per-edge insets are local to the unrotated panel. The resolver rotates
+  the local edges clockwise before dividing by scale, then adds the logical
+  origin without rescaling it. Results retain fractional logical pixels.
+- **Usable area:** intersect the physical work area, safe-area rectangle
+  and reservation rectangle. Insets are total exclusions measured from
+  the full panel edges, not additional gaps from the work area. A work area
+  which already reflects a reservation is not reduced by that reservation
+  twice. The caller supplies any stacked reservations as total extents and
+  must omit the current surface's old reservation from both reservation
+  and work-area inputs if replacing it. There is no reservation arbitration.
+- **Monitor selection:** an explicit profile display key overrides the
+  manifest selector. Unknown explicit and active keys fall back to the
+  connected primary, never the last coordinates. Unoverridden `all` returns
+  one result per connected display in stable key order. A single target
+  needing a missing primary gets a typed unavailable result.
+- **Placement:** desktop fills the display and also returns the usable
+  rectangle. Edge spans the usable edge and applies margin on its anchor
+  side only. Floating, overlay and popup sizes use manifest dimensions,
+  or a host measurement on each unspecified axis, bounded by manifest
+  min/max. A popup can optionally align the same anchor to a trusted logical
+  trigger point; the result is clamped to the selected display. An anchor
+  gap only applies on an axis aligned to an edge. Clamp the size to the
+  available extent first, then reduce the margin as needed. If the usable
+  rectangle is smaller than a requested minimum, fitting a positive visible
+  rectangle takes precedence.
+- **Failure:** no successful result is empty or off-screen. No connected
+  displays, a missing primary, a missing dimension and an exhausted usable
+  area return typed unavailable errors; invalid input returns failure.
+  There is no partial success when a display selected by `all` cannot be
+  placed on. The Rust-only API does not change the manifest, its error codes,
+  the capability registry, the SDK, or the IPC protocol.
+
+Run `cargo test -p glint-surfaces --test placement` for the repository-owned,
+MIT-licensed synthetic snapshots. They exercise signed origins, 1.25×/1.5×
+scales, both quarter-turn rotations and a half-turn, four edge and nine
+free-sized anchors, safe areas, reservations, and unplug/replug recomputation.
+They do not establish native display or compositor support.
+
+## Reservation conflict preflight (SRF-005)
+
+`glint_surfaces::plan_reservation` considers a validated placement, the host's
+observation of the reservation, and the placement kinds the host offers. A
+known conflict can yield a non-reserving overlay offer, or a floating offer
+when the catalog or host rules out overlay. For example, the standard panel
+does not allow overlay, so its eligible offer is floating. The user must
+explicitly choose an offer, and the caller must then validate its placement
+and behavior; no existing surface, work area, or OS taskbar changes here.
+Unknown availability and an unavailable alternative defer the reservation.
+A free reservation remains only eligible for the normal attempt.
+
+Before creating or showing a surface with `reserveWorkArea: true`,
+`Shell::present` asks its backend for a read-only observation. Backends that
+lack an observation report `Unknown` by default; observation errors retain
+their backend error kind. Unknown or conflicting requests never reach
+allocation. When possible, a conflict also returns a typed `ReservationOffer`
+in `PresentReport`, alongside an unavailable result for the original
+placement. It is not applied by the shell. Non-reserving surfaces do not
+query the observation method and follow their existing lifecycle.
+
+The `conflicts` and `shell` tests are portable and use repository-owned
+synthetic observations. The headless backend's reservation accounting is
+in-memory only. Neither this integration nor the planning policy can
+detect platform conflicts, enforce native suppression or window limits, or
+register a panic-disable shortcut.
+
 ## Error codes
 
 Every error carries a stable code, an RFC 6901 pointer relative to the

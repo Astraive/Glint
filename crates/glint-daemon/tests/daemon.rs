@@ -363,7 +363,9 @@ fn theme_operations_run_on_the_daemons_installer() {
     let mut daemon = booted(&home);
     let dir = home.tmp.path().join("src-dev.example.ops");
     write_theme(&dir, "dev.example.ops", false);
-    let ThemeOutcome::Imported { imported, active } = daemon
+    let ThemeOutcome::Imported {
+        imported, active, ..
+    } = daemon
         .theme_operation(ThemeOperation::Import { path: dir.clone() })
         .unwrap()
     else {
@@ -382,6 +384,7 @@ fn theme_operations_run_on_the_daemons_installer() {
     let ThemeOutcome::Activated {
         activated,
         safe_mode,
+        ..
     } = daemon
         .theme_operation(ThemeOperation::Use {
             theme: "dev.example.ops".into(),
@@ -446,4 +449,88 @@ fn theme_operations_run_on_the_daemons_installer() {
     daemon.shutdown().unwrap();
     let stopped = daemon.theme_operation(ThemeOperation::List).unwrap_err();
     assert_eq!(stopped.code(), ErrorCode::InvalidState);
+}
+
+#[test]
+fn use_on_a_permission_gated_host_keeps_the_previous_profile_and_revision() {
+    use glint_daemon::ThemeOperation;
+    let home = Home::new();
+    let mut daemon = Daemon::new(MockAdapter::new("test").with(Capability::new(
+        CapabilityId::parse("surface.panel").unwrap(),
+        Availability::PermissionRequired,
+        IntegrationEffect::GlintOwnedUi,
+    )));
+    boot(&mut daemon, &home.paths);
+    daemon.theme_operation(ThemeOperation::SafeMode).unwrap();
+    let previous = daemon.installer().unwrap().active_theme().unwrap();
+    let dir = home.tmp.path().join("required");
+    write_theme(&dir, "dev.example.required", true);
+    let glint_daemon::ThemeOutcome::Imported {
+        advisory, active, ..
+    } = daemon
+        .theme_operation(ThemeOperation::Import { path: dir })
+        .unwrap()
+    else {
+        panic!("expected installed but not activated");
+    };
+    let advice = advisory.expect_err("advisory before activation");
+    let blocker = &advice.blockers()[0].error;
+    assert_eq!(
+        blocker.code(),
+        glint_platform::CapabilityErrorCode::PermissionRequired
+    );
+    assert_eq!(active, previous);
+    let error = daemon
+        .theme_operation(ThemeOperation::Use {
+            theme: "dev.example.required".into(),
+        })
+        .expect_err("permission-gated requirement");
+    assert_eq!(error.code().as_str(), "GLINT_DAEMON_THEME_INCOMPATIBLE");
+    let glint_daemon::DaemonError::ActivationRefused(refusal) = error else {
+        panic!("typed refusal");
+    };
+    assert_eq!(refusal.blockers().len(), 1);
+    let blocker = &refusal.blockers()[0];
+    assert_eq!(blocker.capability, "surface.panel");
+    assert_eq!(
+        blocker.error.code(),
+        glint_platform::CapabilityErrorCode::PermissionRequired
+    );
+    assert_eq!(
+        daemon.installer().unwrap().active_theme().unwrap(),
+        previous
+    );
+}
+
+#[test]
+fn theme_use_allows_required_capabilities_the_daemon_discovered() {
+    use glint_daemon::{ThemeOperation, ThemeOutcome};
+    let home = Home::new();
+    let mut daemon = Daemon::new(panel_adapter());
+    boot(&mut daemon, &home.paths);
+    let dir = home.tmp.path().join("available");
+    write_theme(&dir, "dev.example.available", true);
+    daemon
+        .theme_operation(ThemeOperation::Import { path: dir })
+        .unwrap();
+    let ThemeOutcome::Activated {
+        activated, report, ..
+    } = daemon
+        .theme_operation(ThemeOperation::Use {
+            theme: "dev.example.available".into(),
+        })
+        .unwrap()
+    else {
+        panic!("activation expected");
+    };
+    assert_eq!(report.theme_id(), "dev.example.available");
+    assert!(!report.is_degraded());
+    assert_eq!(
+        report.snapshot_generation(),
+        daemon.capability_snapshot().generation()
+    );
+    assert_eq!(
+        daemon.installer().unwrap().active_theme().unwrap(),
+        Some(activated.active)
+    );
 }

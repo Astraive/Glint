@@ -19,10 +19,13 @@ export type {
   ThemeManifest,
 } from "./generated/manifest.ts";
 export { isValidVersion, isValidVersionRequirement } from "./semver.ts";
+export type { SurfaceError } from "./surfaces.ts";
 export {
   MAX_MANIFEST_BYTES,
   SUPPORTED_ENTRYPOINT_VERSION,
   SUPPORTED_SCHEMA_VERSION,
   validateThemeManifest,
+  validateThemeManifestWithSurfaces,
+  type SurfaceValidationResult,
   type ValidationResult,
 } from "./validate.ts";

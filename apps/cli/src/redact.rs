@@ -6,7 +6,7 @@
 //!    access tokens, environment variables beyond the few session hints
 //!    listed in `docs/cli/reference.md`, or package contents. There is
 //!    nothing to leak.
-//! 2. **Replaced.** Every string of the finished report (JSON values and the
+//! 2. **Replaced.** Free-form strings of the finished report (JSON values and the
 //!    human text) has the user-identifying values replaced by stable
 //!    placeholders, longest first: the Glint roots (`<glint-config>`,
 //!    `<glint-data>`, `<glint-cache>`, `<glint-home>`), the user's home
@@ -15,7 +15,7 @@
 //!    values shorter than three characters are not replaced (they would
 //!    mangle unrelated text) and are listed as not redacted instead.
 //!
-//! `--include-sensitive` (confirmed) skips layer 2 only.
+//! Confirmed sensitive terminal/JSON output skips layer 2. Bundles never do.
 
 use std::path::Path;
 
@@ -25,10 +25,31 @@ use serde_json::Value;
 /// The shortest value that is replaced.
 const MIN_LEN: usize = 3;
 
+// Only these project-recognized XDG desktop families may enter a report.
+// A hint identifies neither an active compositor process nor protocol support.
+const DESKTOP_HINTS: &[&str] = &["gnome", "hyprland", "kde", "niri", "sway"];
+
+pub(crate) fn desktop_hint(value: &str) -> Option<&'static str> {
+    let mut hint = None;
+    for part in value.split(':').map(str::trim) {
+        if let Some(label) = DESKTOP_HINTS
+            .iter()
+            .copied()
+            .find(|label| part.eq_ignore_ascii_case(label))
+        {
+            if hint.is_some_and(|previous| previous != label) {
+                return None;
+            }
+            hint = Some(label);
+        }
+    }
+    hint
+}
+
 /// Replaces user-identifying substrings with placeholders.
 #[derive(Debug, Default)]
 pub struct Redactor {
-    /// `(needle lowercased, placeholder)`, longest needle first.
+    /// `(needle case-mapped, placeholder)`, longest needle first.
     rules: Vec<(String, &'static str)>,
     /// Kinds of value that were too short to replace safely.
     skipped: Vec<&'static str>,
@@ -95,7 +116,8 @@ impl Redactor {
             }
             return;
         }
-        self.rules.push((value.to_lowercase(), placeholder));
+        self.rules
+            .push((value.chars().flat_map(fold_scalar).collect(), placeholder));
     }
 
     /// Kinds of value left unredacted because they were too short.
@@ -105,59 +127,268 @@ impl Redactor {
 
     /// `text` with every rule applied (case-insensitive).
     pub fn text(&self, text: &str) -> String {
-        let mut out = text.to_owned();
+        let mut parts = vec![Part::Original(text)];
+        let mut next = Vec::new();
         for (needle, placeholder) in &self.rules {
-            out = replace_ignore_case(&out, needle, placeholder);
+            for part in parts.drain(..) {
+                match part {
+                    Part::Original(text) => split_ignore_case(text, needle, placeholder, &mut next),
+                    Part::Placeholder(_) => next.push(part),
+                }
+            }
+            std::mem::swap(&mut parts, &mut next);
+        }
+        let mut out = String::with_capacity(text.len());
+        for part in parts {
+            match part {
+                Part::Original(text) | Part::Placeholder(text) => out.push_str(text),
+            }
         }
         out
     }
 
-    /// `value` with every string (and object key) redacted.
-    pub fn value(&self, value: Value) -> Value {
+    /// Scrub diagnostic display strings, never JSON keys or machine values.
+    pub fn value(&self, mut value: Value) -> Value {
+        self.scrub(&mut value, "", "");
+        value
+    }
+
+    fn scrub(&self, value: &mut Value, parent: &str, field: &str) {
         match value {
-            Value::String(text) => Value::String(self.text(&text)),
-            Value::Array(items) => Value::Array(items.into_iter().map(|v| self.value(v)).collect()),
-            Value::Object(map) => Value::Object(
-                map.into_iter()
-                    .map(|(key, v)| (self.text(&key), self.value(v)))
-                    .collect(),
-            ),
-            other => other,
+            Value::String(text) => match machine_value(parent, field, text) {
+                Machine::Keep => {}
+                Machine::Display => *text = self.text(text),
+                Machine::Mask(replacement) => *text = replacement.to_owned(),
+                Machine::Omit => *value = Value::Null,
+            },
+            Value::Array(items) => {
+                for item in items {
+                    self.scrub(item, parent, field);
+                }
+            }
+            Value::Object(object) => {
+                // These two nullable records have required, non-null typed fields.
+                // Drop an invalid record rather than invent a digest or an origin.
+                if parent == "theme"
+                    && ((field == "active"
+                        && object
+                            .get("digest")
+                            .and_then(Value::as_str)
+                            .is_none_or(|v| glint_storage::validate_digest(v).is_err()))
+                        || (field == "presented"
+                            && !object
+                                .get("origin")
+                                .and_then(Value::as_str)
+                                .is_some_and(known_origin)))
+                {
+                    *value = Value::Null;
+                    return;
+                }
+                for (key, item) in object {
+                    self.scrub(item, field, key);
+                }
+            }
+            _ => {}
         }
     }
 }
 
-/// Replace every case-insensitive occurrence of `needle` (already
-/// lowercase) in `haystack`.
-fn replace_ignore_case(haystack: &str, needle: &str, placeholder: &str) -> String {
-    if needle.is_empty() {
-        return haystack.to_owned();
-    }
-    let lower = haystack.to_lowercase();
-    // Lowercasing can change byte lengths outside ASCII; fall back to an
-    // exact match then.
-    if lower.len() != haystack.len() {
-        return haystack.replace(needle, placeholder);
-    }
-    let mut out = String::with_capacity(haystack.len());
-    let mut last = 0;
-    for (start, _) in lower.match_indices(needle) {
-        if start < last {
-            continue;
+enum Machine {
+    Keep,
+    Display,
+    Mask(&'static str),
+    Omit,
+}
+
+fn known_stage(value: &str) -> bool {
+    glint_core::BootStage::ALL
+        .iter()
+        .any(|stage| stage.as_str() == value)
+}
+
+pub(crate) fn known_lifecycle(value: &str) -> bool {
+    matches!(value, "created" | "ready" | "stopping" | "stopped")
+        || value.split_once(':').is_some_and(|(state, stage)| {
+            matches!(state, "starting" | "failed") && known_stage(stage)
+        })
+}
+
+pub(crate) fn known_origin(value: &str) -> bool {
+    matches!(value, "installed" | "bundled-default")
+}
+
+pub(crate) fn known_discovery_code(value: &str) -> bool {
+    glint_platform::CapabilityErrorCode::ALL
+        .iter()
+        .any(|code| code.as_str() == value)
+}
+
+fn known_warning_code(value: &str) -> bool {
+    use glint_core::warnings::*;
+    matches!(
+        value,
+        DATABASE_RECOVERED
+            | RECOVERY_PERFORMED
+            | PENDING_APPLY
+            | CONFIG_REJECTED
+            | CONFIG_DIAGNOSTIC
+            | CAPABILITIES_UNAVAILABLE
+            | THEME_FALLBACK
+            | SURFACE_SKIPPED
+            | RESELECT_FAILED
+            | SURFACE_FAILED
+    )
+}
+
+/// New display strings default to redaction. IPC strings use their typed
+/// vocabulary, not a pattern or a key name, to earn an exemption.
+fn machine_value(parent: &str, field: &str, value: &str) -> Machine {
+    use Machine::{Display, Keep, Mask, Omit};
+    let (valid, otherwise) = match (parent, field) {
+        ("core", "lifecycle") => (known_lifecycle(value), Omit),
+        ("core", "daemon") => (matches!(value, "created" | "serving" | "stopped"), Omit),
+        ("warnings", "stage") => (known_stage(value), Mask("<redacted>")),
+        ("warnings", "code") => (known_warning_code(value), Mask("GLINT_REDACTED")),
+        ("error", "code") => (
+            glint_ipc::ErrorCode::ALL
+                .iter()
+                .any(|code| code.as_str() == value),
+            Mask("GLINT_REDACTED"),
+        ),
+        ("capabilities", "discoveryError") => (known_discovery_code(value), Mask("<redacted>")),
+        ("active" | "presented", "digest") => (glint_storage::validate_digest(value).is_ok(), Omit),
+        ("presented", "origin") => (known_origin(value), Omit),
+        ("", "overall") | ("checks", "status") => {
+            (matches!(value, "ok" | "warn" | "fail"), Display)
         }
-        out.push_str(&haystack[last..start]);
-        out.push_str(placeholder);
-        last = start + needle.len();
+        ("checks", "id") => (
+            matches!(
+                value,
+                "paths" | "database" | "recovery" | "core" | "capabilities" | "theme"
+            ),
+            Display,
+        ),
+        ("system", "os") => (value == std::env::consts::OS, Display),
+        ("system", "family") => (value == std::env::consts::FAMILY, Display),
+        ("system", "arch") => (value == std::env::consts::ARCH, Display),
+        ("system", "session") => (
+            matches!(
+                value,
+                "console"
+                    | "remote-desktop"
+                    | "wayland"
+                    | "x11"
+                    | "tty"
+                    | "aqua"
+                    | "other"
+                    | "unknown"
+            ),
+            Display,
+        ),
+        ("system", "compositor") => (
+            DESKTOP_HINTS.contains(&value) || matches!(value, "dwm" | "quartz"),
+            Omit,
+        ),
+        ("system", "wayland") => (
+            matches!(value, "not-applicable" | "detected" | "not-detected"),
+            Display,
+        ),
+        ("versions", "glint") => (value == env!("CARGO_PKG_VERSION"), Display),
+        ("paths", "source") => (matches!(value, "glint-home" | "os"), Display),
+        ("core", "state") => (
+            matches!(value, "running" | "not-running" | "unreachable"),
+            Display,
+        ),
+        ("renderer", "backend") => (value == "headless", Display),
+        ("renderer", "webview") => (value == "not-implemented", Display),
+        ("ipc", "transport") => (matches!(value, "named-pipe" | "unix-socket"), Display),
+        ("protocols", "wayland") => (matches!(value, "not-applicable" | "not-checked"), Display),
+        ("privacy", "notCollected") => (
+            matches!(
+                value,
+                "wifi-ssids"
+                    | "window-titles"
+                    | "access-tokens"
+                    | "environment-variables"
+                    | "package-contents"
+            ),
+            Display,
+        ),
+        ("privacy", "notRedacted") => (
+            matches!(value, "path" | "user name" | "computer name"),
+            Display,
+        ),
+        _ => return Display,
+    };
+    if valid { Keep } else { otherwise }
+}
+
+/// Map each original scalar independently. Lower then upper unifies both
+/// forms of Greek sigma, without making a rule depend on its neighbors.
+fn fold_scalar(ch: char) -> impl Iterator<Item = char> {
+    ch.to_lowercase().flat_map(char::to_uppercase)
+}
+
+// Only generated placeholders are opaque to later rules. Identical text
+// in the original report must still be redacted.
+enum Part<'a> {
+    Original(&'a str),
+    Placeholder(&'static str),
+}
+
+/// Split original bytes around matches for the already case-mapped needle.
+fn split_ignore_case<'a>(
+    haystack: &'a str,
+    needle: &str,
+    placeholder: &'static str,
+    out: &mut Vec<Part<'a>>,
+) {
+    if needle.is_empty() {
+        out.push(Part::Original(haystack));
+        return;
     }
-    out.push_str(&haystack[last..]);
-    out
+    let mut offsets = Vec::new();
+    let folded = if haystack.is_ascii() {
+        haystack.to_ascii_uppercase()
+    } else {
+        // A case mapping can change byte length or expand one scalar into
+        // several. Record offsets while producing the very same match buffer.
+        let mut folded = String::with_capacity(haystack.len());
+        for (original, ch) in haystack.char_indices() {
+            offsets.push((folded.len(), original));
+            folded.extend(fold_scalar(ch));
+        }
+        offsets.push((folded.len(), haystack.len()));
+        folded
+    };
+    let mut last = 0;
+    for (start, _) in folded.match_indices(needle) {
+        let end = start + needle.len();
+        let (start, end) = if offsets.is_empty() {
+            (start, end)
+        } else {
+            let left = offsets.partition_point(|(folded, _)| *folded <= start) - 1;
+            let right = offsets.partition_point(|(folded, _)| *folded < end);
+            (offsets[left].1, offsets[right].1)
+        };
+        if start >= last {
+            if start > last {
+                out.push(Part::Original(&haystack[last..start]));
+            }
+            out.push(Part::Placeholder(placeholder));
+        }
+        last = last.max(end);
+    }
+    if last < haystack.len() {
+        out.push(Part::Original(&haystack[last..]));
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{Redactor, replace_ignore_case};
+    use super::Redactor;
 
     fn redactor(rules: &[(&str, &'static str)]) -> Redactor {
         let mut redactor = Redactor::default();
@@ -185,16 +416,118 @@ mod tests {
     }
 
     #[test]
+    fn emitted_placeholders_are_not_redacted_again() {
+        let r = redactor(&[("/fixture/cache", "<glint-cache>"), ("cache", "<user>")]);
+        assert_eq!(
+            r.text("/fixture/cache via cache"),
+            "<glint-cache> via <user>"
+        );
+        assert_eq!(r.text("İ/fixture/cacheCACHE"), "İ<glint-cache><user>");
+    }
+
+    #[test]
+    fn original_placeholder_like_text_is_still_redacted() {
+        let r = redactor(&[("/fixture/cache", "<glint-cache>"), ("cache", "<user>")]);
+        assert_eq!(r.text("<glint-cache>"), "<glint-<user>>");
+    }
+
+    #[test]
+    fn longer_unicode_rules_win_even_when_a_shorter_rule_starts_earlier() {
+        let r = redactor(&[
+            ("AΣΣcache", "<home>"),
+            ("xAΣΣ", "<host>"),
+            ("cache", "<user>"),
+        ]);
+        assert_eq!(r.text("xaσςCACHEcache"), "x<home><user>");
+    }
+
+    #[test]
     fn values_are_redacted_recursively_and_short_values_are_reported() {
         let mut r = redactor(&[("secret-home", "<home>")]);
         r.add("user name", "ab", "<user>");
         assert_eq!(r.skipped(), ["user name"]);
         let value = r.value(json!({"a": ["x secret-home y"], "secret-home": 1, "n": 2}));
-        assert_eq!(value, json!({"a": ["x <home> y"], "<home>": 1, "n": 2}));
+        assert_eq!(
+            value,
+            json!({"a": ["x <home> y"], "secret-home": 1, "n": 2})
+        );
     }
 
     #[test]
-    fn non_ascii_text_falls_back_to_exact_matching() {
-        assert_eq!(replace_ignore_case("İx home", "home", "<h>"), "İx <h>");
+    fn diagnostic_codes_digests_and_states_are_verified_values() {
+        let r = redactor(&[
+            ("core", "<user>"),
+            ("abc", "<host>"),
+            ("serving", "<user>"),
+            ("open", "<user>"),
+            ("failure", "<user>"),
+            ("timeout", "<user>"),
+        ]);
+        let digest = "abcd".repeat(16);
+        let data = json!({
+            "theme": {"active": {"profile": "core", "digest": digest, "revision": 3}},
+            "capabilities": {"discoveryError": "adapter-failure"},
+            "core": {"daemon": "serving", "lifecycle": "starting:open-state", "error": {"code": "GLINT_IPC_TIMEOUT", "message": "CORE"}},
+            "warnings": [{"stage": "open-state", "code": "GLINT_CORE_WARN_CONFIG_REJECTED", "message": "CORE"}],
+        });
+        let result = r.value(data.clone());
+        assert_eq!(result["capabilities"], data["capabilities"]);
+        assert_eq!(result["core"]["daemon"], "serving");
+        assert_eq!(result["core"]["lifecycle"], "starting:open-state");
+        assert_eq!(result["warnings"][0]["stage"], "open-state");
+        assert_eq!(
+            result["warnings"][0]["code"],
+            "GLINT_CORE_WARN_CONFIG_REJECTED"
+        );
+        assert_eq!(result["core"]["error"]["code"], "GLINT_IPC_TIMEOUT");
+        assert_eq!(result["core"]["error"]["message"], "<user>");
+        assert_eq!(result["warnings"][0]["message"], "<user>");
+        assert_eq!(result["theme"]["active"]["digest"], digest);
+        assert_eq!(result["theme"]["active"]["revision"], 3);
+        assert_eq!(result["theme"]["active"]["profile"], "<user>");
+    }
+
+    #[test]
+    fn unknown_machine_values_do_not_gain_a_privacy_exemption() {
+        let r = redactor(&[]);
+        let sample = "fictional_fixture_label";
+        let data = json!({
+            "core": {"lifecycle": "starting:fictional_fixture_label", "daemon": sample,
+                     "error": {"code": "GLINT_FICTIONAL_FIXTURE_LABEL"}},
+            "warnings": [{"stage": sample, "code": "GLINT_FICTIONAL_FIXTURE_LABEL", "message": "Offline fixture"}],
+            "capabilities": {"discoveryError": sample},
+            "theme": {"active": {"digest": sample.repeat(4)},
+                      "presented": {"origin": "installed", "digest": sample}},
+        });
+        let result = r.value(data);
+        assert!(!result.to_string().to_lowercase().contains(sample));
+        assert!(result["theme"]["active"].is_null());
+        assert!(result["theme"]["presented"]["digest"].is_null());
+        assert_eq!(result["warnings"][0]["message"], "Offline fixture");
+        assert_eq!(
+            r.value(json!({"theme":{"presented":{"origin":sample}}}))["theme"]["presented"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn unicode_case_matches_use_offsets_in_the_original_text() {
+        let r = redactor(&[("Fictional", "<user>"), ("İstanbul", "<host>")]);
+        assert_eq!(r.text("İtem: FICTIONAL"), "İtem: <user>");
+        assert_eq!(r.text("host: İSTANBUL"), "host: <host>");
+    }
+
+    #[test]
+    fn unicode_matches_do_not_depend_on_neighboring_letters() {
+        let r = redactor(&[("AΣΣ", "<user>")]);
+        // The exact fixture is followed by another letter. Its last sigma
+        // must not fold differently than when the needle stands on its own.
+        assert_eq!(r.text("AΣΣextra"), "<user>extra");
+        assert_eq!(r.text("aσςextra"), "<user>extra");
+    }
+
+    #[test]
+    fn a_match_after_a_non_ascii_prefix_keeps_the_prefix() {
+        assert_eq!(redactor(&[("home", "<h>")]).text("İx home"), "İx <h>");
     }
 }

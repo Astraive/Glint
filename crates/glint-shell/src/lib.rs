@@ -18,13 +18,12 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-mod backend;
 mod shell;
 
-pub use backend::{
+pub use glint_surfaces::{
     BackendError, BackendErrorKind, BackendSurface, HeadlessBackend, SurfaceBackend,
 };
 pub use shell::{
-    CloseReport, PresentReport, PresentRequest, Shell, ShellError, ShellService, ShellStatus,
-    SurfaceFailure,
+    CloseReport, PresentReport, PresentRequest, ReservationOffer, Shell, ShellError, ShellService,
+    ShellStatus, SurfaceFailure,
 };

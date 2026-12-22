@@ -12,12 +12,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use glint_core::ActivationTarget;
 use glint_installer::{
-    Activated, ErrorCode as InstallCode, InstallError, InstalledPackage, Installer, is_bundled,
+    ErrorCode as InstallCode, InstallError, InstalledPackage, Installer, is_bundled,
 };
 use glint_ipc::{
-    ActiveInfo, GlintRequest, PackageInfo, ResponseBody, ThemeActivationReply, ThemeExportReply,
-    ThemeImportReply, ThemeListReply, ThemeRemoveReply,
+    ActiveInfo, CapabilityNotice, GlintRequest, PackageInfo, ResponseBody, ThemeActivationReply,
+    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
 };
 use glint_sources::{LocalSource, PackageSource, ThemeSource};
 use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths, StorageError};
@@ -92,21 +93,24 @@ pub fn import(path: &Path) -> Result<Success, CliError> {
             let staged = LocalSource::new()
                 .stage(&source, &installer.staging_root())
                 .map_err(|error| source_error(&error).with_detail("route", "offline"))?;
+            let notices = glint_core::offline_import_notices(&staged.candidate.manifest);
             let imported = installer
                 .import(staged.candidate, staged.origin, &DEFAULT_THEME)
                 .map_err(|error| install_error(&error))?;
             let active = installer
                 .active_theme()
                 .map_err(|error| install_error(&error))?;
-            ThemeImportReply::new(
+            let mut reply = ThemeImportReply::new(
                 package_info(&imported.package),
                 imported.already_installed,
                 active.as_ref().map(active_info),
-            )
+            );
+            reply.capability_notices = notices;
+            reply
         }
     };
     let package = &reply.package;
-    let text = format!(
+    let mut text = format!(
         "{} {} {} ({})\n  sha256   {}\n  Not activated; run `glint theme use {}` to use it.",
         if reply.already_installed {
             "already installed:"
@@ -119,6 +123,7 @@ pub fn import(path: &Path) -> Result<Success, CliError> {
         package.digest,
         package.id,
     );
+    append_notices(&mut text, &reply.capability_notices);
     Ok(Success {
         data: json!({
             "package": package_json(package, reply.active.as_ref()),
@@ -351,23 +356,7 @@ pub fn use_theme(query: &str) -> Result<Success, CliError> {
         }
         Route::Offline => {
             let mut installer = open(&paths)?;
-            let wants_default = query == glint_installer::DEFAULT_ALIAS
-                || query == glint_installer::DEFAULT_THEME_ID;
-            let digest = if wants_default {
-                installer
-                    .ensure_bundled(&DEFAULT_THEME)
-                    .map_err(|error| install_error(&error))?
-                    .digest
-            } else {
-                installer
-                    .find(query)
-                    .map_err(|error| install_error(&error))?
-                    .digest
-            };
-            let activated = installer
-                .use_theme(&digest)
-                .map_err(|error| install_error(&error))?;
-            offline_activation(&activated, false)
+            offline_activation(&mut installer, ActivationTarget::Use(query))?
         }
     };
     Ok(activation(&reply, route_name))
@@ -385,10 +374,7 @@ pub fn safe_mode() -> Result<Success, CliError> {
         }
         Route::Offline => {
             let mut installer = open(&paths)?;
-            let activated = installer
-                .safe_mode(&DEFAULT_THEME)
-                .map_err(|error| install_error(&error))?;
-            offline_activation(&activated, true)
+            offline_activation(&mut installer, ActivationTarget::SafeMode)?
         }
     };
     Ok(activation(&reply, route_name))
@@ -401,13 +387,13 @@ fn activation_reply(body: ResponseBody) -> Result<ThemeActivationReply, CliError
     }
 }
 
-fn offline_activation(activated: &Activated, safe_mode: bool) -> ThemeActivationReply {
-    ThemeActivationReply::new(
-        package_info(&activated.package),
-        active_info(&activated.active),
-        activated.previous.as_ref().map(active_info),
-        safe_mode,
-    )
+fn offline_activation(
+    installer: &mut Installer,
+    target: ActivationTarget<'_>,
+) -> Result<ThemeActivationReply, CliError> {
+    glint_core::offline_activation(installer, target).map_err(|(failure, message)| {
+        ipc::operation_error(&failure, &message).with_detail("route", "offline")
+    })
 }
 
 fn activation(reply: &ThemeActivationReply, route: &str) -> Success {
@@ -430,15 +416,27 @@ fn activation(reply: &ThemeActivationReply, route: &str) -> Success {
         "\n  Glint state only: surfaces pick it up when the shell runs; \
          no native setting was changed."
     });
-    Success {
-        data: json!({
-            "package": package_json(package, Some(&reply.active)),
-            "active": active_json(Some(&reply.active)),
-            "previous": active_json(reply.previous.as_ref()),
-            "safeMode": reply.safe_mode,
-            "route": route,
-        }),
-        text,
+    append_notices(&mut text, &reply.capability_notices);
+    let data = json!({
+        "package": package_json(package, Some(&reply.active)),
+        "active": active_json(Some(&reply.active)),
+        "previous": active_json(reply.previous.as_ref()),
+        "safeMode": reply.safe_mode,
+        "route": route,
+    });
+    Success { data, text }
+}
+
+// CLI v1 success payloads are closed; notices belong in the human output.
+fn append_notices(text: &mut String, notices: &[CapabilityNotice]) {
+    for notice in notices {
+        text.push_str(&format!(
+            "\n  {} ({}): {} ({})",
+            notice.id,
+            notice.role.as_str(),
+            notice.status.as_str(),
+            notice.reason
+        ));
     }
 }
 

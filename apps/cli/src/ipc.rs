@@ -26,7 +26,7 @@ use std::time::Duration;
 use glint_core::{InstanceProbe, probe_instance};
 use glint_ipc::{
     Client, ClientOptions, Endpoint, ErrorCode as IpcCode, GlintRequest, IpcError,
-    OperationErrorKind, ResponseBody,
+    OperationErrorKind, OperationFailure, ResponseBody,
 };
 use glint_storage::GlintPaths;
 use serde_json::Value;
@@ -153,24 +153,30 @@ pub fn unexpected(body: &ResponseBody) -> CliError {
     .with_detail("route", "daemon")
 }
 
+/// Map a typed operation failure identically on the offline and daemon routes.
+pub fn operation_error(failure: &OperationFailure, message: &str) -> CliError {
+    let kind = match failure.kind {
+        OperationErrorKind::NotFound => ErrorKind::NotFound,
+        OperationErrorKind::InvalidRequest => ErrorKind::Usage,
+        OperationErrorKind::InvalidPackage => ErrorKind::InvalidPackage,
+        OperationErrorKind::PermissionDenied => ErrorKind::PermissionDenied,
+        OperationErrorKind::Unsupported => ErrorKind::Unsupported,
+        _ => ErrorKind::Failure,
+    };
+    let mut cli = CliError::new(kind, &failure.code, message);
+    for (key, value) in &failure.details {
+        cli = cli.with_detail(key, value.clone());
+    }
+    cli
+}
+
 /// Map an IPC error to the CLI's exit code classes: a failed operation
 /// keeps the component's code and kind; reaching the core maps to
 /// `daemon-unavailable` (6), `timeout` (8) or `permission-denied` (5).
 pub fn ipc_error(error: &IpcError) -> CliError {
     let ipc_code = error.code().as_str();
     if let Some(failure) = error.operation() {
-        let kind = match failure.kind {
-            OperationErrorKind::NotFound => ErrorKind::NotFound,
-            OperationErrorKind::InvalidRequest => ErrorKind::Usage,
-            OperationErrorKind::InvalidPackage => ErrorKind::InvalidPackage,
-            OperationErrorKind::PermissionDenied => ErrorKind::PermissionDenied,
-            OperationErrorKind::Unsupported => ErrorKind::Unsupported,
-            _ => ErrorKind::Failure,
-        };
-        let mut cli = CliError::new(kind, &failure.code, error.message());
-        for (key, value) in &failure.details {
-            cli = cli.with_detail(key, value.clone());
-        }
+        let cli = operation_error(failure, error.message());
         return cli
             .with_detail("ipcCode", ipc_code)
             .with_detail("route", "daemon");

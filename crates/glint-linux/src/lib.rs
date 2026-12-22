@@ -1,0 +1,35 @@
+//! Unshipped Linux adapter components: session discovery and compositor IPC.
+//!
+//! Session discovery and the Sway/Niri workspace providers interpret supplied
+//! observations without I/O. The read-only Hyprland client requires an
+//! explicitly selected endpoint. None are wired to an app or capability grant.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod capabilities;
+mod session;
+
+pub mod compositors;
+pub mod hyprland;
+
+pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};
+pub use session::{
+    Compositor, DesktopEnvironment, SessionDiscovery, SessionEnvironment, SessionKind,
+};
+
+/// Linux host adapter's fixture-driven discovery boundary.
+pub struct LinuxAdapter;
+
+impl LinuxAdapter {
+    /// Interpret supplied environment and registry observations without I/O.
+    ///
+    /// Observations must be from the same session. The resulting metadata is
+    /// not a Glint capability report and does not authorize a connection.
+    pub fn discover_session(
+        environment: &SessionEnvironment<'_>,
+        registry: WaylandRegistry<'_>,
+    ) -> SessionDiscovery {
+        session::discover(environment, registry)
+    }
+}

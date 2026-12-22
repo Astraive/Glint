@@ -46,7 +46,7 @@ mod service;
 
 pub use daemon::{BUNDLED_DEFAULT_MANIFEST, Daemon, HEADLESS_ADAPTER};
 pub use error::{DaemonError, ErrorCode};
-pub use operations::{BUNDLED_DEFAULT_THEME, ThemeOperation, ThemeOutcome};
+pub use operations::{ActivationTarget, BUNDLED_DEFAULT_THEME, ThemeOperation, ThemeOutcome};
 pub use service::{
     CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FallbackReason, FlushReport,
     SkippedSurface, StateReport, ThemeOrigin, ThemeSelection, UserConfig,

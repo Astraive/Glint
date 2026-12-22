@@ -5,7 +5,7 @@ private route in [SECURITY.md](../../SECURITY.md), never a public issue.
 
 | Document | Ticket | Status |
 |---|---|---|
-| [Threat model](threat-model.md) | SEC-001 | Revision 1, draft for review. Almost every control is Planned; the manifest parser is the only implemented product control |
+| [Threat model](threat-model.md) | SEC-001 | Revision 5: unreleased development evidence, published hazard owners and open release gates; not release sign-off |
 
 ## Maintaining the threat model
 

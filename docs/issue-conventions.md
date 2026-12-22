@@ -64,6 +64,6 @@ Enforced by [check-conventions.py](../scripts/check-conventions.py) and `.githoo
   - Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
   - Lowercase kebab-case scope required (for example `docs(plan): fix archive links [DOC-001]`).
 - **`Co-authored-by:` trailers are allowed.** Contributors still commit under their own identity.
-- **Squash merges:** the PR title becomes the commit subject on `main`.
+- **Merge commits:** merge into `main` with a merge commit, not squash or rebase. The PR title follows the convention independently of the individual commit subjects.
 - **Dependabot PRs:** the maintainer renames the title to include `[REL-009]` (or a dedicated upgrade/security ticket) before merge.
 - **Partial work vs. closure:** reference the ticket ID (`Refs [PRJ-001]`) with exact observed command evidence and affected platforms; do not claim full ticket or gate completion from partial or mocked checks.

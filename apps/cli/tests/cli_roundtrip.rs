@@ -107,14 +107,14 @@ impl Env {
     /// `.glint` with the deterministic `glint-package` writer.
     fn theme_archive(&self, id: &str, version: &str) -> PathBuf {
         let dir = self.work().join(format!("{id}-{version}-src"));
-        write_theme(&dir, id, version);
+        write_theme(&dir, id, version, "optionalCapabilities");
         let archive = self.work().join(format!("{id}-{version}.glint"));
         glint_package::pack_directory(&dir, &archive).unwrap();
         archive
     }
 }
 
-fn write_theme(dir: &Path, id: &str, version: &str) {
+fn write_theme(dir: &Path, id: &str, version: &str, panel_role: &str) {
     let manifest = format!(
         r#"{{
   "schemaVersion": 1,
@@ -126,7 +126,7 @@ fn write_theme(dir: &Path, id: &str, version: &str) {
   "license": "MIT",
   "compatibility": {{ "glint": ">=0.1.0", "platforms": ["windows", "linux", "macos"] }},
   "renderer": {{ "kind": "glint-web", "entrypointVersion": 1 }},
-  "requiredCapabilities": ["surface.panel"],
+  "{panel_role}": ["surface.panel"],
   "tokens": "theme/tokens.json",
   "surfaces": {{ "panel": {{ "entry": "dist/panel/index.html" }} }}
 }}"#
@@ -455,4 +455,50 @@ fn make_writable(path: &Path) {
             make_writable(&entry.unwrap().path());
         }
     }
+}
+
+#[test]
+fn capability_preflight_preserves_active_and_reports_optional_degradation() {
+    let env = Env::new();
+    let initial = env.json(&["safe-mode"], OK, Some("themeActivation"));
+    let dir = env.work().join("required-panel");
+    write_theme(
+        &dir,
+        "dev.example.required",
+        "1.0.0",
+        "requiredCapabilities",
+    );
+    let import_args = ["theme", "import", dir.to_str().unwrap()];
+    let (exit, text, _) = env.plain(&import_args);
+    assert_eq!(exit, 0, "{text}");
+    assert!(
+        text.contains("surface.panel (required): blocking (unknown-capability)"),
+        "{text}"
+    );
+    let imported = env.json(&import_args, OK, Some("themeImport"));
+    assert!(imported["data"].get("capabilityNotices").is_none());
+    assert_eq!(imported["data"]["active"], initial["data"]["active"]);
+    let denied = env.json(&["theme", "use", "dev.example.required"], 3, None);
+    assert_eq!(denied["error"]["code"], "GLINT_DAEMON_THEME_INCOMPATIBLE");
+    let refusal = &denied["error"]["details"]["refusal"];
+    assert_eq!(refusal["code"], "theme-incompatible");
+    assert_eq!(
+        refusal,
+        &serde_json::json!({"code":"theme-incompatible","notices":[{
+            "id":"surface.panel","role":"required","status":"blocking","reason":"unknown-capability"
+        }]})
+    );
+    assert_eq!(
+        env.json(&["theme", "list"], OK, Some("themeList"))["data"]["active"],
+        initial["data"]["active"]
+    );
+
+    let used = env.json(&["theme", "use", "default"], OK, Some("themeActivation"));
+    assert!(used["data"].get("capabilityNotices").is_none());
+    let (exit, text, _) = env.plain(&["theme", "use", "default"]);
+    assert_eq!(exit, 0, "{text}");
+    assert!(
+        text.contains("surface.panel (optional): disabled (unknown-capability)"),
+        "{text}"
+    );
 }

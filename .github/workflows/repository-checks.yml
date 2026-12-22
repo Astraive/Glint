@@ -46,6 +46,9 @@ jobs:
       - name: Exercise project view audit layout orientation and vector canonicalization
         shell: pwsh
         run: ./scripts/test-project-view-audit.ps1
+      - name: Exercise GitHub merge-policy preflight and offline plan
+        shell: pwsh
+        run: ./scripts/test-configure-github-merge-policy.ps1
       - name: Check pull request title
         if: github.event_name == 'pull_request'
         env:
@@ -78,9 +81,9 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Set up Node.js (manager UI)
         if: matrix.os == 'windows-latest'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version-file: '.node-version'
       - name: Build the manager UI for the Tauri host
         if: matrix.os == 'windows-latest'
         run: |
@@ -118,6 +121,7 @@ jobs:
       - name: Run Rust Clippy
         if: steps.workspace.outputs.present == 'true'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Includes glint-surfaces surface_manifest (same SRF-006 corpus as theme-schema).
       - name: Run workspace tests
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --workspace --locked
@@ -151,8 +155,8 @@ jobs:
 
   theme-schema:
     name: TypeScript theme schema
-    # Runs the @glint/theme-schema validator against the shared manifest
-    # corpus (the Rust side runs in rust-workspace) and fails when the
+    # Runs @glint/theme-schema against the shared manifest and surface
+    # corpora (the Rust side runs in rust-workspace) and fails when the
     # generated manifest types drift from schemas/glint-theme-v1.schema.json.
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -164,9 +168,9 @@ jobs:
       - name: Install pnpm from packageManager
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version-file: '.node-version'
       - name: Record installed tool versions
         run: |
           node --version
@@ -179,7 +183,7 @@ jobs:
         run: pnpm lint
       - name: Type-check the theme-schema package
         run: pnpm --filter @glint/theme-schema typecheck
-      - name: Run manifest corpus parity and unit tests
+      - name: Run manifest and surface corpus parity and unit tests
         run: pnpm --filter @glint/theme-schema test
       # src/surfaces.ts drift is checked by `cargo test -p glint-surfaces --test typegen`
       # in the Rust job; these steps check the generated types on the TypeScript side.
@@ -203,9 +207,9 @@ jobs:
       - name: Install pnpm from packageManager
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version-file: '.node-version'
       - name: Install dependencies from the lockfile
         run: pnpm install --frozen-lockfile
       - name: Type-check the manager UI

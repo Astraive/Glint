@@ -19,14 +19,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glint_daemon::{
-    DaemonError, ThemeOperation, ThemeOrigin, ThemeOutcome, ThemeSelection, UserConfig,
+    ActivationTarget, DaemonError, ThemeOperation, ThemeOrigin, ThemeOutcome, ThemeSelection,
+    UserConfig,
 };
-use glint_installer::{InstallError, InstalledPackage};
+use glint_installer::{Activated, InstallError, InstalledPackage, Installer};
 use glint_ipc::{
-    ActiveInfo, CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest, Hub,
-    IpcError, OperationErrorKind, OperationFailure, PackageInfo, ResponseBody, ServerHandle,
-    ServerOptions, StateSummary, StatusReply, ThemeActivationReply, ThemeExportReply,
-    ThemeImportReply, ThemeListReply, ThemeRemoveReply, ThemeSummary, WarningInfo,
+    ActiveInfo, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus, CapabilitySummary,
+    ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest, Hub, IpcError, OperationErrorKind,
+    OperationFailure, PackageInfo, ResponseBody, ServerHandle, ServerOptions, StateSummary,
+    StatusReply, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
+    ThemeRemoveReply, ThemeSummary, WarningInfo,
+};
+use glint_platform::{
+    ActivationRefusal, ActivationReport, Availability, CapabilityCheck, CapabilityRole,
+    CapabilitySnapshot, CheckOutcome, evaluate_manifest, registry,
 };
 use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths};
 use serde_json::Value;
@@ -380,28 +386,123 @@ fn active_info(active: &ActiveTheme) -> ActiveInfo {
     )
 }
 
+/// Apply a user-selected theme offline on the caller's locked installer. Uses
+/// the same gate, verdict mapping and activation reply as the serving core.
+pub fn offline_activation(
+    installer: &mut Installer,
+    target: ActivationTarget<'_>,
+) -> Result<ThemeActivationReply, (OperationFailure, String)> {
+    let (activated, report) = target
+        .offline(installer)
+        .map_err(|error| operation_failure(&error))?;
+    Ok(activation_reply(
+        &activated,
+        matches!(target, ActivationTarget::SafeMode),
+        &report,
+    ))
+}
+
+fn activation_reply(
+    activated: &Activated,
+    safe_mode: bool,
+    report: &ActivationReport,
+) -> ThemeActivationReply {
+    let mut reply = ThemeActivationReply::new(
+        package_info(&activated.package),
+        active_info(&activated.active),
+        activated.previous.as_ref().map(active_info),
+        safe_mode,
+    );
+    reply.capability_notices = capability_notices(report.checks());
+    reply
+}
+
+/// Compatibility advice for the offline CLI's staged candidate, without
+/// assuming unavailable OS knowledge or changing the package or profile.
+pub fn offline_import_notices(manifest: &glint_schema::ThemeManifest) -> Vec<CapabilityNotice> {
+    let snapshot = CapabilitySnapshot::empty(glint_daemon::HEADLESS_ADAPTER);
+    advisory_notices(&evaluate_manifest(manifest, &snapshot))
+}
+
+fn advisory_notices(
+    verdict: &Result<ActivationReport, ActivationRefusal>,
+) -> Vec<CapabilityNotice> {
+    match verdict {
+        Ok(report) => capability_notices(report.checks()),
+        Err(refusal) => capability_notices(refusal.checks()),
+    }
+}
+
+// Only frozen IDs and stable codes cross the boundary: never adapter detail,
+// snapshot metadata, or the internal checks/refusal record. Manifest roles
+// are unique per ID, so this bound is the entire supported v1 vocabulary.
+fn capability_notices(checks: &[CapabilityCheck]) -> Vec<CapabilityNotice> {
+    checks
+        .iter()
+        .filter_map(|check| {
+            let id = registry::lookup(check.id.as_str())?.id;
+            let role = match check.role {
+                CapabilityRole::Required => CapabilityNoticeRole::Required,
+                CapabilityRole::Optional => CapabilityNoticeRole::Optional,
+            };
+            let (status, reason) = match &check.outcome {
+                CheckOutcome::Blocking { error } => {
+                    (CapabilityNoticeStatus::Blocking, error.code().as_str())
+                }
+                CheckOutcome::Disabled { error } => {
+                    (CapabilityNoticeStatus::Disabled, error.code().as_str())
+                }
+                CheckOutcome::Limited => (
+                    CapabilityNoticeStatus::Limited,
+                    match check.availability {
+                        Availability::ReadOnly => "read-only",
+                        Availability::Experimental => "experimental",
+                        _ => "limited",
+                    },
+                ),
+                CheckOutcome::Fallback { fallback } => (
+                    CapabilityNoticeStatus::Fallback,
+                    registry::lookup(fallback.as_str())?.id,
+                ),
+                _ => return None,
+            };
+            Some(CapabilityNotice {
+                id: id.to_owned(),
+                role,
+                status,
+                reason: reason.to_owned(),
+            })
+        })
+        .take(registry::REGISTRY.len())
+        .collect()
+}
+
 fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
     Ok(match outcome {
         ThemeOutcome::Listed { packages, active } => ResponseBody::ThemeList(ThemeListReply::new(
             packages.iter().map(package_info).collect(),
             active.as_ref().map(active_info),
         )),
-        ThemeOutcome::Imported { imported, active } => {
-            ResponseBody::ThemeImported(Box::new(ThemeImportReply::new(
+        ThemeOutcome::Imported {
+            imported,
+            active,
+            advisory,
+        } => {
+            let mut reply = ThemeImportReply::new(
                 package_info(&imported.package),
                 imported.already_installed,
                 active.as_ref().map(active_info),
-            )))
+            );
+            reply.capability_notices = advisory_notices(&advisory);
+            ResponseBody::ThemeImported(Box::new(reply))
         }
         ThemeOutcome::Activated {
             activated,
             safe_mode,
-        } => ResponseBody::ThemeActivated(Box::new(ThemeActivationReply::new(
-            package_info(&activated.package),
-            active_info(&activated.active),
-            activated.previous.as_ref().map(active_info),
-            safe_mode,
-        ))),
+            report,
+        } => {
+            ResponseBody::ThemeActivated(Box::new(activation_reply(&activated, safe_mode, &report)))
+        }
         ThemeOutcome::Removed { package } => ResponseBody::ThemeRemoved(ThemeRemoveReply::new(
             package.id,
             package.version,
@@ -458,7 +559,44 @@ fn permission_denied(error: &(dyn std::error::Error + 'static)) -> bool {
 /// code, the failure kind and the code chain, as the offline CLI reports
 /// them for the same error.
 fn operation_error(error: &DaemonError) -> IpcError {
-    let (failure, message) = match error {
+    let (failure, message) = operation_failure(error);
+    IpcError::operation_failed(failure, message)
+}
+
+fn operation_failure(error: &DaemonError) -> (OperationFailure, String) {
+    match error {
+        DaemonError::ActivationRefused(refusal) => {
+            let kind = if error.category() == ErrorCategory::PermissionDenied {
+                OperationErrorKind::PermissionDenied
+            } else {
+                OperationErrorKind::Unsupported
+            };
+            let notices = capability_notices(refusal.checks());
+            let mut message = format!(
+                "{}: the requested theme cannot be activated",
+                refusal.code()
+            );
+            for notice in &notices {
+                if notice.status == CapabilityNoticeStatus::Blocking {
+                    message.push_str(&format!("; {} ({})", notice.id, notice.reason));
+                }
+            }
+            let mut detail =
+                serde_json::json!({"code": refusal.code().as_str(), "notices": notices});
+            if refusal
+                .blockers()
+                .iter()
+                .any(|b| !registry::is_registered(&b.capability))
+            {
+                // Never echo an unregistered, caller-controlled ID.
+                detail["registryError"] = Value::from("unknown-capability");
+                message.push_str("; unknown capability outside the v1 registry");
+            }
+            (
+                OperationFailure::new(error.code().as_str(), kind).with_detail("refusal", detail),
+                message,
+            )
+        }
         DaemonError::Source(source) => {
             let source_code = source.code().as_str();
             let mut kind = match source_code {
@@ -514,8 +652,7 @@ fn operation_error(error: &DaemonError) -> IpcError {
             OperationFailure::new(other.code().as_str(), OperationErrorKind::Failure),
             other.to_string(),
         ),
-    };
-    IpcError::operation_failed(failure, message)
+    }
 }
 
 fn install_failure(error: &InstallError) -> (OperationFailure, String) {
@@ -569,5 +706,57 @@ impl CoreError {
         };
         Self::new(ErrorCode::IpcFailed, None, category, error.message())
             .with_source_code(error.code().as_str())
+    }
+}
+
+#[cfg(test)]
+mod capability_wire_tests {
+    use super::*;
+    use glint_platform::{Capability, CapabilityService, UnavailableKind, mock::MockAdapter};
+    use serde_json::json;
+
+    #[test]
+    fn import_advice_and_activation_refusal_expose_only_registered_verdicts() {
+        let mut manifest =
+            glint_schema::parse_theme_manifest(glint_daemon::BUNDLED_DEFAULT_MANIFEST).unwrap();
+        manifest.required_capabilities = vec!["surface.panel".into()];
+        manifest.optional_capabilities = vec!["surface.dock".into()];
+        let adapter = MockAdapter::new("test")
+            .with(Capability::new(
+                registry::lookup("surface.panel").unwrap().capability_id(),
+                Availability::PermissionRequired,
+                glint_platform::IntegrationEffect::GlintOwnedUi,
+            ))
+            .with(Capability::new(
+                registry::lookup("surface.dock").unwrap().capability_id(),
+                Availability::unavailable(
+                    UnavailableKind::TemporaryUnavailable,
+                    "fixture diagnostic",
+                )
+                .unwrap(),
+                glint_platform::IntegrationEffect::GlintOwnedUi,
+            ));
+        let mut caps = CapabilityService::new(adapter);
+        caps.refresh().unwrap();
+        let advisory = evaluate_manifest(&manifest, caps.snapshot());
+        let expected = json!([
+            {"id":"surface.panel","role":"required","status":"blocking","reason":"permission-required"},
+            {"id":"surface.dock","role":"optional","status":"disabled","reason":"temporary-unavailable"}
+        ]);
+        assert_eq!(json!(advisory_notices(&advisory)), expected);
+        let refusal = advisory.unwrap_err();
+        let error = operation_error(&DaemonError::ActivationRefused(Box::new(refusal)));
+        let wire = serde_json::to_vec(&error).unwrap();
+        let decoded: IpcError = serde_json::from_slice(&wire).unwrap();
+        let failure = decoded.operation().unwrap();
+        assert_eq!(failure.kind, OperationErrorKind::PermissionDenied);
+        assert_eq!(
+            failure.details["refusal"],
+            json!({"code":"theme-incompatible","notices":expected})
+        );
+        assert_eq!(
+            decoded.message(),
+            "theme-incompatible: the requested theme cannot be activated; surface.panel (permission-required)"
+        );
     }
 }

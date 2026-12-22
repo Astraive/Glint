@@ -134,6 +134,18 @@ bundled default theme (`official.default`). An ID with several installed
 versions is `GLINT_INSTALL_AMBIGUOUS` (exit 2) with `details.candidates`; an
 unknown one is `GLINT_INSTALL_NOT_INSTALLED` (exit 7).
 
+**Activation checks.** The running core checks the requested theme against
+the capabilities it discovered. Offline, no capability is assumed available.
+If a required capability is unusable, `GLINT_DAEMON_THEME_INCOMPATIBLE`
+keeps the active profile, digest and revision unchanged; `details.refusal`
+contains bounded capability IDs, roles, statuses and stable reason codes
+(such as `permission-required`), not raw adapter details. Human-readable
+`theme import` reports the same requirements as advice: the package may
+still be installed, and the active theme stays unchanged. Human-readable
+activation reports degraded optional capabilities. The CLI v1 JSON success
+shapes have no warnings field and stay unchanged. None of these checks
+grants OS permission.
+
 **Bundled default theme.** The binary embeds `themes/default` as a `.glint`
 archive packed at build time by `apps/cli/build.rs` with the deterministic
 `glint-package` writer (a unit test checks the embedded bytes equal a fresh
@@ -187,26 +199,35 @@ number of core warnings.
 `glint doctor` (`data` shape `doctor`) adds `checks` (`paths`, `database`,
 `recovery`, `core`, `capabilities`, `theme`, each `ok`/`warn`/`fail`) and
 `overall`; `system` (OS, family, architecture, session type reduced to a
-fixed vocabulary, compositor, Wayland detection); `versions` (Glint, CLI
+fixed vocabulary, desktop/compositor hint, Wayland detection); `versions` (Glint, CLI
 output schema, IPC API range, the core's server name, database, manifest
 and entrypoint schema versions); `paths` (config, data and cache roots:
 exists, real directory); `storage` (database present/readable, schema
 version against the latest, quick check, active record, packages, profiles
-and pins, i.e. install locks); `installer` recovery state (journalled
-installs and removals, interrupted applies, staging and trash entries);
+and pins, i.e. install locks across all profiles); `installer` recovery state
+(journalled installs and removals, interrupted applies, staging and trash entries);
 `core`; `capabilities` (adapter, generation, advertised, usable, discovery
 error; from the core); `renderer` (the shipped core's headless backend);
 `protocols` (IPC transport and API range; Wayland protocols not checked
 yet); `theme`; the core's `warnings`; and `privacy`.
+
+The `database` diagnostic also reports the installed-release lock count for
+the active database profile. It distinguishes a zero count, no active
+profile, and unavailable state, and does not disclose lock identities.
+The v1 `storage.pins` field remains the aggregate across profiles.
 
 **Redaction by default.** Two layers:
 
 1. Never collected, so never printed: Wi-Fi SSIDs, window titles, access
    tokens, environment variables (only `SESSIONNAME`, `XDG_SESSION_TYPE`,
    `XDG_CURRENT_DESKTOP` and the presence of `WAYLAND_DISPLAY` are read, and
-   reduced to a fixed vocabulary or a short identifier) and package
-   contents. `privacy.notCollected` lists them.
-2. Replaced in every string of the JSON, the human text and the support
+   reduced to a fixed vocabulary) and package contents. `privacy.notCollected`
+   lists the uncollected categories. On Linux, `system.compositor` reports a
+   recognized desktop hint (`gnome`, `hyprland`, `kde`, `niri` or `sway`) or
+   `null` for missing, unknown or conflicting hints. It does not identify a
+   running compositor or verify Wayland protocols. Unrecognized hint text is
+   omitted even with `--include-sensitive`.
+2. Replaced in free-form JSON values, the human text and the support
    bundle, longest match first and case-insensitively, with either slash:
    the Glint roots (`<glint-config>`, `<glint-data>`, `<glint-cache>`,
    `GLINT_HOME` as `<glint-home>`), the home directory (`<home>`, from
@@ -214,9 +235,12 @@ yet); `theme`; the core's `warnings`; and `privacy`.
    `USERNAME`/`USER`/`LOGNAME`) and the computer name (`<host>`, from
    `COMPUTERNAME`/`HOSTNAME`). A value shorter than three characters is not
    replaced (it would mangle unrelated text) and is named in
-   `privacy.notRedacted`.
+   `privacy.notRedacted`. JSON field names, fixed states, error codes and
+   digests remain machine-readable. Unrecognized IPC states and malformed digests
+   are omitted or masked; an unrecognized warning/error code in a redacted
+   report is shown as `GLINT_REDACTED`.
 
-`--include-sensitive` skips layer 2 (and `status` then reports `dataDir`).
+`--include-sensitive` skips layer 2 for command output (and `status` then reports `dataDir`).
 It needs confirmation: `--yes`, or answering `y` to a prompt on stderr when
 stdin and stdout are terminals and `--json` is absent. Without either it is
 a usage error, `GLINT_CLI_CONFIRMATION_REQUIRED` (exit 2); `--yes` without
@@ -225,8 +249,9 @@ redacted report. Layer 1 always applies.
 
 **Support bundle.** `glint doctor -o PATH` also writes
 `{"kind": "glint-support-bundle", "bundleVersion": 1, "glintVersion", "report"}`
-to `PATH`, where `report` is exactly the `data` printed (redacted unless
-sensitive output was confirmed); `data.bundle.path` names it.
+to `PATH`. Its `report` is always redacted, even when sensitive output was
+confirmed for stdout. `data.bundle.path` names the file locally; the
+exported `report.bundle` is null so its destination is not shared.
 
 ### `glint theme validate [PATH]`
 
@@ -322,9 +347,11 @@ validate each command's `data` against its shape.
 
 ## Tests
 
-- `cargo test -p glint-cli --test exit_codes` runs the binary for every
-  reachable failure class and validates each `--json` document against the
-  schema.
+- `cargo test -p glint-cli --test exit_codes` checks usage, unsupported,
+  invalid-package and not-found exits through the binary, including
+  non-Unicode usage errors in JSON mode on Unix. It validates each JSON
+  document against the schema and checks all eight documented failure
+  kind/exit code pairs.
 - Unit tests in `apps/cli/src` cover the parser, the interactive-mode rule
   and the mapping of typed source and installer errors (including
   `permission-denied`) to exit codes.

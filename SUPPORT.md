@@ -2,9 +2,9 @@
 
 ## Current Status
 
-Glint is currently a **planning and repository-infrastructure baseline**. **No executable desktop app, CLI binary, installer, SDK package, or published `.glint` theme is available yet.**
+Glint has **unreleased development source** for the CLI, daemon, and Windows manager scaffold. There are no published desktop or CLI binaries, installers, SDK packages, or official `.glint` themes.
 
-If you are looking for binaries today, none exist in this repository yet. See [README.md](README.md) and [CHANGELOG.md](CHANGELOG.md) for current contents and [docs/plan/06-engineering/roadmap-milestones-and-success.md](docs/plan/06-engineering/roadmap-milestones-and-success.md) for the planned phases.
+See [README.md](README.md) and [CHANGELOG.md](CHANGELOG.md) for current source and verification status, and the [frozen roadmap](docs/plan/06-engineering/roadmap-milestones-and-success.md) for the planned phases.
 
 ## Where to Get Help
 
@@ -19,13 +19,13 @@ If you are looking for binaries today, none exist in this repository yet. See [R
 Once Glint implementations ship, platform support is expected to follow these rules:
 
 - **Support is a tested combination, not an OS logo.** A platform claim will name the OS build, session type, desktop environment or compositor, and verified capabilities.
-- **No blanket cross-platform guarantee.** Windows 11 is the first native target and the only current test host; Linux and macOS adapters are compile-checked in CI only until real hardware verification exists, and each desktop environment advances independently.
+- **No blanket cross-platform guarantee.** Windows 11 is the first native target and the only current hands-on verification host. Hosted Rust workspace compile and test jobs run on Windows, Linux, and macOS, but do not establish native support. Each desktop environment advances independently; see the [platform test matrix](docs/quality/test-matrix.md).
 - **Glint-managed surfaces only.** Glint does not promise to re-skin OS-owned interfaces such as the Windows Settings app, UAC or lock screens, GNOME Shell, or macOS Notification Center.
 - **Capability limits:** missing compositor protocols or denied OS permissions disable optional features with an explicit explanation instead of reporting fake success.
 
-## Preparing Bug and Diagnostic Reports (Once an App Exists)
+## Preparing Bug and Diagnostic Reports
 
-When filing bugs against future executable builds:
+When filing bugs against development builds:
 
 1. Include expected vs. actual behavior, reproduction steps, and whether the issue occurs in preview or on the live desktop.
 2. Provide your exact environment (OS build, session/compositor, GPU/driver, Glint commit or version).

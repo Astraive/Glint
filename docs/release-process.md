@@ -1,12 +1,12 @@
 # Release process, signing, and distribution
 
-> **Current release status:** **No application binary, installer, signed release artifact, SBOM, SDK package, or published theme exists yet.** Neither `Astraive/Glint` nor `Astraive/glint-library` has configured production signing key custody, and no release or pre-release has been published. This document describes the intended process; it is not a record of completed releases.
+> **Current release status:** **No application binary, installer, signed release artifact, SBOM, SDK package, or theme has been published.** Neither `Astraive/Glint` nor `Astraive/glint-library` has configured production signing key custody, and no release or pre-release has been published. This document describes the intended process; it is not a record of completed releases.
 
 ## Scope and release independence
 
 - **`Glint` (application, daemon, shell hosts, CLI, SDK)** and **`glint-library` (official public theme library and registry index)** release independently.
 - Library releases declare the manifest schema, package format and SDK entrypoint versions they target rather than tracking moving branch tips.
-- Every release artifact is accompanied by an explicit statement of verified platforms and exact environments, checksums, and third-party notices, never blanket OS claims. Linux and macOS are compile-only in CI until real hardware verification exists; Windows 11 is the only current verification host.
+- Every release artifact is accompanied by an explicit statement of verified platforms and exact environments, checksums, and third-party notices, never blanket OS claims. Hosted CI compiles and tests the workspace on Windows, Linux, and macOS. Those checks do not replace hands-on native verification, which is currently documented only for Windows 11.
 
 ## Semantic versioning and draft formats
 
@@ -14,7 +14,7 @@ Version numbers track each compatibility surface independently, so incrementing 
 
 | Surface | Versioning rule | Current status |
 |---|---|---|
-| Application and CLI (`glint`) | SemVer (`0.x` prototypes, alpha, beta, then `1.0.0` at the end of the credible-first-release phases) | Unimplemented |
+| Application and CLI (`glint`) | SemVer; every public `0.x` release title and notes state Prototype, Alpha, or Beta | Development source exists; unreleased |
 | `.glint` package format | Integer `schemaVersion`; frozen only after conformance evidence | Draft |
 | `glint.json` manifest | Integer schema version | Draft |
 | SDK (`@glint/sdk`) | SemVer plus `entrypointVersion` | Draft |

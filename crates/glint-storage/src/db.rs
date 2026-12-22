@@ -80,6 +80,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/004_provenance.sql"),
         tables: &["packages"],
     },
+    Migration {
+        version: 5,
+        name: "profile-grants",
+        sql: include_str!("migrations/005_profile_grants.sql"),
+        tables: &["profile_grants"],
+    },
 ];
 
 /// The schema version this build migrates to.
