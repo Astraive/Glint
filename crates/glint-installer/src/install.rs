@@ -39,6 +39,7 @@ use glint_storage::{ActiveTheme, GlintPaths, Storage, activate_in, unix_now};
 use crate::error::InstallError;
 use crate::fault::{FaultInjector, FaultPoint};
 use crate::fsutil;
+use crate::profile::store_documents;
 use crate::record::StoreRecord;
 use crate::recover::RecoveryReport;
 
@@ -163,6 +164,7 @@ impl Installer {
             startup: RecoveryReport::default(),
         };
         installer.startup = installer.recover_pending()?;
+        installer.reconcile_profiles()?;
         Ok(installer)
     }
 
@@ -246,7 +248,7 @@ impl Installer {
             // `candidate` drops here and removes its staging copy.
             drop(candidate);
             if let Some(profile) = &options.activate_profile {
-                self.storage.set_active_theme(profile, &digest)?;
+                self.activate(profile, &digest)?;
             }
             return Ok(existing);
         }
@@ -276,6 +278,15 @@ impl Installer {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
         };
+        let documents = match &options.activate_profile {
+            Some(profile) => {
+                let release = crate::provenance::candidate_release(&candidate, identity)?;
+                let documents = self.documents_with_base(profile, &release)?;
+                self.stage_profile_files(&documents)?;
+                Some(documents)
+            }
+            None => None,
+        };
         record.write_new(&staging_dir)?;
 
         // From here on the staging directory belongs to the journal.
@@ -296,7 +307,7 @@ impl Installer {
         }
         self.fault(FaultPoint::InstallAfterMove)?;
 
-        let activated = {
+        {
             let tx = self
                 .storage
                 .connection_mut()
@@ -305,10 +316,10 @@ impl Installer {
             insert_package(&tx, &record)?;
             tx.execute("DELETE FROM install_journal WHERE txn_id = ?1", [txn])
                 .map_err(InstallError::db("close install journal"))?;
-            let activated = match &options.activate_profile {
-                Some(profile) => Some(activate_in(&tx, profile, &digest)?),
-                None => None,
-            };
+            if let Some(documents) = &documents {
+                activate_in(&tx, documents.profile_id(), &documents.base_digest)?;
+                store_documents(&tx, documents)?;
+            }
             // Dropping `tx` here (simulated crash) rolls it back.
             if let Some(injector) = &mut self.faults
                 && injector.crash_at(FaultPoint::InstallBeforeCommit)
@@ -316,10 +327,10 @@ impl Installer {
                 return Err(InstallError::Interrupted(FaultPoint::InstallBeforeCommit));
             }
             tx.commit().map_err(InstallError::db("commit install"))?;
-            activated
-        };
-        if activated.is_some() {
+        }
+        if let Some(documents) = &documents {
             self.storage.write_active_record()?;
+            self.publish_profile_files(documents.profile_id())?;
         }
         self.fault(FaultPoint::InstallAfterCommit)?;
         Ok(self.installed_from(&record))
@@ -439,21 +450,25 @@ impl Installer {
     }
 
     /// Activate an installed release as `profile_id`'s base theme (Glint
-    /// state only, no surfaces or native settings).
+    /// state only, no surfaces or native settings). The rest of the profile
+    /// is kept. `profile.lock` is generated from the installed releases and
+    /// written beside `profile.json`, and its pins become the profile's
+    /// install locks.
     ///
     /// # Errors
     ///
-    /// [`ErrorCode::NotInstalled`](crate::ErrorCode::NotInstalled) or storage
-    /// errors.
+    /// [`ErrorCode::NotInstalled`](crate::ErrorCode::NotInstalled) for this
+    /// release or another one the profile names,
+    /// [`ErrorCode::ProfileInvalid`](crate::ErrorCode::ProfileInvalid),
+    /// storage and I/O errors.
     pub fn activate(
         &mut self,
         profile_id: &str,
         digest: &str,
     ) -> Result<ActiveTheme, InstallError> {
-        if self.package(digest)?.is_none() {
-            return Err(InstallError::NotInstalled(digest.to_owned()));
-        }
-        Ok(self.storage.set_active_theme(profile_id, digest)?)
+        let base = self.installed_base(digest)?;
+        let documents = self.documents_with_base(profile_id, &base)?;
+        self.commit_documents(&documents)
     }
 
     /// Pin an installed release in a profile's install locks (creating the
