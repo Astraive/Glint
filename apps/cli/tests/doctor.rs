@@ -485,6 +485,48 @@ fn unresolved_status_paths_keep_typed_errors_without_the_private_path() {
     assert!(!body.to_string().contains(private));
 }
 
+/// INS-010: a data path that SQLite cannot open is reported with its length
+/// and the limit, never with the path.
+#[test]
+fn doctor_reports_a_database_path_that_is_too_long() {
+    let env = Env::new();
+    let limit = glint_storage::MAX_DATABASE_PATH_BYTES;
+    let mut home = env.home();
+    while home.as_os_str().len() <= limit {
+        home.push("d".repeat(100));
+    }
+    let length = home.join("data").join("glint.sqlite3").as_os_str().len();
+    let output = env
+        .command(&["doctor", "--json"])
+        .env("GLINT_HOME", &home)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(OK));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_redacted(&env, &stdout);
+    let body: Value = serde_json::from_str(&stdout).unwrap();
+    assert!(schema::validate(&output_schema(), &body).is_empty());
+    let data = &body["data"];
+    assert_eq!(data["overall"], "fail");
+    let check = data["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["id"] == "database")
+        .unwrap();
+    assert_eq!(check["status"], "fail");
+    let message = check["message"].as_str().unwrap();
+    for part in [
+        "GLINT_STORAGE_DATABASE",
+        &format!("{length} bytes"),
+        &format!("at most {limit}"),
+        "GLINT_HOME",
+    ] {
+        assert!(message.contains(part), "{part} missing: {message}");
+    }
+    assert!(!home.exists(), "diagnostics never create state");
+}
+
 #[test]
 fn doctor_and_status_read_a_running_core_over_ipc() {
     let env = Env::new();
