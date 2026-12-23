@@ -6,6 +6,7 @@ private route in [SECURITY.md](../../SECURITY.md), never a public issue.
 | Document | Ticket | Status |
 |---|---|---|
 | [Threat model](threat-model.md) | SEC-001 | Revision 5: unreleased development evidence, published hazard owners and open release gates; not release sign-off |
+| [Theme renderer policy](renderer-policy.md) | RND-001, RND-002 | What theme code may load, what each engine enforces and the gaps; no product host yet |
 | [Package fixtures](package-fixtures.md) | PKG-002 | Hostile archives and their expected error codes |
 | [Fuzzing](fuzzing.md) | SEC-007 | Runs in CI; how to handle a finding |
 

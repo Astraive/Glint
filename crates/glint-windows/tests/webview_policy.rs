@@ -311,10 +311,8 @@ impl View {
             webview
                 .GetDevToolsProtocolEventReceiver(w!("Log.entryAdded"))?
                 .add_DevToolsProtocolEventReceived(&handler, &mut token)?;
-            let enabled =
-                CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|result, _| result));
-            webview.CallDevToolsProtocolMethod(w!("Log.enable"), w!("{}"), &enabled)?;
         }
+        self.devtools(w!("Log.enable"), w!("{}"));
 
         let webview = webview.clone();
         AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
@@ -330,6 +328,15 @@ impl View {
         )
         .unwrap();
         Ok(())
+    }
+
+    fn devtools(&self, method: PCWSTR, parameters: PCWSTR) {
+        let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|result, _| result));
+        unsafe {
+            self.webview
+                .CallDevToolsProtocolMethod(method, parameters, &done)
+        }
+        .unwrap();
     }
 
     fn run(&self, script: &str) {
@@ -493,4 +500,33 @@ fn a_theme_page_cannot_leave_its_package() {
     }
     let log = format!("{:?}", view.policy.borrow().log());
     assert!(!log.contains("secret"), "{log}");
+
+    // The second layer, with the CSP out of the way: the host still gets every
+    // request first and refuses it. The name cannot resolve, so the log entry
+    // comes from the host and not from the network.
+    view.devtools(w!("Page.setBypassCSP"), w!(r#"{"enabled":true}"#));
+    view.messages.borrow_mut().clear();
+    unsafe { view.webview.Reload() }.unwrap();
+    view.message("theme-ready:");
+    view.run(
+        "document.body.append(Object.assign(document.createElement('script'), \
+         { src: 'https://second-layer.invalid/x.js' }))",
+    );
+    pump(Duration::from_secs(10), || {
+        view.has_logged(
+            RequestKind::Resource,
+            Remote,
+            "https://second-layer.invalid",
+        )
+    });
+    assert!(view.has_logged(
+        RequestKind::Resource,
+        Remote,
+        "https://second-layer.invalid"
+    ));
+    assert!(!view.has_logged(
+        CspViolation,
+        Csp,
+        "script-src-elem https://second-layer.invalid"
+    ));
 }

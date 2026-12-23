@@ -82,6 +82,16 @@ the host, 3 no layer-shell in this session.
 | `location` to https, `data:`, `mailto:`; link with `target=_blank` | n/a | n/a | host refuses, page stays |
 | `location` or frame to `file:`, `window.open` | n/a | n/a | engine refuses without asking the host, page stays |
 
+### A theme package through the product's policy
+
+With `--theme themes/default` the spike shows Glint's bundled default theme
+instead of its own page. The package goes through the strict reader, and
+`glint-renderer` serves it at its own `glint://` origin (RND-001, RND-002). The
+probes give the same results, and the refusals are in the policy's log. The macOS
+spike does the same.
+
+![Glint's default theme as a layer-shell panel](native-hosts/linux-default-theme.png)
+
 ## Findings
 
 1. **The combination works.** GTK 4, layer-shell and WebKitGTK share one main
