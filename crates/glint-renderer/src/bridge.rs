@@ -132,6 +132,12 @@ pub trait BridgeHost {
     ///
     /// Why it could not.
     fn toggle_surface(&mut self, id: &str) -> Result<(), BridgeError>;
+    /// Show a surface of the page's theme; one that is shown stays.
+    ///
+    /// # Errors
+    ///
+    /// Why it could not.
+    fn show_surface(&mut self, id: &str) -> Result<(), BridgeError>;
     /// Hide a surface of the page's theme.
     ///
     /// # Errors
@@ -155,6 +161,24 @@ pub trait BridgeHost {
     ///
     /// Why it could not.
     fn switch_workspace(&mut self, index: u32) -> Result<Workspaces, BridgeError>;
+    /// Put the computer to sleep. The page has asked the user; the user allowed
+    /// the theme to do this at all.
+    ///
+    /// # Errors
+    ///
+    /// Why it could not. A host without a way to do it says `unsupported`.
+    fn sleep(&mut self) -> Result<(), BridgeError> {
+        Err(BridgeError::unsupported("this host cannot do that"))
+    }
+    /// Shut the computer down, or restart it. As for [`sleep`](Self::sleep).
+    ///
+    /// # Errors
+    ///
+    /// As for [`sleep`](Self::sleep).
+    fn shut_down(&mut self, restart: bool) -> Result<(), BridgeError> {
+        let _ = restart;
+        Err(BridgeError::unsupported("this host cannot do that"))
+    }
 }
 
 /// A page of a webview the adapter owns.
@@ -280,7 +304,8 @@ impl<P: Provider> Bridge<P> {
         for (capability, write) in method.capabilities() {
             check(&page.scope, &self.capabilities, capability, write)?;
         }
-        if let Method::ToggleSurface(id) | Method::CloseSurface(id) = method
+        if let Method::ToggleSurface(id) | Method::ShowSurface(id) | Method::CloseSurface(id) =
+            method
             && !page.scope.surfaces.contains(id)
         {
             return Err(BridgeError::denied(
@@ -353,6 +378,18 @@ impl<P: Provider> Bridge<P> {
             Method::GetCapability(id) => availability(&page.scope, &self.capabilities, &id).json(),
             Method::ToggleSurface(id) => {
                 host.toggle_surface(&id)?;
+                Value::Null
+            }
+            Method::ShowSurface(id) => {
+                host.show_surface(&id)?;
+                Value::Null
+            }
+            Method::Sleep => {
+                host.sleep()?;
+                Value::Null
+            }
+            Method::ShutDown { restart } => {
+                host.shut_down(restart)?;
                 Value::Null
             }
             Method::CloseSurface(id) => {

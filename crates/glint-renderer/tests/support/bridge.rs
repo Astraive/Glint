@@ -52,6 +52,10 @@ impl BridgeHost for System {
         self.done.push(format!("toggle {id}"));
         Ok(())
     }
+    fn show_surface(&mut self, id: &str) -> Result<(), BridgeError> {
+        self.done.push(format!("show {id}"));
+        Ok(())
+    }
     fn close_surface(&mut self, id: &str) -> Result<(), BridgeError> {
         self.done.push(format!("close {id}"));
         Ok(())
@@ -72,6 +76,10 @@ impl BridgeHost for System {
     }
     fn switch_workspace(&mut self, _: u32) -> Result<Workspaces, BridgeError> {
         unreachable!("no system of these tests has workspaces")
+    }
+    fn shut_down(&mut self, restart: bool) -> Result<(), BridgeError> {
+        self.done.push(format!("shut down, restart {restart}"));
+        Ok(())
     }
 }
 

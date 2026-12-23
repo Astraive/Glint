@@ -8,6 +8,7 @@ import type { CapabilityAvailability, CapabilityId, EventTopic } from "@glint/ty
 export const TOPIC_CAPABILITIES = {
   audio: "system.audio.read",
   battery: "system.battery.read",
+  brightness: "system.brightness.read",
   clock: null,
   network: "system.network.read",
   workspaces: "desktop.workspaces.read",
@@ -16,6 +17,8 @@ export const TOPIC_CAPABILITIES = {
 export const WRITE_CAPABILITIES = {
   "system.audio.set": "system.audio.write",
   "desktop.workspaces.switch": "desktop.workspaces.switch",
+  "system.power.sleep": "system.power.sleep",
+  "system.power.shutdown": "system.power.shutdown",
 } as const satisfies Record<string, CapabilityId>;
 
 /** What a control may do with a capability in this state. */

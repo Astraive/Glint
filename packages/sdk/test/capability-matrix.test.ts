@@ -29,6 +29,8 @@ const all = {
   "system.network.read": "supported",
   "desktop.workspaces.read": "supported",
   "desktop.workspaces.switch": "supported",
+  "system.power.sleep": "supported",
+  "system.power.shutdown": "supported",
 } as const satisfies Partial<Record<CapabilityId, CapabilityAvailability["state"]>>;
 
 const host = () => createMockHost({ capabilities: all, readings, surfaces: ["launcher"] });
@@ -70,6 +72,11 @@ const matrix: Record<string, Row> = {
     method: "surfaces.toggle",
     expected: undefined,
   },
+  "surfaces.show": {
+    call: (glint) => glint.surfaces.show("launcher"),
+    method: "surfaces.show",
+    expected: undefined,
+  },
   "surfaces.close": {
     call: (glint) => glint.surfaces.close("launcher"),
     method: "surfaces.close",
@@ -80,6 +87,18 @@ const matrix: Record<string, Row> = {
     method: "system.audio.set",
     expected: { ...audio, percent: 55 },
     needs: "system.audio.write",
+  },
+  "system.power.sleep": {
+    call: (glint) => glint.system.power.sleep(),
+    method: "system.power.sleep",
+    expected: undefined,
+    needs: "system.power.sleep",
+  },
+  "system.power.shutDown": {
+    call: (glint) => glint.system.power.shutDown({ restart: true }),
+    method: "system.power.shutdown",
+    expected: undefined,
+    needs: "system.power.shutdown",
   },
   "desktop.workspaces.switchTo": {
     call: (glint) => glint.desktop.workspaces.switchTo(3),

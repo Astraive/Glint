@@ -78,7 +78,7 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
     }
   }
 
-  const surface = (method: "surfaces.toggle" | "surfaces.close") => (id: SurfaceKind) =>
+  const surface = (method: `surfaces.${"toggle" | "show" | "close"}`) => (id: SurfaceKind) =>
     typeof id === "string" && validSurface(id)
       ? request({ method, params: { id } }, acknowledged)
       : Promise.resolve(failed("unsupported", "Invalid surface ID."));
@@ -103,7 +103,11 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
           : Promise.resolve(failed("unsupported", "Unknown capability ID.")),
       subscribe: (ids, listener) => subscribeCapabilities(bridge, ids, listener, timeoutMs),
     },
-    surfaces: { toggle: surface("surfaces.toggle"), close: surface("surfaces.close") },
+    surfaces: {
+      toggle: surface("surfaces.toggle"),
+      show: surface("surfaces.show"),
+      close: surface("surfaces.close"),
+    },
     system: {
       audio: {
         set: (change) =>
@@ -119,6 +123,17 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
                 (raw) => decodeResult("audio", raw),
               )
             : Promise.resolve(failed("unsupported", "Supply a volume of 0–100 or a mute state.")),
+      },
+      power: {
+        sleep: () => request({ method: "system.power.sleep", params: {} }, acknowledged),
+        shutDown: (options) =>
+          request(
+            {
+              method: "system.power.shutdown",
+              params: { restart: options?.restart === true },
+            },
+            acknowledged,
+          ),
       },
     },
     desktop: {

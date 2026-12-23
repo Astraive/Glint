@@ -58,6 +58,7 @@ export function createMockHost(options: MockHostOptions = {}) {
   const failures = new Map<string, BridgeError>();
   const requests: BridgeRequest[] = [];
   const shown = new Set<string>();
+  const power: ("sleep" | "shut-down" | "restart")[] = [];
   let sequence = 1;
   let connected = true;
 
@@ -131,13 +132,23 @@ export function createMockHost(options: MockHostOptions = {}) {
         return fine(snapshot(request.params.topics));
       }
       case "surfaces.toggle":
+      case "surfaces.show":
       case "surfaces.close": {
         const { id } = request.params;
         if (!(options.surfaces ?? []).includes(id)) {
           return failed("permission-denied", "The theme does not declare this surface.");
         }
-        if (request.method === "surfaces.close" || shown.has(id)) shown.delete(id);
+        if (request.method === "surfaces.show") shown.add(id);
+        else if (request.method === "surfaces.close" || shown.has(id)) shown.delete(id);
         else shown.add(id);
+        return fine(null);
+      }
+      case "system.power.sleep":
+      case "system.power.shutdown": {
+        const error = denial(WRITE_CAPABILITIES[request.method], "write");
+        if (error) return refused(error);
+        if (request.method === "system.power.sleep") power.push("sleep");
+        else power.push(request.params.restart ? "restart" : "shut-down");
         return fine(null);
       }
       case "system.audio.set": {
@@ -215,8 +226,10 @@ export function createMockHost(options: MockHostOptions = {}) {
     bridge,
     /** Every request that reached the host, oldest first. Subscriptions are not listed. */
     requests: requests as readonly BridgeRequest[],
-    /** The surfaces that were toggled on. */
+    /** The surfaces that were shown and not hidden again. */
     shown: shown as ReadonlySet<string>,
+    /** What was asked of the computer. The mock only writes it down. */
+    power: power as readonly ("sleep" | "shut-down" | "restart")[],
     setReading,
     /** The device or the workspace manager went away. */
     removeReading(topic: EventTopic): void {

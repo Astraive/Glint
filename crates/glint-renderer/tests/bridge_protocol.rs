@@ -61,7 +61,7 @@ fn every_exchange_of_the_sdk_is_answered_as_written() {
     let done = rig.system.done.join(", ");
     assert_eq!(
         done,
-        "toggle launcher, close launcher, audio Some(55) None, audio None Some(true)"
+        "toggle launcher, show launcher, close launcher, shut down, restart true, audio Some(55) None, audio None Some(true)"
     );
 }
 
@@ -99,10 +99,11 @@ fn each_topic_and_write_needs_the_capability_the_sdk_expects() {
             .collect();
         let mut rig = Rig::new(&everything);
         let page = rig.open(scope("dev.example.a", "1.0.0", &everything, &without));
-        let params = if method == "system.audio.set" {
-            json!({ "percent": 1 })
-        } else {
-            json!({ "index": 1 })
+        let params = match method.as_str() {
+            "system.audio.set" => json!({ "percent": 1 }),
+            "system.power.sleep" => json!({}),
+            "system.power.shutdown" => json!({ "restart": false }),
+            _ => json!({ "index": 1 }),
         };
         assert_eq!(
             refused(&rig.call(&page, method, params)),
