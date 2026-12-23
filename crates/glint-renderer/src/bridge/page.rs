@@ -5,40 +5,14 @@ use std::time::Instant;
 
 use glint_events::{Subscription, Topic};
 use glint_platform::CapabilityId;
-use glint_schema::{ColorScheme, PackageRelease, Platform, TOKEN_REGISTRY, TokenFile};
+use glint_schema::{PackageRelease, TOKEN_REGISTRY, TokenFile};
+use glint_surfaces::RenderContext;
 use serde_json::{Map, Value, json};
 
 use super::{
     BridgeError, BridgeErrorKind, MAX_SUBSCRIPTIONS, REQUEST_BURST, REQUESTS_PER_SECOND, Seen,
     TOKEN_LIFETIME,
 };
-
-/// The surface's place in logical pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(missing_docs, reason = "plain geometry")]
-pub struct Bounds {
-    pub x: i32,
-    pub y: i32,
-    pub width: u32,
-    pub height: u32,
-}
-
-/// What the adapter knows about where a page is shown.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RenderContext {
-    /// The system.
-    pub platform: Platform,
-    /// Physical pixels per logical pixel.
-    pub scale: f64,
-    /// Where the surface is.
-    pub bounds: Bounds,
-    /// The user asked the system for less motion.
-    pub reduced_motion: bool,
-    /// The user's language as a BCP 47 tag.
-    pub locale: String,
-    /// The color scheme in effect.
-    pub scheme: ColorScheme,
-}
 
 /// Whom a page belongs to and what that theme may do. The core fills it from the
 /// installed release; nothing in it comes from the page.
