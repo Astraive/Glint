@@ -19,7 +19,11 @@
     "test": "node --test \"test/**/*.test.mjs\""
   },
   "dependencies": {
-    "@glint/theme-schema": "workspace:*",
+    "@glint/theme-schema": "workspace:*"
+  },
+  "devDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "vite": "8.4.4"
   }
 }
