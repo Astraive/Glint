@@ -338,7 +338,7 @@ CLI, local theme directories, and bytes handed over by a source resolver.
 | B6.4 | T | Checked-out tree contains symlinks out of the subpath, case collisions or hostile names | Treat every Git tree like an archive: build a canonical package and run the PKG-001/PKG-004 rules on it (one pipeline for every source) | INS-007, SRC-004, PKG-003 | Planned |
 | B6.5 | S | Registry index lies: wrong path, wrong version, an `id` belonging to someone else | Index is not runtime truth: the installed package's own `glint.json` and digest must validate and match; provenance recorded; registries distinguished from direct sources | REG-001, REG-003, INS-004 | Planned |
 | B6.6 | S | Third-party registry or repo impersonates the official library | Bundled official registry config is read-only; "official" shown only for packages from that registry; until signing exists, UI says "unsigned" | REG-002, REG-005, MGR-005, SEC-005 | Planned |
-| B6.7 | T | Rollback or freeze: a source serves an older vulnerable version or a stale index forever | Version monotonicity per installed lineage; index TTL; signing and revocation design | SEC-005, INS-008, REG-001, [SEC-008](https://github.com/Astraive/Glint/issues/240) | Planned (signing design in SEC-005; revocation delivery tracked by SEC-008) |
+| B6.7 | T | Rollback or freeze: a source serves an older vulnerable version or a stale index forever | Version monotonicity per installed lineage; index TTL; signing and revocation design | SEC-005, INS-008, REG-001, [SEC-008](https://github.com/Astraive/Glint/issues/240) | Planned (signing design in *Proposed* [ADR 0019](../adr/0019-package-and-registry-signing.md); revocation delivery tracked by SEC-008) |
 | B6.8 | I | Registries learn the installed-theme list or user identity | Request only needed metadata and downloads; no installed list; offline mode | SRC-007 | Planned |
 | B6.9 | I | Private Git credentials stored in config, logs or exports | System credential manager only; never embedded in `.glint` exports | SRC-007, PKG-005 | Planned |
 | B6.10 | D | Huge indexes, slow hosts, full clones of a multi-GB library | Index-first, bounded sizes and timeouts, sparse or partial fetch, cache with locks and cleanup | REG-001, REG-004, SRC-006, SPK-011 | Planned |
@@ -507,7 +507,7 @@ completed mitigation; unassigned work is still a proposal.
 | Webview runtime version floor and update policy (Evergreen WebView2, minimum WebKitGTK and WKWebView) | B4.7, R1 | RND epic or REL-003, M2 |
 | Per-trust-group webview profile and storage partition | B4.6 | [RND-011](https://github.com/Astraive/Glint/issues/238) |
 | Safely render untrusted registry metadata and preview images in the manager | B7.4, B3.6 | [MGR-013](https://github.com/Astraive/Glint/issues/232) |
-| Package and registry revocation delivery | B6.7, R5 | [SEC-008](https://github.com/Astraive/Glint/issues/240); signing design remains in SEC-005 |
+| Package and registry revocation delivery | B6.7, R5 | [SEC-008](https://github.com/Astraive/Glint/issues/240); signing design in SEC-005, *Proposed* [ADR 0019](../adr/0019-package-and-registry-signing.md) |
 | Staging directory ACLs and handle-relative writes, long-path policy | B1.3, B2.6 | Make explicit in PKG-001 and INS-003 acceptance criteria |
 
 ## Review triggers
