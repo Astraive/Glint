@@ -117,6 +117,22 @@ $front = [Find]::GetForegroundWindow()
   return JSON.parse(run.stdout);
 }
 
+/** A window of another application that puts itself in front, as if somebody works in it. */
+const OTHER_APPLICATION = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Front {
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window); }'
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Another application'
+$form.Add_Shown({
+  # Windows lets a process take the front only after a key press of its own.
+  [Front]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+  [Front]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+  [void][Front]::SetForegroundWindow($form.Handle)
+})
+[System.Windows.Forms.Application]::Run($form)`;
+
 const step = (text) => console.log(`\n== ${text}`);
 
 /** Try until it holds. */
@@ -670,13 +686,15 @@ async function main() {
   const panel = await frameOf("panel");
   await until("the panel to show made-up data", () => panel.run(`document.body.innerText.trim().length > 0`));
   console.log(`the panel says: ${JSON.stringify(await panel.run("document.body.innerText"))}`);
-  // Neither Glint's stage nor a theme may ask the manager for anything.
-  for (const [who, target] of [["the stage", stage], ["a theme", panel]]) {
+  // Neither Glint's stage nor a theme may ask the manager for anything. A call that
+  // ran would leave a profile, also where the answer does not find its way back.
+  for (const [name, target] of [["stage", stage], ["theme", panel]]) {
     const answers = await target.run(`Promise.race([
-      (async () => { try { return "ran " + JSON.stringify(await window.__TAURI_INTERNALS__.invoke("theme_list")); } catch (error) { return "refused: " + error; } })(),
-      new Promise((done) => setTimeout(() => done("refused: no answer"), 3000))])`);
-    console.log(`${who} asks for theme_list: ${answers.split("\n")[0]}`);
-    assert.match(answers, /^refused/, who);
+      (async () => { try { return "ran " + JSON.stringify(await window.__TAURI_INTERNALS__.invoke("profile_create", { profile: "from-${name}", theme: "official.default" })); } catch (error) { return "refused: " + error; } })(),
+      new Promise((done) => setTimeout(() => done("no answer"), 3000))])`);
+    console.log(`the ${name} asks for profile_create: ${answers.split("\n")[0]}`);
+    assert.doesNotMatch(answers, /^ran/, name);
+    assert.deepEqual(profiles(), real.profiles, `the ${name} made no profile`);
   }
 
   step("the preview lies in its place, moves with the page and hides behind a question");
@@ -703,6 +721,27 @@ async function main() {
   const last = await page.run(`document.querySelector(".screen > div").getBoundingClientRect().top < document.querySelector(".page:not([hidden])").getBoundingClientRect().top`);
   if (last) await until("the preview to go with its place", () => windows().place[0] < -10_000);
 
+  step("a theme cannot bring Glint in front of another application");
+  const other = spawn("powershell", ["-NoProfile", "-Command", OTHER_APPLICATION], { stdio: "inherit" });
+  processes.push(Object.assign(other, { log: "" }));
+  await until("another application in front", () => windows().front === "other");
+  await stage.run(`window.left = 0; navigation.addEventListener("navigate", () => { left += 1; }); document.querySelector("iframe").focus()`);
+  const launcher = await frameOf("launcher");
+  for (const frame of [panel, launcher]) {
+    await frame.run(`for (let i = 0; i < 1000; i += 1) parent.postMessage({ key: "F6" }, "*")`);
+  }
+  await sleep(1000);
+  assert.equal(await stage.run("left"), 0, "the stage does not ask for the focus");
+  assert.equal(windows().front, "other");
+  // Nor when the stage itself asks: the window decides, not its page.
+  await stage.run(`location.href = "leave"`);
+  await until("the stage to ask", () => stage.run("left === 1"));
+  await sleep(500);
+  assert.equal(windows().front, "other");
+  const otherEnded = new Promise((done) => other.once("exit", done));
+  other.kill();
+  await otherEnded;
+
   step("the keyboard goes into the preview and back, and always reaches the ways back");
   await page.run(`document.querySelector(".page:not([hidden])").scrollTo(0, 0)`);
   for (const name of ["Theme before", "Safe mode", "Go into the preview"]) await page.tabTo(name);
@@ -712,6 +751,13 @@ async function main() {
   await stage.key("F6", 117);
   await until("the manager to have it again", () => windows().front === "manager");
   await page.waitFocus("Go into the preview");
+  // The same from inside a theme.
+  await page.enter();
+  await until("the preview to have the keyboard again", () => windows().front === "preview");
+  await stage.run(`document.querySelector('iframe[title="panel"]').focus()`);
+  await until("the panel to have it", () => panel.run("document.hasFocus()"));
+  await panel.key("F6", 117);
+  await until("the manager to have it once more", () => windows().front === "manager");
 
   step("surfaces, two themes and another platform");
   await page.press("Show Launcher");
