@@ -149,7 +149,8 @@ impl WallpaperBackend for MacosWallpaper {
         let shown = Shown {
             path,
             scaling: option(scaling).map(|number| number.as_isize()),
-            clipping: option(clipping).map(|number| number.as_bool()),
+            // macOS leaves the key out for its default, which is `false`.
+            clipping: Some(option(clipping).is_some_and(|number| number.as_bool())),
             fill: options.as_deref().and_then(|options| colour(options, fill)),
         };
         serde_json::to_string(&shown).map_err(|error| failure(error.to_string()))
