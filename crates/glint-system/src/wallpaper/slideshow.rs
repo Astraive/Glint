@@ -1,7 +1,6 @@
 //! Pictures that change by time (WIN-014). One thread sleeps until the next
 //! change is due; it does not poll.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
