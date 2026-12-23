@@ -1,5 +1,6 @@
 //! Files the user handed to the manager: dropped on the window, opened with
-//! it, or chosen in its file dialog (MGR-002).
+//! it, or chosen in its file dialog (MGR-002), and what they picked on the
+//! Discover page (MGR-005).
 //!
 //! The page never names a path. It gets an [`Offer`] (a number and a file
 //! name), and the commands take the number, so a page can only ask for what
@@ -13,6 +14,7 @@ use serde::Serialize;
 use tempfile::TempDir;
 
 use crate::bridge::Problem;
+use crate::discover::Listed;
 
 /// The code for an offer that is gone.
 pub const OFFER_GONE: &str = "GLINT_DESKTOP_OFFER_GONE";
@@ -48,7 +50,9 @@ pub enum FileEvent {
 struct Offered {
     id: u32,
     path: PathBuf,
-    /// Holds a file whose content came from the page; removed with it.
+    /// What its registry says about a downloaded file.
+    listed: Option<Listed>,
+    /// Holds a file that the manager wrote itself; removed with it.
     _copy: Option<TempDir>,
 }
 
@@ -64,7 +68,7 @@ impl Offers {
     pub fn add(&mut self, paths: impl IntoIterator<Item = PathBuf>) -> Vec<Offer> {
         paths
             .into_iter()
-            .map(|path| self.push(path, None))
+            .map(|path| self.push(path, None, None))
             .collect()
     }
 
@@ -75,25 +79,27 @@ impl Offers {
     ///
     /// A failure of the category `failure` when the copy cannot be written.
     pub fn add_content(&mut self, name: &str, content: &[u8]) -> Result<Offer, Problem> {
-        let copy = tempfile::Builder::new()
-            .prefix("glint-manager-")
-            .tempdir()
-            .map_err(|error| copy_failed(&error))?;
+        let copy = private_folder()?;
         let path = copy.path().join(plain_name(name));
         fs::write(&path, content).map_err(|error| copy_failed(&error))?;
-        Ok(self.push(path, Some(copy)))
+        Ok(self.push(path, None, Some(copy)))
     }
 
-    /// The path behind an offer.
+    /// Offer the file `path` in `folder` that was downloaded from a registry.
+    pub fn add_download(&mut self, path: PathBuf, listed: Listed, folder: TempDir) -> Offer {
+        self.push(path, Some(listed), Some(folder))
+    }
+
+    /// The path behind an offer, and what its registry says about it.
     ///
     /// # Errors
     ///
     /// [`OFFER_GONE`].
-    pub fn path(&self, id: u32) -> Result<PathBuf, Problem> {
+    pub fn file(&self, id: u32) -> Result<(PathBuf, Option<Listed>), Problem> {
         self.files
             .iter()
             .find(|file| file.id == id)
-            .map(|file| file.path.clone())
+            .map(|file| (file.path.clone(), file.listed.clone()))
             .ok_or_else(|| Problem {
                 category: "unavailable",
                 ..Problem::own(
@@ -113,7 +119,7 @@ impl Offers {
         self.files.clear();
     }
 
-    fn push(&mut self, path: PathBuf, copy: Option<TempDir>) -> Offer {
+    fn push(&mut self, path: PathBuf, listed: Option<Listed>, copy: Option<TempDir>) -> Offer {
         let id = self.next;
         self.next = self.next.wrapping_add(1);
         let name = path
@@ -124,6 +130,7 @@ impl Offers {
         self.files.push_back(Offered {
             id,
             path,
+            listed,
             _copy: copy,
         });
         if self.files.len() > MAX_OFFERS {
@@ -131,6 +138,14 @@ impl Offers {
         }
         Offer { id, name }
     }
+}
+
+/// A private folder for one file, removed on drop.
+pub(crate) fn private_folder() -> Result<TempDir, Problem> {
+    tempfile::Builder::new()
+        .prefix("glint-manager-")
+        .tempdir()
+        .map_err(|error| copy_failed(&error))
 }
 
 fn copy_failed(error: &std::io::Error) -> Problem {
@@ -185,11 +200,11 @@ mod tests {
         assert_eq!(offered[0].name, "midnight.glint");
         assert_ne!(offered[0].id, offered[1].id);
         assert_eq!(
-            offers.path(offered[0].id).unwrap(),
+            offers.file(offered[0].id).unwrap().0,
             std::path::Path::new("/home/someone/themes/midnight.glint")
         );
         offers.remove(offered[0].id);
-        assert_eq!(offers.path(offered[0].id).unwrap_err().code, OFFER_GONE);
+        assert_eq!(offers.file(offered[0].id).unwrap_err().code, OFFER_GONE);
     }
 
     #[test]
@@ -207,14 +222,15 @@ mod tests {
         ] {
             let offer = offers.add_content(name, b"content").unwrap();
             assert_eq!(offer.name, kept);
-            let path = offers.path(offer.id).unwrap();
+            let (path, listed) = offers.file(offer.id).unwrap();
+            assert_eq!(listed, None);
             assert_eq!(std::fs::read(&path).unwrap(), b"content");
             assert!(path.starts_with(std::env::temp_dir()), "{}", path.display());
             offers.remove(offer.id);
             assert!(!path.exists());
         }
         let offer = offers.add_content("a.glint", b"content").unwrap();
-        let path = offers.path(offer.id).unwrap();
+        let (path, _) = offers.file(offer.id).unwrap();
         offers.clear();
         assert!(!path.parent().unwrap().exists());
     }
@@ -224,6 +240,6 @@ mod tests {
         let mut offers = Offers::default();
         let first = offers.add(["first".into()]).remove(0);
         offers.add((0..MAX_OFFERS).map(|n| format!("{n}").into()));
-        assert!(offers.path(first.id).is_err());
+        assert!(offers.file(first.id).is_err());
     }
 }

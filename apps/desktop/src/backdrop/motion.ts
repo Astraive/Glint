@@ -90,7 +90,7 @@ export interface Placement {
 export const NARROW = 1000;
 
 /** Areas with words beside the sculpture instead of below it. */
-const WORDS_BESIDE = new Set(["home", "installed", "customize", "integrations", "settings"]);
+const WORDS_BESIDE = new Set(["home", "discover", "installed", "customize", "integrations", "settings"]);
 
 /** Where their words may end: app.css gives them 56% of the page beside the 220px sidebar. */
 export function textEnd(width: number): number {

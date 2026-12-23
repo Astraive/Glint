@@ -89,6 +89,21 @@ fn cases() -> Vec<(&'static str, Value, &'static str)> {
             "activates a stored profile",
         ),
         (
+            "discover_list",
+            json!({ "mode": "cached" }),
+            "reads what the configured registries list; the page cannot name an address",
+        ),
+        (
+            "discover_preview",
+            json!({ "registry": "none", "id": "a.b", "version": "1.0.0" }),
+            "reads the preview image of a listed theme",
+        ),
+        (
+            "discover_get",
+            json!({ "registry": "none", "id": "a.b", "version": "1.0.0" }),
+            "downloads a listed theme into a private temporary folder; installs nothing",
+        ),
+        (
             "core_stop",
             json!({}),
             "asks the user's own core to stop cleanly",

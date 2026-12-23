@@ -121,7 +121,7 @@ export function SettingsView({ status, system, model, onAsk, onWelcome }: Settin
         ) : (
           <p>{unknown}</p>
         )}
-        <p>Only the command line reads these sources so far, with glint theme browse. Themes in this window come from files on this computer.</p>
+        <p>The Discover page lists what they offer. Nothing is installed from one before you saw its review.</p>
       </Section>
       <Section title="Cache">{report ? <Rows rows={cacheRows(report)} /> : <p>{unread}</p>}</Section>
       <Section

@@ -23,10 +23,11 @@
 //! per scheme (`dark`, `light`; at least one) and every declared scheme must
 //! define every colour token but the `status.*` ones, which may be left out: a
 //! file without them takes the theme's own accent and text ([`fallback_token`],
-//! ADR 0021). All other tokens are scheme independent and all are required. Colours are hexadecimal only (`#rgb`, `#rgba`, `#rrggbb`,
-//! `#rrggbbaa`); other values follow the small grammars of [`TokenKind`]. No
-//! value can carry a URL, a function other than `cubic-bezier`, or markup, so
-//! a token value can never fetch anything.
+//! ADR 0021). All other tokens are scheme independent and all are required.
+//! Colours are hexadecimal only (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`); other
+//! values follow the small grammars of [`TokenKind`]. No value can carry a URL,
+//! a function other than `cubic-bezier`, or markup, so a token value can never
+//! fetch anything.
 //!
 //! # Contrast
 //!
