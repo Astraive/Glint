@@ -18,15 +18,17 @@
       "files": [
         "dist/assets/dial-5r5f_SMN.css",
         "dist/assets/launcher-DPQLbMQY.css",
-        "dist/assets/level-CzSC6HfN.css",
+        "dist/assets/level-BTKwV4YH.css",
         "dist/assets/page-DFKa0GaG.css",
+        "dist/assets/signs-Cr6t5cCU.css",
         "dist/launcher/index.html",
         "dist/scripts/dial-AtLLjZZD.js",
-        "dist/scripts/dialog-f-htJYj2.js",
+        "dist/scripts/dialog-qO7Qv9P5.js",
         "dist/scripts/icons-DSmQx8Lz.js",
-        "dist/scripts/launcher-2PtXTzT2.js",
-        "dist/scripts/level-kDXVvGZI.js",
-        "dist/scripts/page-BzZXtlo-.js"
+        "dist/scripts/launcher-BXRm9Qx1.js",
+        "dist/scripts/level-DTtA3LzF.js",
+        "dist/scripts/page-BzZXtlo-.js",
+        "dist/scripts/signs-CTxas4Y6.js"
       ]
     },
     "control-center": {
@@ -36,9 +38,9 @@
         "dist/assets/dial-5r5f_SMN.css",
         "dist/assets/page-DFKa0GaG.css",
         "dist/control-center/index.html",
-        "dist/scripts/control-center-CZKybF5W.js",
+        "dist/scripts/control-center-C5JbmTmV.js",
         "dist/scripts/dial-AtLLjZZD.js",
-        "dist/scripts/dialog-f-htJYj2.js",
+        "dist/scripts/dialog-qO7Qv9P5.js",
         "dist/scripts/icons-DSmQx8Lz.js",
         "dist/scripts/page-BzZXtlo-.js"
       ]
@@ -46,24 +48,27 @@
     "notification": {
       "html": "dist/notification/index.html",
       "files": [
-        "dist/assets/notification-BKXBDToL.css",
+        "dist/assets/notification-CqgXMcCj.css",
         "dist/assets/page-DFKa0GaG.css",
+        "dist/assets/signs-Cr6t5cCU.css",
         "dist/notification/index.html",
-        "dist/scripts/notification-BJUgIm6I.js",
+        "dist/scripts/notification-CQlADx90.js",
         "dist/scripts/page-BzZXtlo-.js",
-        "dist/scripts/signs-MIZL0W2a.js"
+        "dist/scripts/signs-CTxas4Y6.js"
       ]
     },
     "volume-osd": {
       "html": "dist/volume-osd/index.html",
       "files": [
         "dist/assets/dial-5r5f_SMN.css",
-        "dist/assets/level-CzSC6HfN.css",
+        "dist/assets/level-BTKwV4YH.css",
         "dist/assets/page-DFKa0GaG.css",
+        "dist/assets/signs-Cr6t5cCU.css",
         "dist/scripts/dial-AtLLjZZD.js",
-        "dist/scripts/level-kDXVvGZI.js",
+        "dist/scripts/level-DTtA3LzF.js",
         "dist/scripts/page-BzZXtlo-.js",
-        "dist/scripts/volume-osd-BTo029n_.js",
+        "dist/scripts/signs-CTxas4Y6.js",
+        "dist/scripts/volume-osd-BFbSzafx.js",
         "dist/volume-osd/index.html"
       ]
     },
@@ -71,13 +76,15 @@
       "html": "dist/brightness-osd/index.html",
       "files": [
         "dist/assets/dial-5r5f_SMN.css",
-        "dist/assets/level-CzSC6HfN.css",
+        "dist/assets/level-BTKwV4YH.css",
         "dist/assets/page-DFKa0GaG.css",
+        "dist/assets/signs-Cr6t5cCU.css",
         "dist/brightness-osd/index.html",
-        "dist/scripts/brightness-osd-CEfgtW6C.js",
+        "dist/scripts/brightness-osd-DZJc80A_.js",
         "dist/scripts/dial-AtLLjZZD.js",
-        "dist/scripts/level-kDXVvGZI.js",
-        "dist/scripts/page-BzZXtlo-.js"
+        "dist/scripts/level-DTtA3LzF.js",
+        "dist/scripts/page-BzZXtlo-.js",
+        "dist/scripts/signs-CTxas4Y6.js"
       ]
     },
     "calendar": {
@@ -86,8 +93,8 @@
         "dist/assets/calendar-BHrgrZxm.css",
         "dist/assets/page-DFKa0GaG.css",
         "dist/calendar/index.html",
-        "dist/scripts/calendar-BxzGHjT5.js",
-        "dist/scripts/dialog-f-htJYj2.js",
+        "dist/scripts/calendar-D5t6IBoL.js",
+        "dist/scripts/dialog-qO7Qv9P5.js",
         "dist/scripts/page-BzZXtlo-.js"
       ]
     },
@@ -107,9 +114,9 @@
       "files": [
         "dist/assets/page-DFKa0GaG.css",
         "dist/assets/workspace-switcher-DNomqW0Q.css",
-        "dist/scripts/dialog-f-htJYj2.js",
+        "dist/scripts/dialog-qO7Qv9P5.js",
         "dist/scripts/page-BzZXtlo-.js",
-        "dist/scripts/workspace-switcher-B0u_KgiV.js",
+        "dist/scripts/workspace-switcher-Cbs1of1N.js",
         "dist/workspace-switcher/index.html"
       ]
     },
@@ -118,11 +125,12 @@
       "files": [
         "dist/assets/page-DFKa0GaG.css",
         "dist/assets/power-menu-1vlPYD6x.css",
+        "dist/assets/signs-Cr6t5cCU.css",
         "dist/power-menu/index.html",
-        "dist/scripts/dialog-f-htJYj2.js",
+        "dist/scripts/dialog-qO7Qv9P5.js",
         "dist/scripts/page-BzZXtlo-.js",
-        "dist/scripts/power-menu-a11Uv1x1.js",
-        "dist/scripts/signs-MIZL0W2a.js"
+        "dist/scripts/power-menu-DqIGLPoy.js",
+        "dist/scripts/signs-CTxas4Y6.js"
       ]
     },
     "custom:official.default.clock": {
