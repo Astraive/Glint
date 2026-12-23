@@ -97,6 +97,8 @@
 //!   every lock entry pins an exact release including its digest, and private
 //!   user assets are reported by [`Profile::local_only_refs`] for stripping
 //!   on export.
+//! - **Registry indexes** ([`parse_registry_index`]) follow the *draft*
+//!   `registry.json` v1 schema of `glint-library` (REG-001).
 //! - **Application config** ([`parse_config_layer`], [`resolve_config`],
 //!   [`bundled_defaults`]) follows the *proposed* `config.toml` v1 format and
 //!   merge policy (SCH-007): bundled defaults < user config, registries
@@ -121,6 +123,7 @@ mod license;
 mod manifest;
 mod parse;
 mod profile;
+mod registry;
 mod strict_json;
 mod tokens;
 
@@ -156,7 +159,10 @@ pub use profile::{
     SUPPORTED_PROFILE_SCHEMA_VERSION, ThemeRef, TokenValue, Wallpaper, parse_profile,
     parse_profile_lock, parse_profile_package, verify_profile_lock,
 };
-
+pub use registry::{
+    MAX_REGISTRY_INDEX_BYTES, RegistryEntry, RegistryIndex, RegistryIndexError,
+    SUPPORTED_REGISTRY_SCHEMA_VERSION, parse_registry_index,
+};
 pub use tokens::{
     BRAND_NAMES, CONTRAST_REQUIREMENTS, CSS_PREFIX, ColorScheme, ContrastRequirement,
     MAX_TOKENS_BYTES, Rgba, SUPPORTED_TOKENS_SCHEMA_VERSION, TOKEN_REGISTRY, TokenError,
