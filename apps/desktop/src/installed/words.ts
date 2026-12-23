@@ -6,7 +6,7 @@ import { failureText, type StatusRow } from "../status.ts";
 
 const PLATFORMS: Record<string, string> = { windows: "Windows", linux: "Linux", macos: "macOS" };
 
-function platformName(id: string): string {
+export function platformName(id: string): string {
   return PLATFORMS[id] ?? id;
 }
 

@@ -40,6 +40,15 @@ async function callAll(invoke: Invoke): Promise<string[]> {
   await bridge.pinTheme("d", true);
   await bridge.removeTheme("d", false);
   await bridge.exportTheme("d");
+  await bridge.safeMode();
+  await bridge.recover();
+  await bridge.profiles();
+  await bridge.createProfile("work", "d");
+  await bridge.setSurface("work", "dock", null);
+  await bridge.activateProfile("work");
+  await bridge.stopCore();
+  await bridge.systemReport();
+  await bridge.saveReport();
   return calls;
 }
 

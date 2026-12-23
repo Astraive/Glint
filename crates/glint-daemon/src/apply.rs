@@ -18,6 +18,7 @@ use glint_schema::{Profile, parse_theme_manifest};
 use crate::daemon::BUNDLED_DEFAULT_MANIFEST;
 use crate::error::DaemonError;
 use crate::operations::{BUNDLED_DEFAULT_THEME, ThemeOutcome};
+use crate::profiles;
 use crate::resolution::{Candidate, LockChange, lock_changes, select};
 use crate::service::ThemeSelection;
 
@@ -32,6 +33,17 @@ pub enum ApplyTarget {
     SafeMode,
     /// A whole profile, replacing the stored one with the same ID.
     Profile(Box<Profile>),
+    /// The stored profile with this ID.
+    Stored(String),
+    /// A stored profile with one surface from another theme (PRF-004).
+    Surface {
+        /// The profile.
+        profile: String,
+        /// The surface that changes.
+        surface: String,
+        /// Where it comes from; `None` for the profile's base theme.
+        theme: Option<String>,
+    },
 }
 
 /// A request to change what Glint presents.
@@ -161,7 +173,21 @@ pub(crate) fn plan(
     request: ApplyRequest,
 ) -> Result<DesiredState, DaemonError> {
     let mut whole_profile = None;
-    let (profile_id, package) = match request.target {
+    let target = match request.target {
+        ApplyTarget::Stored(id) => ApplyTarget::Profile(Box::new(installer.editable_profile(&id)?)),
+        ApplyTarget::Surface {
+            profile,
+            surface,
+            theme,
+        } => ApplyTarget::Profile(Box::new(profiles::with_surface(
+            installer,
+            &profile,
+            &surface,
+            theme.as_deref(),
+        )?)),
+        target => target,
+    };
+    let (profile_id, package) = match target {
         ApplyTarget::SafeMode => (SAFE_MODE_PROFILE.to_owned(), bundled(installer, snapshot)?),
         ApplyTarget::Theme(query) => {
             let package = if is_default_alias(&query) {
@@ -176,6 +202,9 @@ pub(crate) fn plan(
             let id = profile.id.clone();
             whole_profile = Some(*profile);
             (id, package)
+        }
+        ApplyTarget::Stored(_) | ApplyTarget::Surface { .. } => {
+            unreachable!("turned into a whole profile above")
         }
     };
     let mut plan = ApplyPlan::new(profile_id, package.digest.clone());

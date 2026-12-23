@@ -218,8 +218,9 @@ Once `Runtime::start` returns, the host serves the core over local IPC
   `get-state`, `get-config`, `get-capabilities`, `get-theme`, `subscribe`,
   `shutdown`, and the typed theme operations `theme-list`, `theme-import`,
   `theme-use`, `theme-remove`, `theme-export`, `safe-mode` (CLI-006),
-  `recover-apply` (INS-005), `theme-review` (MGR-004) and `theme-pin`
-  (INS-009). Those were added to version 1 as new request
+  `recover-apply` (INS-005), `theme-review` (MGR-004), `theme-pin`
+  (INS-009), and `profile-list`, `profile-create`, `profile-set-surface` and
+  `profile-use` (PRF-004). Those were added to version 1 as new request
   types, which ADR 0010's evolution rule allows; a core without them answers
   `GLINT_IPC_UNKNOWN_REQUEST`, one that does not perform operations
   `GLINT_IPC_OPERATION_UNSUPPORTED`. Anything else is

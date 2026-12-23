@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use glint_installer::{
     Activated, ApplyError, BundledTheme, ExportedPackage, Imported, InstallError, InstalledPackage,
-    Installer, NativeAdapter, Removed, RollbackReport, package_origin, signing_name,
+    Installer, NativeAdapter, Removed, RollbackReport, StoredProfile, package_origin, signing_name,
 };
 use glint_platform::{
     ActivationRefusal, ActivationReport, CapabilitySnapshot, evaluate_manifest, gate_activation,
@@ -24,6 +24,7 @@ use glint_storage::ActiveTheme;
 
 use crate::daemon::{BUNDLED_DEFAULT_MANIFEST, HEADLESS_ADAPTER, read_manifest};
 use crate::error::DaemonError;
+use crate::profiles;
 
 /// The bundled default theme archive, packed from `themes/default` at build
 /// time (`build.rs`), for `theme-use default` and `safe-mode`.
@@ -81,6 +82,32 @@ pub enum ThemeOperation {
     SafeMode,
     /// Roll back an interrupted apply ([`recover_apply`]).
     RecoverApply,
+    /// Every stored profile (PRF-004).
+    ProfileList,
+    /// Create a profile without activating it.
+    ProfileCreate {
+        /// Its ID; an existing profile is never replaced.
+        profile: String,
+        /// Its base theme: `ID`, `ID@VERSION`, a digest or `default`, which
+        /// is also what `None` means.
+        theme: Option<String>,
+    },
+    /// Give one surface of a profile to another theme and lock the profile
+    /// again. Every other surface stays.
+    ProfileSetSurface {
+        /// The profile.
+        profile: String,
+        /// The surface ID.
+        surface: String,
+        /// `ID`, `ID@VERSION`, a digest or `default`; `None` gives the
+        /// surface back to the profile's base theme.
+        theme: Option<String>,
+    },
+    /// Activate a stored profile.
+    ProfileUse {
+        /// The profile.
+        profile: String,
+    },
 }
 
 /// The package to review.
@@ -110,6 +137,8 @@ pub struct ThemeReview {
     pub license: String,
     /// Operating systems the author supports.
     pub platforms: Vec<Platform>,
+    /// The surfaces it has, by ID.
+    pub surfaces: Vec<String>,
     /// Capabilities it cannot run without.
     pub required: Vec<String>,
     /// Capabilities it uses when it may.
@@ -149,6 +178,10 @@ impl ThemeOperation {
             ThemeOperation::Export { .. } => "theme-export",
             ThemeOperation::SafeMode => "safe-mode",
             ThemeOperation::RecoverApply => "recover-apply",
+            ThemeOperation::ProfileList => "profile-list",
+            ThemeOperation::ProfileCreate { .. } => "profile-create",
+            ThemeOperation::ProfileSetSurface { .. } => "profile-set-surface",
+            ThemeOperation::ProfileUse { .. } => "profile-use",
         }
     }
 
@@ -162,12 +195,15 @@ impl ThemeOperation {
                 | ThemeOperation::Remove { .. }
                 | ThemeOperation::SafeMode
                 | ThemeOperation::RecoverApply
+                | ThemeOperation::ProfileCreate { .. }
+                | ThemeOperation::ProfileSetSurface { .. }
+                | ThemeOperation::ProfileUse { .. }
         )
     }
 }
 
 /// What a theme operation did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ThemeOutcome {
     /// For [`ThemeOperation::List`].
@@ -217,6 +253,16 @@ pub enum ThemeOutcome {
         rollback: Option<RollbackReport>,
         /// The active profile, which the interrupted apply never changed.
         active: Option<ActiveTheme>,
+    },
+    /// For [`ThemeOperation::ProfileList`].
+    ProfilesListed(Vec<StoredProfile>),
+    /// For [`ThemeOperation::ProfileCreate`] and
+    /// [`ThemeOperation::ProfileSetSurface`].
+    ProfileChanged {
+        /// The profile as it is stored now.
+        profile: Box<StoredProfile>,
+        /// Files that could not be written, or that were kept aside.
+        warnings: Vec<String>,
     },
 }
 
@@ -399,6 +445,7 @@ fn declared(manifest: &ThemeManifest, snapshot: &CapabilitySnapshot) -> ThemeRev
         author: manifest.author.clone(),
         license: manifest.license.clone(),
         platforms: manifest.compatibility.platforms.clone(),
+        surfaces: manifest.surfaces.keys().cloned().collect(),
         advisory: evaluate_manifest(manifest, snapshot),
         required: manifest.required_capabilities.clone(),
         optional: manifest.optional_capabilities.clone(),
@@ -415,7 +462,7 @@ fn declared(manifest: &ThemeManifest, snapshot: &CapabilitySnapshot) -> ThemeRev
 }
 
 /// The manifest of an installed release, from its store entry.
-fn installed_manifest(package: &InstalledPackage) -> Result<ThemeManifest, DaemonError> {
+pub(crate) fn installed_manifest(package: &InstalledPackage) -> Result<ThemeManifest, DaemonError> {
     let path = package.path.join("glint.json");
     read_manifest(&path).map_err(|source| {
         DaemonError::Operation(if source.kind() == std::io::ErrorKind::InvalidData {
@@ -500,5 +547,17 @@ pub(crate) fn run(
             rollback: recover_apply(installer, adapters)?,
             active: installer.active_theme()?,
         }),
+        ThemeOperation::ProfileList => Ok(ThemeOutcome::ProfilesListed(installer.profiles()?)),
+        ThemeOperation::ProfileCreate { profile, theme } => {
+            profiles::create(installer, &profile, theme.as_deref())
+        }
+        ThemeOperation::ProfileSetSurface {
+            profile,
+            surface,
+            theme,
+        } => profiles::set_surface(installer, &profile, &surface, theme.as_deref()),
+        // Needs the shell: the core applies it as a transaction
+        // (`ApplyTarget::Stored`).
+        ThemeOperation::ProfileUse { .. } => Err(DaemonError::OperationUnsupported("profile-use")),
     }
 }

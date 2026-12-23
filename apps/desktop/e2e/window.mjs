@@ -1,8 +1,9 @@
 // The manager in its real window (WebView2) against a real core, on Windows:
 // review, install, pin, use and remove a theme; an invalid file; files that
 // are opened with the manager, chosen in it and dropped on it; the navigation
-// and command guard (MGR-002, MGR-004, MGR-012); and that the page fits, reads
-// and moves as it should.
+// and command guard (MGR-002, MGR-004, MGR-012); the welcome, Integrations,
+// Settings and Customize pages against what the CLI says (MGR-009, MGR-011,
+// PRF-004); and that every page fits, reads and moves as it should.
 //
 //   node apps/desktop/e2e/window.mjs <folder with glint, glint-daemon and glint-desktop>
 //
@@ -14,7 +15,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { inflateSync } from "node:zlib";
@@ -68,6 +69,21 @@ function archive(version) {
   glint(home, "theme", "import", themeFolder(version));
   glint(home, "theme", "export", "-o", file, ID);
   return file;
+}
+
+/** What Windows itself says about its taskbar and its screens. */
+function desktop() {
+  const script = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Bar {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string title);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window); }'
+$bar = [Bar]::FindWindow('Shell_TrayWnd', $null)
+$area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+@{ taskbar = ($bar -ne [IntPtr]::Zero) -and [Bar]::IsWindowVisible($bar); screens = [System.Windows.Forms.Screen]::AllScreens.Count; area = "$area" } | ConvertTo-Json`;
+  const run = spawnSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
 }
 
 const step = (text) => console.log(`\n== ${text}`);
@@ -175,6 +191,26 @@ class Page {
   waitNoDialog = () => until("the dialog to close", () => this.run(`document.querySelector(".dialog") === null`));
   waitNotice = (text) => until(`the notice "${text}"`, async () => (await this.text(".notice")).includes(text));
 
+  /** Show a section by its name in the sidebar. */
+  async open(section) {
+    await this.run(`[...document.querySelectorAll(".nav-item")].find((e) => e.innerText.trim() === ${JSON.stringify(section)}).click()`);
+    await until(`the page ${section}`, () => this.run(`document.querySelector('.nav-item[aria-selected="true"]').innerText.trim() === ${JSON.stringify(section)}`));
+  }
+
+  /** Press the button with this name in the open question, or else on the page, once it is there and on. */
+  press = (name) =>
+    until(`the button "${name}"`, () => this.run(`(() => {
+      const place = document.querySelector(".dialog:not([data-closed])") ?? document.querySelector(".page:not([hidden])");
+      const button = [...place.querySelectorAll("button:enabled")].find((e) => (e.getAttribute("aria-label") ?? e.innerText.trim()) === ${JSON.stringify(name)});
+      button?.click();
+      return button !== undefined;
+    })()`));
+
+  waitFocus = (text) => until(`the focus on "${text}"`, () => this.run(`document.activeElement.innerText.trim() === ${JSON.stringify(text)}`));
+
+  words = () => this.text(".page:not([hidden])");
+  waitWords = (text) => until(`"${text}" on the page`, async () => (await this.words()).includes(text));
+
   async picture() {
     const { data } = await this.send("Page.captureScreenshot", { format: "png" });
     return decodePng(Buffer.from(data, "base64"));
@@ -263,6 +299,27 @@ function difference(before, after) {
     if (Math.abs(light(pixel) - light(other.next().value)) > 0.04) changed += 1;
   }
   return changed / all;
+}
+
+/** Nothing is cut off at any size, every control has a name, and only silver and graphite are behind it. */
+async function fits(page, title, mode) {
+  const { nodes } = await page.send("Accessibility.getFullAXTree");
+  const controls = nodes.filter((node) => !node.ignored && ["button", "tab", "radio", "dialog"].includes(node.role?.value));
+  assert.ok(controls.length > 12, `${controls.length} controls`);
+  for (const node of controls) assert.ok(node.name?.value, `a ${node.role.value} without a name on ${title}`);
+  for (const [width, height] of [[720, 480], [1100, 720], [1920, 1080]]) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await sleep(400);
+    // Buttons clip the glint that runs across them; one pixel is text for screen readers.
+    const wide = await page.run(`[...document.querySelectorAll(".page:not([hidden]), .page:not([hidden]) *")].filter((e) => e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches(".button")).map((e) => e.tagName + "." + e.className)`);
+    assert.deepEqual(wide, [], `nothing is cut off at ${width} x ${height} on ${title}`);
+    const outside = await page.run(`[...document.querySelectorAll(".page:not([hidden]) :is(h1, h2, h3, p, button, dt, dd, li, summary, code)")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 1 && (b.right > innerWidth || b.left < 0); }).map((e) => e.innerText)`);
+    assert.deepEqual(outside, [], `nothing hangs out at ${width} x ${height} on ${title}`);
+    const picture = await page.picture();
+    draw(picture, `${title}, ${width} x ${height}`);
+    if (mode === "drawn" && width === 1920) assertMonochrome(picture);
+  }
+  await page.send("Emulation.clearDeviceMetricsOverride");
 }
 
 const processes = [];
@@ -420,22 +477,153 @@ async function main() {
   assert.deepEqual(left.map((entry) => entry.id), [ID, "official.default"]);
   assert.equal(left[0].version, "2.0.0");
 
+  step("the welcome page says what the core, glint doctor and Windows say");
+  await page.open("Home");
+  await page.waitWords("Ready, offline");
+  const welcomeText = await page.words();
+  console.log(welcomeText);
+  const doctorSays = (id) => glint(home, "doctor").checks.find((check) => check.id === id).message;
+  const { capabilities, versions } = glint(home, "doctor");
+  const before = desktop();
+  console.log(`Windows says: ${JSON.stringify(before)}`);
+  for (const text of [
+    "Windows",
+    `${capabilities.usable} / ${capabilities.advertised}`,
+    `glint doctor says: ${doctorSays("capabilities")}.`,
+    "official.default",
+    "Panel",
+    "Closing this window only closes the window. Glint keeps running.",
+  ]) {
+    assert.ok(welcomeText.includes(text), `the welcome page says "${text}"`);
+  }
+  const vitals = await page.run(`[...document.querySelectorAll(".page:not([hidden]) .vitals strong")].map((e) => e.innerText)`);
+  assert.deepEqual(vitals, ["Windows", String(before.screens), `${capabilities.usable} / ${capabilities.advertised}`]);
+  await fits(page, "Welcome", mode);
+  await page.press("Start");
+  await until("Home after the welcome page", async () => (await page.text(".page:not([hidden]) h1")).startsWith("Home"));
+  await page.waitFocus("Home");
+
+  step("Integrations shows the adapter, the surfaces and the permissions as the core has them");
+  await page.open("Integrations");
+  await page.waitWords(doctorSays("capabilities"));
+  const integrations = await page.words();
+  console.log(integrations);
+  assert.ok(integrations.includes(capabilities.adapter));
+  assert.ok(integrations.includes("official.default"));
+  assert.equal(await page.run(`document.querySelector('[aria-label="Surfaces"]').children.length`), 1);
+  await fits(page, "Integrations", mode);
+
+  step("a profile is made, given another theme for its panel and used");
+  const profiles = () => glint(home, "profile", "list").profiles;
+  const mixed = () => profiles().find((profile) => profile.id === "work");
+  await page.open("Customize");
+  await page.press("New profile");
+  await page.waitDialog("New profile");
+  await page.run(`document.querySelector(".dialog input").focus()`);
+  await page.send("Input.insertText", { text: "work" });
+  await page.press("The theme that comes with Glint");
+  await page.waitNotice("work is created. It is not in use until you choose it.");
+  await page.waitNoDialog();
+  assert.equal(mixed().active, false);
+  assert.deepEqual(mixed().surfaces, []);
+  await page.press("Change Panel of work");
+  await page.waitDialog("Panel from which theme?");
+  draw(await page.picture(), "a surface from another theme");
+  await page.press(`Midnight 2.0.0 (${ID})`);
+  await page.waitNotice(`Panel of work comes from ${ID} 2.0.0 now.`);
+  await page.waitNoDialog();
+  assert.deepEqual(mixed().surfaces, [{ surface: "panel", theme: { id: ID, version: "2.0.0" } }]);
+  assert.equal(profiles().find((profile) => profile.active).id, "default", "the profile in use did not change");
+  // Midnight comes into use with it, so its review comes first.
+  const reviewed = async (title) => {
+    await page.waitDialog(title);
+    const asked = await page.dialog();
+    for (const text of ["Midnight 2.0.0", "Fixture Author, as the package says. Not verified.", "Unsigned.", "Local file midnight-2.0.0.glint", "Show the panel surface", "system.audio.write", "How to revoke"]) {
+      assert.ok(asked.includes(text), `"${title}" says "${text}"`);
+    }
+    await until("focus in the dialog", () => page.run(`document.querySelector(".dialog").contains(document.activeElement)`));
+  };
+  await page.tabTo("Use work");
+  await page.enter();
+  await reviewed("Use work?");
+  draw(await page.picture(), "a profile that brings a theme into use");
+  await page.escape();
+  await page.waitNoDialog();
+  assert.equal(mixed().active, false, "closing the review uses nothing");
+  await until("focus to return to the button", async () => (await page.run(`document.activeElement.getAttribute("aria-label")`)) === "Use work");
+  await page.press("Use work");
+  await reviewed("Use work?");
+  await page.press("Use this profile");
+  await page.waitNotice("work is in use.");
+  await page.waitNoDialog();
+  await page.waitFocus(mixed().name);
+  assert.equal(mixed().active, true);
+  assert.equal(await page.text(".page:not([hidden]) .headline"), mixed().name);
+  await fits(page, "Customize", mode);
+  // A theme that is in use already asks nothing; a new one does, at once in the same dialog.
+  await page.press("Change Panel of work");
+  await page.waitDialog("Panel from which theme?");
+  await page.press(await page.run(`[...document.querySelectorAll(".dialog .choice")].map((e) => e.innerText).find((e) => e.startsWith("The profile's own theme"))`));
+  await page.waitNotice("Panel of work comes from the profile's own theme now.");
+  await page.waitNoDialog();
+  assert.deepEqual(mixed().surfaces, []);
+  await page.press("Change Panel of work");
+  await page.waitDialog("Panel from which theme?");
+  await page.press(`Midnight 2.0.0 (${ID})`);
+  await reviewed("Change Panel of work?");
+  assert.deepEqual(mixed().surfaces, [], "nothing changed before the answer");
+  await page.press("Change it");
+  await page.waitNotice(`Panel of work comes from ${ID} 2.0.0 now.`);
+  await page.waitNoDialog();
+  assert.equal(mixed().surfaces.length, 1);
+  // The same name again is refused, and nothing changes.
+  const kept = profiles();
+  await page.press("New profile");
+  await page.waitDialog("New profile");
+  await page.run(`document.querySelector(".dialog input").focus()`);
+  await page.send("Input.insertText", { text: "work" });
+  await page.press("The theme that comes with Glint");
+  await page.waitNotice("GLINT_INSTALL_PROFILE_EXISTS");
+  await page.waitNoDialog();
+  assert.deepEqual(profiles(), kept);
+
+  step("Settings shows what is in effect, saves a redacted report and turns safe mode on");
+  await page.open("Settings");
+  await page.waitWords(`running (process ${core.pid})`);
+  await page.waitWords(doctorSays("database"));
+  const settings = await page.words();
+  console.log(settings);
+  for (const text of ["Glint has no telemetry", "a placeholder: it has no real address yet", "every 1 day", versions.glint]) {
+    assert.ok(settings.includes(text), `the settings say "${text}"`);
+  }
+  assert.ok(await page.run(`[...document.querySelectorAll(".page:not([hidden]) button")].find((e) => e.innerText === "Undo interrupted change").matches(":disabled")`), "there is nothing to undo");
+  await fits(page, "Settings", mode);
+  await page.press("Save a report");
+  await page.waitNotice("Saved to");
+  const saved = (await page.text(".notice")).match(/^Saved to (.*)\. Look through/)[1];
+  const report = readFileSync(saved, "utf8");
+  rmSync(saved);
+  console.log(`${saved}: ${report.length} characters`);
+  assert.equal(JSON.parse(report).report.redacted, true);
+  for (const own of [userInfo().username, hostname(), work, home]) {
+    assert.ok(!report.toLowerCase().includes(JSON.stringify(own).slice(1, -1).toLowerCase()), "the report names nobody and no folder");
+  }
+  await page.press("Safe mode");
+  await page.waitDialog("Turn on safe mode?");
+  await page.press("Turn on");
+  await page.waitNotice("Safe mode is on, with official.default");
+  await page.waitNoDialog();
+  assert.equal(profiles().find((profile) => profile.active).id, "safe-mode");
+  assert.deepEqual(mixed(), { ...kept.find((profile) => profile.id === "work"), active: false }, "safe mode leaves the profiles alone");
+  await page.press("Show the welcome page");
+  await page.waitFocus("Welcome to Glint");
+  await page.press("Start");
+  await page.waitFocus("Home");
+  await page.open("Installed");
+
   step("the page fits, has names for every control and follows the system");
   await page.send("Accessibility.enable");
-  const { nodes } = await page.send("Accessibility.getFullAXTree");
-  const controls = nodes.filter((node) => !node.ignored && ["button", "tab", "radio", "dialog"].includes(node.role?.value));
-  assert.ok(controls.length > 12, `${controls.length} controls`);
-  for (const node of controls) assert.ok(node.name?.value, `a ${node.role.value} without a name`);
-  for (const [width, height] of [[720, 480], [1100, 720], [1920, 1080]]) {
-    await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-    await sleep(400);
-    // Buttons clip the glint that runs across them; one pixel is text for screen readers.
-    const wide = await page.run(`[...document.querySelectorAll(".page:not([hidden]), .page:not([hidden]) *")].filter((e) => e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches(".button")).map((e) => e.tagName + "." + e.className)`);
-    assert.deepEqual(wide, [], `nothing is cut off at ${width} x ${height}`);
-    const outside = await page.run(`[...document.querySelectorAll(".page:not([hidden]) :is(h1, h2, h3, p, button, dt, dd)")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 1 && (b.right > innerWidth || b.left < 0); }).map((e) => e.innerText)`);
-    assert.deepEqual(outside, [], `nothing hangs out at ${width} x ${height}`);
-    draw(await page.picture(), `${width} x ${height}`);
-  }
+  await fits(page, "Installed", mode);
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
   await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await sleep(1500);
@@ -486,6 +674,31 @@ async function main() {
   await Promise.race([closed, sleep(20_000).then(() => Promise.reject(new Error("the manager did not close")))]);
   assert.deepEqual(copies(), []);
   assert.equal(glint(home, "theme", "list").route, "daemon");
+
+  step("stopping Glint in Settings leaves the Windows desktop as it was");
+  start("glint-desktop", [], { env });
+  const again = await Page.open();
+  await until("Home at once", async () => (await again.text(".page:not([hidden]) h1")).startsWith("Home"));
+  await again.open("Settings");
+  await again.waitWords(`running (process ${core.pid})`);
+  const stopped = new Promise((done) => core.once("exit", done));
+  await again.press("Stop Glint");
+  await again.waitDialog("Stop Glint?");
+  await again.press("Stop Glint");
+  assert.equal(await Promise.race([stopped, sleep(20_000).then(() => "still running")]), 0);
+  await again.waitWords("not running");
+  await again.waitNotice("Glint is stopping.");
+  const after = desktop();
+  console.log(`Windows says: ${JSON.stringify(after)}`);
+  assert.deepEqual(after, before, "the taskbar and the working area are as before");
+
+  step("Customize can ask again once a core runs");
+  await again.open("Customize");
+  await again.waitWords("Daemon unavailable");
+  const next = start("glint-daemon", [], { env });
+  await until("the next core", () => next.log.includes("ready"));
+  await again.press("Check again");
+  await again.waitWords("Everything from official.default");
 
   console.log("\nPASS: the manager works in its real window");
 }
