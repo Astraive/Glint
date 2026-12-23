@@ -704,9 +704,17 @@ fn json_schema_and_parser_agree_on_fields() {
     }
     let accepted = parse_theme_manifest(PLAN_EXAMPLE).map(|_| ());
     assert!(accepted.is_ok());
+    let variants = read_json(
+        repo_root()
+            .join("tests/package-fixtures/manifests/valid/variants-dependencies-integrations.json"),
+    );
+    assert!(parse(&variants).is_ok());
     for prop in &props {
-        if example.get(prop).is_none() && prop != "$schema" && prop != "description" {
-            panic!("schema property {prop} not exercised by the plan example");
+        if example.get(prop).or(variants.get(prop)).is_none()
+            && prop != "$schema"
+            && prop != "description"
+        {
+            panic!("schema property {prop} not exercised by the examples");
         }
     }
     assert!(parse(&with(minimal(), "/$schema", json!("../../schemas/x.json"))).is_ok());
