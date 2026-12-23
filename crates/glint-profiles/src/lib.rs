@@ -49,6 +49,9 @@
 //! the documented fields: source, override, host, capability, permissions
 //! and fallback. The core serves them to the CLI and the manager.
 //!
+//! [`compare`] puts two plans of a profile side by side, for the preview of a
+//! theme update (PRF-007).
+//!
 //! # Usage
 //!
 //! ```
@@ -81,6 +84,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod compare;
 mod diagnostic;
 mod input;
 mod inspect;
@@ -88,6 +92,7 @@ mod lock;
 mod plan;
 mod resolve;
 
+pub use compare::{SurfaceChange, SurfaceEffect, compare};
 pub use diagnostic::{Diagnostic, ResolveCode, Severity};
 pub use input::{
     HostEnvironment, ThemeInput, ThemeInputError, ThemeLookup, ThemeProvider, ThemeSet, Unavailable,

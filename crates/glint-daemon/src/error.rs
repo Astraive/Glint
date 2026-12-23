@@ -44,6 +44,14 @@ pub enum ErrorCode {
     /// The apply would change native preferences and the user did not
     /// approve that. Nothing was changed.
     NativeNotApproved,
+    /// The package is not an update of the installed theme: another theme,
+    /// another source, or not a newer version. Nothing was changed.
+    NotAnUpdate,
+    /// The update asks for more permissions than the user approved (INS-008).
+    /// Nothing was changed.
+    PermissionNotApproved,
+    /// No update of the theme is left to go back from.
+    NoEarlierRelease,
 }
 
 impl ErrorCode {
@@ -60,6 +68,9 @@ impl ErrorCode {
         ErrorCode::ThemeIncompatible,
         ErrorCode::ApplyFailed,
         ErrorCode::NativeNotApproved,
+        ErrorCode::NotAnUpdate,
+        ErrorCode::PermissionNotApproved,
+        ErrorCode::NoEarlierRelease,
     ];
 
     /// The stable string form, e.g. `GLINT_DAEMON_STATE_UNAVAILABLE`.
@@ -76,6 +87,9 @@ impl ErrorCode {
             ErrorCode::OperationUnsupported => "GLINT_DAEMON_OPERATION_UNSUPPORTED",
             ErrorCode::ApplyFailed => "GLINT_DAEMON_APPLY_FAILED",
             ErrorCode::NativeNotApproved => "GLINT_DAEMON_NATIVE_NOT_APPROVED",
+            ErrorCode::NotAnUpdate => "GLINT_DAEMON_NOT_AN_UPDATE",
+            ErrorCode::PermissionNotApproved => "GLINT_DAEMON_PERMISSION_NOT_APPROVED",
+            ErrorCode::NoEarlierRelease => "GLINT_DAEMON_NO_EARLIER_RELEASE",
         }
     }
 }
@@ -119,6 +133,12 @@ pub enum DaemonError {
     Apply(Box<ApplyError>),
     /// These native preferences would change without the user's approval.
     NativeNotApproved(Vec<SettingRef>),
+    /// The package is not an update of the installed theme, and why.
+    NotAnUpdate(String),
+    /// These permissions are new, or now required, and were not approved.
+    PermissionNotApproved(Vec<&'static str>),
+    /// There is no update of this theme to go back from.
+    NoEarlierRelease(String),
 }
 
 impl DaemonError {
@@ -136,6 +156,9 @@ impl DaemonError {
             DaemonError::OperationUnsupported(_) => ErrorCode::OperationUnsupported,
             DaemonError::Apply(_) => ErrorCode::ApplyFailed,
             DaemonError::NativeNotApproved(_) => ErrorCode::NativeNotApproved,
+            DaemonError::NotAnUpdate(_) => ErrorCode::NotAnUpdate,
+            DaemonError::PermissionNotApproved(_) => ErrorCode::PermissionNotApproved,
+            DaemonError::NoEarlierRelease(_) => ErrorCode::NoEarlierRelease,
         }
     }
 
@@ -160,8 +183,12 @@ impl DaemonError {
                 ErrorCategory::Unsupported
             }
             DaemonError::Apply(error) => error.category(),
-            DaemonError::NativeNotApproved(_) => ErrorCategory::PermissionDenied,
-            DaemonError::InvalidRequest(_) => ErrorCategory::Failure,
+            DaemonError::NativeNotApproved(_) | DaemonError::PermissionNotApproved(_) => {
+                ErrorCategory::PermissionDenied
+            }
+            DaemonError::InvalidRequest(_)
+            | DaemonError::NotAnUpdate(_)
+            | DaemonError::NoEarlierRelease(_) => ErrorCategory::Failure,
             DaemonError::FallbackDisabled(_) => ErrorCategory::Unavailable,
             DaemonError::InvalidState { .. } | DaemonError::DefaultThemeInvalid(_) => {
                 ErrorCategory::Failure
@@ -259,6 +286,17 @@ impl fmt::Display for DaemonError {
                     names.join(", ")
                 )
             }
+            DaemonError::NotAnUpdate(detail) => f.write_str(detail),
+            DaemonError::PermissionNotApproved(permissions) => write!(
+                f,
+                "the update needs your approval for {}; nothing was changed",
+                permissions.join(", ")
+            ),
+            DaemonError::NoEarlierRelease(theme) => write!(
+                f,
+                "no update of {theme} is left to go back from: none was made, or the release it \
+                 replaced was removed"
+            ),
         }
     }
 }
