@@ -20,7 +20,7 @@ light() { grim -o HEADLESS-1 "$out/try-$1.png"; convert "$out/try-$1.png" -crop 
 n=0
 try() { # try <name> <change> <VAR=value>...
   n=$((n+1)); local name=$1 change=$2; shift 2
-  swaymsg -q 'output HEADLESS-1 mode 1920x1080 scale 1'
+  swaymsg -q 'output HEADLESS-1 mode --custom 1920x1080@60Hz scale 1'
   mkfifo "$XDG_RUNTIME_DIR/in$n"; exec 9<> "$XDG_RUNTIME_DIR/in$n"
   env GLINT_HOME="$XDG_RUNTIME_DIR/home$n" "$@" "$daemon" < "$XDG_RUNTIME_DIR/in$n" > "$out/try-$name.log" 2>&1 9>&- &
   local core=$!
@@ -30,14 +30,11 @@ try() { # try <name> <change> <VAR=value>...
   kill -TERM $core; wait $core
 }
 scale="swaymsg -q 'output HEADLESS-1 scale 1.25'"
-try software "$scale" LIBGL_ALWAYS_SOFTWARE=1
-try swrast "$scale" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_LOADER_DRIVER_OVERRIDE=swrast
-try killed "$scale; sleep 2; kill -9 \$(pgrep WebKitWebProces)"
-try late "$scale" GLINT_TRY_LATE=1000
-try late50 "$scale" GLINT_TRY_LATE=50
-try gl "$scale" GSK_RENDERER=gl LIBGL_ALWAYS_SOFTWARE=1
-click="swaymsg seat - cursor set 60 20; swaymsg seat - cursor press button1; swaymsg seat - cursor release button1"
-try click "$click"
-try clicksoft "$click" LIBGL_ALWAYS_SOFTWARE=1
-grep -h EGL "$out"/try-software.log "$out"/try-swrast.log | sort | uniq -c
+rate() { swaymsg -r -t get_outputs | jq -c '.[] | [.name, .scale, .current_mode]'; }
+rate
+swaymsg 'output HEADLESS-1 mode --custom 1920x1080@60Hz'
+rate
+try rate-scale "$scale; rate"
+try rate-mode "swaymsg -q 'output HEADLESS-1 mode --custom 1600x900@60Hz'; rate"
+try rate-late "$scale" GLINT_TRY_LATE=1000
 kill %1
