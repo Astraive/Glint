@@ -107,6 +107,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/008_previous_theme.sql"),
         tables: &["previous_theme"],
     },
+    Migration {
+        version: 9,
+        name: "theme-settings",
+        sql: include_str!("migrations/009_theme_settings.sql"),
+        tables: &["theme_settings"],
+    },
 ];
 
 /// The schema version this build migrates to.

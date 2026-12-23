@@ -3,7 +3,7 @@ import type { CapabilityAvailability, CapabilityId, EventTopic } from "@glint/ty
 /**
  * The capability a host asks for before it answers. The host decides; the SDK
  * uses the same table to disable a control before the user tries it. The Rust
- * bridge is checked against it (`tests/bridge-fixtures/requirements.json`).
+ * bridge is checked against it (`tests/bridge-fixtures`).
  */
 export const TOPIC_CAPABILITIES = {
   audio: "system.audio.read",

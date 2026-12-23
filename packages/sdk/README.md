@@ -59,7 +59,7 @@ takes JSON text, and the host calls `onmessage` with JSON text.
 - Event sequence numbers grow and may skip. A `snapshot` replaces everything
   before it. Messages of a released subscription are ignored.
 - The host checks capabilities and permissions for every request. The Rust side
-  is [`glint-bridge`](../../crates/glint-bridge/src/lib.rs); both sides are tested
+  is [`glint-renderer`'s bridge](../../crates/glint-renderer/src/bridge.rs); both sides are tested
   on the same [fixtures](../../tests/bridge-fixtures/README.md).
 
 Names and shapes are proposed in
