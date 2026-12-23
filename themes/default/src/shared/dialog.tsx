@@ -14,7 +14,7 @@ export function Dialog({
   className,
   children,
 }: {
-  readonly id: "launcher" | "control-center";
+  readonly id: "launcher" | "control-center" | "calendar" | "workspace-switcher" | "power-menu";
   readonly label: string;
   readonly className: string;
   readonly children: ReactNode;

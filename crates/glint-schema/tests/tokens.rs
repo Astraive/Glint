@@ -116,10 +116,17 @@ fn the_default_theme_uses_the_contract_and_no_colors_of_its_own() {
     let mut used = 0;
     for file in [
         "shared/theme.css",
+        "shared/dial.css",
+        "shared/level.css",
         "panel/panel.css",
         "launcher/launcher.css",
         "control-center/control-center.css",
         "clock/clock.css",
+        "notification/notification.css",
+        "calendar/calendar.css",
+        "dock/dock.css",
+        "workspace-switcher/workspace-switcher.css",
+        "power-menu/power-menu.css",
     ] {
         let css = repo_file(&format!("themes/default/src/{file}"));
         for (index, _) in css.match_indices("var(--glint-") {
