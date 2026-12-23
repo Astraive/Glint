@@ -2,8 +2,10 @@
 //! its preferences Glint can change and put back.
 //!
 //! [`LinuxSystem`] reads audio, network, power, Bluetooth and media players;
-//! [`desktop`] changes the wallpaper, GTK preferences and Plasma's appearance.
-//! Both exist on Linux only.
+//! [`desktop`] changes the wallpaper, GTK preferences and Plasma's appearance;
+//! [`x11`] places docks and reads windows and workspaces on X11. They exist on
+//! Linux only. [`host`] shows a theme's surfaces, in a build with the `gtk`
+//! feature.
 //!
 //! Session discovery and the Sway/Niri workspace providers interpret supplied
 //! observations without I/O. The read-only Hyprland client requires an
@@ -28,10 +30,13 @@ mod system;
 pub mod compositors;
 #[cfg(target_os = "linux")]
 pub mod desktop;
+pub mod host;
 pub mod hyprland;
 pub mod wayland;
+#[cfg(target_os = "linux")]
+pub mod x11;
 
-pub use adapter::{SessionAdapter, native_adapters, platform_adapter};
+pub use adapter::{SessionAdapter, native_adapters, platform_adapter, surface_backend};
 pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};
 pub use credentials::git_credentials;
 #[cfg(target_os = "linux")]

@@ -1,6 +1,7 @@
 //! What a Linux session reports about itself (LNX-004): the volume through
-//! PulseAudio's `pactl`, which PipeWire serves as well, and NetworkManager,
-//! UPower, BlueZ and MPRIS players over D-Bus.
+//! PulseAudio's `pactl`, which PipeWire serves as well, NetworkManager, UPower,
+//! BlueZ and MPRIS players over D-Bus, and the workspaces of an X11 desktop
+//! (LNX-010).
 //!
 //! No service is assumed from the distribution. Each read asks for the
 //! service; one that is not there is unavailable. A watch follows the service
@@ -13,7 +14,10 @@ mod network;
 mod power;
 mod watch;
 
-use glint_events::{SystemEvent, Topic, Volume};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use glint_events::{SystemEvent, Topic, Volume, Workspaces};
 use glint_platform::{Availability, CapabilityError, CapabilityErrorCode, UnavailableKind};
 use glint_system::native::{AudioBackend, Changed, SystemBackend, Watch};
 
@@ -22,12 +26,14 @@ pub use media::{Media, MediaControl, Playback};
 
 use crate::dbus::{Connection, DbusError};
 use crate::environment::Environment;
+use crate::x11;
 
 /// The providers of one session.
 #[derive(Debug, Clone)]
 pub struct LinuxSystem {
     system_bus: String,
     session_bus: Option<String>,
+    x11_display: Option<String>,
     audio: audio::Server,
     starts_services: bool,
 }
@@ -41,6 +47,7 @@ impl LinuxSystem {
                 .clone()
                 .unwrap_or_else(|| "unix:path=/run/dbus/system_bus_socket".to_owned()),
             session_bus: environment.session_bus.clone(),
+            x11_display: environment.x11_display.clone(),
             audio: audio::Server::new(environment),
             starts_services: true,
         }
@@ -70,6 +77,35 @@ impl LinuxSystem {
         Connection::open(self.session_address()?)
             .map(Connection::only_running)
             .map_err(|error| bus_error("the session bus", &error))
+    }
+
+    fn desktop(&self) -> Result<x11::Desktop, CapabilityError> {
+        let display = self
+            .x11_display
+            .as_deref()
+            .ok_or_else(|| no_provider(Topic::Workspaces))?;
+        x11::Desktop::connect(display)
+    }
+
+    /// Asks the desktop for workspace `index`, counted from 1, and returns what
+    /// it reports then.
+    ///
+    /// # Errors
+    ///
+    /// `unknown-capability` outside X11, `unsupported-session` without a window
+    /// manager that has workspaces, `invalid-state` when there is no such one.
+    pub fn switch_workspace(&self, index: u32) -> Result<Workspaces, CapabilityError> {
+        let desktop = self.desktop()?;
+        desktop.switch_workspace(index)?;
+        // The window manager answers by changing the property.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            let now = desktop.workspaces()?;
+            if now.active() == index || Instant::now() >= deadline {
+                return Ok(now);
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// Whether the computer runs on mains power.
@@ -155,7 +191,24 @@ type Question = (
 );
 
 /// Each of them asks one service only.
-pub(crate) const QUESTIONS: [Question; 5] = [
+pub(crate) const QUESTIONS: [Question; 6] = [
+    (
+        "the window manager",
+        &[
+            "desktop.windows.list",
+            "desktop.workspaces.read",
+            "desktop.workspaces.switch",
+        ],
+        |system| match system.desktop() {
+            // What a window manager says it does and what it does differ.
+            Ok(desktop) => vec![
+                experimental(&desktop.windows().map(drop)),
+                experimental(&desktop.workspaces().map(drop)),
+                experimental(&desktop.workspaces().map(drop)),
+            ],
+            Err(error) => vec![unavailable(&error); 3],
+        },
+    ),
     (
         "the audio server",
         &["system.audio.read", "system.audio.write"],
@@ -195,6 +248,13 @@ fn readable(result: &Result<(), CapabilityError>) -> Availability {
     }
 }
 
+fn experimental(result: &Result<(), CapabilityError>) -> Availability {
+    match result {
+        Ok(()) => Availability::Experimental,
+        Err(error) => unavailable(error),
+    }
+}
+
 /// Reading and changing the same thing.
 fn both(result: &Result<(), CapabilityError>) -> Vec<Availability> {
     let writable = match result {
@@ -226,7 +286,8 @@ impl SystemBackend for LinuxSystem {
             Topic::Network => {
                 network::online(&mut self.system()?).map(|online| SystemEvent::Network { online })
             }
-            Topic::Clock | Topic::Workspaces => Err(no_provider(topic)),
+            Topic::Workspaces => self.desktop()?.workspaces().map(SystemEvent::Workspaces),
+            Topic::Clock => Err(no_provider(topic)),
         }
     }
 
@@ -235,7 +296,8 @@ impl SystemBackend for LinuxSystem {
             Topic::Audio => audio::watch(&self.audio, changed),
             Topic::Battery => watch::service(&self.system_bus, power::SERVICE, changed),
             Topic::Network => watch::service(&self.system_bus, network::SERVICE, changed),
-            Topic::Clock | Topic::Workspaces => Err(no_provider(topic)),
+            Topic::Workspaces => self.desktop()?.watch(changed),
+            Topic::Clock => Err(no_provider(topic)),
         }
     }
 }
