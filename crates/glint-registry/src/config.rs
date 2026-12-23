@@ -11,6 +11,7 @@ use glint_schema::{
     AppConfig, ConfigSource, MAX_CONFIG_BYTES, Registry, bundled_defaults, parse_config_layer,
     resolve_config,
 };
+use glint_sources::http::HttpClient;
 use glint_storage::GlintPaths;
 
 use crate::error::{RegistryError, RegistryErrorCode};
@@ -28,6 +29,11 @@ pub struct RegistryConfig {
     pub auto_sync: bool,
     /// How long an index counts as current.
     pub cache_ttl: Duration,
+    /// `network.offline`: nobody is asked for anything.
+    pub offline: bool,
+    /// `packages.allow_external_git`: themes may come from a Git repository
+    /// that no registry names.
+    pub allow_external_git: bool,
 }
 
 impl From<AppConfig> for RegistryConfig {
@@ -37,11 +43,23 @@ impl From<AppConfig> for RegistryConfig {
             entries: config.registries,
             auto_sync: config.registry.auto_sync,
             cache_ttl: config.registry.cache_ttl,
+            offline: config.network.offline,
+            allow_external_git: config.packages.allow_external_git,
         }
     }
 }
 
 impl RegistryConfig {
+    /// The client for every request of Glint, which in the offline mode makes
+    /// none.
+    pub fn http(&self) -> HttpClient {
+        if self.offline {
+            HttpClient::offline()
+        } else {
+            HttpClient::new()
+        }
+    }
+
     /// The bundled defaults with the user's `config.toml` over them, if there
     /// is one.
     ///
