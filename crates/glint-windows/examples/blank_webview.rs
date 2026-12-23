@@ -21,6 +21,7 @@ fn main() {
 mod webview {
     use std::path::Path;
     use std::sync::mpsc;
+    use std::time::{Duration, Instant};
 
     use webview2_com::{
         CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
@@ -112,10 +113,23 @@ mod webview {
         }
         .unwrap();
 
-        let file = std::fs::read_to_string(folder.join("EBWebView").join("DevToolsActivePort"))
-            .expect("the engine wrote where its debugging port is");
-        let (port, path) = file.trim().split_once('\n').unwrap();
-        eprintln!("DevTools listening on ws://127.0.0.1:{}{path}", port.trim());
+        // The engine may still be writing where its debugging port is.
+        let file = folder.join("EBWebView").join("DevToolsActivePort");
+        let started = Instant::now();
+        let (port, path) = loop {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            if let Some((port, path)) = text.trim().split_once('\n')
+                && path.starts_with("/devtools/browser/")
+            {
+                break (port.trim().to_owned(), path.to_owned());
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "no debugging port"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        eprintln!("DevTools listening on ws://127.0.0.1:{port}{path}");
 
         let mut message = MSG::default();
         // SAFETY: as above.
