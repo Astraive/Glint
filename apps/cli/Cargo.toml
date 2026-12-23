@@ -60,6 +60,10 @@ sha2 = "0.11.1"
 # The fixture server of `glint-sources` (CLI-005).
 rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 
+[[bench]]
+name = "distribution"
+harness = false
+
 [target.'cfg(unix)'.dev-dependencies]
 # A pseudo-terminal for the theme chooser (CLI-007).
 rustix = { version = "1.1.6", features = ["pty", "termios"] }
