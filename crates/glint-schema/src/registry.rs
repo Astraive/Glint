@@ -161,9 +161,24 @@ pub fn parse_registry_index(text: &str) -> Result<RegistryIndex> {
     })
 }
 
+/// A name that an unknown registry gives. Without marks that turn the direction of
+/// text, which could reorder the words that Glint puts around it.
 fn display_text(obj: &Obj<'_>, field: &str) -> Result<String> {
-    let value = obj.required(field)?;
-    Ok(text_value(value, &obj.child(field), MAX_NAME_LEN)?)
+    let pointer = obj.child(field);
+    let text = text_value(obj.required(field)?, &pointer, MAX_NAME_LEN)?;
+    let turns = |c: char| {
+        matches!(
+            c,
+            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        )
+    };
+    if text.contains(turns) {
+        return Err(RegistryIndexError::new(
+            pointer,
+            "must not contain marks that change the direction of text",
+        ));
+    }
+    Ok(text)
 }
 
 fn entry(obj: &Obj<'_>) -> Result<RegistryEntry> {
