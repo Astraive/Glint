@@ -89,6 +89,16 @@ fn cases() -> Vec<(&'static str, Value, &'static str)> {
             "activates a stored profile",
         ),
         (
+            "profile_inspect",
+            json!({ "profile": "work", "document": null }),
+            "reads what a stored or edited profile gives; stores nothing",
+        ),
+        (
+            "profile_save",
+            json!({ "revision": 1, "document": { "schemaVersion": 1, "id": "work", "name": "Work" } }),
+            "replaces a stored profile that nobody else changed",
+        ),
+        (
             "discover_list",
             json!({ "mode": "cached" }),
             "reads what the configured registries list; the page cannot name an address",

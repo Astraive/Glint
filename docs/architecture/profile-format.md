@@ -150,6 +150,10 @@ Rules where the plan is silent:
   cannot show one the host blocks or add one no theme provides. The result is
   what the shell is given to present. `placementLayer: "user"` in the plan
   marks it.
+- **Another edge or kind.** A layer that sets `anchor` or `kind` takes the sizes
+  of the layers below with it only as far as they still mean something: a panel
+  moved from the top to the left leaves its `height` behind. A size in the same
+  layer that does not fit stays an error.
 - **Contrast safety.** After user overrides, every `CONTRAST_REQUIREMENTS`
   pair is re-checked; overrides in a failing (or translucent) pair are
   reverted to the theme value with `GLINT_RESOLVE_TOKEN_LOW_CONTRAST` until

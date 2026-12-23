@@ -23,6 +23,8 @@ pub const COMMANDS: &[&str] = &[
     "profile_create",
     "profile_set_surface",
     "profile_use",
+    "profile_inspect",
+    "profile_save",
     "discover_list",
     "discover_preview",
     "discover_get",

@@ -410,6 +410,47 @@ fn a_layout_that_cannot_work_is_ignored_with_a_pointer() {
     assert_eq!(panel.monitors["primary"].placement.height, Some(36));
 }
 
+/// MGR-008: the theme's panel is 36 high at the top. At the side that height
+/// means nothing, on every layer below the one that moves it.
+#[test]
+fn a_surface_can_move_to_another_edge_and_leave_it() {
+    let p = profile(with_base(json!({
+        "layout": { "panel": { "anchor": "left", "width": 72, "margin": 8 } },
+        "monitors": {
+            "primary": { "panel": { "anchor": "bottom", "height": 44 } },
+            "secondary": {
+                "panel": { "kind": "floating", "anchor": "top-right", "width": 640, "height": 40 }
+            },
+        },
+    })));
+    let plan = resolve(&p, &all_themes(), &default_theme(), &plain());
+    assert!(plan.diagnostics.is_empty(), "{:#?}", plan.diagnostics);
+    let panel = &plan.surfaces["panel"];
+    let placement = &panel.definition.placement;
+    assert_eq!(placement.anchor, Some(Anchor::Left));
+    assert_eq!((placement.width, placement.height), (Some(72), None));
+    assert_eq!(placement.margin, 8);
+    let bottom = &panel.monitors["primary"].placement;
+    assert_eq!(bottom.anchor, Some(Anchor::Bottom));
+    assert_eq!((bottom.width, bottom.height), (None, Some(44)));
+    let floating = &panel.monitors["secondary"].placement;
+    assert_eq!(floating.anchor, Some(Anchor::TopRight));
+    assert_eq!((floating.width, floating.height), (Some(640), Some(40)));
+
+    // What the user wrote is never dropped without a word.
+    let p = profile(with_base(
+        json!({ "layout": { "panel": { "anchor": "left", "height": 72 } } }),
+    ));
+    let plan = resolve(&p, &all_themes(), &default_theme(), &plain());
+    assert_eq!(
+        codes(&plan),
+        [(
+            ResolveCode::LayoutInvalid,
+            "/layout/panel/height".to_owned()
+        )]
+    );
+}
+
 /// Capability enforcement wins over the user's layout too.
 #[test]
 fn a_layout_cannot_show_what_the_host_blocks() {
