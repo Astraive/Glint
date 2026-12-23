@@ -41,6 +41,8 @@ The Linux rows share one distribution so that a difference between them comes fr
 
 A pending row stays `not-run` until someone runs it on real hardware and attaches evidence. The `ci` entries support no claim beyond "it compiled and its portable tests passed on a hosted runner".
 
+The [native host spikes](../../.github/workflows/native-host-spikes.yml) go one step further and open windows on hosted runners: a headless Sway 1.11 on `ubuntu-latest`, the login session of `macos-latest` and the desktop of `windows-latest`. They change no row above. Those machines have no GPU, no real display and no person, and none is a pinned environment, so their results count as `ci` and are recorded only in the [spike reports](../research/spikes/README.md).
+
 ## Pinned toolchains
 
 | Tool | Pin | Where it is pinned |
