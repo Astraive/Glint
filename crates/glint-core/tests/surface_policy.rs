@@ -176,7 +176,11 @@ fn recovery_brings_the_default_theme_back() {
     runtime.run_serving(&signal, &inbox).unwrap();
     assert!(user.join().unwrap());
     let codes = support::warnings(runtime.events());
-    assert!(!codes.iter().any(|(code, _)| *code == warnings::RECOVERY_FAILED));
+    assert!(
+        !codes
+            .iter()
+            .any(|(code, _)| *code == warnings::RECOVERY_FAILED)
+    );
 }
 
 /// The way out after a hostile theme was closed with the shortcut: every change
