@@ -14,7 +14,7 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab, TabsTabIcon } from "@ui-sdk/react/tabs";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AreaMark } from "./AreaMark.tsx";
 import { Backdrop } from "./backdrop/Backdrop.tsx";
 import { CustomizePage } from "./customize/CustomizePage.tsx";
@@ -101,7 +101,7 @@ function Home({ bridge, initialStatus, onTone }: HomeProps) {
   return (
     <div className="stage home">
       <header className="page-header">
-        <h1>Home</h1>
+        <h1 tabIndex={-1}>Home</h1>
         <Button className="button" onClick={refresh} pendingAnnouncement="Checking the daemon">
           Check again
         </Button>
@@ -193,6 +193,14 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
   const moving = usePreference(motion).value === "on";
   const welcomed = usePreference(welcome).value === "seen";
   const newHere = firstRun ?? !welcomed;
+  const pages = useRef<HTMLElement>(null);
+  // Counts the times a button on one page led to another one.
+  const [arrivals, setArrivals] = useState(0);
+
+  // That button is gone, so the new page is read from its heading.
+  useEffect(() => {
+    if (arrivals > 0) pages.current?.querySelector<HTMLElement>(".page:not([hidden]) h1")?.focus();
+  }, [arrivals]);
 
   useEffect(
     () =>
@@ -239,11 +247,18 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
             <MotionSwitch />
           </div>
         </nav>
-        <main className="pages">
+        <main className="pages" ref={pages}>
           {AREAS.map((entry) => (
             <TabsPanel className="page" key={entry.id} value={entry.id}>
               {entry.id === "home" && newHere ? (
-                <WelcomePage bridge={bridge} onTone={setTone} onDone={() => welcome.set("seen")} />
+                <WelcomePage
+                  bridge={bridge}
+                  onTone={setTone}
+                  onDone={() => {
+                    welcome.set("seen");
+                    setArrivals((count) => count + 1);
+                  }}
+                />
               ) : entry.id === "home" ? (
                 <Home bridge={bridge} initialStatus={initialStatus} onTone={setTone} />
               ) : entry.id === "installed" ? (
@@ -258,6 +273,7 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
                   onWelcome={() => {
                     welcome.set("new");
                     setArea("home");
+                    setArrivals((count) => count + 1);
                   }}
                 />
               ) : (
