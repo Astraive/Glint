@@ -141,7 +141,7 @@ fn one_picture_is_downloaded_when_it_is_asked_for() {
     let fixture = fixture();
     lists(&fixture, DiscoverMode::Current);
     fixture.internet.requests();
-    let preview = |id| fixture.bridge.preview("official", id, "1.0.0");
+    let preview = |id| fixture.bridge.registry_image("official", id, "1.0.0");
     assert_eq!(preview("official.mono").unwrap(), PNG);
     assert_eq!(
         fixture.internet.requests(),
