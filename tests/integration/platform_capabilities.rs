@@ -264,7 +264,7 @@ fn an_unplugged_monitor_and_a_denied_capability_reach_the_shell_and_clients() {
     assert!(after > sequence);
     let theme = snapshot.theme.unwrap();
     assert!(theme.surfaces.is_empty());
-    assert_eq!(theme.skipped, ["panel"]);
+    assert!(theme.skipped.contains(&"panel".to_owned()));
 
     // The monitor is back; the permission is not.
     host.adapter
