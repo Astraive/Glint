@@ -44,6 +44,7 @@
 mod error;
 mod integrity;
 mod limits;
+mod lint;
 mod path;
 mod profile;
 mod reader;
@@ -56,6 +57,7 @@ mod writer;
 pub use error::{ErrorCode, PackageError, PathRejection};
 pub use integrity::{INTEGRITY_NAME, IntegrityStatus};
 pub use limits::PackageLimits;
+pub use lint::{Finding, FindingLevel, lint_package, lint_sources};
 pub use path::{
     EXECUTABLE_EXTENSIONS, MANIFEST_NAME, is_executable_name, is_reserved_device_name,
     validate_entry_name,
