@@ -4,7 +4,17 @@
 import type { Problem, Result } from "./ipc.ts";
 
 /** What came of the last action. */
-export type Notice = { kind: "done"; text: string } | { kind: "failed"; text: string; problem: Problem };
+export type Notice =
+  | { kind: "done"; text: string }
+  /** `facts`: what is still as it was, when it was looked up. */
+  | { kind: "failed"; text: string; problem: Problem; facts?: string[] };
+
+/** What saving a report came to; several pages offer it. */
+export function reportNotice(saved: Result<{ path: string }>): Notice {
+  return saved.ok
+    ? { kind: "done", text: `Saved to ${saved.value.path}. Look through it before you share it.` }
+    : { kind: "failed", text: "The report was not saved.", problem: saved.problem };
+}
 
 export class Store<S extends { notice: Notice | null }> {
   #state: S;

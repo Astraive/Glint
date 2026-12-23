@@ -426,6 +426,7 @@ async function main() {
   step("an invalid file says why and changes nothing");
   await page.choose(broken);
   await page.waitNotice("broken.glint was not installed. Nothing changed.");
+  await page.waitNotice("Nothing of the file was kept.");
   console.log(await page.text(".notice"));
   assert.match(await page.text(".notice"), /GLINT_PACKAGE_/);
   assert.equal(await page.dialog(), "");

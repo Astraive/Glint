@@ -9,12 +9,15 @@ export interface ChooseFileProps {
   onChoose: (file: File) => void;
   /** A file with another ending. */
   onRefuse: (name: string) => void;
+  /** The ID of the text that says why no file can be taken now, if so. */
+  offBecause?: string;
 }
 
-export function ChooseFile({ onChoose, onRefuse }: ChooseFileProps) {
+export function ChooseFile({ onChoose, onRefuse, offBecause }: ChooseFileProps) {
   return (
     <FileInput
       accept=".glint"
+      disabled={offBecause !== undefined}
       value={NO_FILES}
       onValueChange={([file]) => {
         if (file) onChoose(file);
@@ -23,7 +26,9 @@ export function ChooseFile({ onChoose, onRefuse }: ChooseFileProps) {
         if (rejected) onRefuse(rejected.file.name);
       }}
     >
-      <FileInputTrigger className="button">Choose a file</FileInputTrigger>
+      <FileInputTrigger className="button" aria-describedby={offBecause}>
+        Choose a file
+      </FileInputTrigger>
     </FileInput>
   );
 }

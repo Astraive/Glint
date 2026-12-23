@@ -14,7 +14,7 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab, TabsTabIcon } from "@ui-sdk/react/tabs";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AreaMark } from "./AreaMark.tsx";
 import { Backdrop } from "./backdrop/Backdrop.tsx";
 import { CustomizePage } from "./customize/CustomizePage.tsx";
@@ -26,10 +26,12 @@ import { IntegrationsPage } from "./integrations/IntegrationsPage.tsx";
 import type { Bridge, DaemonStatus } from "./ipc.ts";
 import { useCoreStatus } from "./live.ts";
 import { AREAS, type Area } from "./pages.ts";
-import { Rows } from "./parts.tsx";
+import { Notices, Rows, StatePlate } from "./parts.tsx";
 import { colorScheme, motion, welcome } from "./preferences.ts";
 import { SettingsPage } from "./settings/SettingsPage.tsx";
+import { crashState } from "./states.ts";
 import { describeStatus, type StatusView, type Tone } from "./status.ts";
+import { type Notice, reportNotice } from "./store.ts";
 import { WelcomePage } from "./welcome/WelcomePage.tsx";
 
 const CHECKING: Omit<StatusView, "tone"> & { tone: "pending" } = {
@@ -41,7 +43,7 @@ const CHECKING: Omit<StatusView, "tone"> & { tone: "pending" } = {
   warnings: [],
 };
 
-function StatusPanel({ status }: { status: DaemonStatus | null }) {
+function StatusPanel({ status, children }: { status: DaemonStatus | null; children?: ReactNode }) {
   const view = status === null ? CHECKING : describeStatus(status);
   const large = new Set(view.vitals.map((vital) => vital.label));
   const rows = view.rows.filter((row) => !large.has(row.label));
@@ -65,6 +67,7 @@ function StatusPanel({ status }: { status: DaemonStatus | null }) {
           ))}
         </dl>
       )}
+      {children}
       {rows.length > 0 && (
         <div className="plate">
           <Rows rows={rows} />
@@ -95,6 +98,8 @@ interface HomeProps {
 
 function Home({ bridge, initialStatus, onTone }: HomeProps) {
   const [status, refresh] = useCoreStatus(bridge, initialStatus);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const crash = status?.state === "connected" ? crashState(status.snapshot) : null;
 
   useEffect(() => {
     if (status !== null) onTone(describeStatus(status).tone);
@@ -108,7 +113,10 @@ function Home({ bridge, initialStatus, onTone }: HomeProps) {
           Check again
         </Button>
       </header>
-      <StatusPanel status={status} />
+      <StatusPanel status={status}>
+        {crash && <StatePlate state={crash} onSave={async () => setNotice(reportNotice(await bridge.saveReport()))} />}
+        <Notices notice={notice} />
+      </StatusPanel>
     </div>
   );
 }
