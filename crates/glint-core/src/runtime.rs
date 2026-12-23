@@ -757,7 +757,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                         continue;
                     };
                     if let Err(error) = self.shell.hide_surface(&surface) {
-                        self.warn_surfaces(&[SurfaceFailure { id: surface, error }]);
+                        self.warn_surfaces(&[SurfaceFailure::new(surface, error)]);
                     }
                 }
                 SurfaceEvent::Desktop(desktop) => self.desktop_changed(desktop),
@@ -770,7 +770,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                     });
                 }
                 SurfaceEvent::Failed { page, error } => {
-                    self.warn_surfaces(&[SurfaceFailure { id: page, error }]);
+                    self.warn_surfaces(&[SurfaceFailure::new(page, error)]);
                 }
                 event => {
                     if let Some(pages) = &mut self.pages {

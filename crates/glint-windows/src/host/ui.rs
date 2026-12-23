@@ -72,6 +72,9 @@ pub(super) const HUB_CLASS: PCWSTR = w!("GlintHost");
 
 pub(super) type Work = Box<dyn FnOnce(&Rc<Ui>) + Send>;
 
+/// Work of the window thread for itself.
+type Later = Box<dyn FnOnce(&Rc<Ui>)>;
+
 thread_local! {
     static UI: RefCell<Option<Rc<Ui>>> = const { RefCell::new(None) };
 }
@@ -91,7 +94,7 @@ pub(super) struct Ui {
     pub(super) engine: RefCell<EngineState>,
     events: Sender<SurfaceEvent>,
     work: Receiver<Work>,
-    later: RefCell<VecDeque<Box<dyn FnOnce(&Rc<Ui>)>>>,
+    later: RefCell<VecDeque<Later>>,
     surfaces: RefCell<BTreeMap<String, Rc<Surface>>>,
     displays: RefCell<Vec<Display>>,
     desktop: RefCell<DesktopContext>,

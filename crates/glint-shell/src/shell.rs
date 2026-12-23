@@ -73,6 +73,13 @@ pub struct SurfaceFailure {
     pub error: BackendError,
 }
 
+impl SurfaceFailure {
+    /// One that happened outside an operation.
+    pub fn new(id: String, error: BackendError) -> Self {
+        Self { id, error }
+    }
+}
+
 /// A non-reserving placement suggested after an observed conflict. An offer
 /// is not a reservation, a user choice, or a change to the requested placement.
 #[derive(Debug, Clone, PartialEq, Eq)]

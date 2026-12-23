@@ -19,7 +19,8 @@ jobs:
       - run: cargo fmt --all -- --check
         continue-on-error: true
       - run: cargo clippy --locked --keep-going -p glint-core -p glint-daemon -p glint-renderer -p glint-shell -p glint-surfaces -p glint-system -p glint-linux -p glint-windows -p glint-diagnostics -p glint-daemon-app -p glint-cli --all-targets -- -D warnings
-      - run: cargo test --locked --no-fail-fast -p glint-core -p glint-daemon -p glint-renderer -p glint-shell -p glint-surfaces -p glint-system -p glint-linux -p glint-windows -p glint-diagnostics -p glint-daemon-app
+      - if: always()
+        run: cargo test --locked --no-fail-fast -p glint-core -p glint-daemon -p glint-renderer -p glint-shell -p glint-surfaces -p glint-system -p glint-linux -p glint-windows -p glint-diagnostics -p glint-daemon-app
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -29,3 +30,18 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
       - run: cargo clippy --locked --keep-going -p glint-windows -p glint-daemon-app -p glint-cli --all-targets -- -D warnings
+      - run: cargo build --locked -p glint-daemon-app
+        if: always()
+      - run: pwsh apps/daemon/e2e/windows-surfaces.ps1 target/debug/glint-daemon.exe pictures
+        if: always()
+        timeout-minutes: 10
+      - name: pictures
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem pictures/*.png | ForEach-Object { "PNG $($_.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($_)))" }
+      - run: cargo test --locked --no-fail-fast -p glint-windows --test surface_host --test recovery --test panic_shortcut --test webview_policy --test discover -- --nocapture --test-threads=1
+        if: always()
+        timeout-minutes: 15
+      - run: cargo test --locked --no-fail-fast -p glint-windows -p glint-daemon-app -p glint-cli -p glint-core
+        if: always()
+        timeout-minutes: 15

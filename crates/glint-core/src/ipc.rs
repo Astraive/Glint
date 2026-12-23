@@ -219,7 +219,9 @@ impl CoreIpc {
             }
             // Boot progress is summarised by `publish_ready`; operations
             // publish their own state and theme deltas.
-            LifecycleEvent::StageCompleted { .. } | LifecycleEvent::OperationCompleted { .. } => {}
+            LifecycleEvent::StageCompleted { .. }
+            | LifecycleEvent::OperationCompleted { .. }
+            | LifecycleEvent::DisplaysChanged { .. } => {}
         }
     }
 
