@@ -38,7 +38,9 @@ export class SettingsModel extends Store<SettingsState> {
         [`Safe mode is on, with ${theme.id} ${theme.version}. Your profiles keep their themes.`, ...(warnings ?? [])].join(" "),
       );
     } else {
-      this.report(await this.#bridge.recover(), "Not everything could be put back.", ({ recovered, restored }) =>
+      const answer = await this.#bridge.recover();
+      const partly = !answer.ok && answer.problem.failure === "rollback-incomplete";
+      this.report(answer, partly ? "Not everything could be put back." : "The interrupted change was not undone.", ({ recovered, restored }) =>
         !recovered
           ? "There was nothing to undo."
           : restored.length === 0
