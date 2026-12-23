@@ -181,6 +181,7 @@ body {
 }
 
 .scheme,
+.segments,
 .motion-switch {
   border: var(--glint-border-width) solid var(--glint-border-subtle);
   border-radius: 10px;
@@ -188,14 +189,16 @@ body {
   font-size: var(--glint-font-size-small);
 }
 
-.scheme {
+.scheme,
+.segments {
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   padding: 3px;
 }
 
-.scheme button {
+.scheme button,
+.segments button {
   all: unset;
   position: relative;
   z-index: 1;
@@ -205,11 +208,13 @@ body {
   text-align: center;
 }
 
-.scheme button[data-checked] {
+.scheme button[data-checked],
+.segments button[data-checked] {
   color: var(--glint-text-primary);
 }
 
-.scheme button:focus-visible {
+.scheme button:focus-visible,
+.segments button:focus-visible {
   outline: var(--glint-focus-width) solid var(--glint-focus-ring);
 }
 
@@ -528,6 +533,13 @@ body {
   opacity: 0.7;
 }
 
+.button.metal:disabled,
+.button.metal[data-disabled] {
+  border-color: var(--glint-border-subtle);
+  background: transparent;
+  color: var(--glint-text-muted);
+}
+
 /* The words beside the sculpture end where Home's readings do. */
 .beside .headline {
   max-width: 14ch;
@@ -752,6 +764,201 @@ body {
 .surfaces .button {
   grid-row: 1 / 3;
   grid-column: 2;
+}
+
+/* The profile editor */
+
+.origin {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--glint-space-xs);
+  min-width: 0;
+  color: var(--glint-text-secondary);
+}
+
+.origin ol {
+  margin: var(--glint-space-sm) 0;
+  padding-left: var(--glint-space-lg);
+}
+
+.origin .facts,
+.placing .facts {
+  margin-top: 0;
+}
+
+.surfaces li > .field {
+  margin: 0;
+}
+
+.surfaces li > .field + .button {
+  grid-row: 1;
+  align-self: end;
+}
+
+.surfaces li:has(> .origin) > .button {
+  grid-row: 1;
+}
+
+.swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: var(--glint-space-sm);
+  border: var(--glint-border-width) solid var(--glint-border-default);
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+
+.segments {
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+}
+
+.segments.nine {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.segments button {
+  padding: 5px var(--glint-space-sm);
+}
+
+.segments .scheme-indicator {
+  transition-property: top, left, width, height;
+}
+
+.monitor {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  border: var(--glint-border-width) solid var(--glint-border-default);
+  border-radius: var(--glint-radius-md);
+  background: var(--glint-background-default);
+}
+
+.monitor-safe {
+  position: absolute;
+  border: var(--glint-border-width) dashed var(--glint-border-subtle);
+}
+
+.widget {
+  position: absolute;
+  overflow: hidden;
+  min-width: 6px;
+  min-height: 6px;
+  padding: 0;
+  border: var(--glint-border-width) solid var(--glint-border-default);
+  border-radius: var(--glint-radius-sm);
+  background: var(--glint-accent-subtle);
+  color: var(--glint-text-primary);
+  font: inherit;
+  font-size: var(--glint-font-size-small);
+  touch-action: none;
+  transition-property: left, top, width, height;
+  transition-duration: var(--glint-motion-duration-normal);
+  transition-timing-function: var(--glint-motion-easing-standard);
+}
+
+.widget[data-layer="desktop"] {
+  background: transparent;
+}
+
+.widget[data-dragged] {
+  transition-duration: var(--glint-motion-duration-fast);
+}
+
+.widget[aria-pressed="true"] {
+  z-index: 1;
+  border-color: var(--glint-text-primary);
+  background: var(--metal);
+  color: var(--glint-text-on-accent);
+}
+
+.widget:focus-visible {
+  z-index: 2;
+}
+
+.widget-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grip {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--glint-text-on-accent);
+  border-radius: 3px;
+}
+
+.grip[data-x="left"] {
+  left: 0;
+  cursor: ew-resize;
+}
+
+.grip[data-x="right"] {
+  right: 0;
+  cursor: ew-resize;
+}
+
+.grip[data-x="middle"] {
+  left: calc(50% - 7px);
+}
+
+.grip[data-y="top"] {
+  top: 0;
+}
+
+.grip[data-y="bottom"] {
+  bottom: 0;
+}
+
+.grip[data-y="middle"] {
+  top: calc(50% - 7px);
+}
+
+.ghost {
+  position: absolute;
+  border: 2px dashed var(--glint-text-primary);
+  border-radius: var(--glint-radius-sm);
+  pointer-events: none;
+}
+
+.section .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--glint-space-xs);
+  padding: 0;
+  list-style: none;
+}
+
+.placing {
+  display: grid;
+  gap: var(--glint-space-md);
+  min-width: 0;
+  margin: 0;
+  padding: var(--glint-space-md) 0 0;
+  border: 0;
+  border-top: var(--glint-border-width) solid var(--glint-border-subtle);
+}
+
+.placing legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.placing .field {
+  margin: 0;
+}
+
+.numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: var(--glint-space-sm);
+}
+
+.numbers input {
+  width: 100%;
 }
 
 .aside {
@@ -1059,6 +1266,7 @@ body {
 
   .nav-item[data-selected],
   .scheme button[data-checked],
+  .segments button[data-checked],
   .button.metal,
   .button[aria-pressed="true"] {
     forced-color-adjust: none;
@@ -1067,7 +1275,8 @@ body {
   }
 
   .nav-item:focus-visible,
-  .scheme button:focus-visible {
+  .scheme button:focus-visible,
+  .segments button:focus-visible {
     outline-color: CanvasText;
   }
 

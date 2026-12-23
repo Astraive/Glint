@@ -885,7 +885,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         name: &'static str,
         profile: &str,
         target: ApplyTarget,
-    ) -> OperationResult {
+    ) -> Result<OperationReport, OperationError> {
         let mut report = self.run_apply(name, ApplyRequest::new(target), &mut |_| false)?;
         if let ThemeOutcome::Activated { activated, .. } = &report.outcome
             && let Some(stored) = self.stored_profile(profile)

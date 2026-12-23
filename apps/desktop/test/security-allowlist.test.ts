@@ -46,6 +46,8 @@ async function callAll(invoke: Invoke): Promise<string[]> {
   await bridge.createProfile("work", "d");
   await bridge.setSurface("work", "dock", null);
   await bridge.activateProfile("work");
+  await bridge.inspectProfile("work");
+  await bridge.saveProfile(1, { schemaVersion: 1, id: "work", name: "Work" });
   await bridge.discover("cached");
   await bridge.discoverPreview("official", "a.b", "1.0.0");
   await bridge.discoverGet("official", "a.b", "1.0.0");
