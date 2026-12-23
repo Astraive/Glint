@@ -61,9 +61,10 @@ pub use path::{
 };
 pub use reader::{
     PackageCandidate, PackageFile, VerifiedPackageMetadata, archive_files, default_staging_root,
-    inspect_archive, inspect_archive_in,
+    inspect_archive, inspect_archive_in, inspect_directory_in,
 };
 pub use seal::{remove_package_dir, seal_entry, unseal_entry, unseal_package_dir};
+pub use staging::{MAX_PACKAGE_PATH_LEN, check_path_len};
 pub use validate::{is_known_capability, known_capabilities};
 pub use writer::{
     EXCLUDED_CONFIG_TOOLS, EXCLUDED_DIR_NAMES, EXCLUDED_FILE_NAMES, PackageDigest,

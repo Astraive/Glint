@@ -223,28 +223,16 @@ pub fn pack_directory_with_limits(
     dest: &Path,
     limits: &PackageLimits,
 ) -> Result<PackageDigest, PackageError> {
-    if !staging::is_real_dir(src) {
-        return Err(PackageError::PackSourceInvalid(src.to_path_buf()));
-    }
-    let source_root =
-        fs::canonicalize(src).map_err(|_| PackageError::PackSourceInvalid(src.to_path_buf()))?;
     let invalid_dest = || PackageError::PackDestinationInvalid(dest.to_path_buf());
     let file_name = dest.file_name().ok_or_else(invalid_dest)?;
     let parent = match dest.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
-    let parent_canonical = fs::canonicalize(parent).map_err(|_| invalid_dest())?;
-    if parent_canonical.starts_with(&source_root) {
+    if is_inside(parent, src)? {
         return Err(invalid_dest());
     }
-
-    let mut files = Vec::new();
-    let mut excluded = Vec::new();
-    collect(src, "", 0, limits, &mut files, &mut excluded)?;
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-    excluded.sort();
-    check_file_set(&files, limits)?;
+    let (files, excluded) = files_to_pack(src, limits)?;
 
     let temp = parent.join(format!(
         ".{}.tmp-{}-{}",
@@ -252,8 +240,13 @@ pub fn pack_directory_with_limits(
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    let written = write_archive(&temp, &files, limits)
-        .and_then(|()| digest_file(&temp))
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(PackageError::io("create temporary package"))
+        .and_then(|file| write_archive(file, &files, limits))
+        .and_then(|_| digest_file(&temp))
         .and_then(|digest| {
             fs::rename(&temp, dest).map_err(PackageError::io("move package into place"))?;
             Ok(digest)
@@ -270,6 +263,49 @@ pub fn pack_directory_with_limits(
             Err(error)
         }
     }
+}
+
+/// Pack `src` into the new file `out` of the staging root `staging_root`, by
+/// the same rules as [`pack_directory_with_limits`].
+pub(crate) fn pack_into(
+    src: &Path,
+    staging_root: &Path,
+    out: File,
+    limits: &PackageLimits,
+) -> Result<File, PackageError> {
+    if is_inside(staging_root, src)? {
+        return Err(PackageError::PackDestinationInvalid(
+            staging_root.to_path_buf(),
+        ));
+    }
+    let (files, _) = files_to_pack(src, limits)?;
+    write_archive(out, &files, limits)
+}
+
+/// Whether `dir` is `src` or inside it, links resolved.
+fn is_inside(dir: &Path, src: &Path) -> Result<bool, PackageError> {
+    let src =
+        fs::canonicalize(src).map_err(|_| PackageError::PackSourceInvalid(src.to_path_buf()))?;
+    let dir = fs::canonicalize(dir)
+        .map_err(|_| PackageError::PackDestinationInvalid(dir.to_path_buf()))?;
+    Ok(dir.starts_with(src))
+}
+
+type PackList = (Vec<(String, PathBuf)>, Vec<String>);
+
+/// Every file of `src` that is packed, checked and in archive order, and what
+/// is left out.
+fn files_to_pack(src: &Path, limits: &PackageLimits) -> Result<PackList, PackageError> {
+    if !staging::is_real_dir(src) {
+        return Err(PackageError::PackSourceInvalid(src.to_path_buf()));
+    }
+    let mut files = Vec::new();
+    let mut excluded = Vec::new();
+    collect(src, "", 0, limits, &mut files, &mut excluded)?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    excluded.sort();
+    check_file_set(&files, limits)?;
+    Ok((files, excluded))
 }
 
 /// Walk `dir` (relative path `rel`), refusing links and special files and
@@ -454,16 +490,12 @@ fn fits_u16(value: usize, rel: &str) -> Result<u16, PackageError> {
     })
 }
 
+/// Write the archive to the new file `file` and flush it to disk.
 fn write_archive(
-    temp: &Path,
+    file: File,
     files: &[(String, PathBuf)],
     limits: &PackageLimits,
-) -> Result<(), PackageError> {
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(temp)
-        .map_err(PackageError::io("create temporary package"))?;
+) -> Result<File, PackageError> {
     let mut out = BufWriter::new(file);
     let mut central = Vec::new();
     let mut offset: u64 = 0;
@@ -580,7 +612,8 @@ fn write_archive(
         source: error.into_error(),
     })?;
     file.sync_all()
-        .map_err(PackageError::io("flush temporary package"))
+        .map_err(PackageError::io("flush temporary package"))?;
+    Ok(file)
 }
 
 fn deflate(data: &[u8]) -> Result<Vec<u8>, PackageError> {

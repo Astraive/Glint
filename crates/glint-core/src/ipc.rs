@@ -36,6 +36,7 @@ use glint_ipc::{
     SurfaceResolution, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
     ThemePinReply, ThemeRemoveReply, ThemeReviewReply, ThemeSummary, WarningInfo,
 };
+use glint_package::PackageError;
 use glint_platform::{
     ActivationRefusal, ActivationReport, Availability, Capability, CapabilityCheck, CapabilityRole,
     CapabilitySnapshot, CheckOutcome, IntegrationEffect, evaluate_manifest, registry,
@@ -933,7 +934,9 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
             let source_code = source.code().as_str();
             let mut kind = match source_code {
                 "GLINT_SOURCE_NOT_FOUND" => OperationErrorKind::NotFound,
-                "GLINT_SOURCE_PERMISSION_DENIED" => OperationErrorKind::PermissionDenied,
+                "GLINT_SOURCE_PERMISSION_DENIED" | "GLINT_SOURCE_STAGING_ROOT_INVALID" => {
+                    OperationErrorKind::PermissionDenied
+                }
                 "GLINT_SOURCE_UNSUPPORTED" => OperationErrorKind::Unsupported,
                 "GLINT_SOURCE_NOT_A_FILE"
                 | "GLINT_SOURCE_NOT_A_DIRECTORY"
@@ -949,9 +952,11 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
                     OperationErrorKind::PermissionDenied
                 } else {
                     match code.as_str() {
-                        "GLINT_PACKAGE_IO"
-                        | "GLINT_PACKAGE_STAGING_ROOT_INVALID"
-                        | "GLINT_PACKAGE_STAGING_CONFLICT" => OperationErrorKind::Failure,
+                        "GLINT_PACKAGE_IO" => OperationErrorKind::Failure,
+                        "GLINT_PACKAGE_STAGING_ROOT_INVALID" | "GLINT_PACKAGE_STAGING_CONFLICT" => {
+                            OperationErrorKind::PermissionDenied
+                        }
+                        "GLINT_PACKAGE_PATH_TOO_LONG" => OperationErrorKind::Unsupported,
                         _ => OperationErrorKind::InvalidPackage,
                     }
                 };
@@ -965,6 +970,9 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
                     code = surface.code().as_str().to_owned();
                     details.insert("surfaceCode".to_owned(), Value::from(code.clone()));
                     details.insert("pointer".to_owned(), Value::from(surface.pointer()));
+                }
+                if let PackageError::InvalidIntegrity(integrity) = package {
+                    details.insert("pointer".to_owned(), Value::from(integrity.pointer()));
                 }
                 if let [first, ..] = package.token_errors() {
                     code = first.code().as_str().to_owned();
@@ -1047,6 +1055,7 @@ fn install_failure(error: &InstallError) -> (OperationFailure, String) {
         | "GLINT_INSTALL_EXPORT_DESTINATION_INVALID" => OperationErrorKind::InvalidRequest,
         _ => match error.category() {
             ErrorCategory::PermissionDenied => OperationErrorKind::PermissionDenied,
+            ErrorCategory::Unsupported => OperationErrorKind::Unsupported,
             _ => OperationErrorKind::Failure,
         },
     };

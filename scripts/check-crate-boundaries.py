@@ -85,9 +85,7 @@ ALLOW_OS_CFG: dict[str, tuple[frozenset[str], str]] = {
     "crates/glint-package/src/seal.rs":
         (FAMILY, "PKG-001: file modes or an icacls entry make an extracted tree immutable"),
     "crates/glint-package/src/staging.rs":
-        (FAMILY, "PKG-001: private file modes"),
-    "crates/glint-sources/src/local.rs":
-        (FAMILY, "SRC-001: private mode of the scratch directory"),
+        (FAMILY, "PKG-001: private file modes; PKG-007: identity of the open staging directory"),
     "crates/glint-storage/src/paths.rs":
         (FAMILY | {"target_os"}, "INS-001: picks the base directory layout of the host"),
     "crates/glint-diagnostics/src/report.rs":

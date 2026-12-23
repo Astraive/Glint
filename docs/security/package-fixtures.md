@@ -481,6 +481,29 @@ The packer round-trip suite
 ([`tests/roundtrip.rs`](../../crates/glint-package/tests/roundtrip.rs))
 additionally checks that packed output always passes these rules.
 
+### Staging handles and long paths (`staging_handles.rs`, PKG-007)
+
+The staging root is opened once and everything below it is created relative to
+an open directory handle (`cap-std`: `openat` on Unix, `NtCreateFile` and
+handles that keep their directory in place on Windows). A full path, in staging
+or in the store, may have at most 520 bytes on every system
+(`MAX_PACKAGE_PATH_LEN`); up to there it may be longer than Windows'
+`MAX_PATH`.
+
+| Test | Asserts |
+|---|---|
+| `a_directory_swapped_for_a_link_is_refused_and_nothing_is_written_through_it` (unit test) | a directory replaced by a symlink or junction between two entries: `GLINT_PACKAGE_STAGING_CONFLICT`, the link's target stays empty and survives the cleanup |
+| `a_swapped_staging_directory_never_receives_a_write` (unit test) | Unix: writes go to the open directory and the swap is noticed; Windows: the swap fails |
+| `a_staging_root_that_is_a_link_is_refused` (unit test) | symlink or junction: `GLINT_PACKAGE_STAGING_ROOT_INVALID` |
+| `a_directory_swapped_during_extraction_is_refused_with_no_write_outside` | another thread swaps a directory during a real extraction: refused, nothing written outside, nothing left in staging |
+| `a_staged_path_fits_up_to_the_limit_and_not_beyond` | exactly 520 bytes is accepted and readable, 521 is `GLINT_PACKAGE_PATH_TOO_LONG` with nothing left in staging |
+| [`long_paths.rs`](../../crates/glint-installer/tests/long_paths.rs) in `glint-installer` | the same limit for the store: 520 bytes installs, verifies, exports and is removed; 521 is `GLINT_INSTALL_PATH_TOO_LONG` and changes nothing |
+| [`disk_full.rs`](../../crates/glint-installer/tests/disk_full.rs) in `glint-installer` (Linux CI, a 256 KiB tmpfs) | the disk fills during the archive copy and during the extraction: class `filesystem-full`, nothing left in staging |
+
+In the installer's taxonomy a staging root or directory that is not what Glint
+made is `permission-denied`, a path that is too long is `unsupported-platform`
+and a full disk is `filesystem-full`.
+
 ## How the extracted tree is sealed
 
 After extraction the tree under `root/` is immutable: on Unix by mode (`0555`
@@ -502,9 +525,6 @@ the staging directory itself stays writable for the installer, which adds
 
 ## Known gaps
 
-- **Handle-relative staging.** Staging creates files component by component
-  with `create_new` and re-checks every directory for links, but does not use
-  handle-relative opens (`openat`, `cap-std`); see the `staging` module docs.
 - **Remote-reference and active-content scans** are heuristics: they read
   markup, character references, CSS escapes and comments as a browser does,
   but not `eval`, string-built URLs, `fetch(variable)` or JavaScript string

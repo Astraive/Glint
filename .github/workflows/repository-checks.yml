@@ -212,16 +212,25 @@ jobs:
           '
           kill %1
 
+      # PKG-007: a disk that really is full, while a package is staged.
+      - name: Stage a package on a full disk (Linux)
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
+        run: |
+          disk="$(mktemp -d)"
+          sudo mount -t tmpfs -o "size=256k,mode=700,uid=$(id -u),gid=$(id -g)" tmpfs "$disk"
+          GLINT_TEST_TINY_DISK="$disk" cargo test --locked -p glint-installer --test disk_full -- --ignored --nocapture
+          sudo umount "$disk"
+
       # PKG-002: the non-negotiable package security fixture suite, run as its
       # own named step on every OS because path semantics differ. Fixtures are
       # generated at test time; see docs/security/package-fixtures.md.
       - name: Run package security fixture suite
         if: steps.workspace.outputs.present == 'true'
-        run: cargo test --locked -p glint-package --test security --test zip_edge_cases --test references --test tokens --test roundtrip -- --nocapture
+        run: cargo test --locked -p glint-package --test security --test zip_edge_cases --test references --test tokens --test roundtrip --test integrity --test staging_handles -- --nocapture
       # PKG-002: the same fixtures imported by the CLI over a live profile.
       - name: Run hostile package imports against a live profile
         if: steps.workspace.outputs.present == 'true'
-        run: cargo test --locked -p glint-cli --test hostile_import --test theme_validate_tokens -- --nocapture
+        run: cargo test --locked -p glint-cli --test hostile_import --test theme_validate_tokens --test theme_validate_integrity -- --nocapture
 
       # PRJ-003: a green job here is hosted-runner evidence only. It never marks
       # a platform supported; see docs/quality/test-matrix.md.

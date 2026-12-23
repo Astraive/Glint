@@ -29,25 +29,60 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::staging::is_reparse_point;
-#[cfg(windows)]
-use crate::staging::{EXTRACTED_DIR_NAME, is_real_dir};
+use cap_std::fs::Dir;
 
-/// Make the whole tree at `root` immutable (see the module docs). Links are
-/// never followed; one inside the tree is an error.
-pub(crate) fn seal_tree(root: &Path) -> io::Result<()> {
-    make_read_only(root)?;
+use crate::error::PackageError;
+#[cfg(windows)]
+use crate::staging::is_real_dir;
+use crate::staging::{EXTRACTED_DIR_NAME, is_dir, is_reparse_point};
+
+/// Make the whole tree `root` immutable (see the module docs): the open
+/// directory [`EXTRACTED_DIR_NAME`] of `dir`, at `path`. It must hold exactly
+/// `files` files; links are never followed, and one inside the tree is a
+/// conflict.
+pub(crate) fn seal_tree(
+    dir: &Dir,
+    root: &Dir,
+    path: &Path,
+    files: usize,
+) -> Result<(), PackageError> {
+    let failed = |source| PackageError::Io {
+        context: "seal extracted tree",
+        source,
+    };
+    seal_file(dir, EXTRACTED_DIR_NAME).map_err(failed)?;
+    if seal_content(root).map_err(failed)? != Some(files) {
+        return Err(PackageError::StagingConflict(path.to_path_buf()));
+    }
+    // By path, but `dir` and `root` are open, so Windows keeps both in place.
     #[cfg(windows)]
     {
-        windows::deny_changes(root)?;
-        windows::check_sealed(root)?;
+        windows::deny_changes(path).map_err(failed)?;
+        windows::check_sealed(path).map_err(failed)?;
     }
     Ok(())
 }
 
-/// Mark one regular file read-only.
-pub(crate) fn seal_file(path: &Path) -> io::Result<()> {
-    set_read_only(path, &fs::symlink_metadata(path)?, true)
+/// Mark the file or directory `name` of `dir` read-only.
+pub(crate) fn seal_file(dir: &Dir, name: impl AsRef<Path>) -> io::Result<()> {
+    let name = name.as_ref();
+    let meta = dir.symlink_metadata(name)?;
+    #[cfg(unix)]
+    {
+        use cap_std::fs::PermissionsExt;
+        let mode = if meta.is_dir() { 0o555 } else { 0o444 };
+        dir.set_permissions(name, cap_std::fs::Permissions::from_mode(mode))
+    }
+    #[cfg(not(unix))]
+    {
+        // Windows: the attribute means nothing on a directory.
+        if meta.is_dir() {
+            return Ok(());
+        }
+        let mut permissions = meta.permissions();
+        permissions.set_readonly(true);
+        dir.set_permissions(name, permissions)
+    }
 }
 
 /// Make a store entry itself immutable: nothing can be added to, renamed in or
@@ -129,17 +164,28 @@ fn real_dir_metadata(dir: &Path) -> io::Result<fs::Metadata> {
     Ok(meta)
 }
 
-fn make_read_only(path: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() || is_reparse_point(&meta) {
-        return Err(io::Error::other("link inside staging"));
-    }
-    if meta.is_dir() {
-        for entry in fs::read_dir(path)? {
-            make_read_only(&entry?.path())?;
+/// Mark everything in `dir` read-only and count the files, or `None` when
+/// something is there that the reader did not create. A directory comes before
+/// its content: on Unix nothing in it can be swapped after that.
+fn seal_content(dir: &Dir) -> io::Result<Option<usize>> {
+    let mut files = 0;
+    for entry in dir.entries()? {
+        let name = entry?.file_name();
+        let meta = dir.symlink_metadata(&name)?;
+        if is_dir(&meta) {
+            seal_file(dir, &name)?;
+            let Some(inside) = seal_content(&dir.open_dir(&name)?)? else {
+                return Ok(None);
+            };
+            files += inside;
+        } else if meta.is_file() {
+            seal_file(dir, &name)?;
+            files += 1;
+        } else {
+            return Ok(None);
         }
     }
-    set_read_only(path, &meta, true)
+    Ok(Some(files))
 }
 
 /// Best effort: what stays read-only makes the removal itself fail.
