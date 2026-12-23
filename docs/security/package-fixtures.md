@@ -333,6 +333,23 @@ checks that `glint theme validate` and `glint theme import` report the same
 code, pointer and problems, offline and through a running core, and that a
 refusal changes nothing.
 
+### Integrity list (`integrity.rs`, PKG-006)
+
+A `package-integrity.json` at the package root must name exactly the package's
+files with their digests ([format](../architecture/package-integrity.md)).
+
+| Fixture | Change | Code |
+|---|---|---|
+| `a_changed_file_is_a_hash_mismatch` | one byte more, in each file in turn | `GLINT_PACKAGE_HASH_MISMATCH` |
+| `a_list_of_other_files_is_refused` | wrong count; an unlisted file; a listed file that is missing; the list naming itself | `GLINT_PACKAGE_FILE_SET_MISMATCH` |
+| `a_broken_list_is_refused_not_ignored` | empty, not JSON, missing fields, another version | `GLINT_PACKAGE_INVALID_INTEGRITY` |
+| `the_packer_keeps_a_true_list_and_refuses_a_stale_one` | a file edited after the list was written | `GLINT_PACKAGE_HASH_MISMATCH` (packer) |
+
+Accepted: no list (`absent`), a list that matches (`verified`), and a file of
+that name below the root. No package is ever reported as signed.
+[`theme_validate_integrity.rs`](../../apps/cli/tests/theme_validate_integrity.rs)
+checks the CLI's exit code 11 and its `unsigned`.
+
 ### Surface entrypoints and page entries (`references.rs`, PKG-004)
 
 Every token, asset and layout path, then every surface HTML entrypoint, must

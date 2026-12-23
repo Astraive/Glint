@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `package-integrity.json` (`[PKG-006]`): a package may list its files with their SHA-256 and their number. The reader and the packer hold it to the list; a changed, missing or unlisted file is `hash-mismatch` (exit 11). `glint theme validate` says whether there was a list and, either way, that the package is unsigned. See the [format](docs/architecture/package-integrity.md).
 - `glint theme` on a terminal is a keyboard-driven theme chooser (`[CLI-007]`): it marks the active theme in words, Enter uses one as `glint theme use` does and Esc changes nothing. `--lines` prints numbered lines for screen readers. Without a terminal it is a usage error as before and reads nothing. New dependency: `console`, which reads single keys on every OS.
 - `glint theme info`, `glint theme revert`, `glint permissions list` and `glint permissions revoke` (`[CLI-004]`), offline or through the core (`theme-revert`, `permission-list`, `permission-revoke`). A revoked permission counts at once and the theme stays installed. Migration 008 remembers the theme that was active before; new code `GLINT_INSTALL_NO_PREVIOUS_THEME`.
 - `--require-core` (`[CLI-006]`): exit 6 instead of working on the store directly when no Glint core runs. Without it, a command that ran without a core now says so in its text output too.

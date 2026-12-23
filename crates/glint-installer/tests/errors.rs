@@ -184,6 +184,14 @@ fn every_package_verdict_has_a_class() {
             PackageError::MissingReferencedFile("x".into()),
             InstallerFailure::InvalidArchive,
         ),
+        (
+            PackageError::HashMismatch { name: "x".into() },
+            InstallerFailure::HashMismatch,
+        ),
+        (
+            PackageError::FileSetMismatch { detail: "x".into() },
+            InstallerFailure::HashMismatch,
+        ),
     ] {
         assert!(!not_verdicts.contains(&error.code()));
         assert_eq!(InstallerFailure::of_package(&error), Some(class), "{error}");

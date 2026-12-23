@@ -30,7 +30,9 @@
 //!    (PKG-009).
 //! 6. **Extraction** into `<staging>/root`, one bounded entry at a time, with
 //!    a SHA-256 per file and checks on the bytes actually produced (size,
-//!    total, executable magic, remote references, active SVG content).
+//!    total, executable magic, remote references, active SVG content). Then a
+//!    `package-integrity.json`, if there is one, must match (`integrity`
+//!    module, PKG-006).
 //! 7. The extracted tree is made immutable and the private copy read-only
 //!    (`seal` module).
 //!
@@ -48,6 +50,7 @@ use zip::read::{ArchiveOffset, Config};
 use zip::{CompressionMethod, ExtraField, ZipArchive};
 
 use crate::error::PackageError;
+use crate::integrity::{INTEGRITY_NAME, IntegrityStatus, check_integrity};
 use crate::limits::PackageLimits;
 use crate::path::{
     MANIFEST_NAME, fold_key, is_executable_magic, is_executable_name, is_scanned_text,
@@ -158,6 +161,9 @@ pub struct PackageCandidate {
     pub directories: Vec<String>,
     /// Sum of the files' uncompressed sizes.
     pub total_uncompressed: u64,
+    /// Whether the files were held to a `package-integrity.json`. Never says
+    /// who published them.
+    pub integrity: IntegrityStatus,
     staging: StagingDir,
 }
 
@@ -256,6 +262,7 @@ pub fn inspect_archive_in(
             files: staged.files,
             directories: staged.directories,
             total_uncompressed: staged.total_uncompressed,
+            integrity: staged.integrity,
             staging,
         }),
         // Every handle opened by `stage` is closed by now, so the staging
@@ -354,6 +361,7 @@ struct Staged {
     files: Vec<PackageFile>,
     directories: Vec<String>,
     total_uncompressed: u64,
+    integrity: IntegrityStatus,
 }
 
 /// Steps 2-7. Owns every file handle so they are closed when it returns.
@@ -371,6 +379,7 @@ fn stage(source: File, staging: &Path, limits: &PackageLimits) -> Result<Staged,
     let root = staging.join(EXTRACTED_DIR_NAME);
     create_private_dir(&root).map_err(PackageError::io("create extraction root"))?;
     let (files, directories, total_uncompressed) = extract(&mut archive, &metas, &root, limits)?;
+    let integrity = check_files(&mut archive, &metas, &files, limits)?;
     drop(archive);
     seal::seal_tree(&root).map_err(PackageError::io("seal extracted tree"))?;
 
@@ -381,6 +390,7 @@ fn stage(source: File, staging: &Path, limits: &PackageLimits) -> Result<Staged,
         files,
         directories,
         total_uncompressed,
+        integrity,
     })
 }
 
@@ -925,6 +935,29 @@ fn read_manifest<R: Read + Seek>(
         check_tokens(path, &bytes)?;
     }
     Ok(manifest)
+}
+
+/// End of step 6: hold the extracted files to the package's own list of them, if it
+/// has one.
+fn check_files<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    metas: &[EntryMeta],
+    files: &[PackageFile],
+    limits: &PackageLimits,
+) -> Result<IntegrityStatus, PackageError> {
+    let Some(meta) = metas.iter().find(|m| !m.is_dir && m.path == INTEGRITY_NAME) else {
+        return Ok(IntegrityStatus::Absent);
+    };
+    let mut list = Vec::new();
+    let entry = archive.by_index(meta.index).map_err(malformed)?;
+    bounded_copy(entry, meta, limits, Some(&mut list), &mut io::sink())?;
+    let actual = files
+        .iter()
+        .filter(|file| file.path != INTEGRITY_NAME)
+        .map(|file| (file.path.as_str(), file.sha256))
+        .collect();
+    check_integrity(&list, &actual)?;
+    Ok(IntegrityStatus::Verified)
 }
 
 type Extracted = (Vec<PackageFile>, Vec<String>, u64);

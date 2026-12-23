@@ -249,6 +249,9 @@ impl InstallerFailure {
             | PackageCode::InvalidManifest
             | PackageCode::UnknownCapability
             | PackageCode::InvalidSurface => Some(InstallerFailure::InvalidManifest),
+            PackageCode::HashMismatch | PackageCode::FileSetMismatch => {
+                Some(InstallerFailure::HashMismatch)
+            }
             PackageCode::PackDestinationInvalid => None,
             _ => Some(InstallerFailure::InvalidArchive),
         }

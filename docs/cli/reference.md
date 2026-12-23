@@ -331,11 +331,14 @@ directory) through the same pipeline the installer uses: `glint-sources`
 the strict `glint-package` reader, which checks the archive structure, the
 `glint.json` manifest (`glint-schema`), capability IDs, surface definitions
 (`glint-surfaces`), referenced files and surface entrypoints, executable
-content, remote references, active SVG content and the design tokens file
-([design tokens](../architecture/design-tokens.md)). The private staging copy is
+content, remote references, active SVG content, the design tokens file
+([design tokens](../architecture/design-tokens.md)) and the package's own list of
+its files, if it has one ([package integrity](../architecture/package-integrity.md)).
+The private staging copy is
 removed afterwards; nothing is installed and no package script runs.
 
-Not checked yet (CRT-003): host version compatibility, surface build output
+Not checked: who published the package (there is no signing scheme yet,
+SEC-005), and, until CRT-003, host version compatibility, surface build output
 and forbidden APIs. `data.notChecked` lists them.
 
 `data` on success:
@@ -346,6 +349,8 @@ and forbidden APIs. `data.notChecked` lists them.
 | `source.kind`, `source.path` | `local-directory` or `local-archive`, canonical path |
 | `package.*` | `id`, `name`, `version`, `license`, `glint` requirement, `platforms`, `surfaces`, `requiredCapabilities`, `optionalCapabilities` |
 | `archive.*` | `sha256` (of the validated archive; for a directory, of the deterministic pack), `size`, `files`, `totalUncompressed` |
+| `integrity` | `verified` when every file matches the package's own `package-integrity.json`, `absent` when it has none. A package that does not match is refused as `hash-mismatch` |
+| `signing` | Always `unsigned`; a list of digests is not a signature |
 | `checked`, `notChecked` | Check names that ran and that are deferred |
 
 Failures keep the most specific library code in `error.code`
