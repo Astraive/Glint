@@ -103,6 +103,26 @@ const ATTEMPTS: &str = r#"(async () => {
   window.chrome.webview.postMessage('attempts:' + lines.join('\n'));
 })();"#;
 
+/// Runs in the page once its CSP is bypassed.
+const SECOND_LAYER: &str = r#"(() => {
+  const add = (tag, properties) =>
+    document.body.append(Object.assign(document.createElement(tag), properties));
+  const post = (text) => window.chrome.webview.postMessage(text);
+  add('script', { src: 'https://script.invalid/x.js' });
+  add('img', { src: 'https://image.invalid/x.png' });
+  add('iframe', { src: 'https://frame.invalid/' });
+  fetch('https://fetch.invalid/', { mode: 'no-cors' })
+    .then((response) => post('fetch ' + response.type), (error) => post('fetch ' + error));
+  navigator.sendBeacon('https://beacon.invalid/', 'x');
+  for (const url of ['wss://web-socket.invalid/', 'LISTENER/']) {
+    const socket = new WebSocket(url);
+    socket.onclose = (event) => post(url + ' closed ' + event.code);
+  }
+  const form = Object.assign(document.createElement('form'), { action: 'https://form.invalid/' });
+  document.body.append(form);
+  setTimeout(() => form.submit(), 3000);
+})();"#;
+
 struct View {
     controller: ICoreWebView2Controller,
     webview: ICoreWebView2,
@@ -501,32 +521,56 @@ fn a_theme_page_cannot_leave_its_package() {
     let log = format!("{:?}", view.policy.borrow().log());
     assert!(!log.contains("secret"), "{log}");
 
-    // The second layer, with the CSP out of the way: the host still gets every
-    // request first and refuses it. The name cannot resolve, so the log entry
-    // comes from the host and not from the network.
+    // The second layer, with the CSP out of the way. The names cannot resolve,
+    // so a log entry comes from the host and not from the network.
     view.devtools(w!("Page.setBypassCSP"), w!(r#"{"enabled":true}"#));
     view.messages.borrow_mut().clear();
     unsafe { view.webview.Reload() }.unwrap();
     view.message("theme-ready:");
-    view.run(
-        "document.body.append(Object.assign(document.createElement('script'), \
-         { src: 'https://second-layer.invalid/x.js' }))",
-    );
+    // A WebSocket gets a real listener, to see whether anything stops it.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let socket = format!("ws://{}", listener.local_addr().unwrap());
+    view.run(&SECOND_LAYER.replace("LISTENER", &socket));
+    let mut reached = false;
     pump(Duration::from_secs(10), || {
-        view.has_logged(
-            RequestKind::Resource,
-            Remote,
-            "https://second-layer.invalid",
-        )
+        reached |= listener.accept().is_ok();
+        false
     });
-    assert!(view.has_logged(
-        RequestKind::Resource,
-        Remote,
-        "https://second-layer.invalid"
-    ));
-    assert!(!view.has_logged(
-        CspViolation,
-        Csp,
-        "script-src-elem https://second-layer.invalid"
-    ));
+    assert_eq!(view.url(), page);
+    let seen = |kind, target| view.has_logged(kind, Remote, target);
+    for (kind, target) in [
+        (RequestKind::Resource, "https://script.invalid"),
+        (RequestKind::Resource, "https://image.invalid"),
+        (RequestKind::Resource, "https://fetch.invalid"),
+        (RequestKind::Resource, "https://beacon.invalid"),
+        (RequestKind::Resource, "wss://web-socket.invalid"),
+        (RequestKind::Resource, socket.as_str()),
+        (RequestKind::Frame, "https://frame.invalid"),
+        (Navigation, "https://form.invalid"),
+    ] {
+        println!(
+            "second layer: {kind:?} {target} seen={}",
+            seen(kind, target)
+        );
+    }
+    println!("second layer: the WebSocket reached its listener: {reached}");
+    println!("second layer: {:?}", view.messages.borrow());
+    for (kind, target) in [
+        (RequestKind::Resource, "https://script.invalid"),
+        (RequestKind::Resource, "https://image.invalid"),
+        (RequestKind::Resource, "https://fetch.invalid"),
+        (RequestKind::Frame, "https://frame.invalid"),
+        (Navigation, "https://form.invalid"),
+    ] {
+        assert!(seen(kind, target), "the host did not see {target}");
+    }
+    // The bypass was on: the CSP blocked none of these.
+    assert!(
+        view.policy
+            .borrow()
+            .log()
+            .entries()
+            .all(|entry| entry.kind != CspViolation || !entry.target.contains(".invalid"))
+    );
 }
