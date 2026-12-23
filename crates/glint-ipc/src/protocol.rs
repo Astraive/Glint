@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::IpcError;
 use crate::operations::{
-    ApplyRecoveryReply, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
-    ThemeRemoveReply,
+    ApplyRecoveryReply, ReviewTarget, ThemeActivationReply, ThemeExportReply, ThemeImportReply,
+    ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
 };
 use crate::snapshot::{
     CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, StateSummary, ThemeSummary,
@@ -123,9 +123,10 @@ impl RequestEnvelope {
 /// (CLI-006, added to version 1 as new request types, which ADR 0010
 /// allows). There is deliberately no generic command, path-taking
 /// execution or shell request (threat model B7.3); a new operation is a new
-/// variant and a protocol change. The two path-carrying operations take
-/// absolute paths only and never execute anything: `theme-import` reads a
-/// package through the strict reader, `theme-export` writes an archive.
+/// variant and a protocol change. The path-carrying operations take
+/// absolute paths only and never execute anything: `theme-import` and
+/// `theme-review` read a package through the strict reader, `theme-export`
+/// writes an archive.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "kebab-case")]
 #[non_exhaustive]
@@ -157,6 +158,21 @@ pub enum GlintRequest {
     ThemeImport {
         /// Absolute path of the archive or directory.
         path: String,
+        /// Digest of the package the user reviewed (`theme-review`); any
+        /// other one is refused.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reviewed: Option<String>,
+    },
+    /// What a package is and asks for, before it is installed or used
+    /// (MGR-004). Changes nothing and grants nothing.
+    ThemeReview(ReviewTarget),
+    /// Keep an installed release so that it cannot be removed, or stop
+    /// keeping it (INS-009).
+    ThemePin {
+        /// `ID`, `ID@VERSION` or a digest.
+        theme: String,
+        /// Whether to keep it.
+        pinned: bool,
     },
     /// Activate an installed release (`default`: the bundled theme,
     /// installed or repaired first).
@@ -168,6 +184,10 @@ pub enum GlintRequest {
     ThemeRemove {
         /// `ID`, `ID@VERSION` or a digest.
         theme: String,
+        /// Also when profiles use it: they get the bundled default theme
+        /// first (INS-009).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fallback: bool,
     },
     /// Export an installed release as a `.glint` without local data.
     ThemeExport {
@@ -198,6 +218,8 @@ impl GlintRequest {
         "shutdown",
         "theme-list",
         "theme-import",
+        "theme-review",
+        "theme-pin",
         "theme-use",
         "theme-remove",
         "theme-export",
@@ -219,6 +241,8 @@ impl GlintRequest {
             GlintRequest::Shutdown => "shutdown",
             GlintRequest::ThemeList => "theme-list",
             GlintRequest::ThemeImport { .. } => "theme-import",
+            GlintRequest::ThemeReview(_) => "theme-review",
+            GlintRequest::ThemePin { .. } => "theme-pin",
             GlintRequest::ThemeUse { .. } => "theme-use",
             GlintRequest::ThemeRemove { .. } => "theme-remove",
             GlintRequest::ThemeExport { .. } => "theme-export",
@@ -234,6 +258,8 @@ impl GlintRequest {
             self,
             GlintRequest::ThemeList
                 | GlintRequest::ThemeImport { .. }
+                | GlintRequest::ThemeReview(_)
+                | GlintRequest::ThemePin { .. }
                 | GlintRequest::ThemeUse { .. }
                 | GlintRequest::ThemeRemove { .. }
                 | GlintRequest::ThemeExport { .. }
@@ -243,11 +269,12 @@ impl GlintRequest {
     }
 
     /// True for the operations that change state (everything but
-    /// `theme-list` and `theme-export`).
+    /// `theme-list`, `theme-review` and `theme-export`).
     pub const fn changes_state(&self) -> bool {
         matches!(
             self,
             GlintRequest::ThemeImport { .. }
+                | GlintRequest::ThemePin { .. }
                 | GlintRequest::ThemeUse { .. }
                 | GlintRequest::ThemeRemove { .. }
                 | GlintRequest::SafeMode
@@ -373,6 +400,10 @@ pub enum ResponseBody {
     ThemeList(ThemeListReply),
     /// For [`GlintRequest::ThemeImport`].
     ThemeImported(Box<ThemeImportReply>),
+    /// For [`GlintRequest::ThemeReview`].
+    ThemeReviewed(Box<ThemeReviewReply>),
+    /// For [`GlintRequest::ThemePin`].
+    ThemePinned(ThemePinReply),
     /// For [`GlintRequest::ThemeUse`] and [`GlintRequest::SafeMode`].
     ThemeActivated(Box<ThemeActivationReply>),
     /// For [`GlintRequest::ThemeRemove`].

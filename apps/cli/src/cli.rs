@@ -265,7 +265,7 @@ pub const COMMANDS: &[Command] = &[
         summary: "Remove an installed theme",
         args: &[ID],
         options: &[],
-        flags: &[],
+        flags: &[Flag { long: "fallback" }],
         status: Status::Implemented,
     },
     Command {

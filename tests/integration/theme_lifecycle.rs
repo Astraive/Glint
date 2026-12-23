@@ -29,6 +29,7 @@ fn an_activated_theme_is_recorded_at_the_right_time_and_survives_a_restart() {
     let imported = core
         .perform(ThemeOperation::Import {
             path: installable_theme(),
+            reviewed: None,
         })
         .unwrap();
     let ThemeOutcome::Imported { imported, .. } = imported.outcome else {

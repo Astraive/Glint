@@ -276,7 +276,7 @@ fn a_busy_database_is_not_set_aside() {
     drop(Storage::open(&paths).unwrap());
     let holder = Connection::open(paths.database_file()).unwrap();
     holder
-        .execute_batch("DROP TABLE profile_documents; PRAGMA user_version = 5; BEGIN IMMEDIATE;")
+        .execute_batch("ALTER TABLE packages DROP COLUMN pinned; DROP TABLE profile_documents; PRAGMA user_version = 5; BEGIN IMMEDIATE;")
         .unwrap();
     let error = Storage::open_or_set_aside(&paths).unwrap_err();
     assert_eq!(error.category(), ErrorCategory::Timeout, "{error}");
@@ -292,7 +292,7 @@ fn a_read_only_database_is_not_set_aside() {
     let theme = storage.active_theme().unwrap();
     storage
         .connection()
-        .execute_batch("DROP TABLE profile_documents; PRAGMA user_version = 5;")
+        .execute_batch("ALTER TABLE packages DROP COLUMN pinned; DROP TABLE profile_documents; PRAGMA user_version = 5;")
         .unwrap();
     drop(storage);
     let original = fs::metadata(paths.database_file()).unwrap().permissions();

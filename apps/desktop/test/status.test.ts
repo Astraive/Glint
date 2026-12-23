@@ -122,13 +122,15 @@ describe("describeStatus", () => {
   });
 });
 
+const noChannel = () => null;
+
 describe("commandBridge", () => {
-  it("calls only the two allow-listed commands", async () => {
+  it("reads the core's state through its commands", async () => {
     const calls: string[] = [];
     const bridge = commandBridge(async (command) => {
       calls.push(command);
       return command === "daemon_status" ? connected : { state: "connected", round_trip_ms: 3 };
-    });
+    }, noChannel);
     expect(await bridge.status()).toEqual(connected);
     expect(await bridge.ping()).toEqual({ state: "connected", round_trip_ms: 3 });
     expect(calls).toEqual(["daemon_status", "daemon_ping"]);
@@ -137,7 +139,7 @@ describe("commandBridge", () => {
   it("turns a rejected command into an honest unreachable answer", async () => {
     const bridge = commandBridge(async () => {
       throw new Error("not inside Tauri");
-    });
+    }, noChannel);
     const status = await bridge.status();
     expect(status.state).toBe("unreachable");
     if (status.state === "unreachable") {

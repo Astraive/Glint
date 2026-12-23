@@ -468,7 +468,10 @@ fn operations_reach_the_host_and_failures_keep_their_codes() {
         ResponseBody::ThemeList(_)
     ));
     let error = client
-        .request(GlintRequest::ThemeRemove { theme: "x".into() })
+        .request(GlintRequest::ThemeRemove {
+            theme: "x".into(),
+            fallback: false,
+        })
         .unwrap_err();
     assert_eq!(error.code(), ErrorCode::OperationFailed);
     let failure = error.operation().unwrap();

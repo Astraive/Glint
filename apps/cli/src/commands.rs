@@ -47,7 +47,7 @@ fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Succes
         ["theme", "import"] => theme::import(&invocation.args[0]),
         ["theme", "list"] => theme::list(),
         ["theme", "export"] => theme::export(&invocation.args[0], invocation.option("output")),
-        ["theme", "remove"] => theme::remove(&invocation.args[0]),
+        ["theme", "remove"] => theme::remove(&invocation.args[0], invocation.flag("fallback")),
         ["theme", "use"] => theme::use_theme(&invocation.args[0]),
         ["safe-mode"] => theme::safe_mode(),
         ["recover"] => theme::recover(),

@@ -27,11 +27,7 @@ fn only_the_managers_own_window_and_pages_may_use_the_core() {
     assert_eq!(grant["webviews"], Value::Null);
     assert_eq!(grant["local"], true);
     assert_eq!(grant["remote"], Value::Null);
-    // Reads only.
-    assert_eq!(
-        grant["permissions"],
-        json!(["allow-daemon-status", "allow-daemon-ping"])
-    );
+    // What it may ask for: tests/security_allowlist.rs.
 }
 
 #[test]

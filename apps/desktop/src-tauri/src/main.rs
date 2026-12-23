@@ -9,7 +9,9 @@ use std::process::ExitCode;
 
 #[cfg(windows)]
 fn main() -> ExitCode {
-    glint_desktop::run()
+    // "Open with Glint" passes the file as the only argument.
+    let file = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    glint_desktop::run(file)
 }
 
 /// Exit code for "not supported on this platform" (matches the CLI's 3).
