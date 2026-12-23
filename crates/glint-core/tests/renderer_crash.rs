@@ -110,6 +110,34 @@ fn the_fifth_crash_enters_safe_mode_with_the_default_surface() {
     );
 }
 
+/// A host may say that a renderer does not answer and then that it ended, or say
+/// it for the window on each monitor.
+#[test]
+fn several_reports_of_one_death_count_once() {
+    let home = Home::new();
+    let backend = HeadlessBackend::new();
+    let mut runtime = presenting(&home, &backend);
+    let mut now = Instant::now();
+    for death in 1..=4 {
+        for _ in 0..5 {
+            runtime.renderer_crashed("panel", now);
+        }
+        assert_eq!(shown_theme(runtime.ready_report()), MONO, "death {death}");
+        assert_eq!(crash_messages(&runtime).len(), death);
+        if death == 1 {
+            // Nor does the pause grow or start again.
+            runtime.renderer_crashed("panel", now + Duration::from_millis(400));
+            runtime.restart_due(now + Duration::from_millis(500));
+            assert_eq!(shown(&backend), ["dock", "panel"]);
+        }
+        now += Duration::from_secs(10);
+        runtime.restart_due(now);
+        assert_eq!(shown(&backend), ["dock", "panel"]);
+    }
+    runtime.renderer_crashed("panel", now);
+    assert_eq!(shown_theme(runtime.ready_report()), "official.default");
+}
+
 #[test]
 fn a_crash_report_that_fits_nothing_changes_nothing() {
     let home = Home::new();

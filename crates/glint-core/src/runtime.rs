@@ -772,12 +772,17 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         if self.state != LifecycleState::Ready {
             return;
         }
-        if let Err(error) = self.shell.renderer_lost(surface) {
-            // Not a surface of this presentation, or its window is stuck.
-            self.warn_surfaces(&[SurfaceFailure::new(surface, error)]);
-            return;
+        match self.shell.renderer_lost(surface) {
+            Ok(true) => {}
+            // A host may report one death more than once: as unresponsive and
+            // then as ended, or for each window. It is closed and counted.
+            Ok(false) => return,
+            Err(error) => {
+                // Not a surface of this presentation, or its window is stuck.
+                self.warn_surfaces(&[SurfaceFailure::new(surface, error)]);
+                return;
+            }
         }
-        self.restarts.retain(|(waiting, _)| waiting != surface);
         let action = self.supervisor.on_crash(surface, now);
         let count = self.supervisor.crashes(surface);
         let consequence = match action {
