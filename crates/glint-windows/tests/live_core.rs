@@ -8,6 +8,7 @@ mod support;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -143,6 +144,9 @@ fn stop_renderers(data: &Path) -> bool {
 
 /// Runs the core with the theme and has `user` act once its page is there.
 fn with_theme(script: &str, user: impl FnOnce(&Path) + Send + 'static) -> Vec<String> {
+    // One test at a time: there is one desktop.
+    static DESKTOP: Mutex<()> = Mutex::new(());
+    let _desktop = DESKTOP.lock().unwrap_or_else(PoisonError::into_inner);
     let tmp = tempfile::tempdir().unwrap();
     let source = tmp.path().join("theme");
     write_theme(&source, script);

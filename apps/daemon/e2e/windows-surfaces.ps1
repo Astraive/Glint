@@ -24,7 +24,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 
-Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Runtime.InteropServices, Microsoft.Win32.Primitives, System.Private.Windows.GdiPlus, System.Private.Windows.Core -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Runtime.InteropServices, System.Diagnostics.Process, System.ComponentModel.Primitives, System.IO.Pipes, System.Threading.Thread, Microsoft.Win32.Primitives, System.Private.Windows.GdiPlus, System.Private.Windows.Core -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
