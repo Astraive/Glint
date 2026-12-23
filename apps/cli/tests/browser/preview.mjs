@@ -112,6 +112,7 @@ async function sample(browser) {
   await stage.until(`document.activeElement.title === "launcher"`);
   await stage.key("Escape");
   await waitFor("the launcher to close", async () => !(await launcherShown()));
+  await stage.until(`document.activeElement === document.body`);
   await stage.key("F6");
   await stage.until(`document.activeElement.id === "platform"`);
 

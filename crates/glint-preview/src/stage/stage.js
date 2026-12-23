@@ -104,6 +104,9 @@ function render(next) {
       place(element, frame);
       element.style.zIndex = frame.layer;
       element.style.visibility = frame.shown ? "visible" : "hidden";
+      // One that goes gives the keyboard back, or the keys would go on into a page
+      // that nobody sees.
+      if (!frame.shown && document.activeElement === element) element.blur();
       // Moving a frame in the document would load it again.
       if (isNew) figure.querySelector(".desktop").append(element);
       const known = frames.get(frame.id);
