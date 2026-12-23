@@ -12,6 +12,9 @@ pub struct Environment {
     pub system_bus: Option<String>,
     /// Address of the session bus.
     pub session_bus: Option<String>,
+    /// The socket of the local audio server. `pactl` is only asked while it
+    /// exists: without a server it would start one, and leave files behind.
+    pub audio_socket: Option<PathBuf>,
     /// The directory of the system's tools; the search path when not given.
     pub tools: Option<PathBuf>,
     /// Environment variables for those tools.
@@ -39,6 +42,8 @@ impl Environment {
             system_bus: variable("DBUS_SYSTEM_BUS_ADDRESS"),
             session_bus: variable("DBUS_SESSION_BUS_ADDRESS")
                 .or_else(|| variable("XDG_RUNTIME_DIR").map(|dir| format!("unix:path={dir}/bus"))),
+            audio_socket: variable("XDG_RUNTIME_DIR")
+                .map(|dir| PathBuf::from(dir).join("pulse/native")),
             ..Self::default()
         }
     }
