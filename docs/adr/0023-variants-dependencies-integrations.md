@@ -55,8 +55,13 @@ more, a dependency that brings code, a setting that ends in a command line.
 - **A free-form patch of the manifest per variant.** It could change any field,
   so each would need its own rule against escalation.
 - **Any name for a variant.** A host would not know when to apply it.
-- **Refusing unknown integrations.** Every new integration would shut the theme
-  out of older hosts, for a wish that can go unheard.
+- **Refusing unknown integrations.** The maintainer's review on the ticket
+  (2026-12-10) asks for this, so accepting this record means deciding against it. For
+  it speaks that a misspelt name is found at once; with a diagnostic the author
+  still sees it, in `glint theme validate`. Against it speaks that every new
+  integration would shut the theme out of older hosts, for a wish that can go
+  unheard. Changing the rule means turning one warning into an error in both
+  parsers; the shared fixture `valid/integrations-unknown.json` moves to `invalid`.
 - **Installing missing dependencies without asking.** The user reviewed one
   package, not several.
 
