@@ -27,7 +27,10 @@ fn each_template_is_a_theme_with_a_name_of_its_own() {
         for surface in manifest["surfaces"].as_object().unwrap().values() {
             let entry = surface["entry"].as_str().unwrap();
             let source = entry.replacen("dist/", "src/", 1);
-            assert!(project.path().join(&source).is_file(), "{template}: {source}");
+            assert!(
+                project.path().join(&source).is_file(),
+                "{template}: {source}"
+            );
         }
         let surfaces = manifest["surfaces"].as_object().unwrap();
         match template {
@@ -44,7 +47,11 @@ fn the_declarative_template_is_ready_as_it_is() {
     assert_eq!(report["valid"], true);
     assert_eq!(report["warnings"], json!([]));
     assert_eq!(report["package"]["surfaces"], json!(["launcher", "panel"]));
-    assert!(!files(&project.path()).iter().any(|file| file.ends_with(".js")));
+    assert!(
+        !files(&project.path())
+            .iter()
+            .any(|file| file.ends_with(".js"))
+    );
 }
 
 /// Nothing has to be looked up or signed in to: what a new theme needs is in its
@@ -71,7 +78,10 @@ fn a_react_template_needs_only_public_packages_that_glint_uses_too() {
                 let ours = [&default, &build]
                     .into_iter()
                     .flat_map(|package| {
-                        [&package["dependencies"][name], &package["devDependencies"][name]]
+                        [
+                            &package["dependencies"][name],
+                            &package["devDependencies"][name],
+                        ]
                     })
                     .find(|version| version.is_string());
                 assert_eq!(Some(version), ours, "{template}: {name}");
@@ -100,7 +110,11 @@ fn nothing_is_overwritten_and_a_bad_request_creates_nothing() {
         &["9--9"],
         &["owl", "--template", "vue"],
     ] {
-        assert_eq!(create(args, 2)["error"]["code"], "GLINT_CLI_USAGE", "{args:?}");
+        assert_eq!(
+            create(args, 2)["error"]["code"],
+            "GLINT_CLI_USAGE",
+            "{args:?}"
+        );
     }
     assert_eq!(fs::read_dir(home.work()).unwrap().count(), 0);
 

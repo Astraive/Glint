@@ -12,11 +12,10 @@ use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 use glint_installer::InstallerFailure;
-use glint_package::{IntegrityStatus, PackageError, default_staging_root};
+use glint_package::{PackageError, default_staging_root};
 use glint_schema::Platform;
 use glint_sources::{
-    LocalSource, PackageSource, ParseOptions, SourceError, SourceUrlErrorCode, ThemeSource,
-    parse_theme_source_with,
+    ParseOptions, SourceError, SourceUrlErrorCode, ThemeSource, parse_theme_source_with,
 };
 use serde_json::{Value, json};
 

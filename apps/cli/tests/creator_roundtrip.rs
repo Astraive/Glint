@@ -44,11 +44,7 @@ fn consumer(home: &Home, args: &[&str]) -> Value {
 /// Packs `project`, gives the one file to a consumer and imports it there.
 fn hand_over(project: &Project, home: &Home) -> InstalledPackage {
     let file = project.path().join("theme-to-give.glint");
-    let packed = project.theme(
-        &["pack", "-o", file.to_str().unwrap()],
-        None,
-        0,
-    );
+    let packed = project.theme(&["pack", "-o", file.to_str().unwrap()], None, 0);
     assert_eq!(packed["data"]["warnings"], 0);
     let given = home.work().join("given.glint");
     fs::rename(&file, &given).unwrap();
@@ -104,7 +100,11 @@ fn answer(mut stream: &TcpStream, origin: &AssetOrigin, seen: &Mutex<Vec<String>
     seen.lock()
         .unwrap()
         .push(format!("{} {path}", response.status));
-    let mut head = format!("HTTP/1.1 {} {}\r\n", response.status, response.status_text());
+    let mut head = format!(
+        "HTTP/1.1 {} {}\r\n",
+        response.status,
+        response.status_text()
+    );
     for (name, value) in response.headers() {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
@@ -160,7 +160,10 @@ fn check_pages(package: &InstalledPackage, pages: &[(&str, &[&str])]) {
     for (page, texts) in pages {
         let shown = shown(&format!("{url}/{page}"));
         for text in *texts {
-            assert!(shown.contains(text), "{page} does not show {text}:\n{shown}");
+            assert!(
+                shown.contains(text),
+                "{page} does not show {text}:\n{shown}"
+            );
         }
     }
     let refused: Vec<String> = log
@@ -189,7 +192,11 @@ fn a_react_theme_reaches_somebody_without_node() {
         &[
             (
                 "dist/panel/index.html",
-                &["aria-label=\"Panel\"", "No workspaces here", ">Search</button>"],
+                &[
+                    "aria-label=\"Panel\"",
+                    "No workspaces here",
+                    ">Search</button>",
+                ],
             ),
             (
                 "dist/launcher/index.html",
@@ -216,7 +223,10 @@ fn a_package_is_the_same_each_time_and_only_a_good_theme_gets_one() {
     let project = Project::new("plain", "declarative");
     let first = project.theme(&["pack"], None, 0)["data"].clone();
     assert_eq!(first["path"], "plain.glint");
-    assert_eq!(first["package"], json!({ "id": "local.plain", "version": "0.1.0" }));
+    assert_eq!(
+        first["package"],
+        json!({ "id": "local.plain", "version": "0.1.0" })
+    );
     // The package of last time does not go into the next one.
     let second = project.theme(&["pack"], None, 0)["data"].clone();
     assert_eq!(second["sha256"], first["sha256"]);
