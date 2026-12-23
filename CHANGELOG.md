@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- The rest of the default theme (`[THM-003]`, `[THM-006]`), version 0.3.0: messages, volume and brightness displays, a calendar, a dock, a workspace switcher and a power menu that asks first. `@glint/sdk` gains `surfaces.show`, `useBrightness`, `system.brightness.set` and `system.power`. No native host shows themes yet.
+- The rest of the default theme (`[THM-003]`, `[THM-006]`), version 0.3.0: messages, volume and brightness displays, a calendar, a dock, a workspace switcher and a power menu that asks first. A profile whose theme has no dock now shows this one from the start, also in safe mode; there is no way to switch a single surface off yet. `@glint/sdk` gains `surfaces.show`, `useBrightness`, `system.brightness.set` and `system.power`. No native host shows themes yet.
 - The manager's Discover page (`[MGR-005]`): the themes your registries list, with the systems they are for, who lists them and what is left offline; one press downloads a theme for its review.
 - The manager explains what went wrong and what is still as it was (`[MGR-010]`): an unreachable registry, a missing capability by name, a crashed theme, a refused window and an invalid package, with a report to save.
 - An editor for profiles in the manager (`[MGR-007]`, `[MGR-008]`): theme, surfaces, colours and places on a draft that says what it would change before you apply it, with every drag on the keyboard too.
