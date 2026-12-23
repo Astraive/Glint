@@ -85,19 +85,21 @@ jobs:
       # a Windows-only dependency, ADR 0011). Building the UI first makes
       # Clippy and the tests compile the real window; elsewhere the crate
       # only builds its portable IPC bridge and needs no UI or WebKitGTK.
-      - name: Install pnpm from packageManager (manager UI)
-        if: matrix.os == 'windows-latest'
+      # CRT-002, CRT-004: the theme tools run with Node.js and the locked packages.
+      - name: Install pnpm from packageManager (manager UI and theme tools)
+        if: matrix.os != 'macos-latest'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - name: Set up Node.js (manager UI)
-        if: matrix.os == 'windows-latest'
+      - name: Set up Node.js (manager UI and theme tools)
+        if: matrix.os != 'macos-latest'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.node-version'
+      - name: Install the locked packages
+        if: matrix.os != 'macos-latest'
+        run: pnpm install --frozen-lockfile
       - name: Build the manager UI for the Tauri host
         if: matrix.os == 'windows-latest'
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --filter @glint/desktop build
+        run: pnpm --filter @glint/desktop build
       - name: Detect Cargo workspace
         id: workspace
         shell: bash
@@ -135,6 +137,27 @@ jobs:
       - name: Run workspace tests
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --workspace --locked
+      # CRT-001, CRT-002, CRT-004: create, build, check and pack themes with
+      # Node.js, then import them without it and look at them in a browser.
+      - name: Take new themes from an idea to somebody else's computer
+        if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
+        run: cargo test --locked -p glint-cli --test theme_build --test creator_roundtrip -- --ignored
+      - name: TEMPORARY real npm install of new themes, then no network
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          glint="$PWD/target/debug/glint"
+          mkdir "$RUNNER_TEMP/new" && cd "$RUNNER_TEMP/new"
+          for template in react-basic react-full-shell widget; do
+            "$glint" theme create "my-$template" --template "$template"
+            cd "my-$template"
+            npm install --ignore-scripts --no-audit --no-fund
+            npm run typecheck
+            "$glint" theme build
+            sudo unshare -n "$glint" theme validate --strict
+            sudo unshare -n env GLINT_HOME="$RUNNER_TEMP/home-$template" "$glint" theme pack -o ../"$template.glint"
+            sudo unshare -n env GLINT_HOME="$RUNNER_TEMP/home-$template" PATH=/nonexistent "$glint" theme import ../"$template.glint"
+            cd ..
+          done
       # MGR-002, MGR-004, MGR-012: the binaries the tests just built, run
       # together: a real core and the manager's real WebView2 window, driven by
       # keyboard, mouse and a dropped file. Prints what it sees.
