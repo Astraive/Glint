@@ -132,6 +132,11 @@ class Obj {
     return [...this.node.entries.keys()].sort(compareUtf8);
   }
 
+  /** Every member as key, pointer and value, in the order of `sortedKeys`. */
+  members(): [string, string, JsonValue][] {
+    return this.sortedKeys().map((key) => [key, this.child(key), this.required(key)]);
+  }
+
   required(key: string): JsonValue {
     const value = this.get(key);
     if (value === undefined) {
@@ -479,24 +484,23 @@ function variant(root: Obj, obj: Obj): void {
   }
 
   const assets = obj.optionalObject("assets");
-  for (const name of assets?.sortedKeys() ?? []) {
-    const pointer = assets!.child(name);
+  for (const [name, pointer, value] of assets?.members() ?? []) {
     if (root.optionalObject("assets")?.get(name) === undefined) {
       reject("GLINT_MANIFEST_INVALID_VALUE", pointer, `the theme has no asset ${JSON.stringify(name)} to replace`);
     }
-    packagePath(assets!.required(name), pointer);
+    packagePath(value, pointer);
   }
 
   const surfaces = obj.optionalObject("surfaces");
-  for (const id of surfaces?.sortedKeys() ?? []) {
+  for (const [id, pointer, value] of surfaces?.members() ?? []) {
     if (root.optionalObject("surfaces")?.get(id) === undefined) {
       reject(
         "GLINT_MANIFEST_VARIANT_ESCALATES",
-        surfaces!.child(id),
+        pointer,
         `a variant cannot add the surface ${JSON.stringify(id)}: a surface needs a capability`,
       );
     }
-    const surface = surfaces!.requiredObject(id);
+    const surface = asObject(value, pointer);
     surface.denyUnknown(["placement"]);
     const placement = surface.requiredObject("placement");
     if (placement.get("kind") !== undefined) {
@@ -564,7 +568,7 @@ function integrations(root: Obj, warnings: ManifestWarning[]): void {
     const intents = obj.requiredObject(system);
     for (const key of intents.sortedKeys()) {
       const pointer = intents.child(key);
-      if (!INTEGRATION_KEYS[system]!.includes(key)) {
+      if (!INTEGRATION_KEYS[system]?.includes(key)) {
         unknown(pointer, `the setting ${JSON.stringify(key)}`);
         continue;
       }
@@ -657,14 +661,14 @@ function checkVariantPlacements(root: Obj): void {
   // In the order the variants apply, like the Rust map.
   for (const name of VARIANT_NAMES) {
     const surfaces = declared?.optionalObject(name)?.optionalObject("surfaces");
-    for (const id of surfaces?.sortedKeys() ?? []) {
+    for (const [id, pointer, value] of surfaces?.members() ?? []) {
       const own = root.requiredObject("surfaces").required(id);
       try {
-        parseRefinedSurface(id, own, surfaces!.requiredObject(id).requiredObject("placement").node);
+        parseRefinedSurface(id, own, asObject(value, pointer).requiredObject("placement").node);
       } catch (error) {
         if (!(error instanceof SurfaceRejection)) throw error;
-        const { code, pointer, message } = error.diagnostic;
-        throw new SurfaceRejection(code, `/variants/${name}${pointer}`, message);
+        const { code, message } = error.diagnostic;
+        throw new SurfaceRejection(code, `/variants/${name}${error.diagnostic.pointer}`, message);
       }
     }
   }

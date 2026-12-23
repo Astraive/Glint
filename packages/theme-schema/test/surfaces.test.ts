@@ -147,7 +147,7 @@ for (const { name, variants } of variantCases.valid) {
   test(`variant placement valid: ${name}`, () => {
     const result = validateThemeManifestWithSurfaces(withVariants(variants));
     assert.ok(result.ok, JSON.stringify(result));
-    assert.equal(result.surfaces[1]!.placement.height, 44, "the definitions stay the theme's own");
+    assert.equal(result.surfaces[1]?.placement.height, 44, "the definitions stay the theme's own");
   });
 }
 for (const { name, variants, code, pointer } of variantCases.invalid) {
