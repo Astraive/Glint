@@ -185,17 +185,25 @@ fn a_restarted_surface_comes_back_as_it_was_wanted() {
     assert_eq!(shown(&backend), ["dock", "panel"]);
 }
 
-/// What a client such as the manager reads (MGR-010): the newest crash of the theme
-/// that is shown, that safe mode took over, and nothing of it once the user
-/// chose a theme again.
-#[test]
-fn a_client_sees_the_crashes_of_the_theme_that_is_shown() {
-    let home = Home::new();
-    let backend = HeadlessBackend::new();
+/// What a client reads: the theme, its profile, and the crashes of its surfaces.
+fn seen(ipc: &CoreIpc) -> (String, String, Vec<String>) {
+    let (_, snapshot) = ipc.hub().snapshot();
+    let theme = snapshot.theme.unwrap();
+    let crashes = snapshot
+        .warnings
+        .into_iter()
+        .filter(|warning| warning.code == warnings::RENDERER_CRASHED)
+        .map(|warning| warning.message)
+        .collect();
+    (theme.theme_id, theme.profile_id.unwrap(), crashes)
+}
+
+/// The theme `mono` in use, with clients that follow the core.
+fn observed(home: &Home, backend: &HeadlessBackend) -> (TestRuntime, CoreIpc) {
     let ipc = CoreIpc::new();
     let observer = ipc.clone();
     let mut runtime = home
-        .runtime(Daemon::new(host(DEFAULTS)), &backend)
+        .runtime(Daemon::new(host(DEFAULTS)), backend)
         .with_observer(move |event| observer.observe(event));
     runtime.start().unwrap();
     home.import(&mut runtime, MONO, "1.0.0", &["panel", "dock"], &[]);
@@ -203,17 +211,17 @@ fn a_client_sees_the_crashes_of_the_theme_that_is_shown() {
         .perform(ThemeOperation::Use { theme: MONO.into() })
         .unwrap();
     ipc.publish_ready(runtime.ready_report().unwrap());
-    let seen = |ipc: &CoreIpc| {
-        let (_, snapshot) = ipc.hub().snapshot();
-        let theme = snapshot.theme.unwrap();
-        let crashes: Vec<String> = snapshot
-            .warnings
-            .into_iter()
-            .filter(|warning| warning.code == warnings::RENDERER_CRASHED)
-            .map(|warning| warning.message)
-            .collect();
-        (theme.theme_id, theme.profile_id.unwrap(), crashes)
-    };
+    (runtime, ipc)
+}
+
+/// What a client such as the manager reads (MGR-010): the newest crash of the theme
+/// that is shown, that safe mode took over, and nothing of it once the user
+/// chose a theme again.
+#[test]
+fn a_client_sees_the_crashes_of_the_theme_that_is_shown() {
+    let home = Home::new();
+    let backend = HeadlessBackend::new();
+    let (mut runtime, ipc) = observed(&home, &backend);
     let mut now = Instant::now();
     for _ in 0..2 {
         runtime.renderer_crashed("panel", now);
@@ -257,6 +265,26 @@ fn a_client_sees_the_crashes_of_the_theme_that_is_shown() {
     assert!(crashes.is_empty(), "{crashes:?}");
     ipc.close("stopped");
     server.stop();
+}
+
+/// WIN-013: no client asked for safe mode, and still each one sees it.
+#[test]
+fn a_client_sees_the_recovery_and_no_crash_from_before() {
+    let home = Home::new();
+    let backend = HeadlessBackend::new();
+    let (mut runtime, ipc) = observed(&home, &backend);
+    runtime.renderer_crashed("panel", Instant::now());
+    let (theme, _, crashes) = seen(&ipc);
+    assert_eq!((theme.as_str(), crashes.len()), (MONO, 1));
+
+    runtime.recover();
+    let (theme, profile, crashes) = seen(&ipc);
+    assert_eq!(
+        (theme.as_str(), profile.as_str()),
+        ("official.default", "safe-mode")
+    );
+    assert!(crashes.is_empty(), "{crashes:?}");
+    assert_eq!(shown(&backend), ["dock", "panel"]);
 }
 
 #[test]

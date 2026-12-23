@@ -216,6 +216,12 @@ pub enum LifecycleEvent {
         /// A one-line summary (not stable).
         summary: String,
     },
+    /// The recovery shortcut turned safe mode on (WIN-013). No client asked for
+    /// it, so this tells them what is presented now.
+    Recovered {
+        /// The default theme.
+        theme: Box<ThemeSelection>,
+    },
     /// The host's capabilities changed while the core was serving (CAP-007).
     CapabilitiesChanged {
         /// What the adapter reports now.
@@ -272,6 +278,9 @@ impl fmt::Display for LifecycleEvent {
             }
             LifecycleEvent::OperationCompleted { operation, summary } => {
                 write!(f, "operation {operation}: {summary}")
+            }
+            LifecycleEvent::Recovered { theme } => {
+                write!(f, "recovered; presenting {}", theme.theme_id)
             }
             LifecycleEvent::CapabilitiesChanged { report, theme } => {
                 write!(
