@@ -87,7 +87,14 @@ impl Sandbox {
             names
         };
         assert_eq!(names(self.tmp.path()), ["home", "user", "work"]);
-        assert_eq!(names(&self.user()), [""; 0], "files in the user's home");
+        let mut user = names(&self.user());
+        if cfg!(windows) {
+            // Windows itself makes this folder for a process that asks its
+            // shell something, as capability discovery does (CAP-007). A real
+            // profile always has it.
+            user.retain(|name| name != "Microsoft");
+        }
+        assert_eq!(user, [""; 0], "files in the user's home");
     }
 }
 
