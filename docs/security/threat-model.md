@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Ticket | SEC-001 (epic SEC-EPIC, milestone M0) |
-| Revision | 6, 2026-12-22: IPC deadlines, slot limits and access control (COR-009, SEC-002), rows B7.1, B7.2, B7.4, B7.5, B7.8. 5, 2026-12-10: reconcile development evidence with Glint main `ae3d0fc` and link published hazard owners. 4, 2026-11-25: redacted diagnostics (CLI-003), row B7.6. 3, 2026-11-25: CLI routing through the core (CLI-006), rows B7.3, B7.7, B7.8. 2, 2026-11-24: local IPC transport (COR-003, ADR 0010), rows B7.1, B7.2, B7.3, B7.5, B7.7. 1, 2026-11-23, against `main` at `e4e1460` |
+| Revision | 7, 2026-12-23: theme asset origin and renderer policy (RND-001, RND-002) after the host spikes, rows B2.8, B4.3, B4.4 and H04. 6, 2026-12-22: IPC deadlines, slot limits and access control (COR-009, SEC-002), rows B7.1, B7.2, B7.4, B7.5, B7.8. 5, 2026-12-10: reconcile development evidence with Glint main `ae3d0fc` and link published hazard owners. 4, 2026-11-25: redacted diagnostics (CLI-003), row B7.6. 3, 2026-11-25: CLI routing through the core (CLI-006), rows B7.3, B7.7, B7.8. 2, 2026-11-24: local IPC transport (COR-003, ADR 0010), rows B7.1, B7.2, B7.3, B7.5, B7.7. 1, 2026-11-23, against `main` at `e4e1460` |
 | Method | Data-flow diagram, trust boundaries, STRIDE per boundary, hazard register with owner tickets |
 | Review state | Development threat model; this revision is for review, not release sign-off |
 | Next review | See [review triggers](#review-triggers) |
