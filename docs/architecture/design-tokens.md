@@ -57,7 +57,7 @@ Full names are the group plus the leaf (`surface.raised`, `font.size.base`). The
 
 - They are **optional**. A theme made before them, or without them, stays valid and gets its own accent and text in their place, so every consumer finds a value and none finds the default theme's. The parser, `glint theme build` and `@glint/theme-schema` fill them in alike.
 - They are theme tokens, not brand colours. The defaults are neutral: they differ in brightness, not in hue.
-- **A colour is never the only sign.** What shows a state also names it and draws a mark of its own shape. The default theme's notifications do.
+- **A colour is never the only sign.** What shows a state also names it and draws a mark of its own shape. The default theme does so in its notifications, its display of a muted volume and its power menu.
 - A Glint from before THM-007 refuses a file that has them as `GLINT_TOKENS_UNKNOWN_TOKEN`. Leave them out of a theme that has to run there.
 
 ## Values
