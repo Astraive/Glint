@@ -155,7 +155,7 @@ pub use layout::{
 };
 pub use placement::{
     Anchor, MAX_LOGICAL_PX, MAX_MARGIN_PX, MonitorTarget, PLACEMENT_FIELDS, PlacementKind,
-    SurfacePlacement,
+    SurfacePlacement, is_placement_value,
 };
 pub use policy::{
     ABOVE_WINDOWS_CAPABILITY, DesktopContext, FullscreenApp, FullscreenPolicy, MAX_COVERED,

@@ -4,6 +4,7 @@
 //! observations without I/O. The read-only Hyprland client requires an
 //! explicitly selected endpoint. The core selects [`SessionAdapter`], which only
 //! explains what a session lacks; no provider is wired, so nothing is usable.
+//! `glint doctor` prints what [`wayland::registry_globals`] sees.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -14,6 +15,7 @@ mod session;
 
 pub mod compositors;
 pub mod hyprland;
+pub mod wayland;
 
 pub use adapter::{SessionAdapter, platform_adapter};
 pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};

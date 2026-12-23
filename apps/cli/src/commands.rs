@@ -1,15 +1,17 @@
 //! Command handlers. Each is thin wiring onto the library crates.
 
+mod chooser;
 mod doctor;
+mod permissions;
 mod profile;
 mod theme;
 
 use std::fs;
-use std::io;
+use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 use glint_installer::InstallerFailure;
-use glint_package::default_staging_root;
+use glint_package::{IntegrityStatus, PackageError, default_staging_root};
 use glint_schema::Platform;
 use glint_sources::{
     LocalSource, PackageSource, ParseOptions, SourceError, SourceUrlErrorCode, ThemeSource,
@@ -38,6 +40,17 @@ pub fn execute(action: Action, json: bool, terminal: Terminal) -> Result<Success
 }
 
 fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Success, CliError> {
+    let mut success = dispatch(invocation, json, terminal)?;
+    // `data.route` says it in JSON; a person is told too (CLI-006).
+    if success.data["route"] == "offline" {
+        success
+            .text
+            .push_str("\n  No Glint core is running: this used the store directly.");
+    }
+    Ok(success)
+}
+
+fn dispatch(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Success, CliError> {
     let command = invocation.command;
     match command.path {
         ["version"] => Ok(version()),
@@ -50,6 +63,14 @@ fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Succes
         ["theme", "export"] => theme::export(&invocation.args[0], invocation.option("output")),
         ["theme", "remove"] => theme::remove(&invocation.args[0], invocation.flag("fallback")),
         ["theme", "use"] => theme::use_theme(&invocation.args[0]),
+        ["theme", "info"] => permissions::info(&invocation.args[0]),
+        ["theme", "revert"] => profile::revert(),
+        ["permissions", "list"] => permissions::list(),
+        ["permissions", "revoke"] => permissions::revoke(
+            &invocation.args[0],
+            &invocation.args[1],
+            invocation.option("profile"),
+        ),
         ["profile", "list"] => profile::list(),
         ["profile", "create"] => profile::create(&invocation.args[0], invocation.option("theme")),
         ["profile", "set-surface"] => profile::set_surface(
@@ -59,6 +80,7 @@ fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Succes
             invocation.flag("clear"),
         ),
         ["profile", "use"] => profile::use_profile(&invocation.args[0]),
+        ["profile", "export"] => profile::export(invocation, json, terminal),
         ["safe-mode"] => theme::safe_mode(),
         ["recover"] => theme::recover(),
         ["doctor"] => doctor::doctor(invocation, json, terminal),
@@ -71,6 +93,7 @@ fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Succes
             "`theme` needs a subcommand: the interactive chooser runs only on a terminal \
              and never with --json; see `glint theme --help`",
         )),
+        ["theme"] => chooser::choose(invocation.flag("lines")),
         _ => Err(not_implemented(command)),
     }
 }
@@ -142,9 +165,11 @@ fn help(topic: &[String]) -> Success {
         }
         (None, _) => {
             text.push_str(
-                "usage: glint [--json] <command> [args]\n       glint --version | --help\n\n\
+                "usage: glint [--json] [--require-core] <command> [args]\n       glint --version | --help\n\n\
                  Commands and flags are proposed until documented as stable.\n\
-                 `--json` prints one JSON document on stdout (schema version 1).\n\n",
+                 `--json` prints one JSON document on stdout (schema version 1).\n\
+                 `--require-core` fails (exit 6) instead of using the store directly when no \
+                 Glint core runs.\n\n",
             );
             push_command_list(&mut text, &selected);
             text.push_str("\nExit codes:\n  0  ok\n");
@@ -322,11 +347,16 @@ fn theme_validate(input: &str) -> Result<Success, CliError> {
             "files": staged.candidate.files.len(),
             "totalUncompressed": staged.candidate.total_uncompressed,
         },
-        "checked": ["archive-structure", "manifest-schema", "capability-ids", "surface-definitions", "referenced-files", "design-tokens", "surface-entrypoints", "executable-content", "remote-references", "active-content"],
-        "notChecked": ["host-version-compatibility", "surface-build-output", "forbidden-apis"],
+        // Nothing can verify a publisher yet (SEC-005); the package's own
+        // file list does not.
+        "integrity": staged.candidate.integrity.as_str(),
+        "signing": "unsigned",
+        "checked": ["archive-structure", "file-integrity", "manifest-schema", "capability-ids", "surface-definitions", "referenced-files", "design-tokens", "surface-entrypoints", "executable-content", "remote-references", "active-content"],
+        "notChecked": ["publisher", "host-version-compatibility", "surface-build-output", "forbidden-apis"],
     });
     let text = format!(
-        "valid: {} {} ({})\n  source   {} {}\n  sha256   {}\n  files    {} ({} bytes uncompressed)\n\
+        "valid: {} {} ({})\n  source   {} {}\n  sha256   {}\n  files    {} ({} bytes uncompressed)\n  \
+         signing  unsigned: nothing says who published it{}\n\
          Checked package structure, manifest and design tokens only; host compatibility and build output \
          checks are planned in CRT-003.",
         manifest.id,
@@ -337,8 +367,43 @@ fn theme_validate(input: &str) -> Result<Success, CliError> {
         origin.archive_sha256_hex(),
         staged.candidate.files.len(),
         staged.candidate.total_uncompressed,
+        match staged.candidate.integrity {
+            IntegrityStatus::Verified => {
+                "\n  list     every file matches the package's own package-integrity.json"
+            }
+            _ => "",
+        },
     );
     Ok(Success { data, text })
+}
+
+/// Ask `question` on the terminal; only a yes counts. `--json` and a call
+/// without a terminal cannot ask, so there `needs_yes` says what `--yes` would
+/// confirm.
+fn confirm(
+    question: &str,
+    needs_yes: &str,
+    json: bool,
+    terminal: Terminal,
+) -> Result<bool, CliError> {
+    if json || !terminal.interactive {
+        return Err(CliError::new(
+            ErrorKind::Usage,
+            codes::CONFIRMATION_REQUIRED,
+            format!(
+                "{needs_yes}; confirm with `--yes` (required with --json or without a terminal)"
+            ),
+        ));
+    }
+    let mut stderr = io::stderr();
+    let _ = write!(stderr, "{question} [y/N] ");
+    let _ = stderr.flush();
+    let mut answer = String::new();
+    io::stdin()
+        .lock()
+        .read_line(&mut answer)
+        .map_err(|error| io_error(&error, "read the confirmation"))?;
+    Ok(matches!(answer.trim(), "y" | "Y" | "yes" | "YES" | "Yes"))
 }
 
 fn io_error(error: &io::Error, what: &str) -> CliError {
@@ -368,6 +433,9 @@ pub fn source_error(error: &SourceError) -> CliError {
             code = surface.code().as_str().to_owned();
             cli_error_details.push(("surfaceCode", Value::from(code.clone())));
             cli_error_details.push(("pointer", Value::from(surface.pointer())));
+        }
+        if let PackageError::InvalidIntegrity(integrity) = package {
+            cli_error_details.push(("pointer", Value::from(integrity.pointer())));
         }
         if let [first, ..] = package.token_errors() {
             code = first.code().as_str().to_owned();
@@ -402,10 +470,9 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
 
-    use glint_package::PackageError;
     use glint_sources::{SourceError, SourceKind};
 
-    use super::{Terminal, execute, local_source, source_error};
+    use super::{PackageError, Terminal, execute, local_source, source_error};
     use crate::cli::{Action, parse};
     use crate::error::{ErrorKind, codes};
 
@@ -537,15 +604,9 @@ mod tests {
             (error.kind, error.code.as_str()),
             (ErrorKind::Usage, codes::MISSING_SUBCOMMAND)
         );
+        // `tests/theme_chooser.rs` runs it on one.
         let error = exec("theme --json", true).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Usage);
-        // On a terminal the chooser is recognised but not built yet.
-        let error = exec("theme", true).unwrap_err();
-        assert_eq!(
-            (error.kind, error.code.as_str()),
-            (ErrorKind::Unsupported, codes::NOT_IMPLEMENTED)
-        );
-        assert_eq!(error.details["plannedIn"], serde_json::Value::Null);
     }
 
     #[test]

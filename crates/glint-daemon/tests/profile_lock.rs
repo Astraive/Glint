@@ -307,6 +307,28 @@ fn a_hand_edited_profile_is_honoured_only_as_far_as_the_lock_allows() {
     assert_eq!(migration.changes[0].pinned, None);
 }
 
+/// The user's layout is what the shell is given to show (PRF-001).
+#[test]
+fn the_users_layout_reaches_the_presented_surfaces() {
+    let home = Home::new();
+    home.install_mix();
+    activate_mix(&home);
+    let file = home.paths.profile_dir("work").join("profile.json");
+    let edited = mix().to_json_string().replacen(
+        "{\n",
+        "{\n  \"layout\": { \"panel\": { \"anchor\": \"bottom\" } },\n",
+        1,
+    );
+    fs::write(&file, edited).unwrap();
+
+    let mut daemon = Daemon::new(host(SHOWN));
+    let selection = boot(&mut daemon, &home.paths);
+    assert!(codes(&selection).is_empty(), "{:?}", codes(&selection));
+    let panel = &selection.surfaces[1];
+    assert_eq!(panel.id, "panel");
+    assert_eq!(panel.placement.anchor, Some(glint_surfaces::Anchor::Bottom));
+}
+
 #[test]
 fn a_profile_that_cannot_be_read_uses_the_last_known_good_one() {
     let home = Home::new();
@@ -416,14 +438,23 @@ fn a_version_5_database_is_upgraded_with_its_active_profile() {
     // The store stays, its index is rebuilt from it.
     fs::remove_file(home.paths.database_file()).unwrap();
     {
-        let mut storage = glint_storage::Storage::open_with_migrations(
+        let storage = glint_storage::Storage::open_with_migrations(
             &home.paths,
             &glint_storage::MIGRATIONS[..5],
         )
         .unwrap();
         assert_eq!(storage.schema_version(), 5);
-        storage.set_active_theme("work", &mono).unwrap();
-        storage.set_active_theme("work", &mono).unwrap();
+        // Written by hand: this build's own writer needs later tables.
+        storage
+            .connection()
+            .execute_batch(&format!(
+                "INSERT INTO profiles (profile_id, display_name, base_digest, revision, updated_at)
+                      VALUES ('work', 'work', '{mono}', 2, 0);
+                 INSERT INTO active_profile (singleton, profile_id, activated_at)
+                      VALUES (1, 'work', 0);"
+            ))
+            .unwrap();
+        storage.write_active_record().unwrap();
     }
     let mut daemon = Daemon::new(host(SHOWN));
     let selection = boot(&mut daemon, &home.paths);

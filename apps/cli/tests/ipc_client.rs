@@ -297,6 +297,54 @@ fn a_core_that_holds_the_lock_without_ipc_is_exit_6_and_nothing_changes() {
     assert_eq!(list["data"]["packages"], Value::Array(Vec::new()));
 }
 
+/// CLI-006: without a core the CLI works on the store and says so, in JSON
+/// and in words. `--require-core` rules that out: exit 6, and nothing is even
+/// opened.
+#[test]
+fn a_missing_core_is_said_or_with_require_core_exit_6() {
+    let env = Env::new();
+    let archive = env.theme_archive("dev.example.required");
+    let archive = archive.to_str().unwrap();
+    for args in [
+        &["--require-core", "theme", "import", archive][..],
+        &["theme", "use", "default", "--require-core"],
+        &["safe-mode", "--require-core"],
+        &["profile", "create", "work", "--require-core"],
+        &["theme", "list", "--require-core"],
+    ] {
+        let refused = env.json(args, DAEMON_UNAVAILABLE, None);
+        assert_eq!(refused["error"]["kind"], "daemon-unavailable", "{args:?}");
+        assert_eq!(refused["error"]["code"], "GLINT_CLI_DAEMON_UNAVAILABLE");
+        assert!(
+            !env.home().join("data").exists(),
+            "{args:?} opened the store"
+        );
+    }
+
+    let output = Command::new(env!("CARGO_BIN_EXE_glint"))
+        .args(["theme", "import", archive])
+        .env("GLINT_HOME", env.home())
+        .current_dir(env.work())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(OK));
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("No Glint core is running: this used the store directly."),
+        "{text}"
+    );
+
+    let daemon = Daemon::start(&env.home());
+    let used = env.json(
+        &["--require-core", "theme", "use", "dev.example.required"],
+        OK,
+        Some("themeActivation"),
+    );
+    assert_eq!(route(&used), "daemon");
+    let (code, out) = daemon.stop();
+    assert_eq!(code, Some(0), "{out}");
+}
+
 struct Idle;
 
 impl Control for Idle {
