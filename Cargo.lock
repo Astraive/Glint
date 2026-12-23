@@ -1274,7 +1274,10 @@ dependencies = [
 name = "glint-linux"
 version = "0.0.0"
 dependencies = [
+ "glint-events",
+ "glint-installer",
  "glint-platform",
+ "glint-system",
  "serde",
  "serde_json",
  "socket2",
@@ -1425,6 +1428,11 @@ name = "glint-system"
 version = "0.0.0"
 dependencies = [
  "glint-events",
+ "glint-installer",
+ "glint-platform",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
