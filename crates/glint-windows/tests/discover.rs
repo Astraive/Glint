@@ -5,7 +5,7 @@ use glint_platform::{Availability, CapabilityService, UnavailableKind};
 use glint_windows::{WindowsAdapter, WindowsCapabilityFamily};
 
 #[test]
-fn the_shared_service_never_gets_a_usable_capability() {
+fn the_shared_service_gets_only_what_has_a_provider() {
     let mut service = CapabilityService::new(WindowsAdapter::new());
     service.refresh().unwrap();
     let snapshot = service.snapshot();
@@ -13,7 +13,14 @@ fn the_shared_service_never_gets_a_usable_capability() {
     assert!(snapshot.adapter_error().is_none());
     assert_eq!(snapshot.iter().count(), 9);
     for capability in snapshot.iter() {
-        assert!(!capability.availability.is_usable(), "{capability:?}");
+        println!("{}: {:?}", capability.id, capability.availability);
+        let provided = ["native.", "system."]
+            .iter()
+            .any(|namespace| capability.id.as_str().starts_with(namespace));
+        assert!(
+            cfg!(windows) && provided || !capability.availability.is_usable(),
+            "{capability:?}"
+        );
     }
 }
 
