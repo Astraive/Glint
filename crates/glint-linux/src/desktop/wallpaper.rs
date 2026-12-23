@@ -22,6 +22,8 @@ const BACKGROUND: &str = "org.gnome.desktop.background";
 /// GNOME shows one picture on all displays; the second is for dark mode and is
 /// missing before GNOME 42.
 const PICTURES: [&str; 2] = ["picture-uri", "picture-uri-dark"];
+/// How the picture fills the display. With `none` GNOME shows a colour only.
+const OPTIONS: &str = "picture-options";
 /// The one display of a desktop that does not tell them apart.
 const ALL: &str = "all";
 
@@ -44,7 +46,7 @@ pub struct GnomeWallpaper(Settings);
 #[doc(hidden)]
 pub struct PlasmaWallpaper(Option<String>);
 
-/// The two values of GNOME.
+/// The values of GNOME, by key.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GnomeState(Vec<(String, String)>);
@@ -106,8 +108,8 @@ impl WallpaperBackend for LinuxWallpaper {
             Self::Gnome(gnome) => {
                 let first = gnome.0.get(BACKGROUND, PICTURES[0])?;
                 let mut state = vec![(PICTURES[0].to_owned(), first)];
-                if let Ok(dark) = gnome.0.get(BACKGROUND, PICTURES[1]) {
-                    state.push((PICTURES[1].to_owned(), dark));
+                for key in gnome.other_keys()? {
+                    state.push((key.to_owned(), gnome.0.get(BACKGROUND, key)?));
                 }
                 to_json(&GnomeState(state))
             }
@@ -130,8 +132,12 @@ impl WallpaperBackend for LinuxWallpaper {
         match self {
             Self::Gnome(gnome) => {
                 gnome.0.set(BACKGROUND, PICTURES[0], &quoted(&address))?;
-                if gnome.0.get(BACKGROUND, PICTURES[1]).is_ok() {
-                    gnome.0.set(BACKGROUND, PICTURES[1], &quoted(&address))?;
+                for key in gnome.other_keys()? {
+                    if key != OPTIONS {
+                        gnome.0.set(BACKGROUND, key, &quoted(&address))?;
+                    } else if gnome.0.get(BACKGROUND, key)? == quoted("none") {
+                        gnome.0.set(BACKGROUND, key, &quoted("zoom"))?;
+                    }
                 }
                 Ok(())
             }
@@ -149,7 +155,7 @@ impl WallpaperBackend for LinuxWallpaper {
             Self::Gnome(gnome) => {
                 let GnomeState(values) = from_json(state)?;
                 for (key, value) in values {
-                    if !PICTURES.contains(&key.as_str()) {
+                    if !PICTURES.contains(&key.as_str()) && key != OPTIONS {
                         return Err(failure("the recorded wallpaper is not one of GNOME"));
                     }
                     gnome.0.set(BACKGROUND, &key, &value)?;
@@ -159,6 +165,19 @@ impl WallpaperBackend for LinuxWallpaper {
             Self::Plasma(plasma) => plasma.write(&from_json(state)?),
             Self::Unsupported(why) => Err(unsupported_session(why)),
         }
+    }
+}
+
+impl GnomeWallpaper {
+    /// Those besides the first that belong to the picture in this version.
+    fn other_keys(&self) -> Result<Vec<&'static str>, NativeError> {
+        let mut keys = Vec::new();
+        for key in [PICTURES[1], OPTIONS] {
+            if self.0.has(BACKGROUND, key)? {
+                keys.push(key);
+            }
+        }
+        Ok(keys)
     }
 }
 
@@ -173,7 +192,7 @@ impl PlasmaWallpaper {
             )
         })?;
         let refused = |error| native_error(&bus_error("Plasma", &error));
-        let mut bus = Connection::open(address).map_err(refused)?;
+        let mut bus = Connection::open(address).map_err(refused)?.only_running();
         let output = bus
             .call(
                 PLASMA,

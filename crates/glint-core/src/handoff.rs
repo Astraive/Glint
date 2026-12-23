@@ -119,6 +119,7 @@ impl LaunchIntent {
                     .ok_or_else(|| IntentError("the path is not valid Unicode".to_owned()))?
                     .to_owned(),
                 reviewed: None,
+                origin: None,
             },
             Self::OpenManager => GlintRequest::ManagerOpen,
             Self::Use(theme) => GlintRequest::ThemeUse {

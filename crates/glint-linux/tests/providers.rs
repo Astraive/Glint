@@ -6,16 +6,21 @@
 
 mod support;
 
+use std::collections::HashMap;
+use std::fs;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use glint_events::{Delivery, EventBus, SystemEvent, Topic};
-use glint_linux::{Environment, LinuxSystem, MediaControl, Playback};
-use glint_platform::{Availability, CapabilityErrorCode, UnavailableKind};
+use glint_linux::{
+    Environment, LinuxAdapter, LinuxSystem, MediaControl, Playback, SessionAdapter,
+    SessionEnvironment, WaylandRegistry,
+};
+use glint_platform::{Availability, CapabilityAdapter, CapabilityErrorCode, UnavailableKind};
 use glint_system::native::{AudioBackend, NativeSystem, Reading, SystemBackend};
-use support::{Bus, Objects, Service, V, eventually, no_methods, object};
+use support::{Bus, Objects, Service, V, eventually, no_methods, object, own};
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const UPOWER_PATH: &str = "/org/freedesktop/UPower";
@@ -26,14 +31,18 @@ const NETWORK_PATH: &str = "/org/freedesktop/NetworkManager";
 const PLAYER_PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 
-fn system(bus: &Bus) -> LinuxSystem {
-    LinuxSystem::new(&Environment {
+fn environment(bus: &Bus) -> Environment {
+    Environment {
         system_bus: Some(bus.address.clone()),
         session_bus: Some(bus.address.clone()),
         // No tool of the machine either.
         tools: Some("/nonexistent".into()),
         ..Environment::default()
-    })
+    }
+}
+
+fn system(bus: &Bus) -> LinuxSystem {
+    LinuxSystem::new(&environment(bus))
 }
 
 fn upower(present: bool, percent: f64, state: u32) -> Objects {
@@ -206,6 +215,98 @@ fn an_absent_service_is_unavailable_and_an_absent_device_is_another_thing() {
     for (id, availability) in LinuxSystem::new(&nowhere).availability() {
         assert!(!availability.is_usable(), "{id}");
     }
+}
+
+/// What the core asks every 15 seconds.
+fn refresher(bus: &Bus) -> impl Fn() -> HashMap<String, Availability> {
+    let session = LinuxAdapter::discover_session(
+        &SessionEnvironment::default(),
+        WaylandRegistry::NotObserved,
+    );
+    let adapter = SessionAdapter::new(session).with_environment(environment(bus));
+    move || {
+        let states = adapter.discover().unwrap();
+        states
+            .into_iter()
+            .map(|state| (state.id.to_string(), state.availability))
+            .collect()
+    }
+}
+
+/// Any program can take a player's name and then not answer.
+#[test]
+fn a_service_that_hangs_takes_no_other_one_with_it() {
+    let bus = Bus::start();
+    let _power = Service::start(&bus, UPOWER, upower(true, 50.0, 1), no_methods());
+    let _manager = Service::start(&bus, NETWORK, network(70), no_methods());
+    let hung = own(&bus, "org.mpris.MediaPlayer2.hung");
+    let refresh = refresher(&bus);
+
+    for round in 0..5 {
+        let start = Instant::now();
+        let states = refresh();
+        let took = start.elapsed();
+        println!("refresh {round}: {took:?}");
+        for id in [
+            "system.network.read",
+            "system.battery.read",
+            "system.power.source.read",
+        ] {
+            assert_eq!(states[id], Availability::ReadOnly, "{round}: {id}");
+        }
+        let Availability::Unavailable { reason } = &states["system.media.read"] else {
+            panic!("{round}: a player that hangs is no player");
+        };
+        assert_eq!(reason.kind(), UnavailableKind::TemporaryUnavailable);
+        // The same words each time: another text would be news.
+        assert_eq!(reason.detail(), "the media player did not answer in time");
+        // Only the first refresh waits for it.
+        let limit = if round == 0 { 4 } else { 1 };
+        assert!(took < Duration::from_secs(limit), "{round}: {took:?}");
+        // The question is still open in the next refresh, and answered in the
+        // ones after it.
+        std::thread::sleep(Duration::from_secs(if round == 0 { 1 } else { 5 }));
+    }
+
+    // It quits, and one that works comes.
+    drop(hung);
+    let _player = Service::start(
+        &bus,
+        "org.mpris.MediaPlayer2.works",
+        player("Playing", ""),
+        no_methods(),
+    );
+    eventually("a player that answers", || {
+        refresh()["system.media.read"] == Availability::ReadOnly
+    });
+}
+
+/// The first question may start a service, as on a desktop that starts UPower
+/// only when somebody asks. The next ones leave it to the user.
+#[test]
+fn a_refresh_does_not_start_a_service_again() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (script, log) = (dir.path().join("start"), dir.path().join("log"));
+    // It fails at once, so the bus does not wait for it.
+    let text = format!("#!/bin/sh\necho started >> '{}'\nexit 1\n", log.display());
+    fs::write(&script, text).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    let service = format!(
+        "[D-BUS Service]\nName={UPOWER}\nExec={}\n",
+        script.display()
+    );
+    fs::write(dir.path().join(format!("{UPOWER}.service")), service).unwrap();
+    let bus = Bus::with_services(dir.path());
+
+    let refresh = refresher(&bus);
+    assert!(!refresh()["system.battery.read"].is_usable());
+    let started = fs::read_to_string(&log).expect("the bus started it");
+    for _ in 0..3 {
+        assert!(!refresh()["system.battery.read"].is_usable());
+    }
+    assert_eq!(fs::read_to_string(&log).unwrap(), started);
 }
 
 /// The next reading that `wanted` accepts.

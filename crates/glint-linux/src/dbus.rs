@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_MESSAGE: usize = 4 * 1024 * 1024;
 const MAX_DEPTH: u8 = 32;
+/// Values in one message. Each takes more memory than the byte it can come from.
+const MAX_VALUES: usize = 50_000;
 /// Signals kept while a call waits for its reply.
 const MAX_WAITING: usize = 256;
 
@@ -24,6 +26,8 @@ const CALL: u8 = 1;
 const REPLY: u8 = 2;
 const ERROR: u8 = 3;
 const SIGNAL: u8 = 4;
+/// Flag of a call: the bus must not start the service for it.
+const NO_AUTO_START: u8 = 2;
 
 /// Why a call failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +130,8 @@ pub(crate) struct Connection {
     stream: UnixStream,
     serial: u32,
     signals: VecDeque<Message>,
+    /// Flags of every call.
+    flags: u8,
 }
 
 impl Connection {
@@ -162,9 +168,17 @@ impl Connection {
             stream,
             serial: 0,
             signals: VecDeque::new(),
+            flags: 0,
         };
         connection.bus("Hello", &[])?;
         Ok(connection)
+    }
+
+    /// From now on a service that does not run is an error; without this the
+    /// bus starts one that it can start.
+    pub(crate) fn only_running(mut self) -> Self {
+        self.flags = NO_AUTO_START;
+        self
     }
 
     /// A handle that ends the connection from another thread.
@@ -209,7 +223,8 @@ impl Connection {
     ) -> Result<Vec<Value>> {
         self.serial += 1;
         let serial = self.serial;
-        let message = encode_call(serial, service, path, interface, member, args);
+        let mut message = encode_call(serial, service, path, interface, member, args);
+        message[2] = self.flags;
         self.stream.write_all(&message).map_err(broken)?;
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -433,6 +448,7 @@ fn decode(bytes: &[u8], little: bool, body: usize) -> Option<Message> {
         bytes: &bytes[..body],
         at: 12,
         little,
+        values: MAX_VALUES,
     };
     let fields = reader.value(&mut "a(yv)".as_bytes(), 0)?;
     let field = |code: u64| {
@@ -449,6 +465,7 @@ fn decode(bytes: &[u8], little: bool, body: usize) -> Option<Message> {
         bytes,
         at: body,
         little,
+        values: MAX_VALUES,
     };
     let mut values = Vec::new();
     while !signature.is_empty() {
@@ -466,6 +483,8 @@ struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
     little: bool,
+    /// How many more it reads.
+    values: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -503,6 +522,7 @@ impl<'a> Reader<'a> {
         if depth > MAX_DEPTH {
             return None;
         }
+        self.values = self.values.checked_sub(1)?;
         let (kind, rest) = signature.split_first()?;
         *signature = rest;
         Some(match kind {
@@ -672,13 +692,29 @@ mod tests {
             bytes: &[0; 4096],
             at: 0,
             little: true,
+            values: MAX_VALUES,
         };
         assert_eq!(reader.value(&mut deep.as_bytes(), 0), None);
         let mut reader = Reader {
             bytes: &[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             at: 0,
             little: true,
+            values: MAX_VALUES,
         };
         assert_eq!(reader.value(&mut "a()".as_bytes(), 0), None);
+        // An array of small values that would take 32 times its size.
+        let count = u32::try_from(MAX_VALUES).unwrap();
+        for (count, fits) in [(count - 1, true), (count, false)] {
+            let mut bytes = count.to_le_bytes().to_vec();
+            bytes.resize(4 + count as usize, 7);
+            let mut reader = Reader {
+                bytes: &bytes,
+                at: 0,
+                little: true,
+                values: MAX_VALUES,
+            };
+            let value = reader.value(&mut "ay".as_bytes(), 0);
+            assert_eq!(value.is_some(), fits, "{count}");
+        }
     }
 }

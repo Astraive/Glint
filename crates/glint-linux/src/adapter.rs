@@ -85,7 +85,7 @@ impl SessionAdapter {
     #[cfg(target_os = "linux")]
     #[must_use]
     pub fn with_environment(mut self, environment: crate::Environment) -> Self {
-        self.live = Some(live::Live::new(self.session.clone(), environment));
+        self.live = Some(live::Live::new(&self.session, &environment));
         self
     }
 
@@ -186,88 +186,166 @@ impl CapabilityAdapter for SessionAdapter {
 
 #[cfg(target_os = "linux")]
 mod live {
-    //! Asks the services beside the caller: one that hangs must not hang the
-    //! core, which asks again every few seconds.
+    //! Asks the services beside the caller, which is the core's only thread and
+    //! asks again every few seconds. Each service has a question of its own, so
+    //! one that hangs neither hangs the core nor takes the others with it.
 
-    use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-    use std::sync::{Mutex, PoisonError};
+    use std::fmt;
+    use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+    use std::sync::{Arc, Mutex, PoisonError};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use glint_platform::{Availability, UnavailableKind};
 
-    use crate::system::LinuxSystem;
+    use crate::system::{LinuxSystem, QUESTIONS};
     use crate::{Environment, SessionDiscovery, desktop};
 
-    /// Longer than all of them take together on a working system.
-    const PATIENCE: Duration = Duration::from_secs(5);
+    /// How long the caller waits, for all of them together. A working service
+    /// answers in milliseconds; the limits of a single call are longer.
+    const PATIENCE: Duration = Duration::from_secs(2);
 
-    type Answers = Vec<(&'static str, Availability)>;
+    type Desktop = fn(&SessionDiscovery, &Environment) -> Availability;
 
-    const ASKED: [&str; 10] = [
-        "system.audio.read",
-        "system.audio.write",
-        "system.network.read",
-        "system.battery.read",
-        "system.power.source.read",
-        "system.bluetooth.read",
-        "system.media.read",
-        "system.media.control",
-        "native.wallpaper.set",
-        "native.system-theme.apply",
-    ];
+    pub(super) struct Live(Mutex<Vec<Question>>);
 
-    #[derive(Debug)]
-    pub(super) struct Live {
-        session: SessionDiscovery,
-        environment: Environment,
-        /// The question that is still open, if one hangs.
-        open: Mutex<Option<Receiver<Answers>>>,
+    impl fmt::Debug for Live {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("Live(..)")
+        }
     }
 
     impl Live {
-        pub(super) fn new(session: SessionDiscovery, environment: Environment) -> Self {
+        pub(super) fn new(session: &SessionDiscovery, environment: &Environment) -> Self {
+            let first = LinuxSystem::new(environment);
+            let later = first.clone().only_running();
+            let mut questions: Vec<Question> = QUESTIONS
+                .iter()
+                .map(|&(whom, about, ask)| {
+                    let (first, later) = (first.clone(), later.clone());
+                    Question::new(whom, about, move |again| {
+                        ask(if again { &later } else { &first })
+                    })
+                })
+                .collect();
+            let desktop: [(&'static [&'static str], Desktop); 2] = [
+                (&["native.wallpaper.set"], desktop::wallpaper_state),
+                (&["native.system-theme.apply"], desktop::theme_state),
+            ];
+            for (about, ask) in desktop {
+                let (session, environment) = (session.clone(), environment.clone());
+                questions.push(Question::new("the desktop", about, move |_| {
+                    vec![ask(&session, &environment)]
+                }));
+            }
+            Self(Mutex::new(questions))
+        }
+
+        pub(super) fn availability(&self) -> Vec<(&'static str, Availability)> {
+            let mut questions = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let deadline = Instant::now() + PATIENCE;
+            // All of them before the wait for the first.
+            questions.iter_mut().for_each(Question::put);
+            questions
+                .iter_mut()
+                .flat_map(|question| {
+                    question
+                        .about
+                        .iter()
+                        .copied()
+                        .zip(question.answer(deadline))
+                })
+                .collect()
+        }
+    }
+
+    type Ask = Arc<dyn Fn(bool) -> Vec<Availability> + Send + Sync>;
+
+    struct Question {
+        whom: &'static str,
+        about: &'static [&'static str],
+        /// Told whether it was asked before.
+        ask: Ask,
+        asked: bool,
+        open: Option<Receiver<Answer>>,
+        /// Set while the service is too slow to wait for: the newest answer
+        /// there is. It is then asked in the background, and an answer counts
+        /// from the refresh after it came.
+        behind: Option<Vec<Availability>>,
+    }
+
+    struct Answer {
+        states: Vec<Availability>,
+        in_time: bool,
+    }
+
+    impl Question {
+        fn new(
+            whom: &'static str,
+            about: &'static [&'static str],
+            ask: impl Fn(bool) -> Vec<Availability> + Send + Sync + 'static,
+        ) -> Self {
             Self {
-                session,
-                environment,
-                open: Mutex::new(None),
+                whom,
+                about,
+                ask: Arc::new(ask),
+                asked: false,
+                open: None,
+                behind: None,
             }
         }
 
-        pub(super) fn availability(&self) -> Answers {
-            let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-            let answers = open.take().unwrap_or_else(|| self.ask());
-            match answers.recv_timeout(PATIENCE) {
-                Ok(answers) => answers,
-                Err(error) => {
-                    // Its answer is old when it comes, and then the next
-                    // refresh asks again.
-                    if error == RecvTimeoutError::Timeout {
-                        *open = Some(answers);
-                    }
-                    let late = Availability::unavailable(
-                        UnavailableKind::TemporaryUnavailable,
-                        "a service of this system did not answer in time",
-                    )
-                    .expect("the reason has a text");
-                    ASKED.iter().map(|id| (*id, late.clone())).collect()
+        /// Asks, unless an earlier question is still open.
+        fn put(&mut self) {
+            if let Some(open) = &self.open {
+                match open.try_recv() {
+                    Err(TryRecvError::Empty) => return,
+                    Ok(answer) if !answer.in_time => self.behind = Some(answer.states),
+                    // Worth waiting for again.
+                    _ => self.behind = None,
                 }
             }
-        }
-
-        fn ask(&self) -> Receiver<Answers> {
             let (sender, answers) = mpsc::channel();
-            let (session, environment) = (self.session.clone(), self.environment.clone());
+            let (ask, asked) = (self.ask.clone(), self.asked);
             let ask = move || {
-                let mut answers = LinuxSystem::new(&environment).availability();
-                answers.extend(desktop::availability(&session, &environment));
-                let _ = sender.send(answers);
+                let start = Instant::now();
+                let states = ask(asked);
+                let in_time = start.elapsed() < PATIENCE;
+                let _ = sender.send(Answer { states, in_time });
             };
             // Without a thread the sender is gone, which reads as no answer.
             let _ = thread::Builder::new()
                 .name("glint-discover".to_owned())
                 .spawn(ask);
-            answers
+            self.asked = true;
+            self.open = Some(answers);
+        }
+
+        fn answer(&mut self, deadline: Instant) -> Vec<Availability> {
+            if let Some(known) = &self.behind {
+                return known.clone();
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            let error = match self.open.as_ref().map(|open| open.recv_timeout(left)) {
+                Some(Ok(answer)) => {
+                    self.open = None;
+                    return answer.states;
+                }
+                Some(Err(error)) => error,
+                None => RecvTimeoutError::Disconnected,
+            };
+            let late = Availability::unavailable(
+                UnavailableKind::TemporaryUnavailable,
+                format!("{} did not answer in time", self.whom),
+            )
+            .expect("the reason has a text");
+            let late = vec![late; self.about.len()];
+            if error == RecvTimeoutError::Timeout {
+                self.behind = Some(late.clone());
+            } else {
+                self.open = None;
+            }
+            late
         }
     }
 }

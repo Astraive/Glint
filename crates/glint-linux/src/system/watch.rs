@@ -45,7 +45,8 @@ pub(super) fn owner_rule(filter: &str) -> String {
 #[derive(Default)]
 struct Shared {
     stopped: bool,
-    /// Ends the read of the connection that is open now.
+    /// Ends the read of the connection that is open now. Without one the
+    /// thread looks at `stopped` before it calls anybody.
     closer: Option<UnixStream>,
 }
 
@@ -118,7 +119,8 @@ fn follow(
             // The bus is gone, and what it told with it.
             changed();
         }
-        let waiting = lock(shared);
+        let mut waiting = lock(shared);
+        waiting.closer = None;
         let (waiting, _) = stop
             .wait_timeout_while(waiting, RECONNECT, |shared| !shared.stopped)
             .unwrap_or_else(PoisonError::into_inner);
@@ -147,11 +149,14 @@ impl Drop for BusWatch {
     fn drop(&mut self) {
         let mut shared = lock(&self.shared.0);
         shared.stopped = true;
-        if let Some(closer) = shared.closer.take() {
-            let _ = closer.shutdown(Shutdown::Both);
-        }
+        let closer = shared.closer.take();
         drop(shared);
         self.shared.1.notify_all();
-        join(&mut self.worker);
+        // A bus that is gone may take seconds to refuse the next connection;
+        // nobody has to wait for that.
+        if let Some(closer) = closer {
+            let _ = closer.shutdown(Shutdown::Both);
+            join(&mut self.worker);
+        }
     }
 }

@@ -36,6 +36,14 @@ impl Settings {
             .map_err(|error| native_error(&error))
     }
 
+    /// Whether this version of the schema has `key`.
+    pub(super) fn has(&self, schema: &str, key: &str) -> Result<bool, NativeError> {
+        self.0
+            .run(&["list-keys", schema])
+            .map(|keys| keys.lines().any(|known| known.trim() == key))
+            .map_err(|error| native_error(&error))
+    }
+
     /// Sets a value and reads it back: without a settings service the tool
     /// succeeds and forgets it.
     pub(super) fn set(&self, schema: &str, key: &str, value: &str) -> Result<(), NativeError> {
