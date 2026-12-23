@@ -7,7 +7,9 @@
 //!    that starts with `PK\x03\x04`.
 //! 2. **Private copy**: the source is streamed into a fresh Glint-owned
 //!    staging directory while it is hashed (SHA-256). Every later step reads
-//!    only this copy, so the caller's file can change without effect.
+//!    only this copy, so the caller's file can change without effect. From
+//!    here on staging is reached only through open directory handles
+//!    (`staging` module, PKG-007).
 //! 3. **Directory pre-read**: the end-of-central-directory record and every
 //!    central record are parsed by hand. ZIP64, multiple disks, archive and entry
 //!    comments, trailing data, data descriptors, masked headers and names
@@ -28,22 +30,25 @@
 //!    path must be a file in the archive, and so must every surface
 //!    entrypoint. The tokens file must pass `glint_schema::validate_tokens`
 //!    (PKG-009).
-//! 6. **Extraction** into `<staging>/root`, one bounded entry at a time, with
+//! 6. **Extraction** into `<staging>/root`, unless a full path would be longer
+//!    than [`MAX_PACKAGE_PATH_LEN`](crate::MAX_PACKAGE_PATH_LEN), one bounded entry at a time, with
 //!    a SHA-256 per file and checks on the bytes actually produced (size,
 //!    total, executable magic, remote references, active SVG content). Then a
 //!    `package-integrity.json`, if there is one, must match (`integrity`
 //!    module, PKG-006).
 //! 7. The extracted tree is made immutable and the private copy read-only
-//!    (`seal` module).
+//!    (`seal` module), and the staging path must still name the directory that
+//!    was written.
 //!
 //! Any failure removes the whole staging directory, so a rejected archive
 //! leaves nothing behind.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+use cap_std::fs::{Dir, OpenOptions};
 use glint_schema::{MAX_TOKENS_BYTES, ThemeManifest};
 use sha2::{Digest, Sha256};
 use zip::read::{ArchiveOffset, Config};
@@ -59,9 +64,11 @@ use crate::path::{
 use crate::scan;
 use crate::seal;
 use crate::staging::{
-    self, EXTRACTED_DIR_NAME, SOURCE_COPY_NAME, StagingDir, create_private_dir, ensure_dirs,
+    self, EXTRACTED_DIR_NAME, SOURCE_COPY_NAME, StagingDir, check_path_len, create_private_dir,
+    ensure_dirs, is_at,
 };
 use crate::validate::{check_manifest, check_tokens, tokens_too_large};
+use crate::writer::pack_into;
 
 const ZIP_LOCAL_MAGIC: &[u8; 4] = b"PK\x03\x04";
 const S_IFMT: u32 = 0o170_000;
@@ -247,10 +254,42 @@ pub fn inspect_archive_in(
     limits: &PackageLimits,
     staging_root: &Path,
 ) -> Result<PackageCandidate, PackageError> {
-    check_staging_root(staging_root)?;
+    let root = staging::open_root(staging_root)?;
     let source = open_source(path, limits)?;
-    let staging = StagingDir::create(staging_root)?;
-    match stage(source, staging.path(), limits) {
+    inspect_source(source, limits, &root, staging_root)
+}
+
+/// Pack the theme directory `src` as [`pack_directory`](crate::pack_directory)
+/// does, and inspect the result like [`inspect_archive_in`]. The archive is
+/// written only to a private directory in `staging_root`, removed again
+/// afterwards; nothing is written into `src` and nothing in it is run.
+///
+/// # Errors
+///
+/// As [`inspect_archive_in`] and [`pack_directory`](crate::pack_directory).
+pub fn inspect_directory_in(
+    src: &Path,
+    limits: &PackageLimits,
+    staging_root: &Path,
+) -> Result<PackageCandidate, PackageError> {
+    let root = staging::open_root(staging_root)?;
+    let (scratch, dir) = StagingDir::create(&root, staging_root)?;
+    let packed = staging::create_file(&dir, scratch.path(), SOURCE_COPY_NAME)?;
+    // Handles are declared after `scratch`, so they are closed before it is
+    // removed.
+    let mut packed = pack_into(src, staging_root, packed, limits)?;
+    check_envelope(&mut packed, limits)?;
+    inspect_source(packed, limits, &root, staging_root)
+}
+
+fn inspect_source(
+    source: File,
+    limits: &PackageLimits,
+    root: &Dir,
+    staging_root: &Path,
+) -> Result<PackageCandidate, PackageError> {
+    let (staging, dir) = StagingDir::create(root, staging_root)?;
+    match stage(source, dir, staging.path(), limits) {
         Ok(staged) => Ok(PackageCandidate {
             verified: VerifiedPackageMetadata {
                 manifest: staged.manifest,
@@ -310,26 +349,6 @@ fn open_archive(file: File) -> Result<ZipArchive<BufReader<File>>, PackageError>
     ZipArchive::with_config(config, BufReader::new(file)).map_err(malformed)
 }
 
-fn check_staging_root(root: &Path) -> Result<(), PackageError> {
-    if !staging::is_real_dir(root) {
-        return Err(PackageError::StagingRootInvalid(root.to_path_buf()));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        // A group- or world-writable root (a shared /tmp directory planted by
-        // another user) would let someone else tamper with staged files.
-        let mode = fs::symlink_metadata(root)
-            .map_err(PackageError::io("inspect staging root"))?
-            .permissions()
-            .mode();
-        if mode & 0o022 != 0 {
-            return Err(PackageError::StagingRootInvalid(root.to_path_buf()));
-        }
-    }
-    Ok(())
-}
-
 /// Step 1: open the caller's file and check the envelope without writing.
 fn open_source(path: &Path, limits: &PackageLimits) -> Result<File, PackageError> {
     let mut file = File::open(path).map_err(PackageError::io("open source archive"))?;
@@ -339,19 +358,31 @@ fn open_source(path: &Path, limits: &PackageLimits) -> Result<File, PackageError
     if !meta.is_file() {
         return Err(PackageError::SourceNotFile(path.to_path_buf()));
     }
-    if meta.len() > limits.max_archive_bytes {
+    check_envelope(&mut file, limits)?;
+    Ok(file)
+}
+
+/// The size and the magic bytes; leaves the file at its start.
+fn check_envelope(file: &mut File, limits: &PackageLimits) -> Result<(), PackageError> {
+    let size = file
+        .metadata()
+        .map_err(PackageError::io("inspect source archive"))?
+        .len();
+    if size > limits.max_archive_bytes {
         return Err(PackageError::ArchiveTooLarge {
-            size: meta.len(),
+            size,
             limit: limits.max_archive_bytes,
         });
     }
+    file.seek(SeekFrom::Start(0))
+        .map_err(PackageError::io("rewind source archive"))?;
     let mut magic = [0u8; 4];
     if file.read_exact(&mut magic).is_err() || &magic != ZIP_LOCAL_MAGIC {
         return Err(PackageError::NotZip);
     }
     file.seek(SeekFrom::Start(0))
         .map_err(PackageError::io("rewind source archive"))?;
-    Ok(file)
+    Ok(())
 }
 
 struct Staged {
@@ -364,24 +395,38 @@ struct Staged {
     integrity: IntegrityStatus,
 }
 
-/// Steps 2-7. Owns every file handle so they are closed when it returns.
-fn stage(source: File, staging: &Path, limits: &PackageLimits) -> Result<Staged, PackageError> {
-    let (sha256, archive_size) = copy_source(source, staging, limits)?;
-    let copy_path = staging.join(SOURCE_COPY_NAME);
-    let mut copy = open_private_copy(&copy_path)?;
+/// Steps 2-7, all of them through `dir`, the open staging directory at
+/// `path`. Owns every handle so they are closed when it returns.
+fn stage(
+    source: File,
+    dir: Dir,
+    path: &Path,
+    limits: &PackageLimits,
+) -> Result<Staged, PackageError> {
+    let (sha256, archive_size) = copy_source(source, &dir, path, limits)?;
+    let mut copy = open_private_copy(&dir)?;
     precheck_directory(&mut copy, archive_size, limits)?;
 
     let mut archive = open_archive(copy)?;
     let metas = check_structure(&mut archive, limits)?;
-    check_local_extra_fields(&mut open_private_copy(&copy_path)?, &metas)?;
+    check_local_extra_fields(&mut open_private_copy(&dir)?, &metas)?;
     let manifest = read_manifest(&mut archive, &metas, limits)?;
 
-    let root = staging.join(EXTRACTED_DIR_NAME);
-    create_private_dir(&root).map_err(PackageError::io("create extraction root"))?;
-    let (files, directories, total_uncompressed) = extract(&mut archive, &metas, &root, limits)?;
+    let root_path = path.join(EXTRACTED_DIR_NAME);
+    for meta in &metas {
+        check_path_len(&root_path, &meta.path)?;
+    }
+    create_private_dir(&dir, EXTRACTED_DIR_NAME)
+        .map_err(PackageError::io("create extraction root"))?;
+    let root = staging::open_dir(&dir, EXTRACTED_DIR_NAME, &root_path)?;
+    let (files, directories, total_uncompressed) =
+        extract(&mut archive, &metas, &root, &root_path, limits)?;
     let integrity = check_files(&mut archive, &metas, &files, limits)?;
     drop(archive);
-    seal::seal_tree(&root).map_err(PackageError::io("seal extracted tree"))?;
+    seal::seal_tree(&dir, &root, &root_path, files.len())?;
+    if !is_at(&root, &root_path) || !is_at(&dir, path) {
+        return Err(PackageError::StagingConflict(path.to_path_buf()));
+    }
 
     Ok(Staged {
         manifest,
@@ -397,10 +442,11 @@ fn stage(source: File, staging: &Path, limits: &PackageLimits) -> Result<Staged,
 /// Step 2: stream the source into the private copy while hashing it.
 fn copy_source(
     source: File,
-    staging: &Path,
+    dir: &Dir,
+    path: &Path,
     limits: &PackageLimits,
 ) -> Result<([u8; 32], u64), PackageError> {
-    let out = staging::create_file(staging, SOURCE_COPY_NAME)?;
+    let out = staging::create_file(dir, path, SOURCE_COPY_NAME)?;
     let mut out = BufWriter::new(out);
     let mut limited = source.take(limits.max_archive_bytes.saturating_add(1));
     let mut hasher = Sha256::new();
@@ -441,23 +487,23 @@ fn copy_source(
     file.sync_all()
         .map_err(PackageError::io("flush private archive copy"))?;
     drop(file);
-    seal::seal_file(&staging.join(SOURCE_COPY_NAME))
+    seal::seal_file(dir, SOURCE_COPY_NAME)
         .map_err(PackageError::io("seal private archive copy"))?;
     Ok((hasher.finalize().into(), total))
 }
 
-fn open_private_copy(path: &Path) -> Result<File, PackageError> {
+fn open_private_copy(dir: &Dir) -> Result<File, PackageError> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(windows)]
     {
-        use std::os::windows::fs::OpenOptionsExt;
+        use cap_std::fs::OpenOptionsExt;
         // FILE_SHARE_READ only: nothing else may write or delete the copy
         // while it is validated and extracted.
         options.share_mode(0x0000_0001);
     }
-    options
-        .open(path)
+    dir.open_with(SOURCE_COPY_NAME, &options)
+        .map(cap_std::fs::File::into_std)
         .map_err(PackageError::io("open private archive copy"))
 }
 
@@ -966,7 +1012,8 @@ type Extracted = (Vec<PackageFile>, Vec<String>, u64);
 fn extract<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     metas: &[EntryMeta],
-    root: &Path,
+    root: &Dir,
+    root_path: &Path,
     limits: &PackageLimits,
 ) -> Result<Extracted, PackageError> {
     let mut files = Vec::new();
@@ -974,12 +1021,12 @@ fn extract<R: Read + Seek>(
     let mut actual_total: u64 = 0;
     for meta in metas {
         if meta.is_dir {
-            ensure_dirs(root, &meta.path)?;
+            ensure_dirs(root, root_path, &meta.path)?;
             directories.push(meta.path.clone());
             continue;
         }
         let mut text = is_scanned_text(&meta.path).then(Vec::new);
-        let out = staging::create_file(root, &meta.path)?;
+        let out = staging::create_file(root, root_path, &meta.path)?;
         let mut out = BufWriter::new(out);
         let (size, sha256) = {
             let entry = archive.by_index(meta.index).map_err(malformed)?;

@@ -17,6 +17,9 @@ glint-platform = { path = "../glint-platform" }
 # (PKG-004). glint-surfaces depends on glint-schema and glint-platform only,
 # so there is no cycle.
 glint-surfaces = { path = "../glint-surfaces" }
+# Staging writes go through directory handles, never through a path that
+# another process could redirect with a link (PKG-007).
+cap-std = "4.0.3"
 # Pinned exactly (SPK-007): an upgrade must re-run the spike's
 # zip_crate_behaviour.rs evidence. No default features: only Stored + Deflate
 # (pure-Rust zlib-rs backend) are compiled; every other method surfaces as

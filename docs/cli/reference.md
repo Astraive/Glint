@@ -369,17 +369,17 @@ same error for the same package, offline and through a running core.
 | Code | Kind | Meaning |
 |---|---|---|
 | 0 | `ok` | The command did what it reports |
-| 1 | `failure` | Anything else: I/O error, internal error, unusable staging directory |
+| 1 | `failure` | Anything else: I/O error, internal error |
 | 2 | `usage` | Unknown command or option, missing or extra argument, interactive mode without a terminal |
-| 3 | `unsupported` | Recognised but not implemented or not supported here |
+| 3 | `unsupported` | Recognised but not implemented or not supported here, or a theme file whose path would be too long in Glint's data directory |
 | 4 | `invalid-package` | A theme package failed validation |
-| 5 | `permission-denied` | The operating system refused access |
+| 5 | `permission-denied` | The operating system refused access, or Glint's staging directory is not one only Glint made |
 | 6 | `daemon-unavailable` | A Glint core runs (or is shutting down) but cannot be asked: not serving IPC yet, busy, incompatible; nothing was changed |
 | 7 | `not-found` | A named file, directory, theme or profile does not exist |
 | 8 | `timeout` | The core did not answer in time (`GLINT_IPC_TIMEOUT`) |
 | 9 | `auth-required` | The theme's source needs a sign-in |
 | 10 | `download-failed` | The theme could not be downloaded |
-| 11 | `hash-mismatch` | Stored files no longer match their digest |
+| 11 | `hash-mismatch` | Stored files no longer match their digest, or a package does not match its own `package-integrity.json` |
 | 12 | `invalid-manifest` | `glint.json` is missing or invalid |
 | 13 | `missing-capability` | The theme requires something this system does not offer now |
 | 14 | `dependency-conflict` | The change conflicts with an installed release or a profile that uses it |

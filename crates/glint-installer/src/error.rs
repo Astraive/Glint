@@ -55,6 +55,10 @@ pub enum ErrorCode {
     /// Exporting failed: the stored archive could not be copied, or the copy
     /// did not pass the reader; see [`InstallError::package_error`].
     ExportFailed,
+    /// A file of the package would get a longer path in the store than
+    /// `glint_package::MAX_PACKAGE_PATH_LEN`; see
+    /// [`InstallError::package_error`].
+    PathTooLong,
     /// The export destination is not a file path (a directory, or no file
     /// name).
     ExportDestinationInvalid,
@@ -97,6 +101,7 @@ impl ErrorCode {
         ErrorCode::InvalidOrigin,
         ErrorCode::StoreCorrupt,
         ErrorCode::ExportFailed,
+        ErrorCode::PathTooLong,
         ErrorCode::ExportDestinationInvalid,
         ErrorCode::BundledInvalid,
         ErrorCode::ReservedId,
@@ -126,6 +131,7 @@ impl ErrorCode {
             ErrorCode::InvalidOrigin => "GLINT_INSTALL_INVALID_ORIGIN",
             ErrorCode::StoreCorrupt => "GLINT_INSTALL_STORE_CORRUPT",
             ErrorCode::ExportFailed => "GLINT_INSTALL_EXPORT_FAILED",
+            ErrorCode::PathTooLong => "GLINT_INSTALL_PATH_TOO_LONG",
             ErrorCode::ExportDestinationInvalid => "GLINT_INSTALL_EXPORT_DESTINATION_INVALID",
             ErrorCode::BundledInvalid => "GLINT_INSTALL_BUNDLED_INVALID",
             ErrorCode::ReservedId => "GLINT_INSTALL_RESERVED_ID",
@@ -208,6 +214,8 @@ pub enum InstallError {
     },
     /// Copying or reading back an export failed.
     Export(glint_package::PackageError),
+    /// The package does not fit in the store.
+    PathTooLong(glint_package::PackageError),
     /// The export destination is unusable.
     ExportDestinationInvalid(PathBuf),
     /// The embedded default theme archive could not be staged.
@@ -262,6 +270,7 @@ impl InstallError {
             InstallError::InvalidOrigin(_) => ErrorCode::InvalidOrigin,
             InstallError::StoreCorrupt { .. } => ErrorCode::StoreCorrupt,
             InstallError::Export(_) => ErrorCode::ExportFailed,
+            InstallError::PathTooLong(_) => ErrorCode::PathTooLong,
             InstallError::ExportDestinationInvalid(_) => ErrorCode::ExportDestinationInvalid,
             InstallError::Bundled(_) => ErrorCode::BundledInvalid,
             InstallError::ReservedId(_) => ErrorCode::ReservedId,
@@ -294,6 +303,7 @@ impl InstallError {
             {
                 ErrorCategory::PermissionDenied
             }
+            InstallError::PathTooLong(_) => ErrorCategory::Unsupported,
             InstallError::NotRemoved { source, .. } => source.category(),
             _ => ErrorCategory::Failure,
         }
@@ -308,10 +318,11 @@ impl InstallError {
         }
     }
 
-    /// The package error behind [`ErrorCode::ExportFailed`].
+    /// The package error behind [`ErrorCode::ExportFailed`] or
+    /// [`ErrorCode::PathTooLong`].
     pub fn package_error(&self) -> Option<&glint_package::PackageError> {
         match self {
-            InstallError::Export(error) => Some(error),
+            InstallError::Export(error) | InstallError::PathTooLong(error) => Some(error),
             _ => None,
         }
     }
@@ -440,6 +451,7 @@ impl fmt::Display for InstallError {
                 "store entry {digest} is damaged ({reason}); reinstall the package"
             ),
             InstallError::Export(error) => write!(f, "export failed: {error}"),
+            InstallError::PathTooLong(error) => write!(f, "{error}"),
             InstallError::ExportDestinationInvalid(path) => write!(
                 f,
                 "export destination {} is not a file path",
@@ -476,7 +488,7 @@ impl std::error::Error for InstallError {
         match self {
             InstallError::Storage(error) => Some(error),
             InstallError::Io { source, .. } => Some(source),
-            InstallError::Export(error) => Some(error),
+            InstallError::Export(error) | InstallError::PathTooLong(error) => Some(error),
             InstallError::Bundled(error) => Some(error),
             InstallError::NotRemoved { source, .. } => Some(source.as_ref()),
             _ => None,

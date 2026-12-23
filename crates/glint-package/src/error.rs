@@ -112,6 +112,9 @@ pub enum ErrorCode {
     /// `package-integrity.json` counts or names other files than the package
     /// has.
     FileSetMismatch,
+    /// A file's full path in staging or in the store would be longer than
+    /// [`MAX_PACKAGE_PATH_LEN`](crate::MAX_PACKAGE_PATH_LEN).
+    PathTooLong,
 }
 
 impl ErrorCode {
@@ -155,6 +158,7 @@ impl ErrorCode {
         ErrorCode::InvalidIntegrity,
         ErrorCode::HashMismatch,
         ErrorCode::FileSetMismatch,
+        ErrorCode::PathTooLong,
     ];
 
     /// The stable string form, e.g. `GLINT_PACKAGE_UNSAFE_PATH`.
@@ -198,6 +202,7 @@ impl ErrorCode {
             ErrorCode::InvalidIntegrity => "GLINT_PACKAGE_INVALID_INTEGRITY",
             ErrorCode::HashMismatch => "GLINT_PACKAGE_HASH_MISMATCH",
             ErrorCode::FileSetMismatch => "GLINT_PACKAGE_FILE_SET_MISMATCH",
+            ErrorCode::PathTooLong => "GLINT_PACKAGE_PATH_TOO_LONG",
         }
     }
 }
@@ -435,6 +440,17 @@ pub enum PackageError {
         /// The first difference.
         detail: String,
     },
+    /// A file does not fit below Glint's own directory.
+    PathTooLong {
+        /// The directory the package's files go to.
+        root: PathBuf,
+        /// The file.
+        name: String,
+        /// The length of its full path in bytes.
+        length: usize,
+        /// The configured limit.
+        limit: usize,
+    },
 }
 
 impl PackageError {
@@ -479,6 +495,7 @@ impl PackageError {
             PackageError::InvalidIntegrity(_) => ErrorCode::InvalidIntegrity,
             PackageError::HashMismatch { .. } => ErrorCode::HashMismatch,
             PackageError::FileSetMismatch { .. } => ErrorCode::FileSetMismatch,
+            PackageError::PathTooLong { .. } => ErrorCode::PathTooLong,
         }
     }
 
@@ -636,6 +653,16 @@ impl fmt::Display for PackageError {
             PackageError::FileSetMismatch { detail } => {
                 write!(f, "{INTEGRITY_NAME} does not fit the package: {detail}")
             }
+            PackageError::PathTooLong {
+                root,
+                name,
+                length,
+                limit,
+            } => write!(
+                f,
+                "{name:?} in {} would have a path of {length} bytes; the limit is {limit}",
+                root.display()
+            ),
         }
     }
 }
