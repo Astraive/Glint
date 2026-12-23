@@ -223,6 +223,11 @@ pub(crate) fn known_discovery_code(value: &str) -> bool {
         .any(|code| code.as_str() == value)
 }
 
+/// `capability_state` in `glint-core` names these.
+pub(crate) fn known_provider_state(value: &str) -> bool {
+    matches!(value, "supported" | "read-only" | "experimental") || known_discovery_code(value)
+}
+
 fn known_warning_code(value: &str) -> bool {
     use glint_core::warnings::*;
     matches!(
@@ -262,6 +267,8 @@ fn machine_value(parent: &str, field: &str, value: &str) -> Machine {
             Mask("GLINT_REDACTED"),
         ),
         ("capabilities", "discoveryError") => (known_discovery_code(value), Mask("<redacted>")),
+        ("providers", "id") => (glint_platform::registry::is_registered(value), Omit),
+        ("providers", "state") => (known_provider_state(value), Mask("<redacted>")),
         ("active" | "presented", "digest") => (glint_storage::validate_digest(value).is_ok(), Omit),
         ("presented", "origin") => (known_origin(value), Omit),
         ("", "overall") | ("checks", "status") => {
@@ -308,7 +315,15 @@ fn machine_value(parent: &str, field: &str, value: &str) -> Machine {
         ("renderer", "backend") => (value == "headless", Display),
         ("renderer", "webview") => (value == "not-implemented", Display),
         ("ipc", "transport") => (matches!(value, "named-pipe" | "unix-socket"), Display),
-        ("protocols", "wayland") => (matches!(value, "not-applicable" | "not-checked"), Display),
+        ("protocols", "wayland") => (
+            matches!(
+                value,
+                "not-applicable" | "not-checked" | "observed" | "failed"
+            ),
+            Display,
+        ),
+        ("protocols", "waylandError") => (known_discovery_code(value), Mask("<redacted>")),
+        ("waylandProtocols", "interface") => (crate::report::known_wayland_interface(value), Omit),
         ("privacy", "notCollected") => (
             matches!(
                 value,

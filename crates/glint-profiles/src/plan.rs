@@ -21,7 +21,7 @@ pub enum Layer {
     BaseTheme,
     /// 3. A per-surface override theme: replaces only the named surface.
     SurfaceOverride,
-    /// 4. The user's token overrides and wallpaper choice.
+    /// 4. The user's layout, token overrides and wallpaper choice.
     User,
     /// 5. Per-monitor placement and visibility overrides.
     Monitor,
@@ -96,7 +96,7 @@ pub struct MonitorOverride {
     /// The placement on that monitor, validated by `glint-surfaces`.
     pub placement: SurfacePlacement,
     /// `Monitor` when the override changed anything, else the surface's
-    /// own layer.
+    /// [`placement_layer`](ResolvedSurface::placement_layer).
     pub layer: Layer,
 }
 
@@ -132,8 +132,12 @@ pub struct ResolvedSurface {
     /// The release that implements it. Its entrypoint is a path inside this
     /// release only; nothing is imported from any other package.
     pub theme: PackageRelease,
-    /// The validated definition from that release's manifest.
+    /// The validated definition from that release's manifest, with the
+    /// user's layout laid over its placement.
     pub definition: SurfaceDefinition,
+    /// The layer that decided the placement: `User` when the profile's
+    /// layout applies, else [`layer`](Self::layer).
+    pub placement_layer: Layer,
     /// Per-monitor refinements, by monitor key.
     pub monitors: BTreeMap<String, MonitorOverride>,
     /// Host restriction outcome.
@@ -266,6 +270,9 @@ impl ResolvedPlan {
                         "capability": capability,
                     }),
                 };
+                if surface.placement_layer != surface.layer {
+                    entry["placementLayer"] = json!(surface.placement_layer.as_str());
+                }
                 if let Some(fallback) = &surface.fallback {
                     entry["fallback"] = json!({
                         "requested": fallback.requested.as_str(),

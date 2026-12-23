@@ -29,13 +29,15 @@ use glint_installer::{
 use glint_ipc::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
     CapabilityState, CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest,
-    Hub, IpcError, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo,
-    ProfileChangeReply, ProfileInfo, ProfileListReply, ProfileTheme, Publisher, ResponseBody,
-    ServerHandle, ServerOptions, SettingsSummary, SourceSummary, StateSummary, StatusReply,
-    SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeActivationReply, ThemeExportReply,
-    ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
-    ThemeSummary, WarningInfo,
+    GrantInfo, Hub, IpcError, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo,
+    PermissionInfo, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
+    ProfileExportArchive, ProfileExportReply, ProfileExportTheme, ProfileInfo, ProfileListReply,
+    ProfileTheme, Publisher, ResponseBody, ServerHandle, ServerOptions, SettingsSummary,
+    SourceSummary, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
+    SurfaceResolution, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
+    ThemePinReply, ThemeRemoveReply, ThemeReviewReply, ThemeSummary, WarningInfo,
 };
+use glint_package::PackageError;
 use glint_platform::{
     ActivationRefusal, ActivationReport, Availability, Capability, CapabilityCheck, CapabilityRole,
     CapabilitySnapshot, CheckOutcome, IntegrationEffect, evaluate_manifest, registry,
@@ -518,6 +520,29 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
         GlintRequest::ProfileUse { profile } => ThemeOperation::ProfileUse {
             profile: profile.clone(),
         },
+        GlintRequest::ProfileExport {
+            profile,
+            embed,
+            destination,
+        } => ThemeOperation::ProfileExport {
+            profile: profile.clone(),
+            embed: embed.clone(),
+            destination: destination
+                .as_deref()
+                .map(|destination| path(destination, "the export destination"))
+                .transpose()?,
+        },
+        GlintRequest::ThemeRevert => ThemeOperation::Revert,
+        GlintRequest::PermissionList => ThemeOperation::PermissionList,
+        GlintRequest::PermissionRevoke {
+            theme,
+            capability,
+            profile,
+        } => ThemeOperation::PermissionRevoke {
+            theme: theme.clone(),
+            capability: capability.clone(),
+            profile: profile.clone(),
+        },
         other => {
             return Err(IpcError::new(
                 glint_ipc::ErrorCode::UnknownRequest,
@@ -849,6 +874,67 @@ fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
         ThemeOutcome::ProfileChanged { profile, warnings } => {
             ResponseBody::ProfileChanged(ProfileChangeReply::new(profile_info(&profile), warnings))
         }
+        ThemeOutcome::ProfileExported(export) => {
+            let themes = export
+                .themes
+                .into_iter()
+                .map(|theme| {
+                    ProfileExportTheme::new(
+                        LockedTheme {
+                            id: theme.id,
+                            version: theme.version,
+                            digest: theme.digest,
+                        },
+                        theme.license,
+                        theme.redistributable,
+                        theme.bundled,
+                        theme.embedded,
+                    )
+                })
+                .collect();
+            let archive = export.archive.map(|archive| {
+                ProfileExportArchive::new(
+                    archive.path.display().to_string(),
+                    archive.sha256,
+                    archive.size,
+                )
+            });
+            ResponseBody::ProfileExported(ProfileExportReply::new(
+                export.profile_id,
+                themes,
+                export.removed,
+                archive,
+            ))
+        }
+        ThemeOutcome::PermissionsListed(grants) => {
+            ResponseBody::PermissionList(PermissionListReply::new(
+                grants
+                    .into_iter()
+                    .map(|grant| GrantInfo {
+                        profile_id: grant.profile_id,
+                        id: grant.id,
+                        version: grant.version,
+                        digest: grant.digest,
+                        capability: grant.capability,
+                    })
+                    .collect(),
+            ))
+        }
+        ThemeOutcome::PermissionRevoked {
+            package,
+            profile,
+            capability,
+            revoked,
+        } => ResponseBody::PermissionRevoked(PermissionRevokeReply::new(
+            GrantInfo {
+                profile_id: profile,
+                id: package.id,
+                version: package.version,
+                digest: package.digest,
+                capability: capability.to_owned(),
+            },
+            revoked,
+        )),
         // `ThemeOutcome` is non-exhaustive: a new outcome without a wire
         // reply is an internal error, never a fake success.
         other => {
@@ -938,7 +1024,9 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
             let source_code = source.code().as_str();
             let mut kind = match source_code {
                 "GLINT_SOURCE_NOT_FOUND" => OperationErrorKind::NotFound,
-                "GLINT_SOURCE_PERMISSION_DENIED" => OperationErrorKind::PermissionDenied,
+                "GLINT_SOURCE_PERMISSION_DENIED" | "GLINT_SOURCE_STAGING_ROOT_INVALID" => {
+                    OperationErrorKind::PermissionDenied
+                }
                 "GLINT_SOURCE_UNSUPPORTED" => OperationErrorKind::Unsupported,
                 "GLINT_SOURCE_NOT_A_FILE"
                 | "GLINT_SOURCE_NOT_A_DIRECTORY"
@@ -954,9 +1042,11 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
                     OperationErrorKind::PermissionDenied
                 } else {
                     match code.as_str() {
-                        "GLINT_PACKAGE_IO"
-                        | "GLINT_PACKAGE_STAGING_ROOT_INVALID"
-                        | "GLINT_PACKAGE_STAGING_CONFLICT" => OperationErrorKind::Failure,
+                        "GLINT_PACKAGE_IO" => OperationErrorKind::Failure,
+                        "GLINT_PACKAGE_STAGING_ROOT_INVALID" | "GLINT_PACKAGE_STAGING_CONFLICT" => {
+                            OperationErrorKind::PermissionDenied
+                        }
+                        "GLINT_PACKAGE_PATH_TOO_LONG" => OperationErrorKind::Unsupported,
                         _ => OperationErrorKind::InvalidPackage,
                     }
                 };
@@ -970,6 +1060,9 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
                     code = surface.code().as_str().to_owned();
                     details.insert("surfaceCode".to_owned(), Value::from(code.clone()));
                     details.insert("pointer".to_owned(), Value::from(surface.pointer()));
+                }
+                if let PackageError::InvalidIntegrity(integrity) = package {
+                    details.insert("pointer".to_owned(), Value::from(integrity.pointer()));
                 }
                 if let [first, ..] = package.token_errors() {
                     code = first.code().as_str().to_owned();
@@ -1043,15 +1136,17 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
 fn install_failure(error: &InstallError) -> (OperationFailure, String) {
     let install_code = error.code().as_str();
     let kind = match install_code {
-        "GLINT_INSTALL_NOT_INSTALLED" | "GLINT_INSTALL_PROFILE_NOT_FOUND" => {
-            OperationErrorKind::NotFound
-        }
+        "GLINT_INSTALL_NOT_INSTALLED"
+        | "GLINT_INSTALL_PROFILE_NOT_FOUND"
+        | "GLINT_INSTALL_NO_PREVIOUS_THEME" => OperationErrorKind::NotFound,
         "GLINT_INSTALL_PROFILE_INVALID"
         | "GLINT_INSTALL_PROFILE_EXISTS"
+        | "GLINT_INSTALL_EMBED_REFUSED"
         | "GLINT_INSTALL_AMBIGUOUS"
         | "GLINT_INSTALL_EXPORT_DESTINATION_INVALID" => OperationErrorKind::InvalidRequest,
         _ => match error.category() {
             ErrorCategory::PermissionDenied => OperationErrorKind::PermissionDenied,
+            ErrorCategory::Unsupported => OperationErrorKind::Unsupported,
             _ => OperationErrorKind::Failure,
         },
     };

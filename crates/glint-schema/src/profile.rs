@@ -2,8 +2,8 @@
 //! (SCH-006).
 //!
 //! A profile describes the user's active composition: an optional base
-//! theme, per-surface override themes, a wallpaper, per-monitor placement
-//! overrides and semantic token overrides. Its lock pins every referenced
+//! theme, per-surface override themes, a wallpaper, a layout, per-monitor
+//! placement overrides and semantic token overrides. Its lock pins every referenced
 //! theme to an exact release (`kind`, `id`, `version`, `origin`, `digest`), as
 //! defined by the proposed ADR 0006. JSON Schemas:
 //! `schemas/glint-profile-v1.schema.json` and
@@ -12,7 +12,7 @@
 //!
 //! Both documents use the strict document rules of `glint.json` (size limit,
 //! no duplicate keys, object root) and reject unknown fields everywhere except
-//! inside monitor placement objects, whose shape the surface/layout engine
+//! inside placement objects (`layout`, `monitors`), whose shape the surface/layout engine
 //! (SRF) owns. Errors carry a stable [`ProfileErrorCode`]
 //! (`GLINT_PROFILE_*`) and an RFC 6901 JSON Pointer.
 
@@ -50,6 +50,7 @@ const PROFILE_FIELDS: &[&str] = &[
     "baseTheme",
     "surfaces",
     "wallpaper",
+    "layout",
     "monitors",
     "tokenOverrides",
 ];
@@ -253,6 +254,9 @@ pub struct Profile {
     pub surfaces: BTreeMap<String, ThemeRef>,
     /// Wallpaper selection.
     pub wallpaper: Option<Wallpaper>,
+    /// Surface id to the user's placement for it on every monitor, laid over
+    /// the theme's own (PRF-001). Raw JSON like in [`monitors`](Self::monitors).
+    pub layout: BTreeMap<String, Map<String, Value>>,
     /// Monitor key to surface id to placement override. The placement shape is
     /// owned by the surface/layout engine (SRF) and kept as raw JSON.
     pub monitors: BTreeMap<String, BTreeMap<String, Map<String, Value>>>,
@@ -342,6 +346,7 @@ impl Profile {
             base_theme: None,
             surfaces: BTreeMap::new(),
             wallpaper: None,
+            layout: BTreeMap::new(),
             monitors: BTreeMap::new(),
             token_overrides: BTreeMap::new(),
         })
@@ -384,6 +389,11 @@ impl Profile {
                 (monitor.clone(), Value::Object(surfaces))
             })
             .collect();
+        let layout: Map<String, Value> = self
+            .layout
+            .iter()
+            .map(|(surface, keys)| (surface.clone(), Value::Object(keys.clone())))
+            .collect();
         let object = |map: Map<String, Value>| (!map.is_empty()).then_some(Value::Object(map));
         let fields = [
             ("schemaVersion", Some(json!(self.schema_version))),
@@ -404,6 +414,7 @@ impl Profile {
                     Wallpaper::ThemeAsset { name } => json!({ "asset": name }),
                 }),
             ),
+            ("layout", object(layout)),
             ("monitors", object(monitors)),
             ("tokenOverrides", object(tokens)),
         ];
@@ -571,7 +582,70 @@ impl ProfileLock {
     }
 }
 
+/// The `glint.json` of a profile package (PRF-006): `kind: "profile"` and
+/// which profile it is. The profile, its lock and any embedded themes are
+/// files beside it, always under the same names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ProfilePackage {
+    /// The profile's ID.
+    pub id: String,
+    /// Its display name.
+    pub name: String,
+}
+
+impl ProfilePackage {
+    /// The value of `kind`.
+    pub const KIND: &'static str = "profile";
+
+    /// The package manifest for `profile`.
+    pub fn of(profile: &Profile) -> Self {
+        Self {
+            id: profile.id.clone(),
+            name: profile.name.clone(),
+        }
+    }
+
+    /// The canonical `glint.json` text, which [`parse_profile_package`] reads
+    /// back.
+    pub fn to_json_string(&self) -> String {
+        let quote = |text: &str| Value::String(text.to_owned()).to_string();
+        format!(
+            "{{\n  \"schemaVersion\": {SUPPORTED_PROFILE_SCHEMA_VERSION},\n  \"kind\": {},\n  \
+             \"id\": {},\n  \"name\": {}\n}}\n",
+            quote(Self::KIND),
+            quote(&self.id),
+            quote(&self.name)
+        )
+    }
+}
+
 // ------------------------------------------------------------- parsing
+
+/// Parse and validate the `glint.json` of a profile package.
+///
+/// # Errors
+///
+/// A [`ProfileError`] for the first problem, e.g.
+/// [`ProfileErrorCode::InvalidValue`] at `/kind` for a theme.
+pub fn parse_profile_package(text: &str) -> Result<ProfilePackage> {
+    let document = load_json_object(text, MAX_PROFILE_BYTES, "profile package manifest")?;
+    let root = Obj::root(&document);
+    schema_version(&root)?;
+    let kind = root.required("kind")?;
+    if kind.as_str() != Some(ProfilePackage::KIND) {
+        return Err(ProfileError::new(
+            ProfileErrorCode::InvalidValue,
+            "/kind",
+            format!("must be {:?}, not {kind}", ProfilePackage::KIND),
+        ));
+    }
+    root.deny_unknown(&["schemaVersion", "kind", "id", "name"])?;
+    Ok(ProfilePackage {
+        id: profile_id(root.required("id")?, "/id")?,
+        name: text_value(root.required("name")?, "/name", MAX_NAME_LEN)?,
+    })
+}
 
 /// Parse and validate a `profile.json`.
 ///
@@ -614,6 +688,11 @@ pub fn parse_profile(text: &str) -> Result<Profile> {
         .optional_object("wallpaper")?
         .map(|obj| wallpaper(&obj))
         .transpose()?;
+    let layout = root
+        .optional_object("layout")?
+        .map(|obj| placements(&obj))
+        .transpose()?
+        .unwrap_or_default();
     let monitors = monitors(&root)?;
     let token_overrides = token_overrides(&root)?;
 
@@ -625,6 +704,7 @@ pub fn parse_profile(text: &str) -> Result<Profile> {
         base_theme,
         surfaces,
         wallpaper,
+        layout,
         monitors,
         token_overrides,
     };
@@ -791,7 +871,19 @@ fn wallpaper(obj: &Obj<'_>) -> Result<Wallpaper> {
     }
 }
 
-type MonitorMap = BTreeMap<String, BTreeMap<String, Map<String, Value>>>;
+type PlacementMap = BTreeMap<String, Map<String, Value>>;
+type MonitorMap = BTreeMap<String, PlacementMap>;
+
+/// Surface id to placement object, whose shape `glint-surfaces` checks.
+fn placements(surfaces: &Obj<'_>) -> Result<PlacementMap> {
+    let mut out = BTreeMap::new();
+    for (surface, placement) in surfaces.map {
+        let pointer = surfaces.child(surface);
+        surface_id(surface, &pointer)?;
+        out.insert(surface.clone(), as_object(placement, pointer)?.map.clone());
+    }
+    Ok(out)
+}
 
 fn monitors(root: &Obj<'_>) -> Result<MonitorMap> {
     let mut out = BTreeMap::new();
@@ -810,15 +902,7 @@ fn monitors(root: &Obj<'_>) -> Result<MonitorMap> {
                 ),
             ));
         }
-        let surfaces = as_object(value, pointer)?;
-        let mut placements = BTreeMap::new();
-        for (surface, placement) in surfaces.map {
-            let pointer = surfaces.child(surface);
-            surface_id(surface, &pointer)?;
-            let placement = as_object(placement, pointer)?;
-            placements.insert(surface.clone(), placement.map.clone());
-        }
-        out.insert(monitor.clone(), placements);
+        out.insert(monitor.clone(), placements(&as_object(value, pointer)?)?);
     }
     Ok(out)
 }

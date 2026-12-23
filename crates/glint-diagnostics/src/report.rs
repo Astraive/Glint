@@ -8,15 +8,44 @@ use std::time::Duration;
 
 use glint_core::{InstanceProbe, probe_instance};
 use glint_ipc::{
-    Client, ClientOptions, ConnectionCounts, Endpoint, SUPPORTED_VERSIONS, SnapshotReply,
-    SurfaceResolution, Transport,
+    CapabilitySummary, Client, ClientOptions, ConnectionCounts, Endpoint, SUPPORTED_VERSIONS,
+    SnapshotReply, SurfaceResolution, Transport,
 };
+use glint_platform::{CapabilityError, registry};
 use glint_storage::rusqlite::{Connection, OpenFlags, OptionalExtension};
 use glint_storage::{ActiveTheme, GlintPaths};
 use serde_json::{Value, json};
 
 use crate::OUTPUT_SCHEMA_VERSION;
-use crate::redact::{Redactor, desktop_hint, known_discovery_code, known_lifecycle, known_origin};
+use crate::redact::{
+    Redactor, desktop_hint, known_discovery_code, known_lifecycle, known_origin,
+    known_provider_state,
+};
+
+/// A look at the session's Wayland registry: each advertised interface with
+/// its version, or why it could not be read.
+pub type WaylandRegistry = Result<Vec<(String, u32)>, CapabilityError>;
+
+/// The protocols a Wayland desktop shell needs, and what for. Only these are
+/// reported by name.
+const WAYLAND_PROTOCOLS: &[(&str, &str)] = &[
+    ("zwlr_layer_shell_v1", "panels, docks and overlays"),
+    ("xdg_wm_base", "ordinary windows"),
+    ("wp_fractional_scale_manager_v1", "sharp fractional scaling"),
+    ("wp_viewporter", "scaling and cropping"),
+    ("ext_workspace_manager_v1", "workspaces"),
+    ("ext_foreign_toplevel_list_v1", "a list of windows"),
+    (
+        "zwlr_foreign_toplevel_manager_v1",
+        "switching between windows",
+    ),
+    ("ext_idle_notifier_v1", "idle times"),
+    ("ext_session_lock_manager_v1", "a lock screen"),
+];
+
+pub(crate) fn known_wayland_interface(name: &str) -> bool {
+    WAYLAND_PROTOCOLS.iter().any(|(known, _)| *known == name)
+}
 
 /// What a look at Glint found, not redacted yet.
 #[derive(Debug)]
@@ -463,9 +492,12 @@ fn privacy_json(sensitive: bool, redactor: &Redactor) -> Value {
 /// Reads only: the core is asked with read requests, the database is opened
 /// read-only and only when it exists. `paths` may have failed to resolve;
 /// that is a finding too. `client` says how long to wait for the core.
+/// `wayland` is what the caller's adapter saw of the session's registry,
+/// `None` when it did not look.
 pub fn doctor(
     paths: Result<&GlintPaths, impl fmt::Display>,
     client: ClientOptions,
+    wayland: Option<&WaylandRegistry>,
     sensitive: bool,
 ) -> Findings {
     let redactor = Redactor::for_user(paths.as_ref().ok().copied());
@@ -499,7 +531,7 @@ pub fn doctor(
                 "core": Value::Null,
                 "capabilities": Value::Null,
                 "renderer": renderer_json(),
-                "protocols": protocols_json(),
+                "protocols": protocols_json(wayland),
                 "theme": Value::Null,
                 "warnings": [],
                 "privacy": privacy_json(sensitive, &redactor),
@@ -731,9 +763,10 @@ pub fn doctor(
             "advertised": caps.advertised,
             "usable": caps.usable,
             "discoveryError": caps.discovery_error,
+            "providers": providers_json(caps),
         })),
         "renderer": renderer_json(),
-        "protocols": protocols_json(),
+        "protocols": protocols_json(wayland),
         "theme": {
             "active": active_json(active.as_ref()),
             "presented": presented_json(&probe),
@@ -746,6 +779,8 @@ pub fn doctor(
     for c in &checks {
         text.push_str(&format!("  [{:<4}] {:<12} {}\n", c.status, c.id, c.message));
     }
+    text.push_str(&providers_text(capabilities));
+    text.push_str(&wayland_text(wayland));
     text.push_str(&format!("  data dir {}\n", paths.data_dir().display()));
     if sensitive {
         text.push_str("Sensitive values are included; share this output with care.");
@@ -778,17 +813,102 @@ fn renderer_json() -> Value {
     json!({ "backend": "headless", "webview": "not-implemented" })
 }
 
-fn protocols_json() -> Value {
+/// Every provider the host adapter advertises, by its registered name.
+fn providers_json(capabilities: &CapabilitySummary) -> Value {
+    capabilities
+        .states
+        .iter()
+        .filter(|provider| registry::is_registered(&provider.id))
+        .map(|provider| json!({ "id": provider.id, "state": provider.state }))
+        .collect()
+}
+
+fn providers_text(capabilities: Option<&CapabilitySummary>) -> String {
+    let Some(capabilities) = capabilities else {
+        return "  providers: unknown, no core is answering\n".to_owned();
+    };
+    let named: Vec<String> = capabilities
+        .states
+        .iter()
+        .filter(|provider| registry::is_registered(&provider.id))
+        .map(|provider| format!("{} ({})", provider.id, known_state(&provider.state)))
+        .collect();
+    format!(
+        "  providers: {}\n",
+        if named.is_empty() {
+            "none".to_owned()
+        } else {
+            named.join(", ")
+        }
+    )
+}
+
+fn known_state(state: &str) -> &str {
+    if known_provider_state(state) {
+        state
+    } else {
+        "<redacted>"
+    }
+}
+
+/// The version of each protocol a shell needs; `None` for one that is not
+/// advertised.
+fn wayland_versions(globals: &[(String, u32)]) -> Vec<(&'static str, &'static str, Option<u32>)> {
+    WAYLAND_PROTOCOLS
+        .iter()
+        .map(|(interface, purpose)| {
+            let version = globals
+                .iter()
+                .filter(|(name, version)| name == interface && *version > 0)
+                .map(|(_, version)| *version)
+                .max();
+            (*interface, *purpose, version)
+        })
+        .collect()
+}
+
+fn wayland_text(wayland: Option<&WaylandRegistry>) -> String {
+    match wayland {
+        None => String::new(),
+        Some(Err(error)) => format!(
+            "  wayland: the compositor's protocols cannot be read ({})\n",
+            error.code().as_str()
+        ),
+        Some(Ok(globals)) => {
+            let mut text = "  wayland protocols:\n".to_owned();
+            for (interface, purpose, version) in wayland_versions(globals) {
+                let version =
+                    version.map_or_else(|| "not offered".to_owned(), |v| format!("version {v}"));
+                text.push_str(&format!("    {interface}: {version}, for {purpose}\n"));
+            }
+            text
+        }
+    }
+}
+
+fn protocols_json(wayland: Option<&WaylandRegistry>) -> Value {
+    let protocols: Vec<Value> = match wayland {
+        Some(Ok(globals)) => wayland_versions(globals)
+            .into_iter()
+            .map(|(interface, _, version)| json!({ "interface": interface, "version": version }))
+            .collect(),
+        _ => Vec::new(),
+    };
     json!({
         "ipc": {
             "transport": Transport::current().as_str(),
             "apiVersions": { "min": SUPPORTED_VERSIONS.min, "max": SUPPORTED_VERSIONS.max },
         },
-        "wayland": if cfg!(any(windows, target_os = "macos")) {
-            "not-applicable"
-        } else {
-            "not-checked"
+        "wayland": match wayland {
+            Some(Ok(_)) => "observed",
+            Some(Err(_)) => "failed",
+            None if cfg!(any(windows, target_os = "macos")) => "not-applicable",
+            None => "not-checked",
         },
+        "waylandError": wayland
+            .and_then(|registry| registry.as_ref().err())
+            .map(|error| error.code().as_str()),
+        "waylandProtocols": protocols,
     })
 }
 

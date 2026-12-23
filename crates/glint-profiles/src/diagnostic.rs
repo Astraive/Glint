@@ -38,6 +38,10 @@ pub enum ResolveCode {
     /// A user override was superseded by a host accessibility or safety
     /// restriction.
     OverrideRestricted,
+    /// The user's layout names a surface that is not in the plan.
+    LayoutSurfaceUnknown,
+    /// The user's layout for a surface produces an invalid placement.
+    LayoutInvalid,
     /// A monitor override names a surface that is not in the plan.
     MonitorSurfaceUnknown,
     /// A monitor override is malformed or produces an invalid placement.
@@ -68,6 +72,8 @@ impl ResolveCode {
         ResolveCode::TokensUnavailable,
         ResolveCode::SchemeUnavailable,
         ResolveCode::OverrideRestricted,
+        ResolveCode::LayoutSurfaceUnknown,
+        ResolveCode::LayoutInvalid,
         ResolveCode::MonitorSurfaceUnknown,
         ResolveCode::MonitorOverrideInvalid,
         ResolveCode::WallpaperAssetMissing,
@@ -91,6 +97,8 @@ impl ResolveCode {
             ResolveCode::TokensUnavailable => "GLINT_RESOLVE_TOKENS_UNAVAILABLE",
             ResolveCode::SchemeUnavailable => "GLINT_RESOLVE_SCHEME_UNAVAILABLE",
             ResolveCode::OverrideRestricted => "GLINT_RESOLVE_OVERRIDE_RESTRICTED",
+            ResolveCode::LayoutSurfaceUnknown => "GLINT_RESOLVE_LAYOUT_SURFACE_UNKNOWN",
+            ResolveCode::LayoutInvalid => "GLINT_RESOLVE_LAYOUT_INVALID",
             ResolveCode::MonitorSurfaceUnknown => "GLINT_RESOLVE_MONITOR_SURFACE_UNKNOWN",
             ResolveCode::MonitorOverrideInvalid => "GLINT_RESOLVE_MONITOR_OVERRIDE_INVALID",
             ResolveCode::WallpaperAssetMissing => "GLINT_RESOLVE_WALLPAPER_ASSET_MISSING",
@@ -113,6 +121,8 @@ impl ResolveCode {
             | ResolveCode::TokenBrandName
             | ResolveCode::TokenInvalidValue
             | ResolveCode::TokenLowContrast
+            | ResolveCode::LayoutSurfaceUnknown
+            | ResolveCode::LayoutInvalid
             | ResolveCode::MonitorSurfaceUnknown
             | ResolveCode::MonitorOverrideInvalid
             | ResolveCode::WallpaperAssetMissing

@@ -17,10 +17,14 @@
 //! | - | permission denied | - | exit 5 |
 //! | - | busy, version mismatch | - | exit 6 |
 //!
+//! With `--require-core` the two offline rows are exit 6 instead, before the
+//! store is opened.
+//!
 //! Every routed result carries `route` (`daemon` or `offline`) in its JSON
 //! `data`. Offline build and validation commands (`theme validate`) use the
 //! libraries directly and never route.
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use glint_core::{InstanceProbe, probe_instance};
@@ -43,6 +47,27 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// Deadline for operations: longer than the core's own 60 s operation
 /// deadline, so the core's typed timeout arrives first.
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// `--require-core` was given.
+static REQUIRE_CORE: OnceLock<()> = OnceLock::new();
+
+/// From now on, fail instead of working on the store when no core runs.
+pub fn require_core() {
+    let _ = REQUIRE_CORE.set(());
+}
+
+/// The offline route, unless the user ruled it out.
+fn offline() -> Result<Route, CliError> {
+    if REQUIRE_CORE.get().is_none() {
+        return Ok(Route::Offline);
+    }
+    Err(CliError::new(
+        ErrorKind::DaemonUnavailable,
+        codes::DAEMON_UNAVAILABLE,
+        "no Glint core is running and `--require-core` was given; nothing was changed. \
+         Start glint-daemon, or leave the flag out to work on the store directly",
+    ))
+}
 
 /// Where a state command runs.
 #[derive(Debug)]
@@ -120,7 +145,7 @@ pub fn route(paths: &GlintPaths, operation: bool) -> Result<Route, CliError> {
             return if core_running(paths) {
                 Err(core_unreachable("it does not serve IPC (yet)"))
             } else {
-                Ok(Route::Offline)
+                offline()
             };
         }
     };
@@ -129,7 +154,7 @@ pub fn route(paths: &GlintPaths, operation: bool) -> Result<Route, CliError> {
         Err(error) if error.code() == IpcCode::Unavailable && !core_running(paths) => {
             // A record left by a core that crashed: nothing serves it and
             // nothing holds the instance lock.
-            Ok(Route::Offline)
+            offline()
         }
         Err(error) => Err(ipc_error(&error)),
     }
