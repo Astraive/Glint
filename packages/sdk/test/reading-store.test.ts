@@ -35,7 +35,7 @@ test("readings come from the current port; reconnect clears data and ignores the
       throw new Error("read stores never issue requests");
     },
     subscribe: async (request, deliver) => {
-      assert.deepEqual(request.params.topics, ["audio"]);
+      assert.deepEqual(request.params, { topics: ["audio"] });
       const entry = { request, deliver, closed: 0 };
       const initial = observed.push(entry) === 1 ? [audio] : [];
       return port(request, { sequence: 1, values: initial }, () => entry.closed++);
