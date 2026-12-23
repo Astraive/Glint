@@ -106,6 +106,7 @@ fn a_package_is_reviewed_installed_kept_and_removed_over_ipc() {
         let import = |reviewed: &ThemeReviewReply| GlintRequest::ThemeImport {
             path: path.clone(),
             reviewed: Some(reviewed.digest.clone()),
+            origin: None,
         };
         let refused = client.request(import(&seen)).unwrap_err();
         assert_eq!(code(&refused), "GLINT_INSTALL_NOT_AS_REVIEWED");

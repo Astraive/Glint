@@ -21,7 +21,9 @@ use glint_platform::{
     registry,
 };
 use glint_schema::{Author, Platform, Profile, ThemeManifest, parse_theme_manifest};
-use glint_sources::{LocalSource, PackageSource, StagedPackage, ThemeSource};
+use glint_sources::{
+    LocalSource, PackageSource, RemoteOrigin, StagedPackage, ThemeSource, stage_download,
+};
 use glint_storage::ActiveTheme;
 
 use crate::daemon::{BUNDLED_DEFAULT_MANIFEST, HEADLESS_ADAPTER, read_manifest};
@@ -49,6 +51,9 @@ pub enum ThemeOperation {
         /// Digest of the package the user reviewed; any other one is
         /// refused.
         reviewed: Option<String>,
+        /// Where the client downloaded it, for its provenance record; `None`
+        /// for a package of the user's own.
+        origin: Option<RemoteOrigin>,
     },
     /// What a package is and asks for, before it is installed or used
     /// (MGR-004). Nothing is installed and no permission is granted.
@@ -575,8 +580,19 @@ pub(crate) fn run(
             let profiles = installer.profiles_using(&package.digest)?;
             Ok(ThemeOutcome::Pinned { package, profiles })
         }
-        ThemeOperation::Import { path, reviewed } => {
-            let staged = stage(installer, path)?;
+        ThemeOperation::Import {
+            path,
+            reviewed,
+            origin,
+        } => {
+            let staged = match origin {
+                None => stage(installer, path)?,
+                Some(origin) => {
+                    absolute(&path, "the package path")?;
+                    stage_download(&path, &origin, &installer.staging_root())
+                        .map_err(DaemonError::Source)?
+                }
+            };
             let found = staged.candidate.sha256_hex();
             if let Some(reviewed) = reviewed
                 && reviewed != found

@@ -84,7 +84,7 @@ export function planSurfaces(theme, manifest) {
   return { surfaces, kept };
 }
 
-/** What stands in for the status colours that a theme does not define (ADR 0019). */
+/** What stands in for the status colours that a theme does not define (ADR 0021). */
 const STATUS_FALLBACKS = Object.fromEntries(
   ["success", "warning", "danger", "info"].flatMap((state) => [
     [`status.${state}.fill`, "accent.default"],

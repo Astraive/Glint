@@ -1,4 +1,4 @@
-//! The status colours of the token contract (THM-007, ADR 0019): optional, with
+//! The status colours of the token contract (THM-007, ADR 0021): optional, with
 //! the theme's own accent and text as stand-ins, held to the same contrast, and
 //! in the default theme told apart without a hue.
 

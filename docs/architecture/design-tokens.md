@@ -47,7 +47,7 @@ Full names are the group plus the leaf (`surface.raised`, `font.size.base`). The
 
 ## Status colours
 
-`status.success`, `status.warning`, `status.danger` and `status.info` have three colours each ([ADR 0019](../adr/0019-optional-status-tokens.md), THM-007):
+`status.success`, `status.warning`, `status.danger` and `status.info` have three colours each ([ADR 0021](../adr/0021-optional-status-tokens.md), THM-007):
 
 | Leaf | Use | Stand-in when a scheme leaves it out |
 |---|---|---|
