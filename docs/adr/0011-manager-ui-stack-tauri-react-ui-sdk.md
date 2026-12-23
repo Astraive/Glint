@@ -161,3 +161,4 @@ The table in decision 2 stays as the pins at decision time.
 | Date | Pin | Checked | Not checked |
 |---|---|---|---|
 | 2026-12-22 | `typescript` `7.0.2` | Nothing in the repository imports the TypeScript API, and no `tsconfig.json` uses an option removed by 7.0. | - |
+| 2026-12-23 | `typescript` `7.1.2` | Type-check, tests and the production build of every package that uses it, in CI. | - |

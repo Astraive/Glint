@@ -17,6 +17,7 @@
 //!
 //! Confirmed sensitive terminal/JSON output skips layer 2. Bundles never do.
 
+use std::fs;
 use std::path::Path;
 
 use glint_storage::GlintPaths;
@@ -66,9 +67,18 @@ impl Redactor {
     pub fn for_user(paths: Option<&GlintPaths>) -> Self {
         let mut redactor = Self::default();
         if let Some(paths) = paths {
-            redactor.add_path(paths.config_dir(), "<glint-config>");
-            redactor.add_path(paths.data_dir(), "<glint-data>");
-            redactor.add_path(paths.cache_dir(), "<glint-cache>");
+            for (root, placeholder) in [
+                (paths.config_dir(), "<glint-config>"),
+                (paths.data_dir(), "<glint-data>"),
+                (paths.cache_dir(), "<glint-cache>"),
+            ] {
+                redactor.add_path(root, placeholder);
+                // An error can name the place a link or a mapped drive leads
+                // to: SQLite gets the canonical path (INS-010).
+                if let Ok(real) = fs::canonicalize(root) {
+                    redactor.add_path(&real, placeholder);
+                }
+            }
         }
         if let Some(home) = env(glint_storage::HOME_OVERRIDE_ENV) {
             redactor.add_path(Path::new(&home), "<glint-home>");
