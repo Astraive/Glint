@@ -70,7 +70,7 @@ fn bundled_defaults_are_complete_safe_and_quiet() {
     assert!(config.packages.allow_local_archives);
     assert!(config.packages.verify_integrity);
     assert!(config.shell.use_default_fallback);
-    assert_eq!(config.shell.safe_mode_after_crashes, 3);
+    assert_eq!(config.shell.safe_mode_after_crashes, 5);
 
     // The ticket's security defaults.
     assert!(!config.packages.allow_native_scripts);
