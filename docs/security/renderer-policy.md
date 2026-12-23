@@ -98,9 +98,35 @@ These differences are what RND-008 has to weigh:
 7. **WebKitGTK's sandbox depends on the distribution** (bubblewrap and user
    namespaces). It worked on the hosted Ubuntu as configured.
 
-Outside the CSP altogether, and owned by RND-009: WebRTC, DNS prefetch and
-preconnect, and links the user clicks. A clicked external link is refused today
-like any other navigation.
+8. **The channels below are measured on WebView2 only.** Neither WebKit has a
+   switch for WebRTC, prefetch or preconnect in this policy yet, and none was tried.
+9. **A preview in somebody's own browser** (`glint theme dev`) has the CSP, the
+   headers and the host script, but not the engine arguments. A page that finds
+   WebRTC again in a frame could use it there. Glint's own window has all of them.
+
+## Ways out that are no `fetch`
+
+RND-009, measured by [`exfiltration_channels.rs`](../../crates/glint-windows/tests/exfiltration_channels.rs)
+in WebView2 on hosted Windows. Each channel gets a TCP and a UDP listener of its own.
+With everything on, none is reached and no program starts.
+
+RESULTS
+
+The host adds three things to the CSP:
+
+- `RESPONSE_HEADERS` go with every asset: no DNS prefetch, and no camera, location,
+  USB and the like.
+- `WEBRTC_REMOVER` runs in every document before the theme.
+- `webview2_arguments` starts the engine so that it resolves no name and reaches no
+  address, and WebRTC has no UDP. The preview's window makes an exception for this
+  computer, where the preview is served; a theme there can still open a connection
+  to a port of this computer with a preconnect, but send nothing over it.
+
+A clicked external link goes nowhere: no browser opens, in no window. The refusal is
+logged with the address's host. A program can be started in no way at all. The bridge
+has no such request, and addresses such as `calculator:` are refused. When a launcher
+gets one (WIN-011), it takes the ID of an application that the system listed, and
+nothing else from the theme.
 
 ## The bridge
 
@@ -120,7 +146,12 @@ A page talks to Glint in one way only: JSON messages through `window.glintHost`
 - The page never says which theme it belongs to. Settings and channels are found
   by the package ID of the page.
 
-`tests/bridge_security.rs` tries to get past each of these.
+`tests/bridge_security.rs` tries to get past each of these, and
+[`bridge_hostile.rs`](../../crates/glint-windows/tests/bridge_hostile.rs) does so from
+a page in a real WebView2: commands it was not allowed, a leaked and an old token,
+a page and a language rebuilt under the bridge's script, 5,000 requests at once and
+remote scripts. All are refused and counted in `Bridge::refusals`, and the system
+behind the bridge stays as it was.
 
 ## For host authors
 
@@ -131,9 +162,9 @@ A page talks to Glint in one way only: JSON messages through `window.glintHost`
    and cancel on an error. On WebView2, answer every `WebResourceRequested` too,
    but do not count on it for WebSockets: never send a page without the CSP.
 4. On both WebKits, add a content rule list that blocks all but `glint://`.
-5. Inject `VIOLATION_REPORTER` at document start and pass the page's messages to
+5. Inject `WEBRTC_REMOVER` and `VIOLATION_REPORTER` at document start and pass the page's messages to
    `observe_message` first.
-6. Deny every engine permission request.
+6. Deny every engine permission request. Start WebView2 with `webview2_arguments`.
 7. Call `Bridge::open` for each page before it loads and inject the script that it
    returns at document start. Hand the page's messages to
    `Bridge::receive` only when the engine says that they come from the top frame
@@ -142,5 +173,5 @@ A page talks to Glint in one way only: JSON messages through `window.glintHost`
 
 ```bash
 cargo test -p glint-renderer
-cargo test -p glint-windows --test webview_policy   # Windows, needs WebView2
+cargo test -p glint-windows   # on Windows; the webview tests need WebView2
 ```

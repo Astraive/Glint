@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `glint theme preview` and `glint theme dev` (`[RND-007]`, `[CRT-005]`, `[CRT-006]`, `[SRF-006]`): a theme on a simulated Windows, Hyprland or macOS desktop in the browser, with made-up data and no way to change anything; `dev` builds and loads again only the surfaces that changed, and says where a manifest is wrong.
+- The Preview page of the manager (`[MGR-003]`): installed themes on a simulated desktop, one or two at a time, in a window that can call nothing, with the theme before and safe mode always one step away.
+- Crash handling for renderers (`[RND-004]`): a surface comes back after a pause that grows, the others stay, and the fifth crash in a row is safe mode. `shell.safe_mode_after_crashes` is 5 now.
+- Ways out of a theme's page that no CSP covers are closed for WebView2 (`[RND-009]`), and a hostile theme attacks the bridge in a real one (`[RND-006]`).
 - A bridge between a theme's page and Glint (`[RND-003]`), in `glint-renderer`: every request is checked for a token that belongs to one page, for what the theme declares, what the user allowed and what the system offers now, and is limited in size and rate. No native host uses it yet.
 - `@glint/sdk` for React themes (`[SDK-002]`, `[SDK-004]`, `[SDK-005]`): hooks for the clock, battery, network, volume, workspaces and capabilities; writes that merge while one is under way and report what the system confirmed; settings, tokens, channels and context of a theme. `./mock` is a host for tests. Migration 009 stores the settings.
 - An API reference of the SDK (`[SDK-006]`) and a test of every method on a system that has, refuses or lacks what it needs (`[QA-002]`); CI fails when a method, hook or example is missing, wrong or does not compile.
