@@ -71,12 +71,12 @@ button {
   transition: background var(--glint-motion-duration-fast) var(--glint-motion-easing-standard);
 }
 
-button:hover:not(:disabled) {
-  background: var(--glint-surface-overlay);
-}
-
 button:disabled {
   color: var(--glint-text-muted);
+}
+
+button:hover:not(:disabled) {
+  background: var(--glint-surface-overlay);
 }
 
 :focus-visible {

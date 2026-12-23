@@ -157,7 +157,7 @@ function packageOf(module) {
 }
 
 /** Third-party code in a theme keeps its license with it. */
-function notices(theme, modules) {
+function notices(modules) {
   const packages = new Map();
   for (const module of modules) {
     const found = packageOf(module);
@@ -286,7 +286,7 @@ export async function buildTheme(folder, out) {
     };
   }
   files.set("entrypoints.json", `${JSON.stringify({ version: 1, entrypoints }, null, 2)}\n`);
-  const thirdParty = notices(theme, [...chunks.values()].flatMap((chunk) => chunk.moduleIds));
+  const thirdParty = notices([...chunks.values()].flatMap((chunk) => chunk.moduleIds));
   if (thirdParty) files.set("THIRD-PARTY.txt", thirdParty);
 
   rmSync(target, { recursive: true, force: true });

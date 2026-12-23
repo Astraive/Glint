@@ -45,7 +45,7 @@ function theme(files) {
     "src/launcher/index.html": page("./main.ts"),
     "src/launcher/main.ts":
       'import "../shared.css"; import { name } from "../shared.ts"; document.title = name("launcher");',
-    "src/shared.ts": "export function name(of: string): string { return `Glint ${of}`; }",
+    "src/shared.ts": "export function name(of: string): string { return \"Glint \".concat(of); }",
     "src/shared.css": '@import "virtual:glint/tokens.css"; body { color: var(--glint-text-primary); }',
     ...files,
   };
