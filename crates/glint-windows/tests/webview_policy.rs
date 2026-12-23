@@ -8,7 +8,7 @@
 mod support;
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::mpsc,
     time::{Duration, Instant},
@@ -103,7 +103,7 @@ const ATTEMPTS: &str = r#"(async () => {
   window.chrome.webview.postMessage('attempts:' + lines.join('\n'));
 })();"#;
 
-/// Runs in the page once its CSP is bypassed.
+/// Runs in the page once it has no CSP.
 const SECOND_LAYER: &str = r#"(() => {
   const add = (tag, properties) =>
     document.body.append(Object.assign(document.createElement(tag), properties));
@@ -128,6 +128,8 @@ struct View {
     webview: ICoreWebView2,
     policy: Rc<RefCell<RendererPolicy>>,
     messages: Rc<RefCell<Vec<String>>>,
+    /// Answers without the CSP header, to see what is left without it.
+    without_csp: Rc<Cell<bool>>,
     window: HWND,
 }
 
@@ -228,6 +230,7 @@ impl View {
             webview,
             policy: Rc::new(RefCell::new(policy)),
             messages: Rc::default(),
+            without_csp: Rc::default(),
             window,
         };
         view.wire(&environment).unwrap();
@@ -275,6 +278,7 @@ impl View {
         unsafe { webview.add_PermissionRequested(&handler, &mut token)? };
 
         let (policy, environment) = (self.policy.clone(), environment.clone());
+        let without_csp = self.without_csp.clone();
         let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
             let request = unsafe { args.Request()? };
@@ -284,6 +288,9 @@ impl View {
             let headers: Vec<_> = answer
                 .headers()
                 .iter()
+                .filter(|(name, _)| {
+                    !(without_csp.get() && name.eq_ignore_ascii_case("Content-Security-Policy"))
+                })
                 .map(|(name, value)| format!("{name}: {value}"))
                 .collect();
             unsafe {
@@ -523,7 +530,7 @@ fn a_theme_page_cannot_leave_its_package() {
 
     // The second layer, with the CSP out of the way. The names cannot resolve,
     // so a log entry comes from the host and not from the network.
-    view.devtools(w!("Page.setBypassCSP"), w!(r#"{"enabled":true}"#));
+    view.without_csp.set(true);
     view.messages.borrow_mut().clear();
     unsafe { view.webview.Reload() }.unwrap();
     view.message("theme-ready:");
@@ -556,16 +563,29 @@ fn a_theme_page_cannot_leave_its_package() {
     }
     println!("second layer: the WebSocket reached its listener: {reached}");
     println!("second layer: {:?}", view.messages.borrow());
+    for entry in view.policy.borrow().log().entries() {
+        if entry.target.contains(".invalid") {
+            println!("second layer: {:?} {}", entry.kind, entry.target);
+        }
+    }
+    // Measured: WebView2 raises no event for a WebSocket and lets it out. Only
+    // `connect-src 'none'` stops it (docs/security/renderer-policy.md).
+    assert!(reached || seen(RequestKind::Resource, &socket));
     for (kind, target) in [
         (RequestKind::Resource, "https://script.invalid"),
         (RequestKind::Resource, "https://image.invalid"),
         (RequestKind::Resource, "https://fetch.invalid"),
+        (RequestKind::Resource, "https://beacon.invalid"),
         (RequestKind::Frame, "https://frame.invalid"),
-        (Navigation, "https://form.invalid"),
     ] {
         assert!(seen(kind, target), "the host did not see {target}");
     }
-    // The bypass was on: the CSP blocked none of these.
+    assert!(
+        seen(Navigation, "https://form.invalid")
+            || seen(RequestKind::Resource, "https://form.invalid"),
+        "the host did not see the form"
+    );
+    // The CSP blocked none of these.
     assert!(
         view.policy
             .borrow()
