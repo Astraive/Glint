@@ -18,13 +18,12 @@ use crate::x11;
 
 /// Height of Glint's mark above a page, in logical pixels.
 const MARK_HEIGHT: i32 = 22;
-/// The longest theme name in the mark, in characters.
-const MARK_NAME: i32 = 40;
+/// The longest mark beside a page, in characters.
+const MARK_LENGTH: i32 = 40;
 
 const STYLE: &str = "
 window.glint-surface { background: transparent; }
-.glint-mark { background: #1b1c1f; color: #c9ccd1; font-size: 11px; padding: 0 10px; }
-.glint-mark .name { font-weight: 600; color: #f2f3f5; }
+.glint-mark { background: #141518; color: #c8ccd2; font-size: 12px; padding: 0 10px; }
 ";
 
 /// A display as GTK reports it.
@@ -279,27 +278,22 @@ fn marked(
             definition.placement.anchor,
             Some(Anchor::Top | Anchor::Bottom)
         );
-    let limit = plan.limit().map(|limit| limit.message().to_owned());
-    let mark = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let mut text = format!("Glint \u{b7} {theme}");
+    if let Some(limit) = plan.limit() {
+        text = format!("{text}. {}", limit.message());
+    }
+    let mark = gtk4::Label::new(Some(&text));
     mark.add_css_class("glint-mark");
-    let name = gtk4::Label::new(Some("Glint"));
-    name.add_css_class("name");
-    mark.append(&name);
-    let about = gtk4::Label::new(Some(theme));
-    about.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    about.set_max_width_chars(MARK_NAME);
-    mark.append(&about);
-    let rows = if beside && limit.is_none() {
+    mark.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    mark.set_xalign(0.0);
+    let rows = if beside && plan.limit().is_none() {
+        mark.set_max_width_chars(MARK_LENGTH);
         gtk4::Box::new(gtk4::Orientation::Horizontal, 0)
     } else {
+        mark.set_tooltip_text(Some(&text));
         mark.set_size_request(-1, MARK_HEIGHT);
         gtk4::Box::new(gtk4::Orientation::Vertical, 0)
     };
-    if let Some(limit) = limit {
-        about.set_text(&format!("{theme}: {limit}"));
-        about.set_tooltip_text(Some(&limit));
-        about.set_max_width_chars(-1);
-    }
     rows.append(&mark);
     content.set_hexpand(true);
     content.set_vexpand(true);

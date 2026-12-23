@@ -9,6 +9,7 @@ use glint_platform::{
     UnavailableKind, registry,
 };
 use glint_surfaces::{BackendError, PlacementKind, StandardSurface, SurfaceBackend};
+use glint_system::native::SystemBackend;
 
 use crate::host::{self, HostMode, HostPlan, PlacementMode};
 use crate::wayland::registry_globals;
@@ -99,29 +100,65 @@ fn discover(session: &PlatformSession) -> Option<SessionDiscovery> {
     Some(LinuxAdapter::discover_session(&environment, registry))
 }
 
-/// The surface host for this session, once its compositor was asked what it
-/// offers. `None` for another system's session and in a build without the `gtk`
-/// feature.
+/// What shows the surfaces of themes on this desktop, once its compositor was
+/// asked what it offers. `None` for another system's session, and in a build
+/// without the `gtk` feature.
 ///
 /// # Errors
 ///
-/// Why this session cannot show surfaces.
-pub fn surface_backend(
+/// Why this session cannot show any.
+pub fn surface_host(
     session: &PlatformSession,
-) -> Option<Result<Box<dyn SurfaceBackend + Send>, BackendError>> {
-    let found = discover(session)?;
+) -> Option<Result<Box<dyn SurfaceBackend>, BackendError>> {
     #[cfg(all(target_os = "linux", feature = "gtk"))]
     {
+        let found = discover(session)?;
         let start = || {
             let plan = HostPlan::of(&found).map_err(|error| host::backend_error(&error))?;
             host::LinuxSurfaces::start(plan, session)
         };
-        Some(start().map(|host| -> Box<dyn SurfaceBackend + Send> { Box::new(host) }))
+        Some(start().map(|host| -> Box<dyn SurfaceBackend> { Box::new(host) }))
     }
     #[cfg(not(all(target_os = "linux", feature = "gtk")))]
     {
-        let _ = found;
+        let _ = session;
         None
+    }
+}
+
+/// What the pages of themes read and change of a Linux computer. `None` for
+/// another system's session.
+pub fn system_backend(session: &PlatformSession) -> Option<Arc<dyn SystemBackend>> {
+    #[cfg(target_os = "linux")]
+    if session.os() == "linux" {
+        let environment = crate::Environment::of(session);
+        return Some(Arc::new(crate::LinuxSystem::new(&environment)));
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = session;
+    None
+}
+
+/// Calls `ask` when the session or the user wants this process to stop (SIGTERM,
+/// SIGINT or SIGHUP), from another thread and possibly several times.
+///
+/// # Errors
+///
+/// `adapter-failure` when the signals cannot be caught; `unsupported-platform` on
+/// another system.
+pub fn watch_session_end(ask: impl Fn() + Send + Sync + 'static) -> Result<(), CapabilityError> {
+    #[cfg(target_os = "linux")]
+    {
+        glint_system::session_end::watch(ask)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = ask;
+        Err(CapabilityError::new(
+            glint_platform::CapabilityErrorCode::UnsupportedPlatform,
+            None,
+            "only Linux ends a session this way",
+        ))
     }
 }
 
