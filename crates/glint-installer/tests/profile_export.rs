@@ -165,8 +165,8 @@ fn values_glint_does_not_know_stay_out() {
             "/monitors/primary/dock/margin",
             "/monitors/primary/dock/width",
             "/monitors/primary/panel/visible",
-            "/tokenOverrides/somebody.own",
             "/tokenOverrides/font.family.base",
+            "/tokenOverrides/somebody.own",
         ]
     );
     let profile = read_profile_archive(&out, &PackageLimits::default())
