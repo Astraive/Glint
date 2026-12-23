@@ -30,6 +30,7 @@ try() { # try <name> <change> <VAR=value>...
   kill -TERM $core; wait $core
 }
 scale="swaymsg -q 'output HEADLESS-1 scale 1.25'"
-try ${TAG:-plain} "$scale; sleep 3; light x; swaymsg -q 'output HEADLESS-1 power off'; sleep 1; swaymsg -q 'output HEADLESS-1 power on'; sleep 1; echo; light power"
-try ${TAG:-plain}2 "$scale"
+try js "$scale" GLINT_TRY_JS=1
+grep "^diag" "$out/try-js.log" | grep panel | cut -c1-2600
+for n in start after; do echo "RAW $n"; convert "$out/try-js-$n.png" -crop 400x60+0+0 +repage png:- | base64 -w 0; echo; done
 kill %1

@@ -60,7 +60,7 @@ jobs:
           bwrap --unshare-all --ro-bind / / true
       - name: Try
         run: |
-          for try in A=1 WLR_SCENE_DEBUG_DAMAGE=rerender WLR_SCENE_DISABLE_DIRECT_SCANOUT=1 WLR_SCENE_DISABLE_VISIBILITY=1; do
+          for try in A=1; do
             echo "TRY $try"
             env "$try" TAG="${try%%=*}" apps/daemon/e2e/try.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" || true
           done
