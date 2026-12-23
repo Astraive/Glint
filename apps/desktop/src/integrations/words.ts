@@ -47,9 +47,9 @@ export function features(capabilities: CapabilitySummary): { offered: Feature[];
   return { offered: all.filter(({ id }) => states.has(id)), missing: all.filter(({ id }) => !states.has(id)) };
 }
 
-/** `control-center` as people write it. */
+/** `control-center` as people write it, and `custom:dev.example.clock` as a clock. */
 export function surfaceName(id: string): string {
-  const name = id.replace(/^custom:/, "").replaceAll("-", " ").replace(/\bosd\b/, "OSD");
+  const name = id.replace(/^custom:.*\./, "").replaceAll("-", " ").replace(/\bosd\b/, "OSD");
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
