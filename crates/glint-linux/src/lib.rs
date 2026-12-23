@@ -1,9 +1,14 @@
-//! Unshipped Linux adapter components: session discovery and compositor IPC.
+//! The Linux adapter: what a session is, what its services report and which of
+//! its preferences Glint can change and put back.
+//!
+//! [`LinuxSystem`] reads audio, network, power, Bluetooth and media players;
+//! [`desktop`] changes the wallpaper, GTK preferences and Plasma's appearance.
+//! Both exist on Linux only.
 //!
 //! Session discovery and the Sway/Niri workspace providers interpret supplied
 //! observations without I/O. The read-only Hyprland client requires an
-//! explicitly selected endpoint. The core selects [`SessionAdapter`], which only
-//! explains what a session lacks; no provider is wired, so nothing is usable.
+//! explicitly selected endpoint. The core selects [`SessionAdapter`], which
+//! reports what the session offers and explains what it lacks.
 //! `glint doctor` prints what [`wayland::registry_globals`] sees.
 
 #![forbid(unsafe_code)]
@@ -11,17 +16,30 @@
 
 mod adapter;
 mod capabilities;
+#[cfg(target_os = "linux")]
+mod dbus;
+#[cfg(target_os = "linux")]
+mod environment;
 mod session;
+#[cfg(target_os = "linux")]
+mod system;
 
 pub mod compositors;
+#[cfg(target_os = "linux")]
+pub mod desktop;
 pub mod hyprland;
 pub mod wayland;
 
-pub use adapter::{SessionAdapter, platform_adapter};
+pub use adapter::{SessionAdapter, native_adapters, platform_adapter};
 pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};
+#[cfg(target_os = "linux")]
+pub use environment::Environment;
 pub use session::{
     Compositor, DesktopEnvironment, SessionDiscovery, SessionEnvironment, SessionKind,
 };
+
+#[cfg(target_os = "linux")]
+pub use system::{Bluetooth, LinuxSystem, Media, MediaControl, Playback};
 
 /// Linux host adapter's fixture-driven discovery boundary.
 pub struct LinuxAdapter;
