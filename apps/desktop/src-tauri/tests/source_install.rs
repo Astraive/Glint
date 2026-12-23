@@ -249,7 +249,7 @@ fn an_update_changes_nothing_until_every_new_permission_has_a_yes() {
     // Both beside each other, before it is installed.
     let preview = fixture
         .bridge
-        .preview(&[old.clone()], Some(&file), "windows")
+        .preview(std::slice::from_ref(&old), Some(&file), "windows")
         .unwrap();
     let state = preview.state();
     assert_eq!(state["desktops"][0]["title"], format!("{ID} 1.0.0"));
