@@ -2,82 +2,16 @@
 // a native host sends, against the SDK's in-memory host. What is tested is
 // dist/, the files that go into the binary.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { createMockHost } from "@glint/sdk/mock";
-import { connect, launch, serve } from "@glint/theme-build/browser";
+import { test } from "node:test";
+import { audit, everything, focused, host, manifest, names, open, settle } from "./host.mjs";
 
-const theme = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
-const manifest = JSON.parse(readFileSync(`${theme}/glint.json`, "utf8"));
-const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
-
-const SIZES = {
-  panel: { width: 1280, height: 40 },
-  launcher: { width: 560, height: 420 },
-  "control-center": { width: 360, height: 460 },
-  "custom:official.default.clock": { width: 1280, height: 720 },
-};
-
-const everything = {
-  "system.audio.read": "supported",
-  "system.audio.write": "supported",
-  "system.battery.read": "supported",
-  "system.network.read": "supported",
-  "desktop.workspaces.read": "supported",
-  "desktop.workspaces.switch": "supported",
-};
-const readings = [
-  { topic: "audio", percent: 40, muted: false },
-  { topic: "battery", percent: 80, charging: true },
-  { topic: "clock", unixSeconds: 1_766_480_400 },
-  { topic: "network", online: true },
-  { topic: "workspaces", active: 2, count: 4 },
-];
-
-let browser;
-let server;
-before(async () => {
-  browser = await launch();
-  server = await serve(theme);
-});
-after(async () => {
-  await browser?.close();
-  await server?.close();
-});
-
-/** A host with everything, or with `options`. */
-const host = (options = {}) =>
-  createMockHost({
-    capabilities: everything,
-    readings,
-    surfaces: Object.keys(manifest.surfaces),
-    ...options,
-  });
-
-/** Opens a surface as the manifest declares it. */
-async function open(surface, mock = host(), options = {}) {
-  const page = await browser.open(`${server.url}/${manifest.surfaces[surface].entry}`, {
-    ...SIZES[surface],
-    onMessage: connect(mock.bridge),
-    ...options,
-  });
-  await page.until("document.querySelector('#root').childElementCount > 0");
-  return page;
-}
-
-const names = (page) =>
-  page.evaluate(
-    "[...document.querySelectorAll('button')].map((b) => b.ariaLabel ?? b.innerText.trim().split('\\n')[0])",
-  );
-const focused = (page) =>
-  page.evaluate(
-    "document.activeElement.ariaLabel ?? document.activeElement.innerText.trim().split('\\n')[0]",
-  );
+/** What the theme knew before it had its other surfaces. */
+const basics = Object.fromEntries(
+  Object.entries(everything).filter(([id]) => /audio|battery|network|workspaces/.test(id)),
+);
 
 test("the panel shows the host's readings and its buttons work", async () => {
-  const mock = host({ context: { locale: "en-GB" } });
+  const mock = host({ capabilities: basics, context: { locale: "en-GB" } });
   const page = await open("panel", mock);
   await page.until("document.querySelector('time') && document.body.innerText.includes('80 %')");
   const text = await page.text();
@@ -128,7 +62,7 @@ test("on a host that offers nothing, every surface still opens and says so", asy
   await launcher.until("document.querySelectorAll('[role=option]').length === 2");
 
   // Without a host at all, as in an ordinary browser.
-  const alone = await browser.open(`${server.url}/${manifest.surfaces.panel.entry}`, SIZES.panel);
+  const alone = await open("panel", null);
   await alone.until("document.querySelector('button')");
   assert.deepEqual(await names(alone), ["Glint", "Control center"]);
   for (const page of [panel, center, launcher, alone]) {
@@ -138,9 +72,9 @@ test("on a host that offers nothing, every surface still opens and says so", asy
 });
 
 test("the launcher finds actions, runs them with Enter and closes with Escape", async () => {
-  const mock = host();
+  const mock = host({ capabilities: basics });
   const page = await open("launcher", mock);
-  await page.until("document.querySelectorAll('[role=option]').length === 6");
+  await page.until("document.querySelectorAll('[role=option]').length === 8");
   assert.equal(await focused(page), "Search");
   await page.insert("mute");
   await page.until("document.querySelectorAll('[role=option]').length === 1");
@@ -157,7 +91,7 @@ test("the launcher finds actions, runs them with Enter and closes with Escape", 
   await page.until("document.querySelector('[aria-selected=true]').id === 'result-1'");
   await page.key("ArrowUp");
   await page.key("ArrowUp");
-  await page.until("document.querySelector('[aria-selected=true]').id === 'result-5'");
+  await page.until("document.querySelector('[aria-selected=true]').id === 'result-7'");
   assert.equal(
     await page.evaluate("document.activeElement.getAttribute('aria-activedescendant')"),
     await selected(),
@@ -252,19 +186,11 @@ for (const surface of Object.keys(manifest.surfaces)) {
         });
         await page.until(`document.documentElement.dataset.glintScheme === '${scheme}'`);
         // The bridge answers in a moment; wait until the page is quiet.
-        await page.evaluate("new Promise((done) => setTimeout(done, 150))");
-        await page.evaluate(axe);
-        const { violations, passes } = await page.evaluate(
-          `axe.run(document, { resultTypes: ['violations'], rules: {
-             // One landmark is enough for a surface; it is not a web page.
-             'page-has-heading-one': { enabled: false },
-           } }).then(({ violations, passes }) => ({
-             violations: violations.map(({ id, nodes }) => id + ': ' + nodes[0].html),
-             passes: passes.length,
-           }))`,
-        );
-        assert.deepEqual(violations, [], `${scheme} ${Object.keys(capabilities).length}`);
-        assert.ok(passes > 5);
+        await settle(page);
+        const what = `${scheme} ${Object.keys(capabilities).length}`;
+        const passes = await audit(page, what);
+        // Some have nothing to show here; transient.test.mjs has them at work.
+        if ((await page.text()).trim()) assert.ok(passes > 5, what);
         await page.close();
       }
     }

@@ -21,12 +21,52 @@ const SHOWN: &[&str] = &[
     "surface.panel",
     "surface.launcher",
     "surface.control-center",
+    "surface.notification",
+    "surface.volume-osd",
+    "surface.brightness-osd",
+    "surface.calendar",
+    "surface.dock",
+    "surface.workspace-switcher",
+    "surface.power-menu",
     "surface.custom",
 ];
 const PANEL: (&str, &str) = ("panel", "dist/panel/index.html");
 const CENTER: (&str, &str) = ("control-center", "dist/control-center/index.html");
 const LAUNCHER: (&str, &str) = ("launcher", "dist/launcher/index.html");
 const CLOCK: (&str, &str) = ("custom:official.default.clock", "dist/clock/index.html");
+
+/// What the default theme has besides its panel, launcher, control center and
+/// clock, in the order of their IDs around those.
+const BRIGHTNESS: (&str, &str) = ("brightness-osd", "dist/brightness-osd/index.html");
+const CALENDAR: (&str, &str) = ("calendar", "dist/calendar/index.html");
+const DOCK: (&str, &str) = ("dock", "dist/dock/index.html");
+const NOTIFICATION: (&str, &str) = ("notification", "dist/notification/index.html");
+const POWER: (&str, &str) = ("power-menu", "dist/power-menu/index.html");
+const VOLUME: (&str, &str) = ("volume-osd", "dist/volume-osd/index.html");
+const WORKSPACES: (&str, &str) = ("workspace-switcher", "dist/workspace-switcher/index.html");
+/// Everything the default theme has.
+const ALL: [(&str, &str); 11] = [
+    BRIGHTNESS,
+    CALENDAR,
+    CENTER,
+    CLOCK,
+    DOCK,
+    LAUNCHER,
+    NOTIFICATION,
+    PANEL,
+    POWER,
+    VOLUME,
+    WORKSPACES,
+];
+
+/// The surfaces of a theme that has only `own`, with the default ones around it.
+/// The clock is a widget of the default theme and stays with it.
+fn around(own: (&'static str, &'static str)) -> Vec<(&'static str, &'static str)> {
+    ALL.into_iter()
+        .filter(|surface| *surface != CLOCK)
+        .map(|surface| if surface.0 == own.0 { own } else { surface })
+        .collect()
+}
 
 /// Boots with a theme of the user's that has only `surfaces`, after `break_it`.
 fn with_theme(surfaces: &[&str], break_it: impl Fn(&Home, &str)) -> ThemeSelection {
@@ -49,7 +89,7 @@ fn with_theme(surfaces: &[&str], break_it: impl Fn(&Home, &str)) -> ThemeSelecti
 fn without_a_theme_the_default_one_shows_everything_it_has() {
     let home = Home::new();
     let selection = boot(&mut Daemon::new(host(SHOWN)), &home.paths);
-    assert_eq!(presented(&selection), [CENTER, CLOCK, LAUNCHER, PANEL]);
+    assert_eq!(presented(&selection), ALL);
     assert!(selection.skipped.is_empty());
 }
 
@@ -57,11 +97,28 @@ fn without_a_theme_the_default_one_shows_everything_it_has() {
 fn a_theme_with_only_a_panel_keeps_the_default_launcher_and_control_center() {
     let selection = with_theme(&["panel"], |_, _| {});
     assert!(!selection.is_fallback());
-    // The clock is a widget of the default theme and stays with it.
     assert_eq!(
         presented(&selection),
-        [CENTER, LAUNCHER, ("panel", "dev.example.mono/panel.html")]
+        around(("panel", "dev.example.mono/panel.html"))
     );
+}
+
+/// SRF-004: the shipped default theme, not a fixture, fills in the panel, the
+/// control center and the notifications.
+#[test]
+fn a_theme_with_only_a_launcher_keeps_the_default_panel_control_center_and_notifications() {
+    let selection = with_theme(&["launcher"], |_, _| {});
+    assert!(!selection.is_fallback());
+    // Their launcher takes the keyboard, so it waits for the user's consent. That
+    // does not bring the default one back: the theme has a launcher.
+    assert_eq!(selection.skipped.len(), 1);
+    assert_eq!(selection.skipped[0].id, "launcher");
+    let mut shown = around(LAUNCHER);
+    shown.retain(|surface| *surface != LAUNCHER);
+    assert_eq!(presented(&selection), shown);
+    for surface in [PANEL, CENTER, NOTIFICATION] {
+        assert!(shown.contains(&surface), "{surface:?}");
+    }
 }
 
 #[test]
@@ -70,7 +127,7 @@ fn a_damaged_theme_gives_way_to_the_default_surfaces() {
         tamper(&home.paths.store_dir().join(digest).join("source.glint"));
     });
     assert!(selection.is_fallback());
-    assert_eq!(presented(&selection), [CENTER, CLOCK, LAUNCHER, PANEL]);
+    assert_eq!(presented(&selection), ALL);
 }
 
 #[test]
