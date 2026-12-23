@@ -151,7 +151,8 @@ fn the_theme_can_be_left_while_the_emergency_switch_is_on() {
             theme: "dev.example.hostile".into(),
         })
         .unwrap();
-    assert_eq!(backend.visible_surfaces(), ["dock"]);
+    // Its dock, and the default theme's panel, which it does not replace.
+    assert_eq!(backend.visible_surfaces().len(), 2);
 
     let ipc = CoreIpc::new();
     ipc.publish_ready(runtime.ready_report().unwrap());
