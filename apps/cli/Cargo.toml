@@ -18,6 +18,8 @@ glint-installer = { path = "../../crates/glint-installer" }
 glint-package = { path = "../../crates/glint-package" }
 glint-schema = { path = "../../crates/glint-schema" }
 glint-sources = { path = "../../crates/glint-sources" }
+# Registries, their indexes and search (CLI-005).
+glint-registry = { path = "../../crates/glint-registry" }
 # GLINT_HOME-aware path resolution and the active theme record (CLI-002).
 glint-storage = { path = "../../crates/glint-storage" }
 # Routing through a running core (CLI-006): the typed IPC client and the
@@ -47,6 +49,9 @@ flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] 
 glint-permissions = { path = "../../crates/glint-permissions" }
 # Writes the package integrity list the CLI must check (PKG-006).
 sha2 = "0.11.1"
+
+# The fixture server of `glint-sources` (CLI-005).
+rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 # A pseudo-terminal for the theme chooser (CLI-007).
