@@ -35,8 +35,30 @@ fn main() {
     let changed = shown();
     println!("changed: {changed:?}");
     assert!(changed.iter().all(|state| state.contains("synthetic.bmp")));
+    // The user's own colour beside a small picture.
+    let display = &MacosWallpaper.displays().unwrap()[0];
+    let picture = std::fs::canonicalize(picture).unwrap();
+    let own = serde_json::json!({
+        "path": picture, "scaling": 2, "clipping": false, "fill": [10, 120, 30, 255],
+    });
+    MacosWallpaper.restore(display, &own.to_string()).unwrap();
+    let now: serde_json::Value =
+        serde_json::from_str(&MacosWallpaper.get(display).unwrap()).unwrap();
+    println!("with a colour: {now}");
+    assert_eq!(now, own);
+
     adapter.restore(WALLPAPER, &before).unwrap();
     assert_eq!(shown(), first);
+
+    // A picture that is gone could not come back, so it is no snapshot.
+    let lost = dir.path().join("lost.bmp");
+    std::fs::write(&lost, bitmap()).unwrap();
+    adapter.apply(WALLPAPER, lost.to_str().unwrap()).unwrap();
+    std::fs::remove_file(&lost).unwrap();
+    println!("lost: {}", adapter.snapshot(WALLPAPER).unwrap_err());
+    adapter.restore(WALLPAPER, &before).unwrap();
+    assert_eq!(shown(), first);
+    let picture = picture.to_str().unwrap();
 
     let gone = adapter.apply("wallpaper/0", picture).unwrap_err();
     assert_eq!(gone.kind, NativeErrorKind::Unavailable);
