@@ -746,26 +746,29 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             return;
         }
         self.shell.resume();
-        let Some(theme) = self.ready.as_ref().map(|ready| ready.theme.clone()) else {
-            return;
-        };
-        match self.shell.present(present_request(&theme)) {
-            Ok(report) => {
-                self.warn_surfaces(&report.failed);
-                self.emit(LifecycleEvent::OperationCompleted {
-                    operation: SURFACES_ENABLE,
-                    summary: format!("{} surface(s) open again", report.opened.len()),
-                });
-                if let Some(ready) = self.ready.as_mut() {
-                    ready.shell = report;
+        let theme = self.ready.as_ref().map(|ready| ready.theme.clone());
+        let mut opened = 0;
+        if let Some(theme) = theme {
+            match self.shell.present(present_request(&theme)) {
+                Ok(report) => {
+                    self.warn_surfaces(&report.failed);
+                    opened = report.opened.len();
+                    if let Some(ready) = self.ready.as_mut() {
+                        ready.shell = report;
+                    }
                 }
+                Err(error) => self.warn(
+                    BootStage::StartShell,
+                    warnings::SURFACE_FAILED,
+                    format!("presenting {}: {error}", theme.theme_id),
+                ),
             }
-            Err(error) => self.warn(
-                BootStage::StartShell,
-                warnings::SURFACE_FAILED,
-                format!("presenting {}: {error}", theme.theme_id),
-            ),
         }
+        // Whatever opened: what else follows the switch (WIN-014) goes on.
+        self.emit(LifecycleEvent::OperationCompleted {
+            operation: SURFACES_ENABLE,
+            summary: format!("{opened} surface(s) open again"),
+        });
     }
 
     /// The renderer of `surface` died at `now` (RND-004). Its window goes at
@@ -816,23 +819,27 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
     /// emergency switch keeps closed are allowed again, so that the default
     /// theme comes back.
     pub fn recover(&mut self) {
-        let were_off = self.shell.status() == ShellStatus::Disabled;
-        if were_off {
+        if self.shell.status() == ShellStatus::Disabled {
             self.shell.resume();
-        }
-        let result = self.perform(ThemeOperation::SafeMode);
-        if were_off && result.is_ok() {
+            // Also when safe mode fails below: surfaces are allowed again.
             self.emit(LifecycleEvent::OperationCompleted {
                 operation: SURFACES_ENABLE,
-                summary: "surfaces may open again; the default theme is back".to_owned(),
+                summary: "surfaces may open again".to_owned(),
             });
         }
-        if let Err(error) = result {
-            self.warn(
+        match self.perform(ThemeOperation::SafeMode) {
+            Ok(report) => {
+                if let Some(theme) = report.theme {
+                    self.emit(LifecycleEvent::Recovered {
+                        theme: Box::new(theme),
+                    });
+                }
+            }
+            Err(error) => self.warn(
                 BootStage::SelectTheme,
                 warnings::RECOVERY_FAILED,
                 format!("safe mode is not on: {error}"),
-            );
+            ),
         }
     }
 

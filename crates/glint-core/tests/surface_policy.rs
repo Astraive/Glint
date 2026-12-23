@@ -18,7 +18,8 @@ use glint_installer::{
     NativeAdapter, NativeChange, NativeError, NativeErrorKind, RestoreSemantics,
 };
 use glint_ipc::{Client, GlintRequest};
-use glint_storage::{Storage, rusqlite::params};
+use glint_storage::Storage;
+use glint_storage::rusqlite::{self, params};
 use support::*;
 
 const LAUNCHER: &str = "dev.example.launcher";
@@ -195,6 +196,30 @@ fn switched(events: &[LifecycleEvent]) -> Vec<bool> {
         .iter()
         .filter_map(LifecycleEvent::surfaces_switched)
         .collect()
+}
+
+/// Surfaces are allowed again even when safe mode cannot start, and what follows
+/// the switch, such as a slideshow, is told.
+#[test]
+fn a_recovery_that_fails_still_switches_surfaces_on() {
+    let home = Home::new();
+    let backend = HeadlessBackend::new();
+    let mut runtime = home.runtime(Daemon::new(host(&["surface.panel"])), &backend);
+    runtime.start().unwrap();
+    runtime.toggle_surfaces();
+    // Another program holds the database, so nothing can be activated.
+    let other = rusqlite::Connection::open(home.paths.database_file()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    runtime.recover();
+    other.execute_batch("ROLLBACK").unwrap();
+    let codes = support::warnings(runtime.events());
+    assert!(
+        codes
+            .iter()
+            .any(|(code, _)| *code == warnings::RECOVERY_FAILED),
+        "{codes:?}"
+    );
+    assert_eq!(switched(runtime.events()), [false, true]);
 }
 
 /// The way out after a hostile theme was closed with the shortcut: every change

@@ -211,6 +211,7 @@ impl CoreIpc {
                     .about(surface),
                 });
             }
+            LifecycleEvent::Recovered { theme } => publish_theme(&self.hub, theme),
             LifecycleEvent::ShutdownStarted { reason } => {
                 self.hub.publish(Delta::ShutdownStarted {
                     reason: reason.as_str().to_owned(),
