@@ -81,6 +81,7 @@ function inspect(document: ProfileDocument, revision = 3): ProfileInspection {
       colorScheme: "dark",
       tokens: {
         "accent.default": colour === undefined || refused ? { value: "#c4c7cd", layer: "base-theme", theme: MONO.id } : { value: String(colour), layer: "user" },
+        "font.family.base": { value: "system-ui, sans-serif", layer: "base-theme", theme: MONO.id },
         "space.md": { value: "12px", layer: "base-theme", theme: MONO.id },
       },
       surfaces: {
@@ -287,6 +288,8 @@ describe("what applying changes", () => {
     expect(html).toContain("Text would be too hard to read with it, so the theme");
     expect(html).toContain('value="#101010"');
     expect(html).toContain(": #c4c7cd");
+    // A list of fonts wraps; a cut-off value could not be checked.
+    expect(html).toMatch(/<textarea[^<]*system-ui, sans-serif/);
     expect(tokenGroups(["accent.default", "accent.subtle", "space.md"])).toEqual([
       ["accent", ["accent.default", "accent.subtle"]],
       ["space", ["space.md"]],

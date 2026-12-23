@@ -984,7 +984,14 @@ body {
   margin-bottom: var(--glint-space-lg);
 }
 
-.field input {
+.field textarea {
+  field-sizing: content;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+.field :is(input, textarea) {
   padding: 9px var(--glint-space-md);
   border: var(--glint-border-width) solid var(--glint-border-default);
   border-radius: 10px;

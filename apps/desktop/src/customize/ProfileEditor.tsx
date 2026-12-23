@@ -127,7 +127,7 @@ function TokenRow({ name, state, model }: { name: string; state: EditorState & {
   const findings = findingsAt(shown.plan.diagnostics, `/tokenOverrides/${name}`);
   return (
     <li>
-      <Field label={name} value={String(own ?? token.value)} describedBy={said} onCommit={(value) => void model.change((draft) => withToken(draft, name, value))} />
+      <Field label={name} long={/^(font\.family|elevation|motion\.easing)/.test(name)} value={String(own ?? token.value)} describedBy={said} onCommit={(value) => void model.change((draft) => withToken(draft, name, value))} />
       <Button className="button quiet" aria-label={`${name}: take back your change`} disabled={own === undefined} onClick={() => model.change((draft) => withToken(draft, name, null))}>
         Take back
       </Button>
