@@ -89,7 +89,7 @@ ALLOW_OS_CFG: dict[str, tuple[frozenset[str], str]] = {
     "crates/glint-sources/src/local.rs":
         (FAMILY, "SRC-001: private mode of the scratch directory"),
     "crates/glint-storage/src/paths.rs":
-        (FAMILY | {"target_os"}, "INS-001: picks the base directory layout of the host"),
+        (FAMILY | {"target_os"}, "INS-001, INS-010: the base directory layout and SQLite's path limit of the host"),
     "apps/cli/src/commands/doctor.rs":
         (FAMILY | {"target_os"}, "CLI-003: names the desktop session in diagnostics"),
     "apps/cli/src/redact.rs":
