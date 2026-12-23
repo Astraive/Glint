@@ -100,9 +100,10 @@ pub fn create(name: &str, template: Option<&str>) -> Result<Success, CliError> {
     })
 }
 
-/// A theme that is built has a `package.json` beside its `glint.json`.
+/// A theme that is built has its sources and a `package.json` beside its
+/// `glint.json`.
 fn is_project(folder: &Path) -> bool {
-    folder.join("package.json").is_file()
+    folder.join("package.json").is_file() && folder.join("src").is_dir()
 }
 
 /// `glint theme build [PATH]`: runs the build tool of the theme with Node.js.
@@ -117,7 +118,7 @@ pub fn build(input: &str) -> Result<Success, CliError> {
     }
     if !is_project(theme) {
         return Err(CliError::usage(format!(
-            "{} has no package.json, so its pages are finished and need no build",
+            "{} has no package.json and src/, so its pages are finished and need no build",
             theme.display()
         )));
     }
@@ -233,11 +234,11 @@ fn plain(path: &Path) -> String {
 /// `glint theme pack [PATH] [-o OUTPUT]`: only a theme that passes the checks.
 pub fn pack(input: &str, output: Option<&str>) -> Result<Success, CliError> {
     let source = local_source(input)?;
-    let ThemeSource::LocalDirectory { path } = &source else {
+    if !matches!(source, ThemeSource::LocalDirectory { .. }) {
         return Err(CliError::usage(format!(
             "{input} is a package already; give the folder of a theme"
         )));
-    };
+    }
     let (staged, findings) = check(&source)?;
     if let Some(error) = first_error(&findings) {
         return Err(error);
@@ -254,19 +255,20 @@ pub fn pack(input: &str, output: Option<&str>) -> Result<Success, CliError> {
             output.display()
         )));
     }
-    let digest = pack_directory(path, &output).map_err(|error| super::package_error(&error))?;
+    // What was checked is what somebody gets: the archive, not a second one.
+    write_beside(&staged.candidate.source_copy, &output)
+        .map_err(|error| io_error(&error, &format!("write {}", output.display())))?;
+    let sha256 = staged.candidate.sha256_hex();
+    let files = staged.candidate.files.len();
     let warnings = findings.len();
     let mut text = format!(
         "packed {} {} into {}\n  sha256   {}\n  files    {}",
         manifest.id,
         manifest.version,
         output.display(),
-        digest.sha256_hex(),
-        digest.entries,
+        sha256,
+        files,
     );
-    if !digest.excluded.is_empty() {
-        text.push_str(&format!("\n  left out {}", digest.excluded.join(", ")));
-    }
     if warnings > 0 {
         text.push_str(&format!(
             "\n  {warnings} warning(s); `glint theme validate` shows them"
@@ -276,13 +278,26 @@ pub fn pack(input: &str, output: Option<&str>) -> Result<Success, CliError> {
         data: json!({
             "path": output.display().to_string(),
             "package": { "id": manifest.id, "version": manifest.version.to_string() },
-            "sha256": digest.sha256_hex(),
-            "files": digest.entries,
-            "excluded": digest.excluded,
+            "sha256": sha256,
+            "files": files,
             "warnings": warnings,
         }),
         text,
     })
+}
+
+/// Copies `from` to `to`, which is either the old file or the whole new one.
+fn write_beside(from: &Path, to: &Path) -> io::Result<()> {
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let part = to.with_file_name(format!(".{name}.part"));
+    let written = fs::File::open(from)
+        .and_then(|mut from| io::copy(&mut from, &mut fs::File::create(&part)?))
+        .and_then(|_| fs::rename(&part, to));
+    if written.is_err() {
+        // The first error is the one to tell.
+        let _ = fs::remove_file(&part);
+    }
+    written
 }
 
 /// Stages a theme as an import does, and lints what came out and, for a project,
@@ -306,8 +321,10 @@ fn check(source: &ThemeSource) -> Result<(StagedPackage, Vec<Finding>), CliError
     let staged = LocalSource::new()
         .stage(source, &staging_root)
         .map_err(|error| source_error(&error))?;
-    let version = |text: &str| text.parse().unwrap_or(semver::Version::new(0, 0, 0));
-    let host = HostVersions::new(version(env!("CARGO_PKG_VERSION")), version(SDK_VERSION));
+    let host = HostVersions::new(
+        env!("CARGO_PKG_VERSION").parse().expect("Cargo's version"),
+        SDK_VERSION.parse().expect("the version of the SDK"),
+    );
     let mut findings = lint_package(&staged.candidate, &host);
     if let ThemeSource::LocalDirectory { path } = source
         && is_project(path)

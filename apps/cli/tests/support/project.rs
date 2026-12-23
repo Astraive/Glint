@@ -25,14 +25,15 @@ impl Project {
     /// what `npm install` would download. The SDK and the build tool are the
     /// theme's own copies.
     pub fn with_packages(name: &str, template: &str) -> Self {
-        let tests =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/theme-build/.tests");
+        let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/theme-build/.tests");
         fs::create_dir_all(&tests).unwrap();
         let project = Self::inside(tempfile::tempdir_in(&tests).unwrap(), name, template);
         for package in ["sdk", "theme-build"] {
             copy(
                 &project.path().join(format!("vendor/glint-{package}")),
-                &project.path().join(format!("node_modules/@glint/{package}")),
+                &project
+                    .path()
+                    .join(format!("node_modules/@glint/{package}")),
             );
         }
         project

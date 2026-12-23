@@ -1155,6 +1155,7 @@ dependencies = [
  "glint-linux",
  "glint-package",
  "glint-permissions",
+ "glint-renderer",
  "glint-schema",
  "glint-sources",
  "glint-storage",

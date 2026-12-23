@@ -26,12 +26,13 @@ fn each_template_builds_into_pages_that_stand_alone() {
         let manifest = project.json_file("glint.json");
         let list = project.json_file("dist/entrypoints.json");
         let built = files(&project.path().join("dist"));
-        let mut loaded = BTreeSet::from([
-            "entrypoints.json".to_owned(),
-            "THIRD-PARTY.txt".to_owned(),
-        ]);
+        let mut loaded =
+            BTreeSet::from(["entrypoints.json".to_owned(), "THIRD-PARTY.txt".to_owned()]);
         let surfaces = manifest["surfaces"].as_object().unwrap();
-        assert_eq!(list["entrypoints"].as_object().unwrap().len(), surfaces.len());
+        assert_eq!(
+            list["entrypoints"].as_object().unwrap().len(),
+            surfaces.len()
+        );
         for (id, surface) in surfaces {
             let entry = &list["entrypoints"][id];
             assert_eq!(entry["html"], surface["entry"], "{template}: {id}");
@@ -49,7 +50,11 @@ fn each_template_builds_into_pages_that_stand_alone() {
             assert!(!file.contains("node_modules"), "{file}");
             // A file name with the digest of its content, except the pages.
             let hashed = file.starts_with("scripts/") || file.starts_with("assets/");
-            assert_eq!(hashed, !file.ends_with("index.html") && file.contains('/'), "{file}");
+            assert_eq!(
+                hashed,
+                !file.ends_with("index.html") && file.contains('/'),
+                "{file}"
+            );
             if file.ends_with(".html") || file.ends_with(".js") {
                 let text = project.read(&format!("dist/{file}"));
                 for remote in ["src=\"http", "from\"http", "import\"http", "node_modules"] {

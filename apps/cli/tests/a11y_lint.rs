@@ -45,9 +45,17 @@ fn what_keeps_people_out_is_flagged() {
         // Labels.
         (r#"<button><svg></svg></button>"#, "", "GLINT_A11Y_LABEL"),
         (r#"<img src="x.svg">"#, "", "GLINT_A11Y_LABEL"),
-        (r#"<input type="search" placeholder="Search">"#, "", "GLINT_A11Y_LABEL"),
+        (
+            r#"<input type="search" placeholder="Search">"#,
+            "",
+            "GLINT_A11Y_LABEL",
+        ),
         // Contrast: written out, and with the theme's own tokens.
-        ("", ".a { color: #777; background: #888; }", "GLINT_A11Y_CONTRAST"),
+        (
+            "",
+            ".a { color: #777; background: #888; }",
+            "GLINT_A11Y_CONTRAST",
+        ),
         (
             "",
             ".a { color: var(--glint-background-default); background-color: var(--glint-surface-default); }",
@@ -55,16 +63,26 @@ fn what_keeps_people_out_is_flagged() {
         ),
         // The keyboard.
         (r#"<div role="button">Go</div>"#, "", "GLINT_A11Y_KEYBOARD"),
-        (r#"<button tabindex="3">Go</button>"#, "", "GLINT_A11Y_KEYBOARD"),
+        (
+            r#"<button tabindex="3">Go</button>"#,
+            "",
+            "GLINT_A11Y_KEYBOARD",
+        ),
     ] {
         // The picture has to be there for the label to be the only problem.
         let found = if html.contains("x.svg") {
             let project = Project::new("clean", "declarative");
-            project.write("surfaces/x.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+            project.write(
+                "surfaces/x.svg",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+            );
             add(&project, PANEL, "</body>", html);
             let data = project.theme(&["validate"], None, 0);
             vec![(
-                data["data"]["warnings"][0]["code"].as_str().unwrap().to_owned(),
+                data["data"]["warnings"][0]["code"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
                 String::new(),
             )]
         } else {
@@ -110,9 +128,15 @@ fn what_is_done_right_is_not_flagged() {
 <img src="x.svg" alt="">
 <div role="button" tabindex="0">Go</div>"#;
     let project = Project::new("clean", "declarative");
-    project.write("surfaces/x.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+    project.write(
+        "surfaces/x.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+    );
     add(&project, PANEL, "</body>", html);
-    style(&project, ".a { color: #fff; background: #000; } .b { color: #777; }");
+    style(
+        &project,
+        ".a { color: #fff; background: #000; } .b { color: #777; }",
+    );
     let report = project.theme(&["validate"], None, 0);
     assert_eq!(report["data"]["warnings"], serde_json::json!([]));
 }
@@ -134,12 +158,13 @@ fn strict_refuses_a_theme_with_a_warning() {
 fn the_sources_of_a_project_are_checked() {
     let project = Project::new("night-owl", "widget");
     // Stands in for a build, so that this needs no Node.js.
-    let page = project.read("src/clock/index.html").replace("./main.tsx", "main.js");
+    let page = project
+        .read("src/clock/index.html")
+        .replace("./main.tsx", "main.js");
     project.write("dist/clock/index.html", &page);
     project.write("dist/clock/main.js", "document.title = 'Clock';\n");
-    let warnings = |project: &Project| {
-        project.theme(&["validate"], None, 0)["data"]["warnings"].clone()
-    };
+    let warnings =
+        |project: &Project| project.theme(&["validate"], None, 0)["data"]["warnings"].clone();
     assert_eq!(warnings(&project), serde_json::json!([]));
     project.write(
         "src/clock/extra.tsx",

@@ -219,7 +219,10 @@ fn each_seeded_defect_has_a_diagnostic_of_its_own() {
             (first["code"].clone(), first["message"].to_string())
         } else {
             let error = &envelope["error"];
-            (error["code"].clone(), format!("{} {}", error["message"], error["details"]))
+            (
+                error["code"].clone(),
+                format!("{} {}", error["message"], error["details"]),
+            )
         };
         if output.status.code() != Some(exit) || found != code || !message.contains(says) {
             wrong.push(format!(
@@ -234,7 +237,10 @@ fn each_seeded_defect_has_a_diagnostic_of_its_own() {
 #[test]
 fn a_clean_theme_passes_and_the_report_says_what_was_checked() {
     let home = Home::new();
-    home.json(&["theme", "create", "clean", "--template", "declarative"], 0);
+    home.json(
+        &["theme", "create", "clean", "--template", "declarative"],
+        0,
+    );
     let data = home.data(&["theme", "validate", "clean", "--strict"], "themeValidate");
     assert_eq!(data["warnings"], json!([]));
     for check in [
@@ -253,7 +259,12 @@ fn a_clean_theme_passes_and_the_report_says_what_was_checked() {
 #[test]
 fn a_finding_says_where_it_is() {
     let error = seeded(
-        &|project| script(project, "const a = 1;\neval(a);\nnew WebSocket('ws://x');\n"),
+        &|project| {
+            script(
+                project,
+                "const a = 1;\neval(a);\nnew WebSocket('ws://x');\n",
+            )
+        },
         4,
     );
     let findings = error["details"]["findings"].as_array().unwrap();
