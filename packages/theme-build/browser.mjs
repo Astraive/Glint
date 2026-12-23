@@ -22,6 +22,7 @@ const TYPES = {
   ".css": "text/css",
   ".svg": "image/svg+xml",
   ".json": "application/json",
+  ".woff2": "font/woff2",
 };
 
 /** What a native host sends with each file: read from the Rust source of truth. */
@@ -116,7 +117,7 @@ export async function launch() {
       socket.send(JSON.stringify({ id: next, method, params, sessionId }));
     });
 
-  async function open(url, { width, height, media = [], onMessage } = {}) {
+  async function open(url, { width, height, media = [], timezone, onMessage } = {}) {
     const { targetId } = await send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const call = (method, params) => send(method, params, sessionId);
@@ -155,6 +156,7 @@ export async function launch() {
       mobile: false,
     });
     await call("Emulation.setEmulatedMedia", { features: media });
+    if (timezone) await call("Emulation.setTimezoneOverride", { timezoneId: timezone });
     if (onMessage) {
       await call("Runtime.addBinding", { name: "glintPost" });
       // The part that a native host puts on the page before any theme code.
@@ -188,6 +190,8 @@ export async function launch() {
         await call("Input.dispatchKeyEvent", { type: "keyUp", ...event });
       },
       insert: (text) => call("Input.insertText", { text }),
+      /** What the page looks like, as a PNG in base64. */
+      screenshot: async () => (await call("Page.captureScreenshot", { format: "png" })).data,
       close: async () => {
         listeners.delete(sessionId);
         await send("Target.closeTarget", { targetId });
@@ -197,6 +201,8 @@ export async function launch() {
 
   return {
     open,
+    /** Such as `Edg/157.0.4341.60`. */
+    version: async () => (await send("Browser.getVersion")).product,
     async close() {
       const ended = new Promise((done) => process_.once("exit", done));
       await send("Browser.close").catch(() => {});

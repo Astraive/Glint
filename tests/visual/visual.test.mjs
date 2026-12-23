@@ -1,0 +1,137 @@
+// QA-008: every surface of the default theme and of the examples, drawn by the
+// WebView2 engine, against a picture from before.
+//
+//   pnpm run test:visual                   compares
+//   UPDATE_BASELINES=1 pnpm run test:visual   replaces the pictures
+//
+// The engine and the fonts are those of the hosted Windows runner, so CI is the
+// judge. A picture that differs, or is new, is printed as text, because CI
+// uploads nothing: copy it from the log into `node show.mjs`.
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createMockHost } from "@glint/sdk/mock";
+import { connect, launch, serve } from "@glint/theme-build/browser";
+
+const here = (path) => fileURLToPath(new URL(path, import.meta.url));
+const THEMES = ["themes/default", "examples/declarative-theme", "examples/react-theme", "examples/widget"];
+// An edge spans its monitor and a desktop surface fills it.
+const MONITOR = { width: 1280, height: 720 };
+const PANEL_HEIGHT = 40;
+
+// The same moment, computer and language each time.
+const readings = [
+  { topic: "audio", percent: 40, muted: false },
+  { topic: "battery", percent: 80, charging: true },
+  { topic: "clock", unixSeconds: 1_766_480_400 },
+  { topic: "network", online: true },
+  { topic: "workspaces", active: 2, count: 4 },
+];
+// Nobody would see less than this, and text is not drawn the same to the last
+// shade by two versions of the engine.
+const SHADE = 40;
+const SHARE = 0.002;
+
+let browser;
+before(async () => {
+  browser = await launch();
+  console.log(`engine: ${await browser.version()}`);
+});
+after(() => browser?.close());
+
+function sizeOf({ placement = {} }, id) {
+  if (placement.kind === "desktop") return MONITOR;
+  if (placement.kind === "edge" || (placement.kind === undefined && !placement.width)) {
+    return { width: MONITOR.width, height: placement.height ?? PANEL_HEIGHT };
+  }
+  assert.ok(placement.width && placement.height, `${id} has no fixed size`);
+  return { width: placement.width, height: placement.height };
+}
+
+/** How two pictures differ, seen by the browser that drew them. */
+async function compare(page, before, now) {
+  return page.evaluate(`(async () => {
+    const pixels = async (data) => {
+      const image = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob());
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height);
+    };
+    const [a, b] = [await pixels(${JSON.stringify(before)}), await pixels(${JSON.stringify(now)})];
+    if (a.width !== b.width || a.height !== b.height) return { share: 1 };
+    // What differs is white, the rest a shadow of the picture.
+    let differing = 0;
+    for (let at = 0; at < a.data.length; at += 4) {
+      const off = Math.max(...[0, 1, 2, 3].map((channel) => Math.abs(a.data[at + channel] - b.data[at + channel])));
+      if (off > ${SHADE}) differing += 1;
+      for (let channel = 0; channel < 3; channel++) b.data[at + channel] = off > ${SHADE} ? 255 : b.data[at + channel] / 4;
+      b.data[at + 3] = 255;
+    }
+    const canvas = new OffscreenCanvas(b.width, b.height);
+    canvas.getContext("2d").putImageData(b, 0, 0);
+    const bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+    return { share: differing / (a.width * a.height), picture: bytes.toBase64() };
+  })()`);
+}
+
+const print = (name, data) => console.log(`::group::picture ${name}\nPNG ${name} ${data}\n::endgroup::`);
+
+const expected = new Set();
+for (const folder of THEMES) {
+  const theme = here(`../../${folder}`);
+  const manifest = JSON.parse(readFileSync(`${theme}/glint.json`, "utf8"));
+  for (const [id, surface] of Object.entries(manifest.surfaces)) {
+    const name = `${basename(folder)}-${id.split(".").at(-1).replace("custom:", "")}`;
+    expected.add(`${name}.png`);
+    test(name, async () => {
+      const server = await serve(theme);
+      const mock = createMockHost({
+        capabilities: Object.fromEntries((manifest.optionalCapabilities ?? []).map((it) => [it, "supported"])),
+        readings,
+        surfaces: Object.keys(manifest.surfaces),
+        context: { locale: "en-GB", reducedMotion: true },
+      });
+      const page = await browser.open(`${server.url}/${surface.entry}`, {
+        ...sizeOf(surface, id),
+        // Without motion there is one right picture.
+        media: [
+          { name: "prefers-color-scheme", value: "dark" },
+          { name: "prefers-reduced-motion", value: "reduce" },
+        ],
+        timezone: "UTC",
+        onMessage: connect(mock.bridge),
+      });
+      await page.until("!document.querySelector('#root') || document.querySelector('#root').childElementCount > 0");
+      await page.evaluate("document.fonts.ready.then(() => new Promise((done) => setTimeout(done, 500)))");
+      const now = await page.screenshot();
+      await page.close();
+      await server.close();
+
+      const file = here(`baselines/${name}.png`);
+      if (process.env.UPDATE_BASELINES) {
+        writeFileSync(file, now, "base64");
+        return;
+      }
+      if (!existsSync(file)) {
+        print(name, now);
+        assert.fail(`${name} has no baseline`);
+      }
+      const blank = await browser.open("data:text/html,", MONITOR);
+      const { share, picture } = await compare(blank, readFileSync(file, "base64"), now);
+      await blank.close();
+      console.log(`${name}: ${(share * 100).toFixed(3)} % differ`);
+      if (share > SHARE) {
+        print(name, now);
+        if (picture) print(`${name}-difference`, picture);
+        assert.fail(`${name} looks different: ${(share * 100).toFixed(2)} % of it`);
+      }
+    });
+  }
+}
+
+test("every baseline is of a surface that exists", () => {
+  assert.deepEqual(readdirSync(here("baselines")).filter((file) => file.endsWith(".png") && !expected.has(file)), []);
+});
