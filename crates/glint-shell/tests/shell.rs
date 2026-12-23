@@ -27,7 +27,7 @@ fn definitions() -> Vec<SurfaceDefinition> {
   "optionalCapabilities": ["surface.panel", "surface.calendar"],
   "surfaces": {
     "panel": { "entry": "panel/index.html", "behavior": { "reserveWorkArea": true } },
-    "calendar": { "entry": "calendar/index.html" }
+    "calendar": { "entry": "calendar/index.html", "behavior": { "dismissOn": [] } }
   }
 }"#,
     )

@@ -1,0 +1,73 @@
+.panel {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 100%;
+  padding: 0 var(--glint-space-sm);
+  border-bottom: var(--glint-border-width) solid var(--glint-border-default);
+  background: var(--glint-surface-default);
+}
+
+.side {
+  display: flex;
+  align-items: center;
+  gap: var(--glint-space-md);
+  min-width: 0;
+}
+
+.end {
+  justify-content: flex-end;
+}
+
+.panel button {
+  gap: var(--glint-space-md);
+  font-weight: var(--glint-font-weight-strong);
+}
+
+.panel time {
+  font-weight: var(--glint-font-weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.mark {
+  width: 16px;
+  mask: radial-gradient(closest-side, transparent 54%, rgb(0 0 0) 60% 98%, transparent);
+}
+
+.workspaces {
+  display: flex;
+  gap: var(--glint-space-xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.workspaces button {
+  justify-content: center;
+  min-width: 28px;
+  min-height: 24px;
+}
+
+.reading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--glint-space-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--glint-font-weight-regular);
+}
+
+/* Two short lines that say that something opens here. */
+.handle {
+  width: 14px;
+  height: 8px;
+  border-block: 2px solid var(--glint-accent-default);
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

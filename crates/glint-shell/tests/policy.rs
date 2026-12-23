@@ -122,6 +122,50 @@ fn a_surface_that_does_not_hide_on_a_locked_session_is_tried_again() {
     assert!(backend.visible_surfaces().is_empty());
 }
 
+/// SDK-003: `surfaces.toggle` and `surfaces.close` of the bridge.
+#[test]
+fn a_launcher_waits_hidden_until_somebody_asks_for_it() {
+    let backend = HeadlessBackend::new();
+    let mut shell = Shell::new(backend.clone());
+    let launcher = SurfaceDefinition::parse(
+        "launcher",
+        &json!({ "entry": "dist/index.html", "behavior": { "focus": "on-demand" } }),
+    )
+    .unwrap();
+    let theme = || request(vec![window("panel"), launcher.clone()]);
+    assert_eq!(shell.present(theme()).unwrap().opened.len(), 2);
+    assert_eq!(backend.visible_surfaces(), ["panel"]);
+
+    shell.toggle_surface("launcher").unwrap();
+    assert_eq!(backend.visible_surfaces(), ["launcher", "panel"]);
+    // A full-screen application hides it, and it comes back.
+    shell.desktop_changed(full_screen("game.exe"));
+    assert!(backend.visible_surfaces().is_empty());
+    shell.desktop_changed(DesktopContext::default());
+    assert_eq!(backend.visible_surfaces(), ["launcher", "panel"]);
+    // Closed meanwhile, it does not.
+    shell.desktop_changed(full_screen("game.exe"));
+    shell.toggle_surface("launcher").unwrap();
+    shell.desktop_changed(DesktopContext::default());
+    assert_eq!(backend.visible_surfaces(), ["panel"]);
+
+    shell.show_surface("launcher").unwrap();
+    for _ in 0..2 {
+        shell.hide_surface("launcher").unwrap();
+        assert_eq!(backend.visible_surfaces(), ["panel"]);
+    }
+    // Applied again, or put back after a failed change: hidden as before.
+    shell.stage(theme(), false).unwrap();
+    assert!(shell.discard().is_empty());
+    assert_eq!(backend.visible_surfaces(), ["panel"]);
+    shell.stage(theme(), false).unwrap();
+    assert!(shell.promote().is_complete());
+    assert_eq!(backend.visible_surfaces().len(), 1);
+    assert_eq!(backend.opened_total(), 6);
+    let undeclared = shell.toggle_surface("dock").unwrap_err();
+    assert_eq!(undeclared.kind, BackendErrorKind::PermissionDenied);
+}
+
 #[test]
 fn a_discarded_stage_does_not_uncover_a_full_screen_application() {
     let backend = HeadlessBackend::new();
@@ -153,13 +197,17 @@ fn the_emergency_switch_closes_everything_until_it_is_released() {
 
     assert!(shell.present(request(vec![window("panel")])).is_err());
     // Another theme can be chosen meanwhile, but nothing of it opens.
-    let staged = shell.stage(request(vec![window("calendar")]), false).unwrap();
+    let staged = shell
+        .stage(request(vec![window("calendar")]), false)
+        .unwrap();
     assert!(staged.opened.is_empty() && staged.failed.is_empty());
     assert_eq!(backend.open_surfaces(), ["dock"]);
     // It also tries again to close the surface that hung.
     assert_eq!(shell.promote().failed[0].id, "dock");
     assert_eq!(shell.status(), ShellStatus::Disabled);
-    shell.stage(request(vec![window("calendar")]), false).unwrap();
+    shell
+        .stage(request(vec![window("calendar")]), false)
+        .unwrap();
     assert!(shell.discard().is_empty());
     assert_eq!(shell.status(), ShellStatus::Disabled);
     assert_eq!(backend.open_surfaces(), ["dock"]);
