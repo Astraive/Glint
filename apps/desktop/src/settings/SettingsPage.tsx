@@ -14,6 +14,7 @@ import {
   cacheRows,
   debugRows,
   hasInterruptedChange,
+  leadText,
   PRIVACY,
   recoveryRows,
   refreshText,
@@ -179,8 +180,7 @@ export function SettingsPage({ bridge, onWelcome }: SettingsPageProps) {
           Nothing leaves this computer
         </h2>
         <p className="lead">
-          These settings are in effect now. To change one, edit config.toml in Glint's configuration folder; the core reads it when it
-          starts.
+          {leadText(status)}
         </p>
         <Notices notice={notice} />
         <SettingsView

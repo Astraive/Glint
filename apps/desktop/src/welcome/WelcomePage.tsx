@@ -118,7 +118,7 @@ export function WelcomePage({ bridge, onDone, onTone }: WelcomePageProps) {
   return (
     <div className="stage home beside">
       <header className="page-header">
-        <h1>Welcome to Glint</h1>
+        <h1 tabIndex={-1}>Welcome to Glint</h1>
         <Button
           className="button"
           pendingAnnouncement="Looking again"
