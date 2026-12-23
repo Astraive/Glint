@@ -33,6 +33,10 @@ impl Envelope {
         (!envelope.request_id.is_empty() && envelope.request_id.len() <= MAX_REQUEST_ID)
             .then_some(envelope)
     }
+
+    pub(super) fn method(&self) -> &str {
+        &self.method
+    }
 }
 
 /// A small, inert value of a theme.
