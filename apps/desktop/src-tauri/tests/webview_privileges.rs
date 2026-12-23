@@ -42,6 +42,9 @@ fn the_managers_pages_cannot_embed_foreign_content() {
     let csp = &security["csp"];
     assert_eq!(csp["default-src"], "'none'");
     assert_eq!(csp["script-src"], "'self'");
+    // `blob:` is a picture the page made from bytes a command gave it; no
+    // address on the network is allowed (MGR-005).
+    assert_eq!(csp["img-src"], "'self' blob:");
     for blocked in ["frame-src", "object-src", "worker-src"] {
         assert_eq!(csp[blocked], "'none'", "{blocked}");
     }

@@ -589,6 +589,52 @@ body {
   border-radius: 2px;
 }
 
+/* Discover */
+
+.section .themes {
+  padding: 0;
+}
+
+.section .badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--glint-space-xs);
+  margin-top: var(--glint-space-sm);
+  padding: 0;
+  list-style: none;
+}
+
+.badges li {
+  padding: 3px 10px;
+  border: var(--glint-border-width) solid var(--glint-border-subtle);
+  border-radius: 999px;
+  color: var(--glint-text-primary);
+  font-size: var(--glint-font-size-small);
+}
+
+.badges li[data-tone="down"] {
+  border-color: var(--glint-text-primary);
+}
+
+.preview:empty {
+  display: none;
+}
+
+.preview img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  border: var(--glint-border-width) solid var(--glint-border-subtle);
+  border-radius: var(--glint-radius-md);
+  background: var(--glint-background-subtle);
+  object-fit: contain;
+  animation: rise var(--glint-motion-duration-slow) var(--glint-motion-easing-standard) backwards;
+}
+
+.gallery .field {
+  margin: 0;
+}
+
 /* Integrations, Settings, Customize and the welcome page: plates of facts */
 
 .status .plate.section {

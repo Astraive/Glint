@@ -4,7 +4,7 @@
 import type { DaemonStatus, DoctorReport, SettingsSummary, SystemReport } from "../ipc.ts";
 import { sizeText } from "../installed/words.ts";
 import { checkText } from "../integrations/words.ts";
-import type { StatusRow } from "../status.ts";
+import { plural, type StatusRow } from "../status.ts";
 
 /** What Glint collects and sends unless the user asks: nothing. */
 export const PRIVACY = {
@@ -58,10 +58,6 @@ function duration(seconds: number): string {
     if (seconds >= size && seconds % size === 0) return plural(seconds / size, unit);
   }
   return plural(seconds, "second");
-}
-
-function plural(count: number, unit: string): string {
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
 export function refreshText({ auto_sync, cache_ttl_seconds }: SettingsSummary): string {

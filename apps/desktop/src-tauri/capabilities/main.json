@@ -23,6 +23,9 @@
     "allow-profile-create",
     "allow-profile-set-surface",
     "allow-profile-use",
+    "allow-discover-list",
+    "allow-discover-preview",
+    "allow-discover-get",
     "allow-core-stop",
     "allow-system-report",
     "allow-save-report"

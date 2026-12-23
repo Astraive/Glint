@@ -1272,10 +1272,16 @@ name = "glint-desktop"
 version = "0.0.0"
 dependencies = [
  "glint-diagnostics",
+ "glint-installer",
  "glint-ipc",
+ "glint-registry",
+ "glint-schema",
+ "glint-sources",
  "glint-storage",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tempfile",

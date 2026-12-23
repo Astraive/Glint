@@ -15,11 +15,12 @@ use std::time::{Duration, Instant};
 
 use glint_diagnostics::{Findings, support_bundle};
 use glint_ipc::{
-    ApplyRecoveryReply, Client, ClientOptions, CoreSnapshot, Endpoint, GlintRequest, IpcError,
-    PackageInfo, ProfileChangeReply, ProfileListReply, ResponseBody, ReviewTarget, StatusReply,
-    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
-    ThemeReviewReply,
+    ApplyRecoveryReply, Client, ClientOptions, CoreSnapshot, Endpoint, GlintRequest, ImportOrigin,
+    IpcError, PackageInfo, ProfileChangeReply, ProfileListReply, ResponseBody, ReviewTarget,
+    StatusReply, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
+    ThemeRemoveReply, ThemeReviewReply,
 };
+use glint_sources::http::HttpClient;
 use glint_storage::{GlintPaths, StorageError};
 use serde::Serialize;
 use serde_json::Value;
@@ -215,6 +216,8 @@ pub struct SavedReport {
 pub struct Bridge {
     paths: Result<GlintPaths, Problem>,
     timeout: Duration,
+    /// For the registries (MGR-005). The core has no network code.
+    http: HttpClient,
 }
 
 impl Bridge {
@@ -223,6 +226,7 @@ impl Bridge {
         Self {
             paths: GlintPaths::resolve().map_err(|error| Problem::from(&error)),
             timeout: DEFAULT_TIMEOUT,
+            http: HttpClient::new(),
         }
     }
 
@@ -231,6 +235,7 @@ impl Bridge {
         Self {
             paths: Ok(paths),
             timeout: DEFAULT_TIMEOUT,
+            http: HttpClient::new(),
         }
     }
 
@@ -241,12 +246,32 @@ impl Bridge {
         self
     }
 
+    /// Read the registries with this client.
+    #[must_use]
+    pub fn with_http(mut self, http: HttpClient) -> Self {
+        self.http = http;
+        self
+    }
+
+    pub(crate) fn http(&self) -> &HttpClient {
+        &self.http
+    }
+
+    pub(crate) fn paths(&self) -> Result<&GlintPaths, Problem> {
+        self.paths.as_ref().map_err(Clone::clone)
+    }
+
+    /// Fails as fast as a read does when no core answers.
+    pub(crate) fn reachable(&self) -> Result<(), Problem> {
+        self.connect().map(drop)
+    }
+
     fn connect(&self) -> Result<Client, Problem> {
         self.connect_for(self.timeout)
     }
 
     fn connect_for(&self, timeout: Duration) -> Result<Client, Problem> {
-        let paths = self.paths.as_ref().map_err(Clone::clone)?;
+        let paths = self.paths()?;
         let endpoint = Endpoint::read(paths).map_err(|error| Problem::from(&error))?;
         Client::connect_with(&endpoint, options(timeout)).map_err(|error| Problem::from(&error))
     }
@@ -271,8 +296,7 @@ impl Bridge {
     /// One theme operation on a fresh connection, as `glint theme` sends it:
     /// the core does the work, so both front ends behave the same.
     fn operate(&self, request: GlintRequest) -> Result<ResponseBody, Problem> {
-        // Without a core this fails as fast as a read does.
-        self.connect()?;
+        self.reachable()?;
         self.connect_for(OPERATION_TIMEOUT)?
             .request(request)
             .map_err(|error| Problem::from(&error))
@@ -315,16 +339,22 @@ impl Bridge {
         }
     }
 
-    /// `theme-import` of exactly the package that was reviewed.
+    /// `theme-import` of exactly the package that was reviewed, with where it
+    /// was downloaded from if it was.
     ///
     /// # Errors
     ///
     /// Why the core did not answer or refused; nothing changed then.
-    pub fn import(&self, path: &Path, reviewed: String) -> Result<ThemeImportReply, Problem> {
+    pub fn import(
+        &self,
+        path: &Path,
+        reviewed: String,
+        origin: Option<ImportOrigin>,
+    ) -> Result<ThemeImportReply, Problem> {
         let request = GlintRequest::ThemeImport {
             path: text(path),
             reviewed: Some(reviewed),
-            origin: None,
+            origin,
         };
         match self.operate(request)? {
             ResponseBody::ThemeImported(reply) => Ok(*reply),

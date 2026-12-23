@@ -18,6 +18,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AreaMark } from "./AreaMark.tsx";
 import { Backdrop } from "./backdrop/Backdrop.tsx";
 import { CustomizePage } from "./customize/CustomizePage.tsx";
+import { DiscoverPage } from "./discover/DiscoverPage.tsx";
+import { DiscoverModel, type DiscoverState } from "./discover/model.ts";
 import { InstalledPage } from "./installed/InstalledPage.tsx";
 import { InstalledModel, type InstalledState } from "./installed/model.ts";
 import { IntegrationsPage } from "./integrations/IntegrationsPage.tsx";
@@ -177,16 +179,29 @@ export interface AppProps {
   bridge: Bridge;
   /** Status to show before the first answer (tests); null shows "checking". */
   initialStatus?: DaemonStatus | null;
-  /** Area and Installed state to start with (tests). */
+  /** Area and page states to start with (tests). */
   initialArea?: string;
   initialInstalled?: Partial<InstalledState>;
+  initialDiscover?: Partial<DiscoverState>;
   /** Whether the welcome page is due; the saved preference when left out. */
   firstRun?: boolean;
 }
 
-export function App({ bridge, initialStatus = null, initialArea = "home", initialInstalled, firstRun }: AppProps) {
+export function App({ bridge, initialStatus = null, initialArea = "home", initialInstalled, initialDiscover, firstRun }: AppProps) {
   const [area, setArea] = useState(initialArea);
   const [installed] = useState(() => new InstalledModel(bridge, initialInstalled));
+  // A file from another page is reviewed on Installed, where it ends up.
+  const [discover] = useState(
+    () =>
+      new DiscoverModel(
+        bridge,
+        (offer) => {
+          setArea("installed");
+          installed.onFiles({ kind: "offered", files: [offer] });
+        },
+        initialDiscover,
+      ),
+  );
   const { dragging, reading, question } = useSyncExternalStore(installed.subscribe, installed.snapshot, installed.snapshot);
   const [tone, setTone] = useState<Tone | "pending">("pending");
   const scheme = usePreference(colorScheme);
@@ -261,6 +276,20 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
                 />
               ) : entry.id === "home" ? (
                 <Home bridge={bridge} initialStatus={initialStatus} onTone={setTone} />
+              ) : entry.id === "discover" ? (
+                <DiscoverPage
+                  model={discover}
+                  bridge={bridge}
+                  onChoose={(file) => {
+                    setArea("installed");
+                    void installed.choose(file);
+                  }}
+                  onRefuse={(name) => {
+                    setArea("installed");
+                    setArrivals((count) => count + 1);
+                    installed.refuse(name);
+                  }}
+                />
               ) : entry.id === "installed" ? (
                 <InstalledPage model={installed} />
               ) : entry.id === "customize" ? (

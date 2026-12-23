@@ -3,7 +3,7 @@
 // are opened with the manager, chosen in it and dropped on it; the navigation
 // and command guard (MGR-002, MGR-004, MGR-012); the welcome, Integrations,
 // Settings and Customize pages against what the CLI says (MGR-009, MGR-011,
-// PRF-004); and that every page fits, reads and moves as it should.
+// PRF-004); Discover without a network (MGR-005); and that every page fits, reads and moves as it should.
 //
 //   node apps/desktop/e2e/window.mjs <folder with glint, glint-daemon and glint-desktop>
 //
@@ -170,7 +170,7 @@ class Page {
   async tabTo(name) {
     for (let presses = 0; presses < 80; presses += 1) {
       await this.tab();
-      const at = await this.run(`(() => { const e = document.activeElement; return e.getAttribute("aria-label") ?? e.innerText.trim(); })()`);
+      const at = await this.run(`(() => { const e = document.activeElement; return e.getAttribute("aria-label") ?? (e.labels?.[0] ?? e).innerText.trim(); })()`);
       if (at === name) {
         const ring = await this.run(`(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2; })()`);
         assert.ok(ring, `${name} shows its focus`);
@@ -351,6 +351,36 @@ async function main() {
     GLINT_HOME: home,
     GLINT_DESKTOP_DEBUG_PORT: String(PORT),
   };
+  // Nothing answers at this proxy: the registries are offline, with the list of
+  // two days ago.
+  env.HTTPS_PROXY = "http://127.0.0.1:9";
+  const listed = (id, name, platforms) => ({
+    id,
+    kind: "theme",
+    name,
+    version: "1.0.0",
+    path: `themes/${id}.glint`,
+    preview: `previews/${id}.png`,
+    platforms,
+    integrity: `sha256:${"0".repeat(64)}`,
+  });
+  const cache = join(home, "cache", "registries", "official");
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(
+    join(cache, "index.json"),
+    JSON.stringify({
+      cacheVersion: 1,
+      url: "https://raw.githubusercontent.com/Astraive/glint-library/main/registry.json",
+      etag: null,
+      syncedAt: Math.floor(Date.now() / 1000) - 2 * 86_400,
+      index: JSON.stringify({
+        schemaVersion: 1,
+        registryId: "official",
+        name: "Fixture library",
+        packages: [listed("official.mono", "Mono", ["windows"]), listed("official.carbon", "Carbon", ["linux"])],
+      }),
+    }),
+  );
   const core = start("glint-daemon", [], { env });
   await until("the core", () => core.log.includes("ready"));
   assert.equal(glint(home, "theme", "list").route, "daemon");
@@ -502,6 +532,24 @@ async function main() {
   await page.press("Start");
   await until("Home after the welcome page", async () => (await page.text(".page:not([hidden]) h1")).startsWith("Home"));
   await page.waitFocus("Home");
+
+  step("Discover lists what was listed the last time while no registry answers");
+  await page.open("Discover");
+  await page.waitWords("Not reachable. 2 themes in the list from 2 days ago.");
+  const discover = await page.words();
+  console.log(discover);
+  for (const text of ["Offline", "Mono", "Not for Windows", "By official, as its ID says. Not verified.", "From Fixture library (official)", "Choose a file", "GLINT_REGISTRY_"]) {
+    assert.ok(discover.includes(text), `the Discover page says "${text}"`);
+  }
+  assert.ok(await page.run(`document.querySelector('[aria-label="Get Carbon 1.0.0"]').matches(":disabled")`), "a theme for another system cannot be picked");
+  await page.tabTo("Search the lists");
+  await page.send("Input.insertText", { text: "mono" });
+  await page.waitWords("1 theme found.");
+  await page.tabTo("Get Mono 1.0.0");
+  await page.enter();
+  await page.waitNotice("Mono was not downloaded. Nothing changed.");
+  assert.equal(await page.dialog(), "");
+  await fits(page, "Discover", mode);
 
   step("Integrations shows the adapter, the surfaces and the permissions as the core has them");
   await page.open("Integrations");
