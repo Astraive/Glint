@@ -58,7 +58,7 @@ spikes, which show the default theme through this policy.
 | Inline script, `eval` | CSP | CSP | CSP |
 | Remote script, image, `fetch` | CSP, then the host answers 403 | CSP, then content rules [1] | CSP, then content rules [1] |
 | Beacon | CSP, then the host answers 403 | not tried | not tried |
-| WebSocket | **CSP only** [2] | CSP, then content rules [1] | CSP, then content rules [1] |
+| WebSocket | CSP, then the engine arguments [2] | CSP, then content rules [1] | CSP, then content rules [1] |
 | Form, frame | CSP, then the navigation event | CSP, then the navigation event | CSP, then the navigation event |
 | Navigation to `https:`, `mailto:`, another package | navigation event | navigation event | navigation event |
 | Navigation to `data:` | the engine itself | navigation event | navigation event |
@@ -72,8 +72,9 @@ leaving out the header, on both WebKits by the spikes' own page without a policy
 1. Remote image and WebSocket also failed in the WebKit spikes with neither CSP
    nor content rules, for another reason. For these two the content rules are set
    but not shown to be what stops them.
-2. Without the CSP, a WebSocket to a listener on the same machine connected.
-   WebView2 raised no `WebResourceRequested` and no other event for it.
+2. Without the CSP and the [arguments](#ways-out-that-are-no-fetch), a WebSocket to a
+   listener on the same machine connected. WebView2 raised no `WebResourceRequested`
+   and no other event for it.
 
 WebView2 reports what it refuses by itself only through the DevTools protocol
 (`Log.entryAdded`), which works with DevTools switched off.
@@ -85,8 +86,9 @@ These differences are what RND-008 has to weigh:
 
 1. **`eval` and inline scripts have one layer.** Only the CSP stops them. If an
    engine bug ignores the header, nothing else does.
-2. **A WebSocket on WebView2 has one layer.** The host is never asked, so only
-   `connect-src 'none'` keeps a theme from sending data that way.
+2. **WebView2 never asks the host about a WebSocket, WebTransport or WebRTC.** Below
+   the CSP and the host script, only the arguments it was started with stop them. A
+   host that starts it without them has one layer there.
 3. **Neither WebKit lets the host answer every request.** Their second layer is a
    content rule list, enforced by the engine it is meant to back up.
 4. **Both WebKits refuse `file:` and `window.open` silently.** Nothing leaks, but
@@ -98,9 +100,51 @@ These differences are what RND-008 has to weigh:
 7. **WebKitGTK's sandbox depends on the distribution** (bubblewrap and user
    namespaces). It worked on the hosted Ubuntu as configured.
 
-Outside the CSP altogether, and owned by RND-009: WebRTC, DNS prefetch and
-preconnect, and links the user clicks. A clicked external link is refused today
-like any other navigation.
+8. **The channels below are measured on WebView2 only.** Neither WebKit has a
+   switch for WebRTC, prefetch or preconnect in this policy yet, and none was tried.
+9. **A preview in somebody's own browser** (`glint theme dev`) has the CSP, the
+   headers and, in every HTML page, the host script, but not the engine arguments.
+   A page that finds WebRTC again, in an empty frame or in an SVG document of its
+   own, could use it there. Glint's own window has all of them.
+
+## Ways out that are no `fetch`
+
+RND-009, measured by [`exfiltration_channels.rs`](../../crates/glint-windows/tests/exfiltration_channels.rs)
+in WebView2 on hosted Windows. Each channel gets a TCP and a UDP listener of its own.
+With everything on, none is reached and no program starts.
+
+| Channel | Without CSP, host script and arguments | What stops it |
+|---|---|---|
+| Link, link that downloads | the engine connects before the host cancels the click | navigation event, and the arguments for that connection |
+| Link in a new window | nothing | new-window event |
+| Link `ping` | nothing | the arguments switch it off |
+| Beacon, `fetch` with `keepalive`, image, event source, preload, modulepreload | the host answers 403 | CSP, then the host |
+| WebSocket, WebTransport | **connects** | CSP, then the arguments |
+| `prefetch` | **connects** | CSP, then the arguments |
+| `preconnect`, `prerender` | **connects** | **the arguments only** |
+| `dns-prefetch` | not seen: a lookup reaches no listener | header and arguments, not measured |
+| Speculation rules | nothing | CSP |
+| WebRTC over UDP and TCP | **sends** | host script, then the arguments |
+| `calculator:`, `ms-settings:`, `mailto:` | the host cancels it | navigation and new-window events |
+
+With only the arguments, without the CSP and the host script, no listener was
+reached either. That page found WebRTC in itself and in an empty frame.
+
+The host adds three things to the CSP:
+
+- `RESPONSE_HEADERS` go with every asset: no DNS prefetch, and no camera, location,
+  USB and the like.
+- `WEBRTC_REMOVER` runs in every document before the theme.
+- `webview2_arguments` starts the engine so that it resolves no name and reaches no
+  address, and WebRTC has no UDP. The preview's window makes an exception for this
+  computer, where the preview is served; a theme there can still open a connection
+  to a port of this computer with a preconnect, but send nothing over it.
+
+A clicked external link goes nowhere: no browser opens, in no window. The refusal is
+logged with the address's host. A program can be started in no way at all. The bridge
+has no such request, and addresses such as `calculator:` are refused. When a launcher
+gets one (WIN-011), it takes the ID of an application that the system listed, and
+nothing else from the theme.
 
 ## The bridge
 
@@ -120,7 +164,12 @@ A page talks to Glint in one way only: JSON messages through `window.glintHost`
 - The page never says which theme it belongs to. Settings and channels are found
   by the package ID of the page.
 
-`tests/bridge_security.rs` tries to get past each of these.
+`tests/bridge_security.rs` tries to get past each of these, and
+[`bridge_hostile.rs`](../../crates/glint-windows/tests/bridge_hostile.rs) does so from
+a page in a real WebView2: commands it was not allowed, a leaked and an old token,
+a page and a language rebuilt under the bridge's script, 5,000 requests at once and
+remote scripts. All are refused and counted in `Bridge::refusals`, and the system
+behind the bridge stays as it was.
 
 ## For host authors
 
@@ -131,9 +180,9 @@ A page talks to Glint in one way only: JSON messages through `window.glintHost`
    and cancel on an error. On WebView2, answer every `WebResourceRequested` too,
    but do not count on it for WebSockets: never send a page without the CSP.
 4. On both WebKits, add a content rule list that blocks all but `glint://`.
-5. Inject `VIOLATION_REPORTER` at document start and pass the page's messages to
+5. Inject `WEBRTC_REMOVER` and `VIOLATION_REPORTER` at document start and pass the page's messages to
    `observe_message` first.
-6. Deny every engine permission request.
+6. Deny every engine permission request. Start WebView2 with `webview2_arguments`.
 7. Call `Bridge::open` for each page before it loads and inject the script that it
    returns at document start. Hand the page's messages to
    `Bridge::receive` only when the engine says that they come from the top frame
@@ -142,5 +191,5 @@ A page talks to Glint in one way only: JSON messages through `window.glintHost`
 
 ```bash
 cargo test -p glint-renderer
-cargo test -p glint-windows --test webview_policy   # Windows, needs WebView2
+cargo test -p glint-windows   # on Windows; the webview tests need WebView2
 ```

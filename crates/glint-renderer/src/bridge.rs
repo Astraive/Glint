@@ -25,6 +25,8 @@ pub use page::{Bounds, PageScope, RenderContext};
 use page::{Page, Port};
 pub use settings::{MAX_SETTINGS, SettingsStore};
 
+use crate::policy::{RefusalLog, RefusalReason, RequestKind, WEBVIEW_PORT};
+
 /// Protocol version of every message.
 pub const BRIDGE_VERSION: u32 = 1;
 /// How long a page token is valid. [`Bridge::poll`] replaces it in time.
@@ -45,9 +47,10 @@ const REQUEST_PREFIX: &str = "glint.bridge ";
 /// Starts the text that gives a page its next token.
 const TOKEN_PREFIX: &str = "glint.token ";
 
-/// Puts `window.glintHost` on the page. `TOKEN` is replaced per document.
+/// Puts `window.glintHost` on the page. `TOKEN` is replaced per document and
+/// `PORT` by [`WEBVIEW_PORT`].
 const PAGE_SCRIPT: &str = "(() => {
-  const host = window.chrome?.webview ?? window.webkit?.messageHandlers?.glint;
+  const host = PORT;
   if (!host) return;
   const post = host.postMessage.bind(host);
   let token = 'TOKEN';
@@ -210,6 +213,7 @@ pub struct Bridge<P: Provider> {
     /// The last value of each channel, per release digest.
     channels: BTreeMap<String, BTreeMap<String, Setting>>,
     outbox: Vec<Outgoing>,
+    refused: RefusalLog,
     next: u64,
 }
 
@@ -224,8 +228,15 @@ impl<P: Provider> Bridge<P> {
             pages: BTreeMap::new(),
             channels: BTreeMap::new(),
             outbox: Vec::new(),
+            refused: RefusalLog::default(),
             next: 0,
         }
+    }
+
+    /// What pages asked for and did not get, counted. It has the name of the
+    /// request and never its parameters.
+    pub fn refusals(&self) -> &RefusalLog {
+        &self.refused
     }
 
     /// The event bus, for publishing readings.
@@ -247,7 +258,9 @@ impl<P: Provider> Bridge<P> {
         now: Instant,
     ) -> Result<(PageId, String), BridgeError> {
         let page = Page::new(scope, now)?;
-        let script = PAGE_SCRIPT.replace("TOKEN", page.token());
+        let script = PAGE_SCRIPT
+            .replace("PORT", WEBVIEW_PORT)
+            .replace("TOKEN", page.token());
         self.next += 1;
         let id = PageId(self.next);
         self.pages.insert(id, page);
@@ -343,9 +356,13 @@ impl<P: Provider> Bridge<P> {
             .pages
             .get_mut(&page)
             .is_some_and(|page| page.take_request(now));
-        let envelope = (request.len() <= MAX_REQUEST)
+        let Some(envelope) = (request.len() <= MAX_REQUEST)
             .then(|| methods::Envelope::parse(request))
-            .flatten()?;
+            .flatten()
+        else {
+            self.refuse(RefusalReason::UnknownRequest, "");
+            return None;
+        };
         let result = if allowed {
             Method::parse(&envelope).and_then(|method| {
                 self.authorize(page, token, &method, now)?;
@@ -357,6 +374,18 @@ impl<P: Provider> Bridge<P> {
                 "too many requests; slow down",
             ))
         };
+        if let Err(error) = &result {
+            let reason = match error.kind {
+                BridgeErrorKind::PermissionDenied => Some(RefusalReason::PermissionDenied),
+                BridgeErrorKind::Unsupported => Some(RefusalReason::UnknownRequest),
+                _ if !allowed => Some(RefusalReason::TooMany),
+                // The theme may ask; it just did not work.
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                self.refuse(reason, envelope.method());
+            }
+        }
         let answer = match result {
             Ok(Some(value)) => json!({
                 "version": BRIDGE_VERSION,
@@ -373,6 +402,24 @@ impl<P: Provider> Bridge<P> {
             }),
         };
         Some(answer.to_string())
+    }
+
+    /// A host dropped this many texts of pages before they got here, because they
+    /// came faster than it carries them.
+    pub fn overflowed(&mut self, texts: u64) {
+        let (kind, reason) = (RequestKind::Bridge, RefusalReason::TooMany);
+        self.refused
+            .record_times(kind, reason, String::new(), texts);
+    }
+
+    fn refuse(&mut self, reason: RefusalReason, method: &str) {
+        // A page chooses this text, so only what a method name can hold is kept.
+        let name: String = method
+            .chars()
+            .filter(|c| c.is_ascii_alphabetic() || *c == '.')
+            .take(40)
+            .collect();
+        self.refused.record(RequestKind::Bridge, reason, name);
     }
 
     /// `None` when the request has no answer.

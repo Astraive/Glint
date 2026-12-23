@@ -17,6 +17,7 @@ pub const COMMANDS: &[&str] = &[
     "theme_pin",
     "theme_remove",
     "theme_export",
+    "theme_revert",
     "safe_mode",
     "recover_apply",
     "profile_list",
@@ -31,4 +32,10 @@ pub const COMMANDS: &[&str] = &[
     "core_stop",
     "system_report",
     "save_report",
+    "preview_open",
+    "preview_state",
+    "preview_toggle",
+    "preview_place",
+    "preview_focus",
+    "preview_close",
 ];

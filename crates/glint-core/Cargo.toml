@@ -22,6 +22,8 @@ glint-ipc = { path = "../glint-ipc" }
 # The package errors behind a refused import, for error details; tests damage
 # store entries, which are sealed, and remove what they installed.
 glint-package = { path = "../glint-package" }
+# What to do after a renderer died (RND-004).
+glint-renderer = { path = "../glint-renderer" }
 glint-shell = { path = "../glint-shell" }
 # The strict parser for a package that a launch wants opened (COR-012).
 glint-sources = { path = "../glint-sources" }

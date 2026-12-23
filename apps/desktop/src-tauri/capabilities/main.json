@@ -17,6 +17,7 @@
     "allow-theme-pin",
     "allow-theme-remove",
     "allow-theme-export",
+    "allow-theme-revert",
     "allow-safe-mode",
     "allow-recover-apply",
     "allow-profile-list",
@@ -30,6 +31,12 @@
     "allow-discover-get",
     "allow-core-stop",
     "allow-system-report",
-    "allow-save-report"
+    "allow-save-report",
+    "allow-preview-open",
+    "allow-preview-state",
+    "allow-preview-toggle",
+    "allow-preview-place",
+    "allow-preview-focus",
+    "allow-preview-close"
   ]
 }

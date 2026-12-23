@@ -40,6 +40,7 @@ async function callAll(invoke: Invoke): Promise<string[]> {
   await bridge.pinTheme("d", true);
   await bridge.removeTheme("d", false);
   await bridge.exportTheme("d");
+  await bridge.revertTheme();
   await bridge.safeMode();
   await bridge.recover();
   await bridge.profiles();
@@ -54,6 +55,12 @@ async function callAll(invoke: Invoke): Promise<string[]> {
   await bridge.stopCore();
   await bridge.systemReport();
   await bridge.saveReport();
+  await bridge.openPreview(["d"], "windows");
+  await bridge.previewState();
+  await bridge.togglePreview("launcher");
+  await bridge.placePreview(null);
+  await bridge.focusPreview();
+  await bridge.closePreview();
   return calls;
 }
 
