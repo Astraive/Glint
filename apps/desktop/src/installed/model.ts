@@ -4,15 +4,20 @@
 // same operations `glint theme` uses, and the list is read again afterwards,
 // so the page never shows a change that did not happen.
 
-import type { Bridge, FileEvent, InstalledTheme, Offer, Problem, Result, ThemeList, ThemeReview } from "../ipc.ts";
+import type { Bridge, FileEvent, InstalledTheme, Offer, Problem, Result, ThemeList, ThemeReview, ThemeUpdate } from "../ipc.ts";
 import { invalidPackageFacts, isInvalidPackage } from "../states.ts";
 import { type Notice, reportNotice, Store } from "../store.ts";
+import { claimed } from "../claimed.ts";
+import { nothingNewer, updatedText } from "./update.ts";
 import { movedText } from "./words.ts";
 
 /** The question a dialog asks before anything changes. */
 export type Question =
-  | { kind: "install"; offer: Offer; review: ThemeReview }
+  /** `read`: the user says that they read what it asks for. */
+  | { kind: "install"; offer: Offer; review: ThemeReview; read?: boolean }
   | { kind: "use"; review: ThemeReview }
+  /** To the version on offer, or without one back to the version before. */
+  | { kind: "update"; digest: string; offer: Offer | null; update: ThemeUpdate; allowed: string[] }
   | { kind: "remove"; theme: InstalledTheme };
 
 export interface InstalledState {
@@ -25,6 +30,8 @@ export interface InstalledState {
   /** The file being read for its review. */
   reading: string | null;
   question: Question | null;
+  /** The user looks at the versions of an open update first; the question waits. */
+  aside: boolean;
   notice: Notice | null;
 }
 
@@ -37,6 +44,7 @@ const EMPTY: InstalledState = {
   dragging: false,
   reading: null,
   question: null,
+  aside: false,
   notice: null,
 };
 
@@ -121,6 +129,57 @@ export class InstalledModel extends Store<InstalledState> {
     else this.#fail(`${theme.id} cannot be used.`, answer.problem);
   }
 
+  /** Ask where a theme came from for a newer version, and show what it changes. */
+  async askUpdate(theme: InstalledTheme): Promise<void> {
+    this.note(null);
+    const name = `${theme.id} ${theme.version}`;
+    const answer = await this.#bridge.lookForUpdate(theme.digest);
+    if (!answer.ok) {
+      this.#fail(`Glint could not look for a newer version of ${name}. Nothing changed.`, answer.problem);
+    } else if (answer.value.state !== "available") {
+      this.note({ kind: "done", text: nothingNewer(answer.value.state, name) });
+    } else {
+      const { update } = answer.value;
+      const offer = { ...answer.value.offer, name: `${update.to.id} ${update.to.version}` };
+      // The user has moved on to another question; that one stays.
+      if (this.snapshot().question !== null) void this.#bridge.forgetFile(offer.id);
+      else this.set({ question: { kind: "update", digest: theme.digest, offer, update, allowed: [] }, notice: null });
+    }
+  }
+
+  /** Show what going back to the version before the last update changes. */
+  async askGoBack(theme: InstalledTheme): Promise<void> {
+    this.note(null);
+    const answer = await this.#bridge.updateTheme(theme.digest, null, null);
+    if (this.snapshot().question !== null) return;
+    if (answer.ok) this.set({ question: { kind: "update", digest: theme.digest, offer: null, update: answer.value, allowed: [] } });
+    else this.#fail(`${theme.id} stays at ${theme.version}.`, answer.problem);
+  }
+
+  /** A yes to one new permission of the open update, or no yes any more. */
+  allow(permission: string, yes: boolean): void {
+    const { question } = this.snapshot();
+    if (question?.kind !== "update" || question === this.#answering) return;
+    const others = question.allowed.filter((id) => id !== permission);
+    this.set({ question: { ...question, allowed: yes ? [...others, permission] : others } });
+  }
+
+  /** The user read what the open package asks for, or not. */
+  read(yes: boolean): void {
+    const { question } = this.snapshot();
+    if (question?.kind === "install" && question !== this.#answering) this.set({ question: { ...question, read: yes } });
+  }
+
+  /** Let the open update wait while the user looks at both versions. */
+  compare(): void {
+    if (this.snapshot().question?.kind === "update") this.set({ aside: true });
+  }
+
+  /** Ask again what waited. */
+  resume(): void {
+    if (this.snapshot().aside) this.set({ aside: false });
+  }
+
   askRemove(theme: InstalledTheme): void {
     if (this.snapshot().question !== null) return;
     this.set({ question: { kind: "remove", theme }, notice: null });
@@ -129,10 +188,18 @@ export class InstalledModel extends Store<InstalledState> {
   /** Close the question without doing anything. */
   dismiss(): void {
     const { question } = this.snapshot();
-    // The import being carried out still needs its file.
-    if (question?.kind === "install" && question !== this.#answering) void this.#bridge.forgetFile(question.offer.id);
-    this.set({ question: null });
+    // What is being carried out still needs its file.
+    if (question !== this.#answering) {
+      this.#letGo(question);
+      if (question?.kind === "update") this.note({ kind: "done", text: `${question.update.from.id} stays at ${question.update.from.version}. Nothing changed.` });
+    }
+    this.set({ question: null, aside: false });
     void this.#reviewNext();
+  }
+
+  /** The download behind a question is not needed any more. */
+  #letGo(question: Question | null): void {
+    if ((question?.kind === "install" || question?.kind === "update") && question.offer !== null) void this.#bridge.forgetFile(question.offer.id);
   }
 
   /** Yes to the open question. `fallback`: also remove a theme that is used. */
@@ -144,13 +211,19 @@ export class InstalledModel extends Store<InstalledState> {
       const { offer, review } = question;
       await this.#act(this.#bridge.importTheme(offer.id, review.digest), `${offer.name} was not installed. Nothing changed.`, (reply) =>
         reply.already_installed
-          ? `${review.name} ${review.version} was installed already.`
-          : `${review.name} ${review.version} is installed. It is not in use until you choose it.`,
+          ? `${claimed(review.name)} ${review.version} was installed already.`
+          : `${claimed(review.name)} ${review.version} is installed. It is not in use until you choose it.`,
       );
     } else if (question.kind === "use") {
       const { review } = question;
-      await this.#act(this.#bridge.activateTheme(review.digest), `${review.name} is not in use. The theme before it stays.`, (reply) =>
-        [`${review.name} ${review.version} is in use in the profile ${reply.active.profile_id}.`, ...(reply.warnings ?? [])].join(" "),
+      await this.#act(this.#bridge.activateTheme(review.digest), `${claimed(review.name)} is not in use. The theme before it stays.`, (reply) =>
+        [`${claimed(review.name)} ${review.version} is in use in the profile ${reply.active.profile_id}.`, ...(reply.warnings ?? [])].join(" "),
+      );
+    } else if (question.kind === "update") {
+      const { digest, offer, update, allowed } = question;
+      const approval = { digest: update.to.digest, permissions: [...update.kept, ...allowed] };
+      await this.#act(this.#bridge.updateTheme(digest, offer?.id ?? null, approval), `${update.from.id} stays at ${update.from.version}. Nothing changed.`, (reply) =>
+        [updatedText(reply, offer === null), ...(reply.warnings ?? [])].join(" "),
       );
     } else {
       const { theme } = question;
@@ -164,8 +237,11 @@ export class InstalledModel extends Store<InstalledState> {
     }
     this.#answering = null;
     // Closed by the user meanwhile: what is open now is another question.
-    if (this.snapshot().question === question) this.dismiss();
-    else if (question.kind === "install") void this.#bridge.forgetFile(question.offer.id);
+    this.#letGo(question);
+    if (this.snapshot().question === question) {
+      this.set({ question: null, aside: false });
+      void this.#reviewNext();
+    }
   }
 
   async pin(theme: InstalledTheme, pinned: boolean): Promise<void> {

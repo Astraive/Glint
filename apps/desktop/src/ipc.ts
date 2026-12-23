@@ -152,6 +152,8 @@ export interface InstalledTheme {
   pinned?: boolean;
   /** The profiles that use it. Omitted when there are none. */
   profiles?: string[];
+  /** The version that the last update to it replaced, while there is a way back. */
+  updated_from?: string;
 }
 
 export interface ActiveInfo {
@@ -206,6 +208,59 @@ export interface ThemeReview {
   installed: boolean;
   /** The surfaces it has; older cores omit them. */
   surfaces?: string[];
+}
+
+/** One surface before and after an update; `effect` is why. */
+export interface SurfaceChange {
+  surface: string;
+  /** `id@version`, or null when nothing supplies it. */
+  before: string | null;
+  after: string | null;
+  effect: string;
+  moved?: boolean;
+  /** The capability this system lacks, when it would not be shown. */
+  blocked?: string;
+}
+
+/** What an update changes, or changed (`theme-update`, INS-008). */
+export interface ThemeUpdate {
+  from: ThemeReview;
+  to: ThemeReview;
+  /** Permissions that need a yes, that it does not ask for any more, and that stay allowed. */
+  added: string[];
+  removed: string[];
+  kept: string[];
+  profiles: { id: string; active: boolean; surfaces: SurfaceChange[] }[];
+  /** False when this only says what would change. */
+  applied: boolean;
+  warnings?: string[];
+}
+
+/** What the source of an installed theme has. */
+export type UpdateLook = { state: "no-source" | "current" | "changed" } | { state: "available"; offer: Offer; update: ThemeUpdate };
+
+/** The user's yes to one exact package and to these permissions. */
+export interface UpdateApproval {
+  digest: string;
+  permissions: string[];
+}
+
+/** What is at an address, before anything is downloaded (MGR-006). */
+export interface SourceFound {
+  kind: "theme" | "registry";
+  /** The whole address. */
+  address: string;
+  /** The server that is asked. */
+  host: string;
+  source_kind: "registry" | "git" | "artifact-url";
+  reference: string | null;
+  directory: string | null;
+  /** The theme's own claims, when they are known already. */
+  id: string | null;
+  version: string | null;
+  /** What a registry calls itself, and how many themes it lists. */
+  name: string | null;
+  themes: number | null;
 }
 
 export interface ImportReply {
@@ -350,8 +405,6 @@ export interface ListedTheme {
   name: string;
   version: string;
   platforms: string[];
-  /** Published as a `.glint`, the only form that can be installed. */
-  archive: boolean;
 }
 
 /** One configured registry and the newest version of every theme it lists. */
@@ -360,6 +413,8 @@ export interface RegistryList {
   name: string;
   url: string;
   default: boolean;
+  /** The registry that comes with Glint, by its address and never by a name. */
+  official: boolean;
   /** What it calls itself; null without a list. */
   title: string | null;
   /** Null without a list; `stale` is a list that could not be refreshed. */
@@ -414,6 +469,8 @@ export interface Place {
 export interface Offer {
   id: number;
   name: string;
+  /** Downloaded from the registry that comes with Glint. */
+  official?: boolean;
 }
 
 export type FileEvent = { kind: "over" } | { kind: "left" } | { kind: "offered"; files: Offer[] };
@@ -447,6 +504,13 @@ export interface Bridge {
   exportTheme(digest: string): Promise<Result<ExportReply>>;
   /** The theme that was in use before. */
   revertTheme(): Promise<Result<ActivationReply>>;
+  /** Ask where an installed theme came from for a newer version. One is put on offer, not installed. */
+  lookForUpdate(digest: string): Promise<Result<UpdateLook>>;
+  /**
+   * Move the profiles to the version on offer, or without an offer back to the
+   * version before. Without an approval this only says what would change.
+   */
+  updateTheme(digest: string, offer: number | null, approval: UpdateApproval | null): Promise<Result<ThemeUpdate>>;
   /** The default theme in a profile of its own. */
   safeMode(): Promise<Result<ActivationReply>>;
   /** Undo a theme change that was interrupted. */
@@ -467,14 +531,23 @@ export interface Bridge {
   discoverPreview(registry: string, id: string, version: string): Promise<Result<ArrayBuffer>>;
   /** Download one listed theme as a file on offer; nothing is installed. */
   discoverGet(registry: string, id: string, version: string): Promise<Result<Offer>>;
+  /** What is at an https address. Downloads no theme. */
+  lookAtSource(address: string): Promise<Result<SourceFound>>;
+  /** Download the theme there as a file on offer; nothing is installed. */
+  getSource(address: string): Promise<Result<Offer>>;
+  /** Add the registry there to the configuration, after its list was read. */
+  addRegistry(name: string, address: string): Promise<Result<null>>;
   /** Ask the core to stop. */
   stopCore(): Promise<Result<boolean>>;
   /** Read by the pages that show it; nothing is sent anywhere. */
   systemReport(): Promise<Result<SystemReport>>;
   /** Write the redacted report to the downloads folder. */
   saveReport(): Promise<Result<{ path: string }>>;
-  /** One or two installed themes, by digest, on a simulated desktop in a window of its own. */
-  openPreview(themes: string[], platform: string): Promise<Result<PreviewState>>;
+  /**
+   * One or two installed themes, by digest, on a simulated desktop in a window of
+   * its own; `offer`: the update to show beside the first one.
+   */
+  openPreview(themes: string[], platform: string, offer?: number): Promise<Result<PreviewState>>;
   /** Null when no preview is open. */
   previewState(): Promise<Result<PreviewState | null>>;
   togglePreview(surface: string): Promise<Result<null>>;
@@ -500,6 +573,8 @@ export const COMMANDS = [
   "theme_remove",
   "theme_export",
   "theme_revert",
+  "theme_update_look",
+  "theme_update",
   "safe_mode",
   "recover_apply",
   "profile_list",
@@ -511,6 +586,9 @@ export const COMMANDS = [
   "discover_list",
   "discover_preview",
   "discover_get",
+  "source_look",
+  "source_get",
+  "registry_add",
   "core_stop",
   "system_report",
   "save_report",
@@ -621,6 +699,8 @@ export function commandBridge(invoke: Invoke, openChannel: OpenChannel): Bridge 
     removeTheme: (digest, fallback) => call("theme_remove", { digest, fallback }),
     exportTheme: (digest) => call("theme_export", { digest }),
     revertTheme: () => call("theme_revert"),
+    lookForUpdate: (digest) => call("theme_update_look", { digest }),
+    updateTheme: (digest, offer, approval) => call("theme_update", { digest, offer, approval }),
     safeMode: () => call("safe_mode"),
     recover: () => call("recover_apply"),
     profiles: () => call("profile_list"),
@@ -632,10 +712,13 @@ export function commandBridge(invoke: Invoke, openChannel: OpenChannel): Bridge 
     discover: (mode) => call("discover_list", { mode }),
     discoverPreview: (registry, id, version) => call("discover_preview", { registry, id, version }),
     discoverGet: (registry, id, version) => call("discover_get", { registry, id, version }),
+    lookAtSource: (address) => call("source_look", { address }),
+    getSource: (address) => call("source_get", { address }),
+    addRegistry: (name, address) => call("registry_add", { name, address }),
     stopCore: () => call("core_stop"),
     systemReport: () => call("system_report"),
     saveReport: () => call("save_report"),
-    openPreview: (themes, platform) => call("preview_open", { themes, platform }),
+    openPreview: (themes, platform, offer) => call("preview_open", { themes, offer: offer ?? null, platform }),
     previewState: () => call("preview_state"),
     togglePreview: (surface) => call("preview_toggle", { surface }),
     placePreview: (place) => call("preview_place", { place }),

@@ -3,7 +3,7 @@
 // about them, and the two ways back for the real desktop. The preview itself
 // runs beside the page (glint-preview), in a window that can call nothing here.
 
-import type { Bridge, InstalledTheme, PreviewState, Problem } from "../ipc.ts";
+import type { Bridge, InstalledTheme, Offer, PreviewState, Problem } from "../ipc.ts";
 import { type Notice, Store } from "../store.ts";
 
 export type PreviewQuestion = "theme" | "compare" | "platform" | "revert" | "safe-mode";
@@ -14,6 +14,8 @@ export interface PreviewPageState {
   /** The theme that is shown and the one beside it, by digest. */
   theme: string | null;
   other: string | null;
+  /** The update that stands beside it instead, before it is installed (MGR-006). */
+  offer: Offer | null;
   platform: string;
   /** What the preview shows now; null while it opens. */
   shown: PreviewState | null;
@@ -27,6 +29,7 @@ const EMPTY: PreviewPageState = {
   themes: null,
   theme: null,
   other: null,
+  offer: null,
   platform: "windows",
   shown: null,
   problem: null,
@@ -67,9 +70,9 @@ export class PreviewModel extends Store<PreviewPageState> {
   #open(): Promise<void> {
     this.set({ shown: null, problem: null });
     return this.#next(async () => {
-      const { theme, other, platform } = this.snapshot();
+      const { theme, other, offer, platform } = this.snapshot();
       if (theme === null) return;
-      const answer = await this.#bridge.openPreview(other === null ? [theme] : [theme, other], platform);
+      const answer = await this.#bridge.openPreview(offer !== null || other === null ? [theme] : [theme, other], platform, offer?.id);
       this.set(answer.ok ? { shown: answer.value } : { problem: answer.problem });
     });
   }
@@ -89,7 +92,9 @@ export class PreviewModel extends Store<PreviewPageState> {
   }
 
   async choose(change: Partial<Pick<PreviewPageState, "theme" | "other" | "platform">>): Promise<void> {
-    this.set({ ...change, question: null, notice: null });
+    // Another theme ends the comparison with an update.
+    const offer = change.platform === undefined ? null : this.snapshot().offer;
+    this.set({ ...change, offer, question: null, notice: null });
     await this.#open();
   }
 

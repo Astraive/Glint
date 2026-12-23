@@ -3,6 +3,7 @@
 //! is asked. Nothing leaves the computer.
 
 #[path = "../../../../crates/glint-sources/tests/support/mod.rs"]
+mod remote;
 mod support;
 
 use std::sync::{Arc, Mutex};
@@ -10,29 +11,24 @@ use std::time::Duration;
 
 use glint_desktop::bridge::Bridge;
 use glint_desktop::discover::{DiscoverMode, RegistryList};
+use glint_desktop::sources::{Download, disclose, import_origin};
 use glint_ipc::{
     Control, CoreSnapshot, GlintRequest, Hub, IpcError, ResponseBody, ServerOptions,
     ThemeReviewReply, serve,
 };
 use glint_sources::http::HttpClient;
 use glint_storage::GlintPaths;
+use remote::{Internet, Reply};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use support::{Internet, Reply};
+use support::{packed, png};
 
 const LIBRARY: &str = "raw.githubusercontent.com/Astraive/glint-library/main";
-const ARCHIVE: &[u8] = b"the core reads it, not the manager";
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really an image";
 
-fn entry(id: &str, name: &str, path: &str, platforms: &[&str]) -> Value {
-    let digest: String = Sha256::digest(ARCHIVE)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+fn entry(id: &str, name: &str, path: &str, platforms: &[&str], sha256: &str) -> Value {
     json!({
         "id": id, "kind": "theme", "name": name, "version": "1.0.0", "path": path,
         "preview": format!("previews/{id}.png"), "platforms": platforms,
-        "integrity": format!("sha256:{digest}"),
+        "integrity": format!("sha256:{sha256}"),
     })
 }
 
@@ -40,6 +36,8 @@ struct Fixture {
     internet: Internet,
     paths: GlintPaths,
     bridge: Bridge,
+    /// Mono, as the server has it.
+    archive: Vec<u8>,
     _home: tempfile::TempDir,
 }
 
@@ -54,11 +52,12 @@ fn fixture() -> Fixture {
     )
     .unwrap();
     let internet = Internet::new();
+    let (archive, sha256) = packed("official.mono", "1.0.0", &[]);
     let index = json!({
         "schemaVersion": 1, "registryId": "official", "name": "Fixture library",
         "packages": [
-            entry("official.mono", "Mono", "themes/mono.glint", &["windows", "linux", "macos"]),
-            entry("official.carbon", "Carbon", "themes/carbon", &["linux"]),
+            entry("official.mono", "Mono", "themes/mono.glint", &["windows", "linux", "macos"], &sha256),
+            entry("official.carbon", "Carbon", "themes/carbon.glint", &["linux"], &sha256),
         ],
     });
     internet.serve(
@@ -71,11 +70,11 @@ fn fixture() -> Fixture {
     );
     internet.serve(
         &format!("{LIBRARY}/previews/official.mono.png"),
-        Reply::body(PNG),
+        Reply::body(png(3)),
     );
     internet.serve(
         &format!("{LIBRARY}/themes/mono.glint"),
-        Reply::body(ARCHIVE),
+        Reply::body(archive.clone()),
     );
     let http = HttpClient::through_proxy(&internet.proxy(), &internet.root_der).unwrap();
     Fixture {
@@ -84,6 +83,7 @@ fn fixture() -> Fixture {
             .with_http(http),
         internet,
         paths,
+        archive,
         _home: home,
     }
 }
@@ -116,7 +116,7 @@ fn every_registry_answers_for_itself_and_keeps_its_last_list_offline() {
     assert_eq!(official.title.as_deref(), Some("Fixture library"));
     assert_eq!(ids(official), ["official.carbon", "official.mono"]);
     assert_eq!(official.themes[0].platforms, ["linux"]);
-    assert!(!official.themes[0].archive && official.themes[1].archive);
+    assert!(official.official && !friend.official);
     assert!(official.synced_at.is_some() && official.problem.is_none());
     // The other one failed on its own, with its reason.
     assert_eq!((friend.state, friend.themes.len()), (None, 0));
@@ -142,12 +142,12 @@ fn one_picture_is_downloaded_when_it_is_asked_for() {
     lists(&fixture, DiscoverMode::Current);
     fixture.internet.requests();
     let preview = |id| fixture.bridge.registry_image("official", id, "1.0.0");
-    assert_eq!(preview("official.mono").unwrap(), PNG);
+    assert_eq!(preview("official.mono").unwrap(), png(3));
     assert_eq!(
         fixture.internet.requests(),
         [format!("{LIBRARY}/previews/official.mono.png")]
     );
-    assert_eq!(preview("official.mono").unwrap(), PNG);
+    assert_eq!(preview("official.mono").unwrap(), png(3));
     assert!(fixture.internet.requests().is_empty(), "it is cached");
 
     let missing = preview("official.carbon").unwrap_err();
@@ -251,35 +251,28 @@ fn a_picked_theme_is_downloaded_checked_and_keeps_its_origin() {
     )
     .unwrap();
 
-    let directory = get("official.carbon").unwrap_err();
-    assert_eq!(directory.code, "GLINT_SOURCE_UNSUPPORTED");
-    assert_eq!(directory.category, "unsupported");
-
-    let (path, listed) = get("official.mono").unwrap();
-    assert!(path.ends_with("official.mono-1.0.0.glint"));
-    assert_eq!(std::fs::read(&path).unwrap(), ARCHIVE);
+    let Download {
+        path,
+        origin,
+        official,
+    } = get("official.mono").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), fixture.archive);
+    assert!(official);
     assert_eq!(files(), 1);
 
     // The review names the registry, not the temporary file.
-    let shown = listed
-        .check(fixture.bridge.review_file(&path).unwrap())
-        .unwrap();
+    let shown = disclose(fixture.bridge.review_file(&path).unwrap(), &origin);
     assert_eq!(shown.source_kind, "registry");
     assert_eq!(
         shown.source_locator,
         "https://github.com/Astraive/glint-library.git"
     );
     assert!(shown.origin.starts_with("registry:https://"), "{shown:?}");
-    // A registry that lists another package than it serves is refused.
-    let mut other = review();
-    other.version = "2.0.0".to_owned();
-    let refused = listed.check(other).unwrap_err();
-    assert_eq!(refused.code, "GLINT_REGISTRY_NOT_AS_LISTED");
 
     // The import carries where it came from; this core's answer is no import.
     let answer = fixture
         .bridge
-        .import(&path, "0".repeat(64), Some(listed.origin()));
+        .import(&path, "0".repeat(64), Some(import_origin(&origin)));
     assert_eq!(answer.unwrap_err().code, "GLINT_DESKTOP_BRIDGE_FAILED");
     let asked = core.0.lock().unwrap().clone();
     let Some(GlintRequest::ThemeImport { origin, .. }) = asked.last() else {
@@ -293,8 +286,16 @@ fn a_picked_theme_is_downloaded_checked_and_keeps_its_origin() {
         })
     );
 
-    // Another file than the list says is refused and leaves nothing behind.
+    // A registry that lists another package than it serves is refused, and so is
+    // another file than the list says. Neither leaves anything behind.
     std::fs::remove_file(&path).unwrap();
+    fixture.internet.serve(
+        &format!("{LIBRARY}/themes/carbon.glint"),
+        Reply::body(fixture.archive.clone()),
+    );
+    let other = get("official.carbon").unwrap_err();
+    assert_eq!(other.code, "GLINT_REGISTRY_NOT_AS_LISTED");
+    assert_eq!(files(), 0);
     fixture.internet.serve(
         &format!("{LIBRARY}/themes/mono.glint"),
         Reply::body(b"changed".as_slice()),
@@ -304,4 +305,49 @@ fn a_picked_theme_is_downloaded_checked_and_keeps_its_origin() {
     assert_eq!(changed.failure.as_deref(), Some("hash-mismatch"));
     assert_eq!(files(), 0);
     server.stop();
+}
+
+/// MGR-013: whatever a registry puts where its pictures are, the page gets a new
+/// PNG of the pixels or a reason, and only the bridge asked for it.
+#[test]
+fn a_hostile_registry_gets_no_picture_onto_the_page() {
+    let fixture = fixture();
+    let hostile = "raw.githubusercontent.com/friend/themes/HEAD";
+    let index = include_str!("../../test/fixtures/hostile-registry.json");
+    fixture
+        .internet
+        .serve(&format!("{hostile}/registry.json"), Reply::body(index));
+    let lists = lists(&fixture, DiscoverMode::Current);
+    let friend = &lists[1];
+    assert_eq!(
+        friend.title.as_deref(),
+        Some("Glint Library <b>official</b>")
+    );
+    assert!(!friend.official, "a name makes nothing official");
+    // Text stays what it was; the page shows it as text.
+    assert!(friend.themes[0].name.starts_with("<img src=x onerror="));
+
+    let bomb = include_bytes!("fixtures/bomb.png");
+    assert!(bomb.len() < 100);
+    for (content, why) in [
+        (
+            b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>".as_slice(),
+            "not a PNG",
+        ),
+        (&bomb[..], "50000 x 50000"),
+        (&png(4097)[..], "4097 x 1"),
+        (&png(40)[..50], "damaged"),
+    ] {
+        fixture.internet.serve(
+            &format!("{hostile}/previews/official.default.png"),
+            Reply::body(content),
+        );
+        let refused = fixture
+            .bridge
+            .registry_image("a-friend", "official.default", "9.9.9")
+            .unwrap_err();
+        assert!(refused.message.contains(why), "{why}: {refused:?}");
+        // The refused file is in the cache; the next one is another try.
+        std::fs::remove_dir_all(fixture.paths.cache_dir().join("registries")).ok();
+    }
 }

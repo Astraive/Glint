@@ -56,9 +56,20 @@ pub struct PackageInfo {
     /// needs a fallback while there is one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<String>,
+    /// The version that the last update to it replaced, while a `theme-update`
+    /// can go back to it (INS-008).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_from: Option<String>,
 }
 
 impl PackageInfo {
+    /// With the version that the last update to it replaced.
+    #[must_use]
+    pub fn with_updated_from(mut self, version: Option<String>) -> Self {
+        self.updated_from = version;
+        self
+    }
+
     /// With whether the user keeps it and which profiles use it.
     #[must_use]
     pub fn with_use(mut self, pinned: bool, profiles: Vec<String>) -> Self {
@@ -100,6 +111,7 @@ impl PackageInfo {
             bundled,
             pinned: false,
             profiles: Vec::new(),
+            updated_from: None,
         }
     }
 }

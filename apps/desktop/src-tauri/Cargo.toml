@@ -39,12 +39,23 @@ glint-registry = { path = "../../../crates/glint-registry" }
 glint-schema = { path = "../../../crates/glint-schema" }
 glint-sources = { path = "../../../crates/glint-sources" }
 glint-storage = { path = "../../../crates/glint-storage" }
+# The sign-ins of the credential manager, for a private repository (SRC-004).
+glint-windows = { path = "../../../crates/glint-windows" }
+# Preview pictures are decoded here and drawn again as PNG (MGR-013).
+image-webp = "0.2.5"
+png = "0.18.1"
+# Compares an installed version with the one its source has (MGR-006).
+semver = "1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # Holds a file chosen in the page's own dialog until it is imported (MGR-002).
 tempfile = "3.27.0"
+# Without the features that use `unsafe`.
+zune-jpeg = { version = "0.5.19", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# Real packages behind the fixture server.
+glint-package = { path = "../../../crates/glint-package" }
 # The fixture server of `glint-sources`.
 rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 sha2 = "0.11.1"
