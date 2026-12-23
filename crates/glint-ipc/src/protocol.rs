@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::IpcError;
 use crate::operations::{
-    ApplyRecoveryReply, ProfileChangeReply, ProfileListReply, ReviewTarget, ThemeActivationReply,
-    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply,
-    ThemeReviewReply,
+    ApplyRecoveryReply, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
+    ProfileListReply, ReviewTarget, ThemeActivationReply, ThemeExportReply, ThemeImportReply,
+    ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
 };
 use crate::snapshot::{
     CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, StateSummary, ThemeSummary,
