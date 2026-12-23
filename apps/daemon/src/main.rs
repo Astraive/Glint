@@ -2,9 +2,10 @@
 //!
 //! Thin wiring only: argument parsing, the stdin control channel and exit
 //! codes. The lifecycle lives in `glint-core`. In the MVP the daemon and
-//! shell services share this one process (ADR 0001) and run headless: the
-//! capability adapter advertises nothing and the surface backend opens no
-//! window, so the OS shell is never modified.
+//! shell services share this one process (ADR 0001). The capability adapter
+//! for this session is selected at start and asked again while serving
+//! (CAP-007); the surface backend opens no window yet, so the OS shell is
+//! never modified.
 //!
 //! Every lifecycle event is printed to stdout as one line,
 //! `glint-daemon: <event>`. The process runs until it reads `shutdown` on
@@ -39,8 +40,8 @@ use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
 use glint_core::{
-    CoreError, CoreIpc, ErrorCode, GlintPaths, RuntimeOptions, ShutdownReason, ShutdownSignal,
-    headless_runtime, operation_channel, probe_ipc,
+    CoreError, CoreIpc, ErrorCode, GlintPaths, PlatformRegistry, PlatformSession, RuntimeOptions,
+    ShutdownReason, ShutdownSignal, operation_channel, platform_runtime, probe_ipc,
 };
 
 /// Clean shutdown.
@@ -116,12 +117,19 @@ fn main() -> ExitCode {
         }
     };
 
+    let adapter = PlatformRegistry::new()
+        .with(glint_windows::platform_adapter)
+        .with(glint_linux::platform_adapter)
+        .with(glint_macos::platform_adapter)
+        .select(&PlatformSession::current());
+
     let ipc = CoreIpc::new();
     let observer = ipc.clone();
-    let mut runtime = headless_runtime(RuntimeOptions::resolve()).with_observer(move |event| {
-        say(event);
-        observer.observe(event);
-    });
+    let mut runtime =
+        platform_runtime(adapter, RuntimeOptions::resolve()).with_observer(move |event| {
+            say(event);
+            observer.observe(event);
+        });
     let paths = match runtime.start() {
         Ok(ready) => {
             ipc.publish_ready(ready);

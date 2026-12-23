@@ -19,8 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glint_daemon::{
-    ActivationTarget, DaemonError, ReviewTarget, ThemeOperation, ThemeOrigin, ThemeOutcome,
-    ThemeReview, ThemeSelection, UserConfig,
+    ActivationTarget, CapabilityReport, DaemonError, ReviewTarget, ThemeOperation, ThemeOrigin,
+    ThemeOutcome, ThemeReview, ThemeSelection, UserConfig,
 };
 use glint_installer::{
     Activated, InstallError, InstalledPackage, Installer, InstallerFailure, RollbackReport,
@@ -169,6 +169,14 @@ impl CoreIpc {
                     });
                 }
             }
+            LifecycleEvent::CapabilitiesChanged { report, theme } => {
+                self.hub.publish(Delta::Capabilities {
+                    capabilities: capability_summary(report),
+                });
+                if let Some(theme) = theme {
+                    publish_theme(&self.hub, theme);
+                }
+            }
             // Boot progress is summarised by `publish_ready`; operations
             // publish their own state and theme deltas.
             LifecycleEvent::StageCompleted { .. } | LifecycleEvent::OperationCompleted { .. } => {}
@@ -269,29 +277,27 @@ fn booted(report: &ReadyReport) -> Delta {
         report.config.use_default_fallback,
     );
     config.settings = Some(Box::new(settings_summary(&report.config.settings)));
-    let mut capabilities = CapabilitySummary::new(
-        report.capabilities.adapter.clone(),
-        report.capabilities.generation,
-        count(report.capabilities.advertised),
-        count(report.capabilities.usable),
+    Delta::Booted {
+        state,
+        config,
+        capabilities: capability_summary(&report.capabilities),
+        theme: Box::new(theme_summary(&report.theme)),
+    }
+}
+
+fn capability_summary(report: &CapabilityReport) -> CapabilitySummary {
+    let mut summary = CapabilitySummary::new(
+        report.adapter.clone(),
+        report.generation,
+        count(report.advertised),
+        count(report.usable),
         report
-            .capabilities
             .adapter_error
             .as_ref()
             .map(|error| error.code().as_str().to_owned()),
     );
-    capabilities.states = report
-        .capabilities
-        .capabilities
-        .iter()
-        .map(capability_state)
-        .collect();
-    Delta::Booted {
-        state,
-        config,
-        capabilities,
-        theme: Box::new(theme_summary(&report.theme)),
-    }
+    summary.states = report.capabilities.iter().map(capability_state).collect();
+    summary
 }
 
 fn settings_summary(config: &AppConfig) -> SettingsSummary {

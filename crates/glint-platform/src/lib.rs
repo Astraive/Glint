@@ -42,6 +42,10 @@
 //!   `unknown-capability`, and the activation gate refuses a theme that
 //!   declares one.
 //!
+//! - [`PlatformRegistry`] (CAP-007): picks the adapter for the running
+//!   [`PlatformSession`] from those the app registered, and an adapter that
+//!   explains itself where there is none.
+//!
 //! Every type round-trips through JSON (serde); the shapes are documented on
 //! each type and are *proposed* until stabilized by an ADR.
 
@@ -52,6 +56,7 @@ mod capabilities;
 mod capability_gate;
 mod error;
 pub mod mock;
+mod platform;
 pub mod registry;
 mod service;
 
@@ -64,6 +69,7 @@ pub use capability_gate::{
     CapabilityRole, CheckOutcome, RequiredCapability, evaluate, evaluate_manifest, gate_activation,
 };
 pub use error::{CapabilityError, CapabilityErrorCode, ErrorCategory, UnknownErrorCode};
+pub use platform::{PlatformAdapter, PlatformRegistry, PlatformSession, UNSUPPORTED_ADAPTER};
 pub use service::{
     CapabilityAdapter, CapabilityChange, CapabilityService, CapabilitySnapshot, ChangeKind,
 };
