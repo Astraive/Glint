@@ -31,7 +31,7 @@ It is an inventory of declared package metadata, not legal advice and not a rele
 
 ## Rust crates (${crates.length})
 
-Source: \`cargo metadata --locked\`, which covers every target platform in \`Cargo.lock\`, excluding Glint's own workspace crates. Enforced by \`deny.toml\`.
+Source: \`cargo metadata --locked --all-features\`, which covers every target platform and optional dependency in \`Cargo.lock\`, excluding Glint's own workspace crates. Enforced by \`deny.toml\`.
 
 ${table(
   ["Crate", "Version", "License (declared)"],
