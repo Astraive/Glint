@@ -1,7 +1,7 @@
 //! The probes. Each asks Windows for the thing itself; none changes a setting.
 
-use std::sync::mpsc;
-use std::thread;
+use std::sync::{Mutex, PoisonError, mpsc};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use glint_platform::{Availability, UnavailableKind};
@@ -51,7 +51,30 @@ use crate::capabilities::{
 /// service must not hang Glint.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The worker whose call never returned, if there is one.
+static STUCK: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
 pub(crate) fn discover() -> WindowsCapabilityMap {
+    discover_with(&STUCK, PROBE_TIMEOUT, probe)
+}
+
+fn discover_with(
+    stuck: &Mutex<Option<JoinHandle<()>>>,
+    timeout: Duration,
+    probe: impl Fn(Family) -> Availability + Send + 'static,
+) -> WindowsCapabilityMap {
+    let late = || {
+        unavailable(
+            UnavailableKind::TemporaryUnavailable,
+            "Windows did not answer in time",
+        )
+    };
+    let mut stuck = stuck.lock().unwrap_or_else(PoisonError::into_inner);
+    // A second worker would hang on the same call, and each refresh would
+    // leave another one behind.
+    if stuck.as_ref().is_some_and(|worker| !worker.is_finished()) {
+        return WindowsCapabilityMap::collect(|_| late());
+    }
     let (sender, results) = mpsc::channel();
     // One worker with its own COM apartment. If a call never returns, the
     // worker is left behind and the families it still owed are reported.
@@ -71,19 +94,16 @@ pub(crate) fn discover() -> WindowsCapabilityMap {
             }
         });
     let mut answers = worker.is_ok();
-    WindowsCapabilityMap::collect(|_| {
+    let map = WindowsCapabilityMap::collect(|_| {
         let result = answers
-            .then(|| results.recv_timeout(PROBE_TIMEOUT).ok())
+            .then(|| results.recv_timeout(timeout).ok())
             .flatten();
         // Results arrive in order, so after one missing the rest are unknown.
         answers = result.is_some();
-        result.unwrap_or_else(|| {
-            unavailable(
-                UnavailableKind::TemporaryUnavailable,
-                "Windows did not answer in time",
-            )
-        })
-    })
+        result.unwrap_or_else(late)
+    });
+    *stuck = worker.ok().filter(|_| !answers);
+    map
 }
 
 fn probe(family: Family) -> Availability {
@@ -295,5 +315,38 @@ fn hotkey() -> Availability {
             Availability::Supported
         }
         Err(error) => refused("global shortcut", &error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn a_hung_probe_keeps_one_worker_until_it_returns() {
+        let stuck = Mutex::new(None);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (release, released) = mpsc::channel::<()>();
+        let released = Arc::new(Mutex::new(released));
+        let discover = || {
+            let (calls, released) = (calls.clone(), released.clone());
+            discover_with(&stuck, Duration::from_secs(1), move |_| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                let _ = released.lock().unwrap().recv();
+                Availability::Supported
+            })
+        };
+        for _ in 0..3 {
+            assert!(!discover().availability(Family::Audio).is_usable());
+        }
+
+        // Once the call returns, the next refresh asks again.
+        drop(release);
+        let worker = stuck.lock().unwrap().take().unwrap();
+        worker.join().unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(discover().availability(Family::Audio).is_usable());
     }
 }
