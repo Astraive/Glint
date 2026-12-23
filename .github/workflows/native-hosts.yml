@@ -50,6 +50,7 @@ jobs:
           export X11_TESTS
           crates/glint-linux/tests/x11-window-managers.sh openbox xfwm4 icewm
       - name: Lint and test with the GTK host
+        if: ${{ !cancelled() }}
         run: |
           cargo clippy --locked -p glint-linux --features gtk --all-targets -- -D warnings
           cargo test --locked -p glint-linux --features gtk

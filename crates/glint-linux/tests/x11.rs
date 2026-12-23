@@ -124,7 +124,8 @@ fn a_dock_keeps_its_edge_free() {
         desktop.reserves_work_area().unwrap()
     );
     let client = Client::new();
-    let before = desktop.work_area().unwrap();
+    // Smaller than the screen when the window manager has a bar of its own.
+    let before = desktop.work_area().unwrap().unwrap();
     println!("work area before: {before:?}");
     assert!(!desktop.is_edge_taken(Edge::Top).unwrap());
 
@@ -144,8 +145,8 @@ fn a_dock_keeps_its_edge_free() {
     });
     let free = Rect {
         y: HEIGHT.cast_signed(),
-        height: client.size.height - HEIGHT,
-        ..client.size
+        height: before.height - HEIGHT,
+        ..before
     };
     eventually("the work area starts below the dock", || {
         desktop.work_area().unwrap() == Some(free)
@@ -165,7 +166,7 @@ fn a_dock_keeps_its_edge_free() {
         .check()
         .unwrap();
     eventually("the work area is back", || {
-        desktop.work_area().unwrap() == before
+        desktop.work_area().unwrap() == Some(before)
     });
     client
         .connection
@@ -182,6 +183,8 @@ fn a_desktop_window_lies_below_the_others() {
     let client = Client::new();
     let ordinary = client.window();
     client.map(ordinary);
+    thread::sleep(Duration::from_millis(500));
+    println!("listed: {:?}", desktop.windows().unwrap());
     eventually("the window is listed", || {
         desktop
             .windows()
