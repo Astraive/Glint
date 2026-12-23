@@ -203,6 +203,8 @@ export function fakeBridge(own: Partial<Bridge> = {}): Bridge {
     createProfile: unused,
     setSurface: unused,
     activateProfile: unused,
+    inspectProfile: unused,
+    saveProfile: unused,
     discover: async () => ({ ok: true, value: { host: "windows", registries: [] } }),
     discoverPreview: unused,
     discoverGet: unused,

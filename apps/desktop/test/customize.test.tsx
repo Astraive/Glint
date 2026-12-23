@@ -2,7 +2,8 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { reviewAsk, surfaceAsk, surfacesOf } from "../src/customize/CustomizePage.tsx";
+import { reviewAsk, surfaceAsk } from "../src/customize/asks.tsx";
+import { surfacesOf } from "../src/customize/CustomizePage.tsx";
 import { reviewFacts } from "../src/installed/words.ts";
 import { CustomizeModel, type Lender } from "../src/customize/model.ts";
 import type { Bridge, Profile } from "../src/ipc.ts";

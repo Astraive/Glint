@@ -310,8 +310,9 @@ async function fits(page, title, mode) {
   for (const [width, height] of [[720, 480], [1100, 720], [1920, 1080]]) {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await sleep(400);
-    // Buttons clip the glint that runs across them; one pixel is text for screen readers.
-    const wide = await page.run(`[...document.querySelectorAll(".page:not([hidden]), .page:not([hidden]) *")].filter((e) => e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches(".button")).map((e) => e.tagName + "." + e.className)`);
+    // Buttons clip the glint that runs across them; one pixel is text for screen readers;
+    // a surface on the small monitor of the layout editor is named in the list below it.
+    const wide = await page.run(`[...document.querySelectorAll(".page:not([hidden]), .page:not([hidden]) *")].filter((e) => e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches(".button, .monitor *")).map((e) => e.tagName + "." + e.className)`);
     assert.deepEqual(wide, [], `nothing is cut off at ${width} x ${height} on ${title}`);
     const outside = await page.run(`[...document.querySelectorAll(".page:not([hidden]) :is(h1, h2, h3, p, button, dt, dd, li, summary, code)")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 1 && (b.right > innerWidth || b.left < 0); }).map((e) => e.innerText)`);
     assert.deepEqual(outside, [], `nothing hangs out at ${width} x ${height} on ${title}`);
