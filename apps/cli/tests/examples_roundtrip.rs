@@ -47,7 +47,8 @@ fn round_trip(name: &str, built: bool, pages: &[(&str, &[&str])]) {
     let file = folder.path().join(format!("{name}.glint"));
     let packed = theme(name, &["pack", "-o", file.to_str().unwrap()]);
     println!("{name}: {:#}", packed["data"]);
-    let installed = hand_over(&file, &packed, &Home::new());
+    let home = Home::new();
+    let installed = hand_over(&file, &packed, &home);
     // No Glint answers in this browser. The pages show that they work, and say
     // that there is nothing to read instead of making something up.
     check_pages(&installed, pages);
