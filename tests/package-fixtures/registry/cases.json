@@ -1,0 +1,1537 @@
+{
+  "$comment": "Cases for the registry index (REG-001). `valid` and `invalid` agree with schemas/registry-v1.schema.json of Astraive/glint-library at 128d0a5; `stricter` is what only Glint refuses. Written by hand for this repository; the registry, packages and digests do not exist.",
+  "valid": [
+    {
+      "name": "one entry",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no packages",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": []
+      }
+    },
+    {
+      "name": "two versions of a package",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "2.0.0",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the longest name",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a path with spaces and other scripts",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "th\u00e8mes/\u00dcn\u00ef c\u00f4de/v1",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "names that only look like devices",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "console/com10/lpt/auxiliary.d/nul-1",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a hidden directory",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": ".themes/..lantern/x",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one platform",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "linux"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no schemaVersion",
+      "pointer": "/schemaVersion",
+      "index": {
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no registryId",
+      "pointer": "/registryId",
+      "index": {
+        "schemaVersion": 1,
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no name",
+      "pointer": "/name",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no packages",
+      "pointer": "/packages",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry"
+      }
+    },
+    {
+      "name": "an entry without id",
+      "pointer": "/packages/0/id",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an entry without kind",
+      "pointer": "/packages/0/kind",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an entry without name",
+      "pointer": "/packages/0/name",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an entry without version",
+      "pointer": "/packages/0/version",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an entry without path",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an entry without preview",
+      "pointer": "/packages/0/preview",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an entry without platforms",
+      "pointer": "/packages/0/platforms",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an entry without integrity",
+      "pointer": "/packages/0/integrity",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a later version",
+      "pointer": "/schemaVersion",
+      "index": {
+        "schemaVersion": 2,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a version in quotes",
+      "pointer": "/schemaVersion",
+      "index": {
+        "schemaVersion": "1",
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unknown field",
+      "pointer": "/updated",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "updated": "2026-01-01"
+      }
+    },
+    {
+      "name": "an unknown entry field",
+      "pointer": "/packages/0/homepage",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "homepage": "https://a.example"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a blank name",
+      "pointer": "/name",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "  ",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a name that is too long",
+      "pointer": "/packages/0/name",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "packages in an object",
+      "pointer": "/packages",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": {}
+      }
+    },
+    {
+      "name": "a widget",
+      "pointer": "/packages/0/kind",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "widget",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an ID of one part",
+      "pointer": "/packages/0/id",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an ID in uppercase",
+      "pointer": "/packages/0/id",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.Lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an ID that is too long",
+      "pointer": "/packages/0/id",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "a.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a version range",
+      "pointer": "/packages/0/version",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "^1.2.0",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a short version",
+      "pointer": "/packages/0/version",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a leading zero",
+      "pointer": "/packages/0/version",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "01.2.3",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an absolute path",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "/themes/a",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a parent directory",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/../../a",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a current directory",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "./a",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an empty part",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes//a",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a trailing slash",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/a/",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an empty path",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a drive",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "C:/themes",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a backslash",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes\\a",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a URL",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "https://a.example/a",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an escape",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/%2e%2e/a",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a fragment",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/a#b",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a query",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/a?b",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a device",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/NUL.txt/a",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a superscript device",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "com\u00b9",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a trailing dot",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/a./b",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a trailing space",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/a /b",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a line separator",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/a\u2028b",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a control character",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/a\nb",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a path that is too long",
+      "pointer": "/packages/0/path",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a preview elsewhere",
+      "pointer": "/packages/0/preview",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "../preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no platforms",
+      "pointer": "/packages/0/platforms",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unknown platform",
+      "pointer": "/packages/0/platforms/1",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "beos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a platform twice",
+      "pointer": "/packages/0/platforms/1",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "linux",
+              "linux"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a digest without its kind",
+      "pointer": "/packages/0/integrity",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an uppercase digest",
+      "pointer": "/packages/0/integrity",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a short digest",
+      "pointer": "/packages/0/integrity",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
+    }
+  ],
+  "stricter": [
+    {
+      "name": "the same release twice",
+      "pointer": "/packages/1",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern again",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a name that would clear the terminal",
+      "pointer": "/packages/0/name",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "\u001b[2J",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a version number out of range",
+      "pointer": "/packages/0/version",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "99999999999999999999.0.0",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -331,6 +331,7 @@ impl Bridge {
         let request = GlintRequest::ThemeImport {
             path: text(path),
             reviewed: Some(reviewed),
+            origin: None,
         };
         match self.operate(request)? {
             ResponseBody::ThemeImported(reply) => Ok(*reply),

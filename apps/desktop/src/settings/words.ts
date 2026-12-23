@@ -32,11 +32,6 @@ export function settingsOf(status: DaemonStatus | null): SettingsSummary | null 
   return (status?.state === "connected" && status.snapshot.config?.settings) || null;
 }
 
-/** Hosts under .invalid can never exist (RFC 2606). */
-function isPlaceholder(url: string): boolean {
-  return /^https:\/\/[^/]*\.invalid(?:[:/]|$)/.test(url);
-}
-
 export interface SourceView {
   name: string;
   about: string;
@@ -48,9 +43,8 @@ export function sourceViews(settings: SettingsSummary): SourceView[] {
     name,
     url,
     about: [
-      isDefault ? "The one Glint would ask first" : "Added in your configuration",
+      isDefault ? "The one Glint asks first" : "Added in your configuration",
       ...(branch ? [`branch ${branch}`] : []),
-      ...(isPlaceholder(url) ? ["a placeholder: it has no real address yet"] : []),
     ].join(", "),
   }));
 }

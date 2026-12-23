@@ -35,8 +35,8 @@ not part of v1.
 - **Registries merge by name.** A user `[registries.friends]` is added next
   to the default `official`. A user entry with an existing name changes only
   the fields it sets (for example just `branch`). A new name must set `type`
-  and `url`; `branch` is optional and absent means the repository's default
-  branch. A registry cannot be removed in v1.
+  and `url`; `branch` and `path` are optional, and absent they mean the
+  repository's default branch and its root. A registry cannot be removed in v1.
 - `registry.default` must name a configured registry after merging.
 - **Security changes by the user are applied but reported.** Moving a
   security setting to a weaker value than the bundled default produces
@@ -62,8 +62,9 @@ not part of v1.
 | `registry.auto_sync` | boolean | `true` | |
 | `registry.cache_ttl` | `<n>s/m/h/d`, at most `365d` | `"24h"` | |
 | `registries.<name>.type` | `"git"` | `"git"` | registries cannot be added by packages |
-| `registries.<name>.url` | `https` URL, no credentials, query or fragment | placeholder | |
-| `registries.<name>.branch` | safe Git branch name, optional | `"main"` | |
+| `registries.<name>.url` | `https` URL, no credentials, query or fragment | the [official library](registries.md#which-registries) | |
+| `registries.<name>.branch` | safe name of a Git branch, tag or commit, optional | `"main"` | |
+| `registries.<name>.path` | directory of `registry.json` in the repository, optional | the root | |
 | `theme.active_profile` | profile id | `"default"` | |
 | `theme.auto_update` | boolean | `false` | yes (`false`) |
 | `theme.preview_before_apply` | boolean | `true` | yes (`true`) |
@@ -106,8 +107,8 @@ of the format. Files over 256 KiB are refused.
 - `app.startup` adds `"manual"` next to the plan's `"user-session"`;
   `security.untrusted_network_default` adds `"ask"` between `deny` and
   `allow`.
-- The official registry URL is a placeholder on the reserved `.invalid`
-  domain until the library location is decided (maintainer decision).
+- The plan's `<your-org>` in the official registry URL is `Astraive`
+  (REG-005).
 - Parsing and merging live in `glint-schema`. At [startup](core-runtime.md#boot-sequence),
   `glint-core` runs the daemon's `resolve-config` stage. The daemon reads the
   user `config.toml` from the resolved configuration directory and merges it
@@ -122,7 +123,5 @@ of the format. Files over 256 KiB are refused.
 and `profile.json` describes the active composition (see [profile format](profile-format.md)).
 Each is parsed independently. `registry.json` is a discovery index with a
 [separate draft schema](https://github.com/Astraive/glint-library/blob/9d3db25803f6891455accb7d82e96a1413f0ffc0/schemas/registry-v1.schema.json);
-defining a registry in `config.toml` does not load its index. Runtime
-[registry configuration](https://github.com/Astraive/Glint/issues/151) and
-[index fetching and caching](https://github.com/Astraive/Glint/issues/132)
-are tracked separately.
+defining a registry in `config.toml` does not load its index. How Glint finds,
+fetches and caches it is in [registries](registries.md).

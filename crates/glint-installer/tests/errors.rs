@@ -115,9 +115,16 @@ fn staging_failures_have_a_class() {
         (
             SourceError::Unsupported {
                 kind: SourceKind::Git,
-                planned: "M4",
+                note: "local only",
             },
             Some(InstallerFailure::UnsupportedPlatform),
+        ),
+        (
+            SourceError::HashMismatch {
+                expected: "a".into(),
+                found: "b".into(),
+            },
+            Some(InstallerFailure::HashMismatch),
         ),
         (
             SourceError::PermissionDenied("x".into()),

@@ -60,6 +60,8 @@ mod service;
 pub use apply::{ApplyRequest, ApplyTarget, DesiredState, NativePreference, TASKBAR_SETTING};
 pub use daemon::{BUNDLED_DEFAULT_MANIFEST, Daemon, HEADLESS_ADAPTER};
 pub use error::{DaemonError, ErrorCode};
+/// Where a downloaded package came from ([`ThemeOperation::Import`]).
+pub use glint_sources::RemoteOrigin;
 pub use operations::{
     ActivationTarget, BUNDLED_DEFAULT_THEME, ReviewTarget, ThemeOperation, ThemeOutcome,
     ThemeReview, recover_apply,
