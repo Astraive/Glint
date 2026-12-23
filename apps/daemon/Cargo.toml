@@ -12,10 +12,16 @@ publish.workspace = true
 name = "glint-daemon"
 path = "src/main.rs"
 
+[features]
+# For the installed program (COR-008, REL-003 to REL-005): nobody's stdin
+# controls it, it has no console window, and it follows `app.startup`.
+packaged = []
+
 [dependencies]
 glint-core = { path = "../../crates/glint-core" }
 glint-linux = { path = "../../crates/glint-linux" }
 glint-macos = { path = "../../crates/glint-macos" }
+glint-platform = { path = "../../crates/glint-platform" }
 glint-system = { path = "../../crates/glint-system" }
 glint-windows = { path = "../../crates/glint-windows" }
 

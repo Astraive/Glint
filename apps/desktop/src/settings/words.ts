@@ -24,7 +24,7 @@ export function startupRows(status: DaemonStatus | null): StatusRow[] {
   return [
     { label: "Now", value: pid === null ? "not running" : `running (process ${pid})` },
     ...(settings ? [{ label: "Set to start", value: settings.startup === "manual" ? "when you start it" : "when you sign in" }] : []),
-    { label: "In this version", value: "Glint does not start by itself yet. Start glint-daemon yourself." },
+    { label: "Good to know", value: "The installed Glint follows this. A core that you built yourself is started by hand." },
   ];
 }
 

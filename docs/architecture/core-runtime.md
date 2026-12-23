@@ -316,6 +316,26 @@ noticed. The manager's Integrations page puts each state into words;
 `cargo test -p glint-tests --test platform_capabilities` runs the session matrix,
 a monitor that is unplugged and a permission that is denied, on mocks.
 
+## Starting at sign-in and leaving (COR-008)
+
+The installed core is built with the feature `packaged`. At each start it makes
+one entry of the user follow `app.startup`: `user-session`, the default, has the
+desktop start this program at the next sign-in, `manual` removes the entry. It is
+a `Run` value on Windows, an XDG autostart entry on Linux and a launch agent on
+macOS, behind `glint_platform::LoginItem`; no service, no elevation. An entry
+that the user switched off in the desktop's settings stays off, a rejected
+`config.toml` changes nothing, and a core with `GLINT_HOME` has no entry. Such a
+core is nobody's child: closing its stdin does not stop it, and it has no console
+window.
+
+| Argument | What it does |
+|---|---|
+| `--stop` | asks the running core to stop and waits until it has, at most 15 s; it never ends one by force |
+| `--uninstall` | the same, then removes the entry, boots once so that an apply that was cut short is rolled back, ends the slideshows with the wallpapers from before, and stops; themes and settings stay |
+
+Exit code 1 names what could not be undone. The
+[packaging recipes](../../packaging/README.md) are built and tried this way.
+
 ## A second launch (COR-012)
 
 A launch of `glint-daemon` may carry one intent. Exactly these are accepted;
@@ -329,8 +349,8 @@ started or contacted.
 | `--use THEME` | `theme-use` |
 
 A link can come from any web page, so the one accepted link only opens the
-manager. No installer registers it, or the `.glint` file type, for
-`glint-daemon` yet.
+manager. No installer registers it yet; the Windows installer opens `.glint`
+files with the manager.
 
 `glint_core::hand_over` sends the request over the local endpoint of the user
 ([ADR 0010](../adr/0010-interprocess-for-local-ipc.md)). The core checks it as it
