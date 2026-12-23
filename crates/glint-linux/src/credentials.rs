@@ -43,6 +43,11 @@ fn credentials_from(tool: &std::ffi::OsStr, host: &str) -> Option<(String, Strin
             .find_map(|line| line.strip_prefix(key)?.strip_prefix(" = "))
             .map(str::to_owned)
     };
+    // A search without a port also finds the entry of another service on the
+    // same computer, whose password is not for this one.
+    if port.is_empty() && value("attribute.port").is_some_and(|port| port != "443") {
+        return None;
+    }
     Some((value("attribute.user")?, value("secret")?))
 }
 
@@ -66,11 +71,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tool = dir.path().join("secret-tool");
         let script = "#!/bin/sh\n\
-            [ \"$*\" = 'search --unlock protocol https server git.example port 8443' ] || exit 0\n\
+            case \"$*\" in 'search --unlock protocol https server git.example'*) ;; *) exit 0;; esac\n\
             echo '[/org/freedesktop/secrets/collection/login/1]'\n\
             echo 'label = Git: https://git.example:8443/'\n\
             echo 'secret = hunter 2'\n\
             echo 'schema = org.git.Password' >&2\n\
+            echo 'attribute.port = 8443' >&2\n\
             echo 'attribute.user = me' >&2\n";
         fs::write(&tool, script).unwrap();
         fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
@@ -79,6 +85,8 @@ mod tests {
             find("git.example:8443"),
             Some(("me".to_owned(), "hunter 2".to_owned()))
         );
+        // The entry is for port 8443 only.
+        assert_eq!(find("git.example"), None);
         assert_eq!(find("other.example"), None);
         assert_eq!(credentials_from("/none/secret-tool".as_ref(), "a"), None);
         assert_eq!(git_credentials("nobody.invalid"), None);

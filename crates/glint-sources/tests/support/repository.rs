@@ -127,10 +127,14 @@ impl Repository {
     /// Put a commit with exactly `entries` on `branch`, after the one there,
     /// and return its ID.
     pub fn commit(&self, branch: &str, entries: &[Entry]) -> String {
+        self.commit_tree(branch, &self.tree(entries))
+    }
+
+    /// The same with a directory that is there already.
+    pub fn commit_tree(&self, branch: &str, tree: &str) -> String {
         let name = format!("refs/heads/{branch}");
         let parent = self.run(&["for-each-ref", "--format=%(objectname)", &name], b"");
-        let tree = self.tree(entries);
-        let mut args = vec!["commit-tree", &tree, "-m", "fixture"];
+        let mut args = vec!["commit-tree", tree, "-m", "fixture"];
         if !parent.is_empty() {
             args.extend(["-p", &parent]);
         }

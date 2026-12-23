@@ -26,8 +26,8 @@ const MAX_PACK_BYTES: u64 = 256 * 1024 * 1024;
 const DISCOVERY: &str = "/info/refs?service=git-upload-pack";
 const GIT_PROTOCOL: HeaderName = HeaderName::from_static("git-protocol");
 
-/// A repository on a server that was asked what it can do.
-#[derive(Debug)]
+/// A repository on a server that was asked what it can do. Not `Debug`: it
+/// knows the sign-in.
 pub(super) struct Remote<'a> {
     http: &'a HttpClient,
     /// Its address, after redirects.
@@ -217,14 +217,17 @@ fn too_old() -> SourceError {
     protocol("the server does not speak version 2 of the Git protocol")
 }
 
-/// What a server says instead of an answer. It comes from outside, so only a
-/// short piece of plain text is repeated.
-fn refused(message: &str) -> SourceError {
-    let message: String = message
+/// What a server says instead of an answer, to repeat it. It comes from outside
+/// and may end up on a terminal, so only a short piece of plain text is left.
+fn plain(message: &[u8]) -> String {
+    String::from_utf8_lossy(message)
         .chars()
         .filter(|c| !c.is_control())
         .take(200)
-        .collect();
+        .collect()
+}
+
+fn refused(message: &str) -> SourceError {
     SourceError::Git {
         // The one a user can cause: a commit that is not there (any more).
         code: if message.contains("not our ref") {
@@ -265,12 +268,11 @@ fn lines(answer: &[u8]) -> Result<Vec<&str>, String> {
         let (line, after) = packet(rest)?.ok_or("the answer ends early")?;
         rest = after;
         let Some(line) = line else { continue };
-        let line = std::str::from_utf8(line).map_err(|_| "the answer is not text")?;
-        let line = line.trim_end_matches('\n');
-        if let Some(message) = line.strip_prefix("ERR ") {
-            return Err(format!("the server refused: {message}"));
+        if let Some(message) = line.strip_prefix(b"ERR ") {
+            return Err(format!("the server refused: {}", plain(message)));
         }
-        found.push(line);
+        let line = std::str::from_utf8(line).map_err(|_| "the answer is not text")?;
+        found.push(line.trim_end_matches('\n'));
     }
     Ok(found)
 }
@@ -316,13 +318,9 @@ impl PackReader {
             [1, data @ ..] if self.in_pack => self.pack.extend_from_slice(data),
             // Progress.
             [2, ..] if self.in_pack => {}
-            [3, message @ ..] if self.in_pack => {
-                return Err(String::from_utf8_lossy(message).into_owned());
-            }
+            [3, message @ ..] if self.in_pack => return Err(plain(message)),
             _ if self.in_pack => return Err("an unknown channel".to_owned()),
-            [b'E', b'R', b'R', b' ', message @ ..] => {
-                return Err(String::from_utf8_lossy(message).into_owned());
-            }
+            [b'E', b'R', b'R', b' ', message @ ..] => return Err(plain(message)),
             // Before it: the answer to `deepen`.
             line => self.in_pack = line.strip_suffix(b"\n").unwrap_or(line) == b"packfile",
         }

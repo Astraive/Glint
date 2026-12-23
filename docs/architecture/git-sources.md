@@ -49,7 +49,9 @@ A name that does not exist is `GLINT_SOURCE_GIT_REF_NOT_FOUND`, a directory
 `GLINT_SOURCE_GIT_PATH_NOT_FOUND`, and an answer that is not Git, not protocol
 version 2 or damaged `GLINT_SOURCE_GIT_PROTOCOL`. Every object is checked against
 its ID. Limits: 256 MiB per download, 128 MiB per object, 1 GiB unpacked, 200,000
-objects, and those of a [package](package-integrity.md).
+objects, and those of a [package](package-integrity.md), where directories count
+like files. What a server says is repeated without control characters and cut to
+200 characters.
 
 ## Cache
 
@@ -57,7 +59,7 @@ Objects are kept in `<cache>/git/<SHA-256 of the address>/`, so a second theme o
 a repository or a newer commit downloads only the files that are new (SRC-006). A
 lock file beside it lets one process at a time use a repository; another one waits,
 and the system frees the lock when a process ends. A damaged object is
-downloaded again. After each download, repositories that were not used for 30 days
+downloaded again. After each download, also one that was refused, repositories that were not used for 30 days
 are removed, and the longest unused ones while all together have more than
 512 MiB. Installed themes do not depend on the cache.
 
@@ -76,7 +78,8 @@ come from registries only (`GLINT_CLI_GIT_NOT_ALLOWED`).
 A server that wants a sign-in gets what the system's credential manager has for
 its host, where Git itself keeps it. Glint only reads it, never stores or prints
 it, and it is in no record or export. Without one the error is
-`GLINT_SOURCE_AUTH_REQUIRED`, exit 9.
+`GLINT_SOURCE_AUTH_REQUIRED`, exit 9. An entry for one port of a host is not used
+for another.
 
 | System | Entry | Without Git, store it with |
 |---|---|---|

@@ -51,6 +51,9 @@ use crate::{
 /// Rounds of asking for objects that are missing: the commit with its
 /// directories, the files, and once more after a damaged cache.
 const MAX_ROUNDS: usize = 3;
+/// Limit on all directories of a theme together, with the entries that are not
+/// part of it. The usual ones have a few kilobytes.
+const MAX_DIRECTORY_BYTES: u64 = 64 * 1024 * 1024;
 /// How the first line of a Git LFS pointer begins.
 const LFS_POINTER: &[u8] = b"version https://git-lfs.github.com/spec/";
 
@@ -204,6 +207,20 @@ impl GitSource {
         subpath: Option<&str>,
         dir: &Path,
     ) -> Result<GitDownload, SourceError> {
+        let found = self.download_locked(url, reference, subpath, dir);
+        // Also after a refusal, which leaves what it had downloaded.
+        self.cache.evict();
+        found
+    }
+
+    /// [`download`](Self::download) while the repository's cache is locked.
+    fn download_locked(
+        &self,
+        url: &str,
+        reference: Option<&str>,
+        subpath: Option<&str>,
+        dir: &Path,
+    ) -> Result<GitDownload, SourceError> {
         let store = self.cache.open(url)?;
         let mut checkout = Checkout {
             source: self,
@@ -216,11 +233,8 @@ impl GitSource {
             None => checkout.remote()?.resolve(reference)?,
         };
         let files = checkout.list(commit, subpath)?;
-        let archive = self.pack(&store, &files, dir);
-        drop(store);
-        self.cache.evict();
         Ok(GitDownload {
-            archive: archive?,
+            archive: self.pack(&store, &files, dir)?,
             origin: RemoteOrigin::Git {
                 url: url.to_owned(),
                 reference: reference.map(str::to_owned),
@@ -452,6 +466,7 @@ impl<'a> Checkout<'a> {
             is_project: has(b"package.json"),
             files: Vec::new(),
             names: HashMap::new(),
+            directory_bytes: 0,
         };
         theme.collect(&root, "")?;
         let files = theme.files;
@@ -493,6 +508,9 @@ struct Theme<'a> {
     /// Every path in lowercase: two that differ in case only would be one
     /// file on Windows.
     names: HashMap<String, String>,
+    /// The size of every directory that was read, again for each time: one
+    /// that is stored once can be in many places.
+    directory_bytes: u64,
 }
 
 impl Theme<'_> {
@@ -527,7 +545,7 @@ impl Theme<'_> {
             // Checked before anything is written. A name with a slash is not
             // one name.
             if std::str::from_utf8(entry.name).is_err() || name.contains('/') {
-                return Err(protocol(format!("{path} is not a valid name")).into());
+                return Err(protocol(format!("{path:?} is not a valid name")).into());
             }
             validate_entry_name(path.as_bytes(), limits).map_err(unsafe_path)?;
             let known = self.names.insert(path.to_ascii_lowercase(), path.clone());
@@ -535,23 +553,29 @@ impl Theme<'_> {
                 let second = path;
                 return Err(PackageError::PathCollision { first, second }.into());
             }
+            // Directories count too, before they are read: a few of them that
+            // name each other many times unfold to any number.
+            if self.names.len() > limits.max_entries {
+                return Err(PackageError::TooManyEntries {
+                    count: self.names.len(),
+                    limit: limits.max_entries,
+                }
+                .into());
+            }
             match entry.mode {
                 b"40000" => {
                     if path.split('/').count() >= limits.max_depth {
                         return Err(unsafe_path(PathRejection::TooDeep));
                     }
                     let content = self.checkout.tree(entry.id)?;
+                    self.directory_bytes += content.len() as u64;
+                    if self.directory_bytes > MAX_DIRECTORY_BYTES {
+                        return Err(protocol("the theme's directories are too large").into());
+                    }
                     self.collect(&entries(&content)?, &format!("{path}/"))?;
                 }
                 // The mark that makes a file executable has no effect here.
                 b"100644" | b"100755" | b"100664" => {
-                    if self.files.len() >= limits.max_entries {
-                        return Err(PackageError::TooManyEntries {
-                            count: self.files.len() + 1,
-                            limit: limits.max_entries,
-                        }
-                        .into());
-                    }
                     self.files.push(File { path, id: entry.id });
                 }
                 b"120000" => {

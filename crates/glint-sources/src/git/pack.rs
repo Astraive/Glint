@@ -15,7 +15,8 @@ use crate::SourceError;
 const MIB: u64 = 1024 * 1024;
 /// Largest object that is unpacked. More than a package's file may have.
 pub(super) const MAX_OBJECT_BYTES: u64 = 128 * MIB;
-/// Limit on everything unpacked from one pack.
+/// Limit on everything unpacked from one pack, and on what is read again as the
+/// base of a delta: many small deltas to one large object are work too.
 const MAX_UNPACKED_BYTES: u64 = 1024 * MIB;
 /// Limit on the objects of one pack.
 const MAX_OBJECTS: u32 = 200_000;
@@ -24,6 +25,11 @@ const CHUNK_BYTES: u64 = MIB;
 
 /// Put every object of `pack` into `store`.
 pub(super) fn unpack(pack: &[u8], store: &Store) -> Result<(), SourceError> {
+    unpack_within(pack, store, MAX_UNPACKED_BYTES)
+}
+
+/// The same, with `left` bytes for everything that is unpacked.
+fn unpack_within(pack: &[u8], store: &Store, mut left: u64) -> Result<(), SourceError> {
     let damaged = || protocol("the pack from the server is damaged");
     let mut input = Input { bytes: pack, at: 0 };
     let version = input
@@ -38,7 +44,6 @@ pub(super) fn unpack(pack: &[u8], store: &Store) -> Result<(), SourceError> {
     if count > MAX_OBJECTS {
         return Err(too_much());
     }
-    let mut total = 0;
     let mut at_offset: HashMap<usize, Oid> = HashMap::new();
     for _ in 0..count {
         let start = input.at;
@@ -59,12 +64,13 @@ pub(super) fn unpack(pack: &[u8], store: &Store) -> Result<(), SourceError> {
             }
             _ => None,
         };
-        let content = input.inflate(size, &mut total)?.ok_or_else(damaged)?;
+        let content = input.inflate(size, &mut left)?.ok_or_else(damaged)?;
         let id = match base {
             Some(base) => {
                 // Packs are asked for whole, and a base comes before its deltas.
                 let (kind, base) = store.read(base).ok_or_else(damaged)?;
-                let content = apply(&base, &content, &mut total)?.ok_or_else(damaged)?;
+                account(base.len() as u64, &mut left)?;
+                let content = apply(&base, &content, &mut left)?.ok_or_else(damaged)?;
                 store.write(kind, &content)?
             }
             None => {
@@ -87,12 +93,12 @@ fn too_much() -> SourceError {
     protocol("the repository is larger than Glint downloads")
 }
 
-/// Count `size` more unpacked bytes.
-fn account(size: u64, total: &mut u64) -> Result<(), SourceError> {
-    *total = total.saturating_add(size);
-    if size > MAX_OBJECT_BYTES || *total > MAX_UNPACKED_BYTES {
+/// Take `size` more unpacked bytes from what is `left`.
+fn account(size: u64, left: &mut u64) -> Result<(), SourceError> {
+    if size > MAX_OBJECT_BYTES {
         return Err(too_much());
     }
+    *left = left.checked_sub(size).ok_or_else(too_much)?;
     Ok(())
 }
 
@@ -143,8 +149,8 @@ impl<'a> Input<'a> {
     }
 
     /// The next zlib stream, which must hold exactly `size` bytes.
-    fn inflate(&mut self, size: u64, total: &mut u64) -> Result<Option<Vec<u8>>, SourceError> {
-        account(size, total)?;
+    fn inflate(&mut self, size: u64, left: &mut u64) -> Result<Option<Vec<u8>>, SourceError> {
+        account(size, left)?;
         let mut stream = Decompress::new(true);
         let mut content = Vec::new();
         loop {
@@ -176,7 +182,7 @@ fn shifted(bits: u8, shift: u32) -> Option<u64> {
 
 /// `base` changed by `delta`: two sizes, then pieces to copy from `base` and
 /// pieces that are given.
-fn apply(base: &[u8], delta: &[u8], total: &mut u64) -> Result<Option<Vec<u8>>, SourceError> {
+fn apply(base: &[u8], delta: &[u8], left: &mut u64) -> Result<Option<Vec<u8>>, SourceError> {
     let mut input = Input {
         bytes: delta,
         at: 0,
@@ -188,7 +194,7 @@ fn apply(base: &[u8], delta: &[u8], total: &mut u64) -> Result<Option<Vec<u8>>, 
     if from != base.len() as u64 {
         return Ok(None);
     }
-    account(to, total)?;
+    account(to, left)?;
     Ok(input.pieces(base, to))
 }
 
@@ -249,7 +255,7 @@ mod tests {
     use flate2::Compression;
     use flate2::write::ZlibEncoder;
 
-    use super::{MAX_OBJECT_BYTES, apply, unpack};
+    use super::{MAX_OBJECT_BYTES, apply, unpack, unpack_within};
     use crate::git::cache::Cache;
     use crate::git::{Kind, Oid};
 
@@ -271,10 +277,10 @@ mod tests {
         let base = b"The quick brown fox";
         // 19 bytes become 13: copy 4 at 0, insert "slow ", copy 4 at 15.
         let delta = b"\x13\x0d\x90\x04\x05slow \x91\x0f\x04";
-        let mut total = 0;
-        let made = apply(base, delta, &mut total).unwrap();
+        let mut left = 100;
+        let made = apply(base, delta, &mut left).unwrap();
         assert_eq!(made.as_deref(), Some(&b"The slow  fox"[..]));
-        assert_eq!(total, 13);
+        assert_eq!(left, 87);
 
         for bad in [
             &b""[..],
@@ -287,7 +293,7 @@ mod tests {
             b"\x13\x04\x00",                                     // reserved command
             b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01", // no such size
         ] {
-            assert_eq!(apply(base, bad, &mut 0).unwrap(), None, "{bad:x?}");
+            assert_eq!(apply(base, bad, &mut 1000).unwrap(), None, "{bad:x?}");
         }
     }
 
@@ -320,6 +326,22 @@ mod tests {
         ] {
             assert!(unpack(&bad, &store).is_err());
         }
+    }
+
+    /// Each delta makes one byte, from a base that has to be read and hashed.
+    #[test]
+    fn many_deltas_to_one_large_object_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Cache::new(dir.path().into())
+            .open("https://a.example/r.git")
+            .unwrap();
+        let base = store.write(Kind::Blob, &[7; 1000]).unwrap();
+        // From 1000 bytes to one byte, which is given.
+        let delta = packed(b"\xe8\x07\x01\x01!");
+        let entry = [&[0x75][..], &base.0, &delta].concat();
+        unpack_within(&pack(9, &[&entry[..]; 9]), &store, 10_000).unwrap();
+        let error = unpack_within(&pack(10, &[&entry[..]; 10]), &store, 10_000).unwrap_err();
+        assert!(error.to_string().contains("larger"), "{error}");
     }
 
     /// A few bytes that say they become gigabytes.
