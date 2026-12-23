@@ -1,4 +1,4 @@
-# ADR 0021: Optional status colours in the token contract
+# ADR 0022: Optional status colours in the token contract
 
 - **Status:** Proposed
 - **Date:** 2026-12-23

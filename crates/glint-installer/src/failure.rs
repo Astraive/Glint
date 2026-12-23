@@ -143,7 +143,7 @@ impl InstallerFailure {
             }
             InstallerFailure::PermissionDenied => "The operating system refused access.",
             InstallerFailure::DependencyConflict => {
-                "This conflicts with a theme that is already installed or in use."
+                "This conflicts with what is installed or in use, or needs a package that is not."
             }
             InstallerFailure::FilesystemFull => "The disk is full.",
             InstallerFailure::RendererStartFailed => "The theme's surfaces could not be opened.",
@@ -192,7 +192,8 @@ impl InstallerFailure {
             }
             InstallerFailure::DependencyConflict => {
                 "Switch the profiles named above to another theme, or remove the installed release \
-                 first. `glint theme remove --fallback` gives them the default theme."
+                 first. `glint theme remove --fallback` gives them the default theme. A theme that \
+                 needs another package cannot be installed without it."
             }
             InstallerFailure::FilesystemFull => {
                 "Free some disk space and try again; nothing was changed."
@@ -315,7 +316,8 @@ impl InstallError {
             ErrorCode::InUse
             | ErrorCode::Pinned
             | ErrorCode::IdentityConflict
-            | ErrorCode::ReservedId => Some(InstallerFailure::DependencyConflict),
+            | ErrorCode::ReservedId
+            | ErrorCode::DependenciesUnmet => Some(InstallerFailure::DependencyConflict),
             ErrorCode::FilesystemFull => Some(InstallerFailure::FilesystemFull),
             _ if self.category() == ErrorCategory::PermissionDenied => {
                 Some(InstallerFailure::PermissionDenied)

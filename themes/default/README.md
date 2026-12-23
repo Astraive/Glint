@@ -36,7 +36,7 @@ an invented value.
 - **Messages are not the notifications of the system.** Glint cannot see those,
   and does not replace the notification center. A message has nothing to press,
   never takes the focus and leaves after five seconds. Its state has a sign and a
-  word besides its color ([ADR 0021](../../docs/adr/0021-optional-status-tokens.md)).
+  word besides its color ([ADR 0022](../../docs/adr/0022-optional-status-tokens.md)).
 - **No second level display.** For the keys of the keyboard Windows, macOS, GNOME
   and KDE show their own. So Glint's appear only for changes made in Glint, which
   its surfaces tell each other on the theme channel `level`. On a compositor
