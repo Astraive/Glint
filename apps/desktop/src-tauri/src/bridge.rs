@@ -499,6 +499,8 @@ impl Bridge {
         glint_diagnostics::doctor(
             self.paths.as_ref().map_err(|problem| &problem.message),
             options(self.timeout),
+            // The manager's window runs on Windows only (ADR 0011).
+            None,
             false,
         )
     }

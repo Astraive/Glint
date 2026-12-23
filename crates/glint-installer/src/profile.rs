@@ -35,7 +35,7 @@ use glint_schema::{
     ThemeRef, parse_profile, parse_profile_lock,
 };
 use glint_storage::rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use glint_storage::{ActiveTheme, activate_in, unix_now};
+use glint_storage::{ActiveTheme, PreviousTheme, activate_in, unix_now};
 
 use crate::bundled::{DEFAULT_THEME_ID, SAFE_MODE_PROFILE};
 use crate::error::InstallError;
@@ -133,6 +133,22 @@ pub struct StoredProfile {
     pub active: bool,
     /// Counts its changes.
     pub revision: u64,
+}
+
+/// A capability the user granted to one release in one profile (CAP-004).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Grant {
+    /// The profile it counts in.
+    pub profile_id: String,
+    /// The theme's ID.
+    pub id: String,
+    /// Its version.
+    pub version: String,
+    /// The release's store digest.
+    pub digest: String,
+    /// The registered capability ID.
+    pub capability: String,
 }
 
 /// A profile and its lock, ready to commit.
@@ -555,6 +571,71 @@ impl Installer {
             .map_err(InstallError::db("read grants"))?;
         rows.collect::<Result<BTreeSet<String>, _>>()
             .map_err(InstallError::db("read grants"))
+    }
+
+    /// Every capability granted to an installed release, by profile.
+    ///
+    /// # Errors
+    ///
+    /// Storage errors.
+    pub fn grants(&self) -> Result<Vec<Grant>, InstallError> {
+        let conn = self.storage.connection();
+        let mut stmt = conn
+            .prepare(
+                "SELECT profile_id, package_id, version, digest, capability FROM profile_grants
+                 ORDER BY profile_id, package_id, version, digest, capability",
+            )
+            .map_err(InstallError::db("list grants"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(Grant {
+                    profile_id: row.get(0)?,
+                    id: row.get(1)?,
+                    version: row.get(2)?,
+                    digest: row.get(3)?,
+                    capability: row.get(4)?,
+                })
+            })
+            .map_err(InstallError::db("list grants"))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(InstallError::db("list grants"))
+    }
+
+    /// Take back one capability of the release `digest` in `profile_id`. The
+    /// release stays installed and every other grant stays. `false` when it
+    /// was not granted. The next use is refused: a grant is read from the
+    /// database for every call that needs it.
+    ///
+    /// # Errors
+    ///
+    /// Storage errors.
+    pub fn revoke_capability(
+        &mut self,
+        profile_id: &str,
+        digest: &str,
+        capability: &str,
+    ) -> Result<bool, InstallError> {
+        self.storage
+            .connection_mut()
+            .execute(
+                "DELETE FROM profile_grants
+                  WHERE profile_id = ?1 AND digest = ?2 AND capability = ?3",
+                [profile_id, digest, capability],
+            )
+            .map(|rows| rows != 0)
+            .map_err(InstallError::db("revoke grant"))
+    }
+
+    /// The profile and base release that were active before the present ones.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::NoPreviousTheme`](crate::ErrorCode::NoPreviousTheme) or
+    /// storage errors.
+    pub fn previous_theme(&self) -> Result<PreviousTheme, InstallError> {
+        self.storage
+            .previous_theme()?
+            .ok_or(InstallError::NoPreviousTheme)
     }
 
     /// The profile and lock [`Installer::apply`] would commit for `plan`.

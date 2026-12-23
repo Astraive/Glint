@@ -1,14 +1,10 @@
 //! Local archive and local directory resolver (SRC-001).
 
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
-use glint_package::{
-    PackageCandidate, PackageLimits, inspect_archive_in, pack_directory_with_limits,
-};
+use glint_package::{PackageCandidate, PackageLimits, inspect_archive_in, inspect_directory_in};
 
 use crate::{
     PackageSource, SigningStatus, SourceError, SourceKind, SourceOrigin, StagedPackage, ThemeSource,
@@ -17,20 +13,15 @@ use crate::{
 /// Where remote backends are planned, quoted in `Unsupported` errors.
 const REMOTE_BACKENDS_PLANNED: &str = "M4 (SRC-003 Git, SRC-005 artifact URL, REG-001 registry)";
 
-/// Name of the temporary archive a local directory is packed into.
-const PACKED_NAME: &str = "package.glint";
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
 /// Resolver for [`ThemeSource::LocalArchive`] and
 /// [`ThemeSource::LocalDirectory`].
 ///
 /// - A **local archive** is handed to `glint-package`'s
 ///   [`inspect_archive_in`], which copies it into private staging while
 ///   hashing it; the caller's file is never modified.
-/// - A **local directory** is packed with the deterministic
-///   [`pack_directory_with_limits`] into a temporary archive inside the
-///   staging root, which is then inspected the same way and removed. The
+/// - A **local directory** is packed deterministically by
+///   [`inspect_directory_in`] into a temporary archive inside the staging
+///   root, which is then inspected the same way and removed. The
 ///   packer's exclusion rules apply (hidden files, `node_modules`, build-tool
 ///   files), links and executables are refused, and nothing is ever written
 ///   into the source directory. No build step, package script or other
@@ -81,15 +72,8 @@ impl LocalSource {
         if !meta.is_dir() {
             return Err(SourceError::NotADirectory(path.to_path_buf()));
         }
-        if !is_real_dir(staging_root) {
-            return Err(SourceError::StagingRootInvalid(staging_root.to_path_buf()));
-        }
         let local_path = canonical(path)?;
-        let scratch = Scratch::create(staging_root)?;
-        let packed = scratch.path.join(PACKED_NAME);
-        pack_directory_with_limits(path, &packed, &self.limits)?;
-        let candidate = inspect_archive_in(&packed, &self.limits, staging_root)?;
-        drop(scratch);
+        let candidate = inspect_directory_in(path, &self.limits, staging_root)?;
         Ok(staged(SourceKind::LocalDirectory, local_path, candidate))
     }
 }
@@ -151,62 +135,6 @@ fn simplify_verbatim(path: PathBuf) -> PathBuf {
             PathBuf::from(rest)
         }
         _ => path,
-    }
-}
-
-fn is_real_dir(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
-}
-
-/// A private scratch directory under the staging root, removed on drop.
-struct Scratch {
-    path: PathBuf,
-}
-
-impl Scratch {
-    fn create(root: &Path) -> Result<Self, SourceError> {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_nanos());
-        for _ in 0..16 {
-            let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let path = root.join(format!(
-                "src-pack-{}-{nanos:x}-{counter}",
-                std::process::id()
-            ));
-            match create_private_dir(&path) {
-                Ok(()) => return Ok(Self { path }),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(source) => {
-                    return Err(SourceError::Io {
-                        context: "create scratch directory",
-                        source,
-                    });
-                }
-            }
-        }
-        Err(SourceError::Io {
-            context: "create scratch directory",
-            source: io::Error::from(io::ErrorKind::AlreadyExists),
-        })
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
-}
-
-fn create_private_dir(path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new().mode(0o700).create(path)
-    }
-    #[cfg(not(unix))]
-    {
-        fs::create_dir(path)
     }
 }
 

@@ -6,7 +6,7 @@ This file lists every third-party dependency recorded in `Cargo.lock` and the in
 
 It is an inventory of declared package metadata, not legal advice and not a release notice bundle. Where a package declares an `OR` expression, the license column shows the whole expression; the policy accepts a package when at least one alternative is on the allow-list. No Glint release exists yet, so no release-time NOTICE file has been produced (planned under REL-009).
 
-## Rust crates (403)
+## Rust crates (415)
 
 Source: `cargo metadata --locked --all-features`, which covers every target platform and optional dependency in `Cargo.lock`, excluding Glint's own workspace crates. Enforced by `deny.toml`.
 
@@ -14,6 +14,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 |---|---|---|
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
+| ambient-authority | 0.0.2 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | anyhow | 1.0.105 | MIT OR Apache-2.0 |
 | async-channel | 2.5.0 | Apache-2.0 OR MIT |
 | atk | 0.19.0 | MIT |
@@ -33,6 +34,8 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | cairo-rs | 0.22.11 | MIT |
 | cairo-sys-rs | 0.22.9 | MIT |
 | camino | 1.2.6 | MIT OR Apache-2.0 |
+| cap-primitives | 4.0.3 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| cap-std | 4.0.3 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | cargo_metadata | 0.23.1 | MIT |
 | cargo_toml | 1.0.1 | Apache-2.0 OR MIT |
 | cargo-platform | 0.3.3 | MIT OR Apache-2.0 |
@@ -44,6 +47,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | combine | 4.6.9 | MIT |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT |
+| console | 0.16.6 | MIT |
 | const-oid | 0.10.3 | Apache-2.0 OR MIT |
 | constant_time_eq | 0.6.1 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | cookie | 0.18.3 | MIT OR Apache-2.0 |
@@ -81,6 +85,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | dyn-clone | 1.0.20 | MIT OR Apache-2.0 |
 | embed_plist | 1.2.2 | MIT OR Apache-2.0 |
 | embed-resource | 3.0.12 | MIT |
+| encode_unicode | 1.0.0 | Apache-2.0 OR MIT |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | erased-serde | 0.4.11 | MIT OR Apache-2.0 |
 | errno | 0.3.15 | MIT OR Apache-2.0 |
@@ -99,6 +104,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | foreign-types-macros | 0.2.4 | MIT/Apache-2.0 |
 | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
+| fs-set-times | 0.20.4 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
 | futures-executor | 0.3.34 | MIT OR Apache-2.0 |
@@ -161,6 +167,9 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
 | infer | 0.22.0 | MIT |
 | interprocess | 2.4.11 | 0BSD OR Apache-2.0 |
+| io-extras | 0.19.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| io-lifetimes | 2.0.4 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| io-lifetimes | 3.0.2 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | ipnet | 2.12.2 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | javascriptcore-rs | 2.1.0 | MIT |
@@ -185,6 +194,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | markup5ever | 0.40.0 | MIT OR Apache-2.0 |
+| maybe-owned | 0.3.4 | MIT OR Apache-2.0 |
 | memchr | 2.8.3 | Unlicense OR MIT |
 | memoffset | 0.9.1 | MIT |
 | mime | 0.3.18 | MIT OR Apache-2.0 |
@@ -258,6 +268,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| rustix-linux-procfs | 0.1.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
 | same-file | 1.0.6 | Unlicense/MIT |
 | schemars | 0.8.22 | MIT |
@@ -399,6 +410,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | windows-version | 0.1.7 | MIT OR Apache-2.0 |
 | winnow | 1.0.5 | MIT |
 | winreg | 0.56.0 | MIT |
+| winx | 0.36.5 | Apache-2.0 WITH LLVM-exception |
 | wit-bindgen | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | writeable | 0.6.4 | Unicode-3.0 |
 | wry | 0.58.2 | Apache-2.0 OR MIT |

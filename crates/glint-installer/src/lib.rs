@@ -67,6 +67,7 @@ mod fault;
 mod fsutil;
 mod install;
 mod profile;
+mod profile_export;
 mod provenance;
 mod record;
 mod recover;
@@ -82,9 +83,10 @@ pub use failure::InstallerFailure;
 pub use fault::{FaultInjector, FaultPoint};
 pub use install::{InstallOptions, InstalledPackage, Installer};
 pub use profile::{
-    PROFILE_FILE, PROFILE_LOCK_FILE, ProfileNotice, ProfileNoticeCode, ProfileState, StoredProfile,
-    store_digest,
+    Grant, PROFILE_FILE, PROFILE_LOCK_FILE, ProfileNotice, ProfileNoticeCode, ProfileState,
+    StoredProfile, store_digest,
 };
+pub use profile_export::{ProfileExport, ProfileExportArchive, ProfileExportTheme};
 pub use provenance::{package_origin, signing_name};
 pub use recover::RecoveryReport;
 pub use rollback::{

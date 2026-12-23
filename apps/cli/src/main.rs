@@ -37,10 +37,14 @@ fn main() -> ExitCode {
         Ok(args) => cli::parse(&args),
         Err(error) => cli::Parsed {
             json,
+            require_core: false,
             command: None,
             action: Err(error),
         },
     };
+    if parsed.require_core {
+        ipc::require_core();
+    }
     let terminal = Terminal {
         interactive: io::stdin().is_terminal() && io::stdout().is_terminal(),
     };

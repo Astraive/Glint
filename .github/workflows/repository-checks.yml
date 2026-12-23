@@ -187,16 +187,50 @@ jobs:
           if ($output -notmatch 'S-1-16-8192' -or $output -match 'SeImpersonatePrivilege') { throw 'not a standard user' }
           if ([regex]::Matches($output, 'test result: ok\. 1 passed').Count -ne 2) { throw 'a standard user was not served' }
 
+      # CLI-003: the registry probe of `glint doctor` against a real compositor.
+      # Weston's headless backend needs no screen, GPU or seat; it is a hosted
+      # process, not a desktop somebody uses.
+      - name: Read a headless Weston's protocols with glint doctor (Linux)
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends weston
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          weston --version
+          weston --backend=headless --socket=wayland-glint --idle-time=0 > weston.log 2>&1 &
+          for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/wayland-glint" ] && break; sleep 0.2; done
+          [ -S "$XDG_RUNTIME_DIR/wayland-glint" ] || { cat weston.log; exit 1; }
+          GLINT_TEST_WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/wayland-glint" cargo test --locked -p glint-linux --test wayland -- --ignored --nocapture
+          export WAYLAND_DISPLAY=wayland-glint GLINT_HOME="$XDG_RUNTIME_DIR/home"
+          target/debug/glint doctor
+          target/debug/glint doctor --json | python3 -c '
+          import json, sys
+          protocols = json.load(sys.stdin)["data"]["protocols"]
+          print(json.dumps(protocols, indent=2))
+          assert protocols["wayland"] == "observed", protocols
+          versions = {p["interface"]: p["version"] for p in protocols["waylandProtocols"]}
+          assert versions["xdg_wm_base"] >= 1, versions
+          '
+          kill %1
+
+      # PKG-007: a disk that really is full, while a package is staged.
+      - name: Stage a package on a full disk (Linux)
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
+        run: |
+          disk="$(mktemp -d)"
+          sudo mount -t tmpfs -o "size=256k,mode=700,uid=$(id -u),gid=$(id -g)" tmpfs "$disk"
+          GLINT_TEST_TINY_DISK="$disk" cargo test --locked -p glint-installer --test disk_full -- --ignored --nocapture
+          sudo umount "$disk"
+
       # PKG-002: the non-negotiable package security fixture suite, run as its
       # own named step on every OS because path semantics differ. Fixtures are
       # generated at test time; see docs/security/package-fixtures.md.
       - name: Run package security fixture suite
         if: steps.workspace.outputs.present == 'true'
-        run: cargo test --locked -p glint-package --test security --test zip_edge_cases --test references --test tokens --test roundtrip -- --nocapture
+        run: cargo test --locked -p glint-package --test security --test zip_edge_cases --test references --test tokens --test roundtrip --test integrity --test staging_handles -- --nocapture
       # PKG-002: the same fixtures imported by the CLI over a live profile.
       - name: Run hostile package imports against a live profile
         if: steps.workspace.outputs.present == 'true'
-        run: cargo test --locked -p glint-cli --test hostile_import --test theme_validate_tokens -- --nocapture
+        run: cargo test --locked -p glint-cli --test hostile_import --test theme_validate_tokens --test theme_validate_integrity -- --nocapture
 
       # WIN-001, RND-002: again with their output, so that the log shows what
       # this machine offers and what WebView2 refused.
