@@ -292,13 +292,13 @@ unknown request refused, the second launch) and
 
 `glint_platform::PlatformRegistry` holds one factory per adapter crate.
 `select(&PlatformSession)` returns the `Arc<dyn PlatformAdapter>` of the first
-that takes the session, which is the operating system plus nine desktop
+that takes the session, which is the operating system plus eleven desktop
 environment variables.
 
 | Session | Adapter | What it can say today |
 |---|---|---|
-| Windows | `windows` | asks Windows for nine families (WIN-001) |
-| Linux | `linux-hyprland`, `-sway`, `-niri`, `-kde`, `-gnome`, `-x11`, `-wayland` or `linux` | which window mechanisms the desktop lacks; GNOME and X11 have no layer shell |
+| Windows | `windows` | asks Windows for nine families; five have a [provider](native-providers.md) |
+| Linux | `linux-hyprland`, `-sway`, `-niri`, `-kde`, `-gnome`, `-x11`, `-wayland` or `linux` | what its [services and settings](native-providers.md) offer, and which window mechanisms the desktop lacks; GNOME and X11 have no layer shell |
 | macOS | `macos` | that its providers are missing |
 | anything else | `unsupported` | that Glint has no adapter there, for every capability |
 

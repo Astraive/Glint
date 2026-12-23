@@ -215,6 +215,29 @@ pub enum LifecycleEvent {
     },
 }
 
+/// The operation that ends [`warnings::SURFACES_DISABLED`].
+pub(crate) const SURFACES_ENABLE: &str = "surfaces-enable";
+
+impl LifecycleEvent {
+    /// Whether the user's emergency switch just closed all surfaces
+    /// (`Some(false)`) or let them open again (`Some(true)`). What else Glint
+    /// does on the desktop follows it. Safe mode alone is neither: it leaves
+    /// them closed.
+    pub fn surfaces_switched(&self) -> Option<bool> {
+        match self {
+            LifecycleEvent::Warning { code, .. } if *code == warnings::SURFACES_DISABLED => {
+                Some(false)
+            }
+            LifecycleEvent::OperationCompleted { operation, .. }
+                if *operation == SURFACES_ENABLE =>
+            {
+                Some(true)
+            }
+            _ => None,
+        }
+    }
+}
+
 impl fmt::Display for LifecycleEvent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -295,6 +318,8 @@ pub mod warnings {
     pub const RESELECT_FAILED: &str = "GLINT_CORE_WARN_RESELECT_FAILED";
     /// The user switched all surfaces off with the emergency shortcut.
     pub const SURFACES_DISABLED: &str = "GLINT_CORE_WARN_SURFACES_DISABLED";
+    /// The recovery shortcut could not turn safe mode on (WIN-013).
+    pub const RECOVERY_FAILED: &str = "GLINT_CORE_WARN_RECOVERY_FAILED";
     /// The surface backend failed to open a surface.
     pub const SURFACE_FAILED: &str = "GLINT_CORE_WARN_SURFACE_FAILED";
     /// The renderer of a surface died (RND-004); the message says what the core

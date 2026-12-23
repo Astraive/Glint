@@ -21,7 +21,8 @@ use glint_storage::GlintPaths;
 use crate::error::CoreError;
 use crate::instance::InstanceLock;
 use crate::lifecycle::{
-    BootStage, LifecycleEvent, LifecycleState, ShutdownReason, ShutdownStage, warnings,
+    BootStage, LifecycleEvent, LifecycleState, SURFACES_ENABLE, ShutdownReason, ShutdownStage,
+    warnings,
 };
 use crate::operations::{OperationError, OperationInbox, OperationReport};
 use crate::signal::{CrashReports, PanicSwitch, ShutdownSignal};
@@ -706,6 +707,10 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             for surface in self.crashes.take() {
                 self.renderer_crashed(&surface, Instant::now());
             }
+            if self.panic.take_recover() {
+                self.recover();
+            }
+            // After the recovery, so that no surface of the theme before opens.
             self.restart_due(Instant::now());
             if refreshed.elapsed() >= self.options.capability_refresh {
                 self.refresh_capabilities();
@@ -748,7 +753,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             Ok(report) => {
                 self.warn_surfaces(&report.failed);
                 self.emit(LifecycleEvent::OperationCompleted {
-                    operation: "surfaces-enable",
+                    operation: SURFACES_ENABLE,
                     summary: format!("{} surface(s) open again", report.opened.len()),
                 });
                 if let Some(ready) = self.ready.as_mut() {
@@ -805,6 +810,30 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 BootStage::StartShell,
                 warnings::RENDERER_CRASHED,
                 format!("safe mode did not start, {surface} stays closed: {error}"),
+            );
+        }
+    }
+
+    /// Turn safe mode on, whatever is shown now (WIN-013). Surfaces that the
+    /// emergency switch keeps closed are allowed again, so that the default
+    /// theme comes back.
+    pub fn recover(&mut self) {
+        let were_off = self.shell.status() == ShellStatus::Disabled;
+        if were_off {
+            self.shell.resume();
+        }
+        let result = self.perform(ThemeOperation::SafeMode);
+        if were_off && result.is_ok() {
+            self.emit(LifecycleEvent::OperationCompleted {
+                operation: SURFACES_ENABLE,
+                summary: "surfaces may open again; the default theme is back".to_owned(),
+            });
+        }
+        if let Err(error) = result {
+            self.warn(
+                BootStage::SelectTheme,
+                warnings::RECOVERY_FAILED,
+                format!("safe mode is not on: {error}"),
             );
         }
     }

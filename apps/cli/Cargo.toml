@@ -33,6 +33,11 @@ glint-ipc = { path = "../../crates/glint-ipc" }
 glint-diagnostics = { path = "../../crates/glint-diagnostics" }
 # What the session's Wayland compositor advertises, for `doctor` (CLI-003).
 glint-linux = { path = "../../crates/glint-linux" }
+# With it, the sign-ins for private Git servers in each system's credential
+# manager (SRC-007).
+glint-macos = { path = "../../crates/glint-macos" }
+glint-windows = { path = "../../crates/glint-windows" }
+semver = "1"
 serde_json = "1"
 # Reads single keys for the theme chooser on every OS (CLI-007).
 console = { version = "0.16.6", default-features = false, features = ["std"] }
