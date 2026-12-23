@@ -42,6 +42,16 @@
         }
       }
     },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "offline": {
+          "description": "Glint asks no server for anything; what is installed or cached still works.",
+          "type": "boolean"
+        }
+      }
+    },
     "registry": {
       "type": "object",
       "additionalProperties": true,
@@ -85,11 +95,18 @@
             "pattern": "^[hH][tT][tT][pP][sS]://[^\\s@/?#]+(?:/[^\\s?#]*)?$"
           },
           "branch": {
-            "description": "Branch to read; absent means the repository's default branch.",
+            "description": "Branch, tag or commit to read; absent means the repository's default branch.",
             "type": "string",
             "minLength": 1,
             "maxLength": 255,
             "pattern": "^(?![-/.])(?!.*\\.\\.)(?!.*//)(?!.*\\.lock$)(?!.*[/.]$)[A-Za-z0-9._/-]+$"
+          },
+          "path": {
+            "description": "Directory of registry.json inside the repository; absent means its root.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^(?!-)(?!.*/-)(?!.*\\.(?:/|$))[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$"
           }
         }
       }

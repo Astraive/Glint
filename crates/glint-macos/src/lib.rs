@@ -6,10 +6,12 @@
 #![warn(missing_docs)]
 
 mod capabilities;
+mod credentials;
 #[cfg(any(target_os = "macos", test))]
 mod status_bar;
 
 pub use capabilities::{MacosCapabilityFamily, MacosCapabilityMap};
+pub use credentials::git_credentials;
 #[cfg(target_os = "macos")]
 pub use status_bar::StatusItemBackend;
 

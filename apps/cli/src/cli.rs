@@ -123,6 +123,12 @@ const OUTPUT: Opt = Opt {
     value: "PATH",
 };
 
+const REGISTRY: Opt = Opt {
+    long: "registry",
+    short: None,
+    value: "NAME",
+};
+
 /// `--include-sensitive` and its confirmation `--yes` (CLI-003).
 const SENSITIVE_FLAGS: &[Flag] = &[
     Flag {
@@ -130,7 +136,6 @@ const SENSITIVE_FLAGS: &[Flag] = &[
     },
     Flag { long: "yes" },
 ];
-const CLI_005: Status = Status::Planned(Some("CLI-005"));
 
 /// The whole proposed command tree.
 pub const COMMANDS: &[Command] = &[
@@ -184,22 +189,29 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["theme", "browse"],
-        summary: "Browse registry catalogs",
+        summary: "List the themes the registries offer",
         args: &[],
-        options: &[],
+        options: &[
+            REGISTRY,
+            Opt {
+                long: "preview",
+                short: None,
+                value: "THEME",
+            },
+        ],
         flags: &[],
-        status: CLI_005,
+        status: Status::Implemented,
     },
     Command {
         path: &["theme", "search"],
-        summary: "Search registry catalogs",
+        summary: "Search the themes the registries offer",
         args: &[Arg {
             name: "QUERY",
             required: true,
         }],
-        options: &[],
+        options: &[REGISTRY],
         flags: &[],
-        status: CLI_005,
+        status: Status::Implemented,
     },
     Command {
         path: &["theme", "info"],
@@ -211,14 +223,18 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["theme", "install"],
-        summary: "Install a theme from a registry or Git URL",
+        summary: "Install a theme from a registry or an https link",
         args: &[Arg {
             name: "SOURCE",
             required: true,
         }],
-        options: &[],
+        options: &[Opt {
+            long: "sha256",
+            short: None,
+            value: "DIGEST",
+        }],
         flags: &[],
-        status: CLI_005,
+        status: Status::Implemented,
     },
     Command {
         path: &["theme", "import"],
@@ -249,11 +265,11 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["theme", "update"],
-        summary: "Update an installed theme",
-        args: &[ID],
+        summary: "Look for newer versions of installed themes",
+        args: &[OPTIONAL_THEME],
         options: &[],
-        flags: &[],
-        status: CLI_005,
+        flags: &[Flag { long: "check" }],
+        status: Status::Implemented,
     },
     Command {
         path: &["theme", "export"],
@@ -388,11 +404,11 @@ pub const COMMANDS: &[Command] = &[
         args: &[],
         options: &[],
         flags: &[],
-        status: CLI_005,
+        status: Status::Implemented,
     },
     Command {
         path: &["registry", "add"],
-        summary: "Add a registry",
+        summary: "Add the registry in a Git repository",
         args: &[
             Arg {
                 name: "NAME",
@@ -405,15 +421,18 @@ pub const COMMANDS: &[Command] = &[
         ],
         options: &[],
         flags: &[],
-        status: CLI_005,
+        status: Status::Implemented,
     },
     Command {
         path: &["registry", "sync"],
         summary: "Refresh registry indexes",
-        args: &[],
+        args: &[Arg {
+            name: "NAME",
+            required: false,
+        }],
         options: &[],
         flags: &[],
-        status: CLI_005,
+        status: Status::Implemented,
     },
     Command {
         path: &["permissions", "list"],

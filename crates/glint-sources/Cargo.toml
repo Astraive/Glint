@@ -1,6 +1,6 @@
 [package]
 name = "glint-sources"
-description = "Source-agnostic theme source model and local source staging for Glint."
+description = "Source-agnostic theme source model, local and artifact staging, and Glint's HTTPS client."
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -9,13 +9,24 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The sign-in header for a private Git server (SRC-007).
+base64 = "0.23.1"
+# Git objects are zlib streams (SRC-003); the backend `glint-package` uses.
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 glint-package = { path = "../glint-package" }
 # Exact SemVer versions in `registry/package@version` (SRC-002); the same
 # crate glint-schema already uses.
 semver = "1"
-
-[dev-dependencies]
+# Git object IDs, with the detection of forged ones that Git has (ADR 0021).
+sha1-checked = { version = "0.10.0", default-features = false, features = ["std"] }
+sha2 = "0.11.1"
+# Downloads wait in a private file until their digest is checked (SRC-005).
 tempfile = "3.27.0"
+# The HTTPS client (ADR 0018). Exact: the resolver hook that refuses private
+# addresses is in ureq's `unversioned` module. `platform-verifier` checks
+# certificates with the operating system's trust, so no root list is shipped.
+ureq = { version = "=3.6.0", default-features = false, features = ["platform-verifier", "rustls-no-provider"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 
 [lints]
 workspace = true
