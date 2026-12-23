@@ -832,21 +832,20 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 surface,
                 theme,
             } if self.stored_profile(&profile).is_some_and(|p| p.active) => {
-                let request = ApplyRequest::new(ApplyTarget::Surface {
+                let target = ApplyTarget::Surface {
                     profile: profile.clone(),
                     surface,
                     theme,
-                });
-                let mut report = self.run_apply(name, request, &mut |_| false)?;
-                if let ThemeOutcome::Activated { activated, .. } = &report.outcome
-                    && let Some(stored) = self.stored_profile(&profile)
-                {
-                    report.outcome = ThemeOutcome::ProfileChanged {
-                        warnings: activated.warnings.clone(),
-                        profile: Box::new(stored),
-                    };
-                }
-                return Ok(report);
+                };
+                return self.change_active(name, &profile, target);
+            }
+            ThemeOperation::ProfileSave { profile, revision }
+                if self
+                    .stored_profile(&profile.id)
+                    .is_some_and(|stored| stored.active && stored.revision == revision) =>
+            {
+                let id = profile.id.clone();
+                return self.change_active(name, &id, ApplyTarget::Profile(profile));
             }
             _ => {}
         }
@@ -877,6 +876,26 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         }
         let theme = self.reselect_theme();
         Ok(self.operation_report(name, outcome, theme))
+    }
+
+    /// Change the active profile as one transaction, and answer with what is
+    /// stored then.
+    fn change_active(
+        &mut self,
+        name: &'static str,
+        profile: &str,
+        target: ApplyTarget,
+    ) -> OperationResult {
+        let mut report = self.run_apply(name, ApplyRequest::new(target), &mut |_| false)?;
+        if let ThemeOutcome::Activated { activated, .. } = &report.outcome
+            && let Some(stored) = self.stored_profile(profile)
+        {
+            report.outcome = ThemeOutcome::ProfileChanged {
+                warnings: activated.warnings.clone(),
+                profile: Box::new(stored),
+            };
+        }
+        Ok(report)
     }
 
     fn stored_profile(&mut self, profile: &str) -> Option<StoredProfile> {

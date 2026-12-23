@@ -227,6 +227,24 @@ pub enum GlintRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         theme: Option<String>,
     },
+    /// What a profile gives on this computer: every surface and token with
+    /// where it comes from (MGR-007). Changes nothing.
+    ProfileInspect {
+        /// The profile's ID.
+        profile: String,
+        /// Look at this `profile.json` instead of the stored one, to see what an
+        /// edit would do.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        document: Option<serde_json::Value>,
+    },
+    /// Replace a stored profile and lock it again (MGR-007). The active one is
+    /// applied as one transaction.
+    ProfileSave {
+        /// The revision the edit was made from; another one is refused.
+        revision: u64,
+        /// The whole new `profile.json`. Its `id` names the profile.
+        document: serde_json::Value,
+    },
     /// Activate a stored profile.
     ProfileUse {
         /// The profile's ID.
@@ -291,6 +309,8 @@ impl GlintRequest {
         "profile-list",
         "profile-create",
         "profile-set-surface",
+        "profile-inspect",
+        "profile-save",
         "profile-use",
         "manager-open",
         "profile-export",
@@ -323,6 +343,8 @@ impl GlintRequest {
             GlintRequest::ProfileList => "profile-list",
             GlintRequest::ProfileCreate { .. } => "profile-create",
             GlintRequest::ProfileSetSurface { .. } => "profile-set-surface",
+            GlintRequest::ProfileInspect { .. } => "profile-inspect",
+            GlintRequest::ProfileSave { .. } => "profile-save",
             GlintRequest::ProfileUse { .. } => "profile-use",
             GlintRequest::ManagerOpen => "manager-open",
             GlintRequest::ProfileExport { .. } => "profile-export",
@@ -349,6 +371,8 @@ impl GlintRequest {
                 | GlintRequest::ProfileList
                 | GlintRequest::ProfileCreate { .. }
                 | GlintRequest::ProfileSetSurface { .. }
+                | GlintRequest::ProfileInspect { .. }
+                | GlintRequest::ProfileSave { .. }
                 | GlintRequest::ProfileUse { .. }
                 | GlintRequest::ManagerOpen
                 | GlintRequest::ProfileExport { .. }
@@ -359,7 +383,7 @@ impl GlintRequest {
     }
 
     /// True for the operations that change state (everything but
-    /// `theme-list`, `theme-review`, `theme-export`, `profile-list`,
+    /// `theme-list`, `theme-review`, `theme-export`, `profile-list`, `profile-inspect`,
     /// `profile-export` and `permission-list`).
     pub const fn changes_state(&self) -> bool {
         matches!(
@@ -372,6 +396,7 @@ impl GlintRequest {
                 | GlintRequest::RecoverApply
                 | GlintRequest::ProfileCreate { .. }
                 | GlintRequest::ProfileSetSurface { .. }
+                | GlintRequest::ProfileSave { .. }
                 | GlintRequest::ProfileUse { .. }
                 | GlintRequest::ThemeRevert
                 | GlintRequest::PermissionRevoke { .. }
@@ -511,7 +536,9 @@ pub enum ResponseBody {
     ApplyRecovered(ApplyRecoveryReply),
     /// For [`GlintRequest::ProfileList`].
     ProfileList(ProfileListReply),
-    /// For [`GlintRequest::ProfileCreate`] and
+    /// For [`GlintRequest::ProfileInspect`].
+    ProfileInspected(Box<ProfileInspectReply>),
+    /// For [`GlintRequest::ProfileCreate`], [`GlintRequest::ProfileSave`] and
     /// [`GlintRequest::ProfileSetSurface`].
     ProfileChanged(ProfileChangeReply),
     /// For [`GlintRequest::ManagerOpen`].

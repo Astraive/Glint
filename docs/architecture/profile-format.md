@@ -209,6 +209,23 @@ change the base theme and the per-surface `surfaces` entries only; the layout,
 token overrides, the wallpaper and monitors in a profile are kept as they
 are.
 
+## Editing a profile
+
+The manager's Customize page edits `profile.json` itself (MGR-007, MGR-008).
+
+- `profile-inspect` answers with the document, the resolved plan (the JSON above)
+  and the diagnostics. With an edited `document` it says what that would give,
+  through the same resolver, lock and capability rules as an activation, and
+  stores nothing.
+- `profile-save` takes the whole new document and the `revision` it was made from.
+  When the profile was changed meanwhile it is refused, and nothing changes. The
+  active profile is applied as one transaction (COR-006): when a surface cannot
+  open or a permission is missing, the profile stays as it was.
+
+Whatever the resolver does not honour, such as a colour that would make text
+unreadable, stays a finding with its JSON Pointer, so the page shows it beside the
+control before anything is applied.
+
 ## Locking and fallback
 
 Status: **proposed** (PRF-002). The ticket proposed

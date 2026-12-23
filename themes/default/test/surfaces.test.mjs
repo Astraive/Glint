@@ -188,9 +188,8 @@ for (const surface of Object.keys(manifest.surfaces)) {
         // The bridge answers in a moment; wait until the page is quiet.
         await settle(page);
         const what = `${scheme} ${Object.keys(capabilities).length}`;
-        const passes = await audit(page, what);
-        // Some have nothing to show here; transient.test.mjs has them at work.
-        if ((await page.text()).trim()) assert.ok(passes > 5, what);
+        // Some have nothing to show here; the other tests have them at work.
+        if ((await page.text()).trim()) assert.ok((await audit(page, what)) > 5, what);
         await page.close();
       }
     }
