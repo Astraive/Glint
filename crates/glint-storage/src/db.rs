@@ -217,7 +217,8 @@ impl Storage {
     ) -> Result<Self, StorageError> {
         paths.ensure_dirs()?;
         let db = paths.database_file();
-        let (reason, label, active) = match open_and_migrate(&db, migrations) {
+        let sqlite = paths.sqlite_file()?;
+        let (reason, label, active) = match open_and_migrate(&sqlite, migrations) {
             Ok((conn, schema_version)) => {
                 let storage = Self {
                     conn,
@@ -238,9 +239,9 @@ impl Storage {
             Err(OpenFailure::Fatal(error)) => return Err(error),
         };
         let set_aside = label == SET_ASIDE;
-        let interrupted_apply = set_aside.then(|| read_interrupted_apply(&db)).flatten();
+        let interrupted_apply = set_aside.then(|| read_interrupted_apply(&sqlite)).flatten();
         let quarantined = quarantine(&db, label)?;
-        let (conn, schema_version) = match open_and_migrate(&db, migrations) {
+        let (conn, schema_version) = match open_and_migrate(&sqlite, migrations) {
             Ok(opened) => opened,
             Err(failure) => {
                 if set_aside {
@@ -375,8 +376,8 @@ impl Storage {
 /// This is what diagnostics and [`Storage::open_or_set_aside`] use when
 /// [`Storage::open`] failed (for example after a failed migration).
 pub fn read_active_theme(paths: &GlintPaths) -> Option<ActiveTheme> {
-    let db = paths.database_file();
-    if db.is_file()
+    if let Ok(db) = paths.sqlite_file()
+        && db.is_file()
         && let Ok(conn) = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)
         && let Ok(Some(theme)) = active::query_active(&conn)
     {

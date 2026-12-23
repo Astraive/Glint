@@ -112,8 +112,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The extracted package tree is immutable on Windows too (`[PKG-001]`): an inheritable deny entry on its root covers adding, changing and deleting files and directories, and staging fails if the volume does not enforce it. Before, only the files were marked read-only. `glint_package::remove_package_dir` lifts the seal; the installer uses it for the store, staging and trash.
 - Package paths are ASCII only, without an opt-out: `PackageLimits::ascii_paths_only` is removed, because the opt-in mode did not detect NFC/NFD or full case-fold collisions (`[PKG-008]`).
 - `glint theme export` refuses an installed theme whose tokens file does not pass validation (`GLINT_INSTALL_EXPORT_FAILED`), because the packer checks tokens too (`[PKG-009]`). This affects only themes installed before the check existed; they still work and can be removed.
+- Registries are read through one index and one prebuilt `.glint` per install (`[SPK-011]`, [ADR 0019](docs/adr/0019-registry-index-and-prebuilt-artifact.md)); signing, trust words and revocation are proposed (`[SEC-005]`, [ADR 0020](docs/adr/0020-package-and-registry-signing.md)). Neither is implemented.
 - Dependency updates (`[REL-009]`): rusqlite 0.44 (bundled SQLite 3.55.0), windows-sys 0.101 and TypeScript 7.1.
 
 ### Fixed
 
+- The state database opens on Windows data paths longer than 260 characters (`[INS-010]`); a path beyond SQLite's own limit is refused with its length, which `glint doctor` reports without the path.
+- The Installed page says that a theme is pinned or removed only when its list shows it (`[MGR-002]`), so a pinned theme cannot briefly look removable.
 - Local IPC connections on Windows close as soon as they are dropped (`[COR-009]`). `interprocess` hands every written pipe to one background thread per process that waits, without a limit, for the peer to read everything; a dropped subscription leaves a `goodbye` the server never reads, which blocked that thread and kept every later connection of the process open. This held the subscription's connection slot in the core and hung `an_oversized_frame_is_refused_and_the_connection_closed` in CI. The client also reports the server's own reason (for example `GLINT_IPC_BUSY`) when a refused connection closes before the client's next write.

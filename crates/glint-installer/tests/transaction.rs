@@ -569,15 +569,13 @@ fn an_interrupted_repair_can_be_repeated() {
 }
 
 /// Threat model B2.6: store entries whose paths exceed Windows `MAX_PATH`
-/// (260) install and remove. The root is chosen so the database path stays
-/// below 260: bundled SQLite's Windows VFS cannot open a longer database
-/// path (`SQLITE_CANTOPEN`), a limit recorded in the threat model.
+/// (260) install and remove, with the database beside them (its own limit is
+/// tested in `glint-storage`, `long_paths.rs`).
 #[test]
 fn installs_store_entries_longer_than_max_path() {
     let segment = "long-directory-name-for-max-path-coverage-xxxxxx";
     let name = [segment; 3].join(std::path::MAIN_SEPARATOR_STR);
     let home = Home::with_root_name(&name);
-    assert!(home.paths.database_file().as_os_str().len() < 260);
     let mut installer = home.open();
     let staged = home.stage(&installer, ID, "1.0.0");
     let package = installer.install(staged.candidate, staged.origin).unwrap();
