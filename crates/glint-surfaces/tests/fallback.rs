@@ -4,8 +4,8 @@ use std::cell::RefCell;
 
 use glint_surfaces::{
     BackendError, BackendErrorKind, BackendSurface, HeadlessBackend, PlacementKind,
-    RecoveryOutcome, ReservationObservation, SurfaceBackend, SurfaceDefinition, SurfaceSelection,
-    SurfaceSource, recover_surface, select_surface,
+    RecoveryOutcome, ReservationObservation, SurfaceBackend, SurfaceDefinition, SurfaceLayer,
+    SurfaceSelection, SurfaceSource, recover_surface, select_surface,
 };
 use serde_json::json;
 
@@ -149,7 +149,7 @@ fn crashed_theme_is_unmounted_before_default_is_created_and_shown() {
         &json!({"entry": "default/panel.html", "placement": {"kind": "floating"}}),
     )
     .unwrap()];
-    host.create(&theme).unwrap();
+    host.create(&theme, SurfaceLayer::WithWindows).unwrap();
     host.show("panel").unwrap();
     assert_eq!(host.reservations(), 1);
 
@@ -177,7 +177,8 @@ fn crashed_theme_is_unmounted_before_default_is_created_and_shown() {
 fn crashed_default_is_unmounted_without_entering_an_immediate_retry_loop() {
     let mut host = HeadlessBackend::new();
     let defaults = [surface("panel", "default/panel.html")];
-    host.create(&defaults[0]).unwrap();
+    host.create(&defaults[0], SurfaceLayer::WithWindows)
+        .unwrap();
     host.show("panel").unwrap();
 
     let event = recover_surface(
@@ -202,7 +203,7 @@ fn recovery_refuses_an_incompatible_default_and_leaves_the_crashed_surface_unmou
         &json!({"entry": "default/panel.html", "placement": {"kind": "floating"}}),
     )
     .unwrap()];
-    host.create(&theme).unwrap();
+    host.create(&theme, SurfaceLayer::WithWindows).unwrap();
     host.show("panel").unwrap();
 
     let event = recover_surface(
@@ -226,7 +227,7 @@ fn failed_unmount_prevents_remount_and_preserves_the_failure() {
     let mut host = HeadlessBackend::new();
     let theme = reserving_theme_panel();
     let defaults = [surface("panel", "default/panel.html")];
-    host.create(&theme).unwrap();
+    host.create(&theme, SurfaceLayer::WithWindows).unwrap();
     host.show("panel").unwrap();
     host.fail_close(
         "panel",
@@ -254,7 +255,7 @@ fn failed_default_show_cleans_up_the_hidden_allocation() {
     let mut host = HeadlessBackend::new();
     let theme = surface("panel", "theme/panel.html");
     let defaults = [surface("panel", "default/panel.html")];
-    host.create(&theme).unwrap();
+    host.create(&theme, SurfaceLayer::WithWindows).unwrap();
     host.show("panel").unwrap();
     host.fail_show(
         "panel",
@@ -298,7 +299,9 @@ struct ObservedRecoveryBackend {
 impl ObservedRecoveryBackend {
     fn with_crashed_panel(observation: Result<ReservationObservation, BackendError>) -> Self {
         let mut inner = HeadlessBackend::new();
-        inner.create(&reserving_theme_panel()).unwrap();
+        inner
+            .create(&reserving_theme_panel(), SurfaceLayer::WithWindows)
+            .unwrap();
         inner.show("panel").unwrap();
         assert_eq!(inner.opened_total(), 1);
         assert_eq!(inner.reservations(), 1);
@@ -331,9 +334,13 @@ impl SurfaceBackend for ObservedRecoveryBackend {
         self.observation.clone()
     }
 
-    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
+    fn create(
+        &mut self,
+        definition: &SurfaceDefinition,
+        layer: SurfaceLayer,
+    ) -> Result<(), BackendError> {
         self.calls.get_mut().push(RecoveryCall::Create);
-        self.inner.create(definition)
+        self.inner.create(definition, layer)
     }
 
     fn show(&mut self, id: &str) -> Result<BackendSurface, BackendError> {

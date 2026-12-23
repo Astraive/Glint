@@ -1,0 +1,87 @@
+@import "virtual:glint/tokens.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--glint-surface-default);
+  color: var(--glint-text-primary);
+  font: var(--glint-font-weight-regular) var(--glint-font-size-base) /
+    var(--glint-font-line-height-base) var(--glint-font-family-base);
+}
+
+button,
+input {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 var(--glint-space-sm);
+  border: 0;
+  border-radius: var(--glint-radius-md);
+  background: none;
+  transition: background var(--glint-motion-duration-fast);
+}
+
+button:hover {
+  background: var(--glint-surface-overlay);
+}
+
+[aria-current="true"],
+[aria-current="true"]:hover {
+  background: var(--glint-accent-default);
+  color: var(--glint-text-on-accent);
+}
+
+:focus-visible {
+  outline: var(--glint-focus-width) solid var(--glint-focus-ring);
+  outline-offset: var(--glint-focus-offset);
+}
+
+.muted {
+  color: var(--glint-text-muted);
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 100%;
+  padding: 0 var(--glint-space-md);
+  border-bottom: var(--glint-border-width) solid var(--glint-border-default);
+}
+
+.end {
+  justify-self: end;
+}
+
+.launcher {
+  display: grid;
+  align-content: start;
+  gap: var(--glint-space-md);
+  height: 100%;
+  padding: var(--glint-space-lg);
+  border: var(--glint-border-width) solid var(--glint-border-default);
+}
+
+.launcher input {
+  padding: var(--glint-space-sm) var(--glint-space-md);
+  border: var(--glint-border-width) solid var(--glint-border-default);
+  border-radius: var(--glint-radius-md);
+  background: var(--glint-background-default);
+}
+
+.launcher button {
+  text-align: start;
+}

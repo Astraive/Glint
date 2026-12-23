@@ -11,6 +11,7 @@ members = [
     "apps/desktop/src-tauri",
     "crates/glint-core",
     "crates/glint-daemon",
+    "crates/glint-diagnostics",
     "crates/glint-events",
     "crates/glint-installer",
     "crates/glint-ipc",

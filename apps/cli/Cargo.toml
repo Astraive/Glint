@@ -25,9 +25,13 @@ glint-storage = { path = "../../crates/glint-storage" }
 # runs but does not answer.
 glint-core = { path = "../../crates/glint-core" }
 glint-ipc = { path = "../../crates/glint-ipc" }
-# Validate wire diagnostics against the adapter's canonical code vocabulary.
-glint-platform = { path = "../../crates/glint-platform" }
+# `doctor` and `status` (CLI-003), shared with the manager.
+glint-diagnostics = { path = "../../crates/glint-diagnostics" }
+# What the session's Wayland compositor advertises, for `doctor` (CLI-003).
+glint-linux = { path = "../../crates/glint-linux" }
 serde_json = "1"
+# Reads single keys for the theme chooser on every OS (CLI-007).
+console = { version = "0.16.6", default-features = false, features = ["std"] }
 
 [build-dependencies]
 # build.rs packs themes/default with the deterministic writer, so the
@@ -39,6 +43,16 @@ tempfile = "3.27.0"
 # The hostile archive builder shared with the glint-package suite (PKG-002).
 crc32fast = "1.5.5"
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+# Records consent the way the trusted controller will (CLI-004).
+glint-permissions = { path = "../../crates/glint-permissions" }
+# Shows an imported theme the way a surface gets it (CRT-004).
+glint-renderer = { path = "../../crates/glint-renderer" }
+# Writes the package integrity list the CLI must check (PKG-006).
+sha2 = "0.11.1"
+
+[target.'cfg(unix)'.dev-dependencies]
+# A pseudo-terminal for the theme chooser (CLI-007).
+rustix = { version = "1.1.6", features = ["pty", "termios"] }
 
 [lints]
 workspace = true

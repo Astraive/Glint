@@ -55,6 +55,13 @@ pub enum ErrorCode {
     /// Exporting failed: the stored archive could not be copied, or the copy
     /// did not pass the reader; see [`InstallError::package_error`].
     ExportFailed,
+    /// A file of the package would get a longer path in the store than
+    /// `glint_package::MAX_PACKAGE_PATH_LEN`; see
+    /// [`InstallError::package_error`].
+    PathTooLong,
+    /// A theme may not be embedded in a profile package: its license does not
+    /// allow it, or it is part of Glint.
+    EmbedRefused,
     /// The export destination is not a file path (a directory, or no file
     /// name).
     ExportDestinationInvalid,
@@ -70,6 +77,12 @@ pub enum ErrorCode {
     /// The profile document is invalid: it would not read back, names one
     /// theme at two versions, or its ID cannot name a directory.
     ProfileInvalid,
+    /// No profile has this ID.
+    ProfileNotFound,
+    /// A profile with this ID exists already; it is never replaced.
+    ProfileExists,
+    /// No other theme was active before the present one.
+    NoPreviousTheme,
 }
 
 impl ErrorCode {
@@ -91,11 +104,16 @@ impl ErrorCode {
         ErrorCode::InvalidOrigin,
         ErrorCode::StoreCorrupt,
         ErrorCode::ExportFailed,
+        ErrorCode::PathTooLong,
+        ErrorCode::EmbedRefused,
         ErrorCode::ExportDestinationInvalid,
         ErrorCode::BundledInvalid,
         ErrorCode::ReservedId,
         ErrorCode::Ambiguous,
         ErrorCode::ProfileInvalid,
+        ErrorCode::ProfileNotFound,
+        ErrorCode::ProfileExists,
+        ErrorCode::NoPreviousTheme,
     ];
 
     /// The stable string form, e.g. `GLINT_INSTALL_IN_USE`.
@@ -117,11 +135,16 @@ impl ErrorCode {
             ErrorCode::InvalidOrigin => "GLINT_INSTALL_INVALID_ORIGIN",
             ErrorCode::StoreCorrupt => "GLINT_INSTALL_STORE_CORRUPT",
             ErrorCode::ExportFailed => "GLINT_INSTALL_EXPORT_FAILED",
+            ErrorCode::PathTooLong => "GLINT_INSTALL_PATH_TOO_LONG",
+            ErrorCode::EmbedRefused => "GLINT_INSTALL_EMBED_REFUSED",
             ErrorCode::ExportDestinationInvalid => "GLINT_INSTALL_EXPORT_DESTINATION_INVALID",
             ErrorCode::BundledInvalid => "GLINT_INSTALL_BUNDLED_INVALID",
             ErrorCode::ReservedId => "GLINT_INSTALL_RESERVED_ID",
             ErrorCode::Ambiguous => "GLINT_INSTALL_AMBIGUOUS",
             ErrorCode::ProfileInvalid => "GLINT_INSTALL_PROFILE_INVALID",
+            ErrorCode::ProfileNotFound => "GLINT_INSTALL_PROFILE_NOT_FOUND",
+            ErrorCode::ProfileExists => "GLINT_INSTALL_PROFILE_EXISTS",
+            ErrorCode::NoPreviousTheme => "GLINT_INSTALL_NO_PREVIOUS_THEME",
         }
     }
 }
@@ -196,6 +219,15 @@ pub enum InstallError {
     },
     /// Copying or reading back an export failed.
     Export(glint_package::PackageError),
+    /// The package does not fit in the store.
+    PathTooLong(glint_package::PackageError),
+    /// A theme must not go into a profile package.
+    EmbedRefused {
+        /// Its ID and version.
+        theme: String,
+        /// Its license; `None` for the bundled default theme.
+        license: Option<String>,
+    },
     /// The export destination is unusable.
     ExportDestinationInvalid(PathBuf),
     /// The embedded default theme archive could not be staged.
@@ -211,6 +243,12 @@ pub enum InstallError {
     },
     /// The profile document cannot be used.
     ProfileInvalid(String),
+    /// No profile has this ID.
+    ProfileNotFound(String),
+    /// A profile with this ID exists already.
+    ProfileExists(String),
+    /// There is nothing to go back to.
+    NoPreviousTheme,
     /// Removing a release failed after the profiles that used it had moved
     /// away from it. The release stays installed; the profiles stay moved.
     /// Its code and category are those of `source`.
@@ -244,11 +282,16 @@ impl InstallError {
             InstallError::InvalidOrigin(_) => ErrorCode::InvalidOrigin,
             InstallError::StoreCorrupt { .. } => ErrorCode::StoreCorrupt,
             InstallError::Export(_) => ErrorCode::ExportFailed,
+            InstallError::PathTooLong(_) => ErrorCode::PathTooLong,
+            InstallError::EmbedRefused { .. } => ErrorCode::EmbedRefused,
             InstallError::ExportDestinationInvalid(_) => ErrorCode::ExportDestinationInvalid,
             InstallError::Bundled(_) => ErrorCode::BundledInvalid,
             InstallError::ReservedId(_) => ErrorCode::ReservedId,
             InstallError::Ambiguous { .. } => ErrorCode::Ambiguous,
             InstallError::ProfileInvalid(_) => ErrorCode::ProfileInvalid,
+            InstallError::ProfileNotFound(_) => ErrorCode::ProfileNotFound,
+            InstallError::ProfileExists(_) => ErrorCode::ProfileExists,
+            InstallError::NoPreviousTheme => ErrorCode::NoPreviousTheme,
             InstallError::NotRemoved { source, .. } => source.code(),
         }
     }
@@ -273,6 +316,7 @@ impl InstallError {
             {
                 ErrorCategory::PermissionDenied
             }
+            InstallError::PathTooLong(_) => ErrorCategory::Unsupported,
             InstallError::NotRemoved { source, .. } => source.category(),
             _ => ErrorCategory::Failure,
         }
@@ -287,10 +331,11 @@ impl InstallError {
         }
     }
 
-    /// The package error behind [`ErrorCode::ExportFailed`].
+    /// The package error behind [`ErrorCode::ExportFailed`] or
+    /// [`ErrorCode::PathTooLong`].
     pub fn package_error(&self) -> Option<&glint_package::PackageError> {
         match self {
-            InstallError::Export(error) => Some(error),
+            InstallError::Export(error) | InstallError::PathTooLong(error) => Some(error),
             _ => None,
         }
     }
@@ -419,6 +464,23 @@ impl fmt::Display for InstallError {
                 "store entry {digest} is damaged ({reason}); reinstall the package"
             ),
             InstallError::Export(error) => write!(f, "export failed: {error}"),
+            InstallError::PathTooLong(error) => write!(f, "{error}"),
+            InstallError::EmbedRefused {
+                theme,
+                license: Some(license),
+            } => write!(
+                f,
+                "{theme} cannot be put into the package: its license {license:?} is not one that \
+                 lets anyone pass it on. Export the profile without it; the package names the \
+                 theme, and the other person gets it from its author"
+            ),
+            InstallError::EmbedRefused {
+                theme,
+                license: None,
+            } => write!(
+                f,
+                "{theme} is part of Glint and is never put into a package"
+            ),
             InstallError::ExportDestinationInvalid(path) => write!(
                 f,
                 "export destination {} is not a file path",
@@ -437,6 +499,14 @@ impl fmt::Display for InstallError {
                 candidates.join(", ")
             ),
             InstallError::ProfileInvalid(detail) => write!(f, "invalid profile: {detail}"),
+            InstallError::ProfileNotFound(id) => write!(f, "there is no profile {id}"),
+            InstallError::ProfileExists(id) => write!(
+                f,
+                "profile {id} exists already and was not changed; choose another name"
+            ),
+            InstallError::NoPreviousTheme => {
+                f.write_str("no other theme was active before this one")
+            }
             InstallError::NotRemoved { .. } => Ok(()), // written above
         }
     }
@@ -447,7 +517,7 @@ impl std::error::Error for InstallError {
         match self {
             InstallError::Storage(error) => Some(error),
             InstallError::Io { source, .. } => Some(source),
-            InstallError::Export(error) => Some(error),
+            InstallError::Export(error) | InstallError::PathTooLong(error) => Some(error),
             InstallError::Bundled(error) => Some(error),
             InstallError::NotRemoved { source, .. } => Some(source.as_ref()),
             _ => None,

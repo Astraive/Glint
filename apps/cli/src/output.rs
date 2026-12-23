@@ -9,8 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::error::{CliError, EXIT_OK};
 
-/// Version of the JSON envelope. Bumped only on an incompatible change.
-pub const OUTPUT_SCHEMA_VERSION: u32 = 1;
+pub use glint_diagnostics::OUTPUT_SCHEMA_VERSION;
 
 /// A successful command result.
 #[derive(Debug)]

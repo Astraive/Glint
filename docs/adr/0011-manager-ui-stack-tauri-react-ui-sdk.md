@@ -87,6 +87,10 @@ Facts at decision time (checked with `npm view` and `cargo metadata` on
    theme operations that the core carries out. They take a digest or the
    number of a file the user handed over, never a path or a command. Every
    entry needs a case in `src-tauri/tests/security_allowlist.rs`.
+   *Extended 2026-12-22 (MGR-009, PRF-004):* also profile operations, safe
+   mode, undoing an interrupted change, stopping the core, reading the
+   redacted diagnostics and saving them as a new file in the downloads
+   folder. Profile names and theme references are data the core validates.
 6. **Platforms.** Tauri is a `cfg(windows)` dependency. On Linux and macOS
    the crate builds and tests its portable IPC bridge and the binary reports
    the platform as unsupported. This keeps the workspace CI green without

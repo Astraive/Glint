@@ -42,8 +42,11 @@
 #![warn(missing_docs)]
 
 mod error;
+mod integrity;
 mod limits;
+mod lint;
 mod path;
+mod profile;
 mod reader;
 mod scan;
 mod seal;
@@ -52,16 +55,20 @@ mod validate;
 mod writer;
 
 pub use error::{ErrorCode, PackageError, PathRejection};
+pub use integrity::{INTEGRITY_NAME, IntegrityStatus};
 pub use limits::PackageLimits;
+pub use lint::{Finding, FindingLevel, lint_package, lint_sources};
 pub use path::{
     EXECUTABLE_EXTENSIONS, MANIFEST_NAME, is_executable_name, is_reserved_device_name,
     validate_entry_name,
 };
+pub use profile::{ProfileArchive, pack_profile, portable_profile, read_profile_archive};
 pub use reader::{
     PackageCandidate, PackageFile, VerifiedPackageMetadata, archive_files, default_staging_root,
-    inspect_archive, inspect_archive_in,
+    inspect_archive, inspect_archive_in, inspect_directory_in,
 };
 pub use seal::{remove_package_dir, seal_entry, unseal_entry, unseal_package_dir};
+pub use staging::{MAX_PACKAGE_PATH_LEN, check_path_len};
 pub use validate::{is_known_capability, known_capabilities};
 pub use writer::{
     EXCLUDED_CONFIG_TOOLS, EXCLUDED_DIR_NAMES, EXCLUDED_FILE_NAMES, PackageDigest,

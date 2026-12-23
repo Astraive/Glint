@@ -45,6 +45,15 @@ export interface ConfigSummary {
   user_config: string;
   diagnostics: number;
   use_default_fallback: boolean;
+  /** The settings in effect (MGR-009); older cores omit them. */
+  settings?: SettingsSummary;
+}
+
+export interface SettingsSummary {
+  startup: string;
+  auto_sync: boolean;
+  cache_ttl_seconds: number;
+  sources: { name: string; url: string; branch?: string; default: boolean }[];
 }
 
 export interface CapabilitySummary {
@@ -53,6 +62,14 @@ export interface CapabilitySummary {
   advertised: number;
   usable: number;
   discovery_error: string | null;
+  /** Every advertised capability; omitted when there is none. */
+  states?: CapabilityState[];
+}
+
+export interface CapabilityState {
+  id: string;
+  /** `supported`, `read-only`, `experimental` or the code that makes it unusable. */
+  state: string;
 }
 
 export interface ThemeSummary {
@@ -182,6 +199,8 @@ export interface ThemeReview {
   capability_notices?: CapabilityNotice[];
   profile_id: string;
   installed: boolean;
+  /** The surfaces it has; older cores omit them. */
+  surfaces?: string[];
 }
 
 export interface ImportReply {
@@ -208,6 +227,73 @@ export interface ExportReply {
   id: string;
   version: string;
   path: string;
+}
+
+export interface ProfileTheme {
+  id: string;
+  version: string;
+}
+
+/** One stored profile (`profile-list`, PRF-004). */
+export interface Profile {
+  id: string;
+  name: string;
+  active: boolean;
+  revision: number;
+  /** Null for the bundled default theme. */
+  base_theme: ProfileTheme | null;
+  /** The surfaces that come from another theme. */
+  surfaces: Record<string, ProfileTheme>;
+  /** The exact releases it is locked to. */
+  locked: { id: string; version: string; digest: string }[];
+}
+
+export interface ProfileChange {
+  profile: Profile;
+  warnings?: string[];
+}
+
+export interface RecoveryReply {
+  /** False when nothing was interrupted. */
+  recovered: boolean;
+  restored: string[];
+}
+
+/** The parts of `glint doctor --json` that pages show; always redacted. */
+export interface DoctorReport {
+  redacted: boolean;
+  overall: string;
+  checks: { id: string; status: string; message: string }[];
+  system: { os: string; arch: string; session: string; compositor: string | null };
+  versions: {
+    glint: string;
+    ipcApi: { min: number; max: number };
+    core: string | null;
+    databaseSchema: number;
+    manifestSchema: number;
+  };
+  installer: {
+    pendingInstalls: number | null;
+    pendingApplies: number | null;
+    stagingEntries: number | null;
+    trashEntries: number | null;
+  } | null;
+}
+
+export interface Monitor {
+  width: number;
+  height: number;
+  scale: number;
+  primary: boolean;
+}
+
+/** What `glint doctor` finds, the size of the cache and the monitors. */
+export interface SystemReport {
+  report: DoctorReport;
+  /** Null when it cannot be read. */
+  cache: { files: number; bytes: number } | null;
+  /** Null when the system does not tell. */
+  monitors: Monitor[] | null;
 }
 
 /** A file the user handed over. Its path stays with the native side. */
@@ -245,6 +331,22 @@ export interface Bridge {
   removeTheme(digest: string, fallback: boolean): Promise<Result<RemoveReply>>;
   /** Write it to the downloads folder. */
   exportTheme(digest: string): Promise<Result<ExportReply>>;
+  /** The default theme in a profile of its own. */
+  safeMode(): Promise<Result<ActivationReply>>;
+  /** Undo a theme change that was interrupted. */
+  recover(): Promise<Result<RecoveryReply>>;
+  profiles(): Promise<Result<{ profiles: Profile[] }>>;
+  /** `theme`: a digest, or `default` for the theme that comes with Glint. */
+  createProfile(profile: string, theme: string): Promise<Result<ProfileChange>>;
+  /** `theme`: a digest, or null for the profile's own theme. */
+  setSurface(profile: string, surface: string, theme: string | null): Promise<Result<ProfileChange>>;
+  activateProfile(profile: string): Promise<Result<ActivationReply>>;
+  /** Ask the core to stop. */
+  stopCore(): Promise<Result<boolean>>;
+  /** Read by the pages that show it; nothing is sent anywhere. */
+  systemReport(): Promise<Result<SystemReport>>;
+  /** Write the redacted report to the downloads folder. */
+  saveReport(): Promise<Result<{ path: string }>>;
 }
 
 /** Every command this page calls; the capability file allows exactly these. */
@@ -261,6 +363,15 @@ export const COMMANDS = [
   "theme_pin",
   "theme_remove",
   "theme_export",
+  "safe_mode",
+  "recover_apply",
+  "profile_list",
+  "profile_create",
+  "profile_set_surface",
+  "profile_use",
+  "core_stop",
+  "system_report",
+  "save_report",
 ] as const;
 
 export type Command = (typeof COMMANDS)[number];
@@ -361,5 +472,14 @@ export function commandBridge(invoke: Invoke, openChannel: OpenChannel): Bridge 
     pinTheme: (digest, pinned) => call("theme_pin", { digest, pinned }),
     removeTheme: (digest, fallback) => call("theme_remove", { digest, fallback }),
     exportTheme: (digest) => call("theme_export", { digest }),
+    safeMode: () => call("safe_mode"),
+    recover: () => call("recover_apply"),
+    profiles: () => call("profile_list"),
+    createProfile: (profile, theme) => call("profile_create", { profile, theme }),
+    setSurface: (profile, surface, theme) => call("profile_set_surface", { profile, surface, theme }),
+    activateProfile: (profile) => call("profile_use", { profile }),
+    stopCore: () => call("core_stop"),
+    systemReport: () => call("system_report"),
+    saveReport: () => call("save_report"),
   };
 }

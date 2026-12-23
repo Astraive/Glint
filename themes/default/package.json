@@ -1,0 +1,29 @@
+{
+  "name": "@glint/theme-default",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Glint's default theme: panel, launcher, control center and clock on the public SDK.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "glint-theme-build .",
+    "build:check": "glint-theme-build . --check",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@glint/sdk": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@glint/theme-build": "workspace:*",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.1",
+    "typescript": "7.1.2"
+  }
+}

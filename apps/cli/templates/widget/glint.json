@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "kind": "theme",
+  "id": "local.__NAME__",
+  "name": "__TITLE__",
+  "version": "0.1.0",
+  "author": { "name": "Your name" },
+  "description": "A clock that floats on the desktop.",
+  "license": "MIT",
+  "compatibility": {
+    "glint": ">=0.0.0",
+    "platforms": ["windows", "linux", "macos"]
+  },
+  "renderer": { "kind": "glint-web", "entrypointVersion": 1 },
+  "optionalCapabilities": ["surface.custom"],
+  "tokens": "theme/tokens.json",
+  "surfaces": {
+    "custom:local.__NAME__.clock": {
+      "entry": "dist/clock/index.html",
+      "placement": { "kind": "floating", "anchor": "top-right", "width": 260, "height": 120, "margin": 24 },
+      "behavior": { "focus": "none" }
+    }
+  }
+}

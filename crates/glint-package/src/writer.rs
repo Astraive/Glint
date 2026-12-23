@@ -18,7 +18,8 @@
 //! The packer applies the reader's rules up front so its output always passes
 //! [`crate::inspect_archive`] under the same limits: names, executables,
 //! sizes, ratios, case-folded collisions, remote references, the manifest
-//! (schema, known capabilities, referenced files) and its tokens file. Symlinks
+//! (schema, known capabilities, referenced files), its tokens file and an
+//! integrity list, which the packer never writes or updates itself. Symlinks
 //! (and Windows junctions) anywhere in the tree are refused, so nothing
 //! outside the theme root can be packed. Development junk and source build
 //! tooling are skipped and reported in [`PackageDigest::excluded`]; see
@@ -36,6 +37,7 @@ use glint_schema::MAX_TOKENS_BYTES;
 use sha2::{Digest, Sha256};
 
 use crate::error::{PackageError, PathRejection};
+use crate::integrity::{INTEGRITY_NAME, check_integrity};
 use crate::limits::PackageLimits;
 use crate::path::{
     MANIFEST_NAME, fold_key, is_executable_magic, is_executable_name, is_scanned_text,
@@ -56,6 +58,12 @@ pub const EXCLUDED_DIR_NAMES: &[&str] = &[
     "target",
     "__pycache__",
 ];
+
+/// Directory names skipped at the top of a theme project, which is a directory
+/// with a `package.json` (CRT-002): what `dist/` is built from, its tests, and
+/// the SDK that `glint theme create` puts beside it. A directory without a
+/// `package.json` is packed as it is.
+pub const PROJECT_DIR_NAMES: &[&str] = &["src", "test", "tests", "vendor"];
 
 /// File names skipped at any depth: OS metadata, package-manager manifests
 /// and lockfiles, and build-tool configuration.
@@ -221,53 +229,124 @@ pub fn pack_directory_with_limits(
     dest: &Path,
     limits: &PackageLimits,
 ) -> Result<PackageDigest, PackageError> {
+    if is_inside(parent_of(dest), src)? {
+        return Err(PackageError::PackDestinationInvalid(dest.to_path_buf()));
+    }
+    let (files, excluded) = files_to_pack(src, limits)?;
+    let (sha256, size) = write_package(&files, dest, limits, |_| Ok(()))?;
+    Ok(PackageDigest {
+        sha256,
+        size,
+        entries: files.len(),
+        excluded,
+    })
+}
+
+fn parent_of(dest: &Path) -> &Path {
+    match dest.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    }
+}
+
+/// Write `files` to a temporary archive beside `dest`, let `check` look at it,
+/// and move it into place. On an error `dest` is untouched and no temporary
+/// file remains.
+pub(crate) fn write_package(
+    files: &[(String, Source)],
+    dest: &Path,
+    limits: &PackageLimits,
+    check: impl FnOnce(&Path) -> Result<(), PackageError>,
+) -> Result<([u8; 32], u64), PackageError> {
+    let file_name = dest
+        .file_name()
+        .ok_or_else(|| PackageError::PackDestinationInvalid(dest.to_path_buf()))?;
+    let temp = parent_of(dest).join(format!(
+        ".{}.tmp-{}-{}",
+        file_name.to_string_lossy(),
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(PackageError::io("create temporary package"))
+        .and_then(|file| write_archive(file, files, limits))
+        .and_then(|_| check(&temp))
+        .and_then(|()| digest_file(&temp))
+        .and_then(|digest| {
+            fs::rename(&temp, dest).map_err(PackageError::io("move package into place"))?;
+            Ok(digest)
+        });
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    written
+}
+
+/// Pack `src` into the new file `out` of the staging root `staging_root`, by
+/// the same rules as [`pack_directory_with_limits`].
+pub(crate) fn pack_into(
+    src: &Path,
+    staging_root: &Path,
+    out: File,
+    limits: &PackageLimits,
+) -> Result<File, PackageError> {
+    if is_inside(staging_root, src)? {
+        return Err(PackageError::PackDestinationInvalid(
+            staging_root.to_path_buf(),
+        ));
+    }
+    let (files, _) = files_to_pack(src, limits)?;
+    write_archive(out, &files, limits)
+}
+
+/// Whether `dir` is `src` or inside it, links resolved.
+fn is_inside(dir: &Path, src: &Path) -> Result<bool, PackageError> {
+    let src =
+        fs::canonicalize(src).map_err(|_| PackageError::PackSourceInvalid(src.to_path_buf()))?;
+    let dir = fs::canonicalize(dir)
+        .map_err(|_| PackageError::PackDestinationInvalid(dir.to_path_buf()))?;
+    Ok(dir.starts_with(src))
+}
+
+/// Where an entry's content comes from.
+pub(crate) enum Source {
+    /// A file on disk.
+    File(PathBuf),
+    /// Text made for this package.
+    Text(String),
+}
+
+impl Source {
+    fn read(&self, rel: &str, limit: u64) -> Result<Vec<u8>, PackageError> {
+        match self {
+            Source::File(path) => read_bounded(path, rel, limit),
+            Source::Text(text) => Ok(text.clone().into_bytes()),
+        }
+    }
+}
+
+type PackList = (Vec<(String, Source)>, Vec<String>);
+
+/// Every file of `src` that is packed, checked and in archive order, and what
+/// is left out.
+fn files_to_pack(src: &Path, limits: &PackageLimits) -> Result<PackList, PackageError> {
     if !staging::is_real_dir(src) {
         return Err(PackageError::PackSourceInvalid(src.to_path_buf()));
     }
-    let source_root =
-        fs::canonicalize(src).map_err(|_| PackageError::PackSourceInvalid(src.to_path_buf()))?;
-    let invalid_dest = || PackageError::PackDestinationInvalid(dest.to_path_buf());
-    let file_name = dest.file_name().ok_or_else(invalid_dest)?;
-    let parent = match dest.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
-    let parent_canonical = fs::canonicalize(parent).map_err(|_| invalid_dest())?;
-    if parent_canonical.starts_with(&source_root) {
-        return Err(invalid_dest());
-    }
-
     let mut files = Vec::new();
     let mut excluded = Vec::new();
     collect(src, "", 0, limits, &mut files, &mut excluded)?;
     files.sort_by(|a, b| a.0.cmp(&b.0));
     excluded.sort();
     check_file_set(&files, limits)?;
-
-    let temp = parent.join(format!(
-        ".{}.tmp-{}-{}",
-        file_name.to_string_lossy(),
-        std::process::id(),
-        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    let written = write_archive(&temp, &files, limits)
-        .and_then(|()| digest_file(&temp))
-        .and_then(|digest| {
-            fs::rename(&temp, dest).map_err(PackageError::io("move package into place"))?;
-            Ok(digest)
-        });
-    match written {
-        Ok((sha256, size)) => Ok(PackageDigest {
-            sha256,
-            size,
-            entries: files.len(),
-            excluded,
-        }),
-        Err(error) => {
-            let _ = fs::remove_file(&temp);
-            Err(error)
-        }
-    }
+    let files = files
+        .into_iter()
+        .map(|(rel, path)| (rel, Source::File(path)))
+        .collect();
+    Ok((files, excluded))
 }
 
 /// Walk `dir` (relative path `rel`), refusing links and special files and
@@ -302,7 +381,13 @@ fn collect(
         if file_type.is_symlink() {
             return Err(PackageError::Symlink { name: child_rel });
         }
-        if is_excluded_name(name, meta.is_dir()) {
+        let source = rel.is_empty()
+            && meta.is_dir()
+            && PROJECT_DIR_NAMES.contains(&name)
+            && dir.join("package.json").is_file();
+        // The package that was made here last time (CRT-004).
+        let package = rel.is_empty() && !meta.is_dir() && name.ends_with(".glint");
+        if source || package || is_excluded_name(name, meta.is_dir()) {
             excluded.push(child_rel);
             continue;
         }
@@ -393,6 +478,14 @@ fn check_file_set(files: &[(String, PathBuf)], limits: &PackageLimits) -> Result
         }
         check_tokens(tokens, &read_bounded(path, tokens, size)?)?;
     }
+    if let Some((_, path)) = files.iter().find(|(rel, _)| rel == INTEGRITY_NAME) {
+        let list = read_bounded(path, INTEGRITY_NAME, limits.max_scanned_text_bytes)?;
+        let mut actual = BTreeMap::new();
+        for (rel, path) in files.iter().filter(|(rel, _)| rel != INTEGRITY_NAME) {
+            actual.insert(rel.as_str(), digest_file(path)?.0);
+        }
+        check_integrity(&list, &actual)?;
+    }
     Ok(())
 }
 
@@ -444,22 +537,18 @@ fn fits_u16(value: usize, rel: &str) -> Result<u16, PackageError> {
     })
 }
 
+/// Write the archive to the new file `file` and flush it to disk.
 fn write_archive(
-    temp: &Path,
-    files: &[(String, PathBuf)],
+    file: File,
+    files: &[(String, Source)],
     limits: &PackageLimits,
-) -> Result<(), PackageError> {
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(temp)
-        .map_err(PackageError::io("create temporary package"))?;
+) -> Result<File, PackageError> {
     let mut out = BufWriter::new(file);
     let mut central = Vec::new();
     let mut offset: u64 = 0;
     let mut total: u64 = 0;
-    for (rel, path) in files {
-        let data = read_bounded(path, rel, limits.max_file_uncompressed)?;
+    for (rel, source) in files {
+        let data = source.read(rel, limits.max_file_uncompressed)?;
         let size = data.len() as u64;
         if is_executable_magic(&data) {
             return Err(PackageError::ExecutableContent { name: rel.clone() });
@@ -570,7 +659,8 @@ fn write_archive(
         source: error.into_error(),
     })?;
     file.sync_all()
-        .map_err(PackageError::io("flush temporary package"))
+        .map_err(PackageError::io("flush temporary package"))?;
+    Ok(file)
 }
 
 fn deflate(data: &[u8]) -> Result<Vec<u8>, PackageError> {

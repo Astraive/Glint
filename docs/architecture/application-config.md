@@ -75,6 +75,13 @@ not part of v1.
 | `security.untrusted_network_default` | `"deny"`, `"ask"` or `"allow"` | `"deny"` | yes (`deny` safest) |
 | `shell.use_default_fallback` | boolean | `true` | yes (`true`) |
 | `shell.safe_mode_after_crashes` | integer 1 to 100 | `3` | yes (lower) |
+| `shell.hide_on_fullscreen` | boolean | `true` | |
+| `shell.fullscreen_keep_over_apps` | up to 64 names | `[]` | |
+| `shell.fullscreen_keep_on_workspaces` | up to 64 names | `[]` | |
+
+The three settings about full-screen applications have no effect yet: nothing
+reports such an application or a workspace to the core. The native surface hosts
+have to, WIN-005 on Windows, LNX-003 on Linux and MAC-002 on macOS.
 
 A registry URL is also the registry's package origin under the *proposed*
 [ADR 0006](../adr/0006-package-identity-and-origin-collisions.md): pointing a

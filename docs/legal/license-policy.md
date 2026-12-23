@@ -58,6 +58,16 @@ Adding an exception (a `[[licenses.exceptions]]` entry in `deny.toml`, or a chan
 | `doctest-file` 1.1.1 | 0BSD | Proc-macro dependency of `interprocess` (documentation includes); same reasoning. | Pending maintainer review of the COR-003 change |
 | `libfuzzer-sys` 0.4.13 | (MIT OR Apache-2.0) AND NCSA | Bundles LLVM's libFuzzer runtime. NCSA combines the MIT and BSD-3-Clause terms and asks only for attribution. Used by `fuzz/` alone, a separate workspace that never ships (SEC-007). | Pending maintainer review of the SEC-007 change |
 
+## Themes inside profile packages
+
+`glint profile export --embed-themes` copies installed themes into a package the user gives to somebody else (PRF-006). That is redistribution by the user, so Glint refuses it unless the theme's manifest names a license that lets anyone pass on an unchanged copy without a condition Glint would have to meet:
+
+0BSD, Apache-2.0 (also with the LLVM exception), BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, CC-BY-4.0, CC0-1.0, ISC, MIT, Unicode-3.0 and Zlib.
+
+The list is `REDISTRIBUTABLE_LICENSES` in `crates/glint-schema/src/license.rs`. An `OR` needs one of them, an `AND` all of them; anything else, free text included, counts as no permission. GPL-family licenses and MPL-2.0 (section 3.2, for a built form such as a theme's bundle) do allow copies, but ask whoever passes them on to also provide the source, which Glint cannot do for the user. The theme's archive is copied byte for byte, so its author, license and notices stay with it. A theme that cannot be embedded can still be named by the package.
+
+This says nothing about which license Glint's own themes get (O11).
+
 ## Apache-2.0 NOTICE and attribution
 
 Apache-2.0 section 4 requires that a redistribution include a copy of the license and keep upstream copyright, patent, trademark and attribution notices, including the contents of any `NOTICE` file the upstream work provides. Glint therefore treats every Apache-2.0 dependency as needing attribution in a release.

@@ -1,6 +1,7 @@
 //! Typed theme operations (CLI-006): the wire types of the state-changing
 //! requests `theme-import`, `theme-use`, `theme-remove`, `safe-mode`,
-//! `recover-apply` and the store reads `theme-list` and `theme-export`.
+//! `recover-apply` and the store reads `theme-list` and `theme-export`, and
+//! of the profile requests `profile-*` (PRF-004).
 //!
 //! These are additive API version 1 request types (ADR 0010, evolution):
 //! a server without them answers `GLINT_IPC_UNKNOWN_REQUEST`, one whose
@@ -326,6 +327,237 @@ impl ThemeRemoveReply {
     }
 }
 
+/// A theme a profile names, at its exact version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileTheme {
+    /// Manifest `id`.
+    pub id: String,
+    /// Manifest `version`.
+    pub version: String,
+}
+
+/// A release a profile is locked to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockedTheme {
+    /// Manifest `id`.
+    pub id: String,
+    /// Manifest `version`.
+    pub version: String,
+    /// Content digest.
+    pub digest: String,
+}
+
+/// One stored profile (PRF-004).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileInfo {
+    /// The profile's ID.
+    pub id: String,
+    /// Its display name.
+    pub name: String,
+    /// Whether it is the active one.
+    pub active: bool,
+    /// Counts its changes.
+    pub revision: u64,
+    /// The theme every surface comes from that has none of its own; `null`
+    /// for the bundled default theme.
+    pub base_theme: Option<ProfileTheme>,
+    /// The surfaces that come from another theme, by surface ID.
+    pub surfaces: BTreeMap<String, ProfileTheme>,
+    /// The exact releases it is locked to.
+    pub locked: Vec<LockedTheme>,
+}
+
+impl ProfileInfo {
+    /// A profile without a composition yet.
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        active: bool,
+        revision: u64,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            active,
+            revision,
+            base_theme: None,
+            surfaces: BTreeMap::new(),
+            locked: Vec::new(),
+        }
+    }
+}
+
+/// The answer to `profile-list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileListReply {
+    /// Every stored profile, ordered by ID.
+    pub profiles: Vec<ProfileInfo>,
+}
+
+impl ProfileListReply {
+    /// A reply.
+    pub fn new(profiles: Vec<ProfileInfo>) -> Self {
+        Self { profiles }
+    }
+}
+
+/// The answer to `profile-create` and `profile-set-surface`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileChangeReply {
+    /// The profile as it is stored now.
+    pub profile: ProfileInfo,
+    /// Profile files that could not be written, or that were kept aside.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+impl ProfileChangeReply {
+    /// A reply.
+    pub fn new(profile: ProfileInfo, warnings: Vec<String>) -> Self {
+        Self { profile, warnings }
+    }
+}
+
+/// A capability granted to one release in one profile (CLI-004).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantInfo {
+    /// The profile it counts in.
+    pub profile_id: String,
+    /// The theme's manifest `id`.
+    pub id: String,
+    /// Its manifest `version`.
+    pub version: String,
+    /// The release's content digest.
+    pub digest: String,
+    /// The registered capability ID.
+    pub capability: String,
+}
+
+/// The answer to `permission-list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PermissionListReply {
+    /// Every grant, ordered by profile, theme and capability.
+    pub grants: Vec<GrantInfo>,
+}
+
+impl PermissionListReply {
+    /// A reply.
+    pub fn new(grants: Vec<GrantInfo>) -> Self {
+        Self { grants }
+    }
+}
+
+/// A theme of an exported profile (PRF-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileExportTheme {
+    /// The release.
+    pub theme: LockedTheme,
+    /// The license its manifest names.
+    pub license: String,
+    /// Whether that license lets it be embedded.
+    pub redistributable: bool,
+    /// It is the default theme, which is part of Glint.
+    pub bundled: bool,
+    /// The package has a full copy of it.
+    pub embedded: bool,
+}
+
+impl ProfileExportTheme {
+    /// A theme.
+    pub fn new(
+        theme: LockedTheme,
+        license: impl Into<String>,
+        redistributable: bool,
+        bundled: bool,
+        embedded: bool,
+    ) -> Self {
+        Self {
+            theme,
+            license: license.into(),
+            redistributable,
+            bundled,
+            embedded,
+        }
+    }
+}
+
+/// The package `profile-export` wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileExportArchive {
+    /// Where it is (the absolute destination asked for).
+    pub path: String,
+    /// Its lowercase hex SHA-256.
+    pub digest: String,
+    /// Its size in bytes.
+    pub size: u64,
+}
+
+impl ProfileExportArchive {
+    /// An archive.
+    pub fn new(path: impl Into<String>, digest: impl Into<String>, size: u64) -> Self {
+        Self {
+            path: path.into(),
+            digest: digest.into(),
+            size,
+        }
+    }
+}
+
+/// The answer to `profile-export`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileExportReply {
+    /// The profile's ID.
+    pub profile: String,
+    /// Every theme it uses.
+    pub themes: Vec<ProfileExportTheme>,
+    /// JSON Pointers of the values of `profile.json` that were left out.
+    pub removed: Vec<String>,
+    /// The package; absent when nothing was to be written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<ProfileExportArchive>,
+}
+
+impl ProfileExportReply {
+    /// A reply.
+    pub fn new(
+        profile: impl Into<String>,
+        themes: Vec<ProfileExportTheme>,
+        removed: Vec<String>,
+        archive: Option<ProfileExportArchive>,
+    ) -> Self {
+        Self {
+            profile: profile.into(),
+            themes,
+            removed,
+            archive,
+        }
+    }
+}
+
+/// The answer to `permission-revoke`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PermissionRevokeReply {
+    /// What is not granted any more.
+    pub grant: GrantInfo,
+    /// False when it was not granted before either.
+    pub revoked: bool,
+}
+
+impl PermissionRevokeReply {
+    /// A reply.
+    pub fn new(grant: GrantInfo, revoked: bool) -> Self {
+        Self { grant, revoked }
+    }
+}
+
 /// The answer to `theme-pin`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -389,6 +621,9 @@ pub struct PermissionInfo {
 /// installing or using a theme (MGR-004).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeReviewReply {
+    /// The surfaces it has, by ID. Older v1 cores omit them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub surfaces: Vec<String>,
     /// Manifest `id`.
     pub id: String,
     /// Manifest `version`.

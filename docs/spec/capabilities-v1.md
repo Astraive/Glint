@@ -92,7 +92,7 @@ Every entry has:
 | `host.layer-shell` | host | present | low | glint-owned-ui | Place surfaces with the Wayland layer-shell protocol. | Linux Wayland only, when the compositor advertises it; unsupported-platform on Windows and macOS. |
 | `host.appbar` | host | present | low | glint-owned-ui | Reserve a screen edge as an application desktop toolbar. | Windows only (SHAppBarMessage); unsupported-platform elsewhere. |
 | `host.desktop-layer` | host | present | low | glint-owned-ui | Place a surface on the desktop layer, below normal windows. | Windows: planned (WorkerW). Linux: layer-shell background or X11 desktop type. macOS: planned. |
-| `host.transparent-overlay` | host | present | low | glint-owned-ui | Show transparent, optionally click-through overlay windows. | Windows: planned (layered windows). Linux, macOS: planned. |
+| `host.transparent-overlay` | host | present | low | glint-owned-ui | Show overlay windows that stay above other windows, transparent and optionally click-through. | Windows: planned (layered windows). Linux, macOS: planned. |
 | `host.global-hotkey` | host | present | moderate | glint-owned-ui | Register system-wide keyboard shortcuts that open Glint surfaces. | Windows: planned (RegisterHotKey). Linux: portal or compositor-dependent. macOS: planned. |
 
 <!-- END GENERATED: capability registry -->
@@ -113,6 +113,17 @@ the next check after commit. Checking an update reports new declarations or
 optional-to-required promotions for renewed consent; no release inherits
 another release's grants. See [ADR 0014](../adr/0014-profile-scoped-package-consent.md)
 and the [contract tests](../../crates/glint-permissions/tests/consent.rs).
+
+Two parts of a manifest go beyond an ordinary window, so the shell refuses them
+until the user has granted the capability to the release (SEC-003):
+
+| The surface asks for | Granted by |
+|---|---|
+| `overlay` placement, which stays above other windows | `host.transparent-overlay` |
+| `exclusive` focus, which takes the keyboard while it is shown | the surface's own `surface.*` ID |
+
+A surface without its grant is left out with `permission-denied`, and the rest of
+the theme works. Glint's bundled default theme needs no grant.
 
 This is an in-process host API, **not** a live renderer/SDK, updater, CLI
 or manager connection. Their separate implementation must bind caller,

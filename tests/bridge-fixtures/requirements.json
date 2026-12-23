@@ -1,0 +1,13 @@
+{
+  "topics": {
+    "audio": "system.audio.read",
+    "battery": "system.battery.read",
+    "clock": null,
+    "network": "system.network.read",
+    "workspaces": "desktop.workspaces.read"
+  },
+  "writes": {
+    "system.audio.set": "system.audio.write",
+    "desktop.workspaces.switch": "desktop.workspaces.switch"
+  }
+}
