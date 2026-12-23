@@ -308,6 +308,32 @@ fn every_request_type_is_listed_and_round_trips() {
         },
         GlintRequest::SafeMode,
         GlintRequest::RecoverApply,
+        GlintRequest::ProfileList,
+        GlintRequest::ProfileCreate {
+            profile: "work".into(),
+            theme: None,
+        },
+        GlintRequest::ProfileSetSurface {
+            profile: "work".into(),
+            surface: "dock".into(),
+            theme: Some("dev.example.midnight".into()),
+        },
+        GlintRequest::ProfileUse {
+            profile: "work".into(),
+        },
+        GlintRequest::ManagerOpen,
+        GlintRequest::ProfileExport {
+            profile: "work".into(),
+            embed: Vec::new(),
+            destination: None,
+        },
+        GlintRequest::ThemeRevert,
+        GlintRequest::PermissionList,
+        GlintRequest::PermissionRevoke {
+            theme: "dev.example.midnight".into(),
+            capability: "system.audio.write".into(),
+            profile: None,
+        },
     ];
     assert_eq!(all.len(), GlintRequest::TYPES.len());
     for request in all {
@@ -319,7 +345,12 @@ fn every_request_type_is_listed_and_round_trips() {
         assert_eq!(
             request.is_operation(),
             request.type_name().starts_with("theme-")
-                || matches!(request.type_name(), "safe-mode" | "recover-apply"),
+                || request.type_name().starts_with("profile-")
+                || request.type_name().starts_with("permission-")
+                || matches!(
+                    request.type_name(),
+                    "safe-mode" | "recover-apply" | "manager-open"
+                ),
             "{}",
             request.type_name()
         );

@@ -17,8 +17,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::IpcError;
 use crate::operations::{
-    ApplyRecoveryReply, ReviewTarget, ThemeActivationReply, ThemeExportReply, ThemeImportReply,
-    ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
+    ApplyRecoveryReply, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
+    ProfileExportReply, ProfileListReply, ReviewTarget, ThemeActivationReply, ThemeExportReply,
+    ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
 };
 use crate::snapshot::{
     CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, StateSummary, ThemeSummary,
@@ -122,7 +123,8 @@ impl RequestEnvelope {
 /// reported, the subscription, shutdown and the typed theme operations
 /// (CLI-006, added to version 1 as new request types, which ADR 0010
 /// allows). There is deliberately no generic command, path-taking
-/// execution or shell request (threat model B7.3); a new operation is a new
+/// execution or shell request (threat model B7.3), and `manager-open` names no
+/// program; a new operation is a new
 /// variant and a protocol change. The path-carrying operations take
 /// absolute paths only and never execute anything: `theme-import` and
 /// `theme-review` read a package through the strict reader, `theme-export`
@@ -201,6 +203,67 @@ pub enum GlintRequest {
     /// Roll back an apply that was interrupted (INS-005): restore the native
     /// preferences it changed, as far as possible, and clear its journal.
     RecoverApply,
+    /// Every stored profile with its composition and lock (PRF-004).
+    ProfileList,
+    /// Create a profile without activating it; an existing one is refused.
+    ProfileCreate {
+        /// The new profile's ID.
+        profile: String,
+        /// Its base theme: `ID`, `ID@VERSION`, a digest or `default`, which
+        /// is also the meaning of an absent one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        theme: Option<String>,
+    },
+    /// Give one surface of a profile to another theme and lock the profile
+    /// again; every other surface stays. The active profile is applied as
+    /// one transaction.
+    ProfileSetSurface {
+        /// The profile's ID.
+        profile: String,
+        /// The surface ID.
+        surface: String,
+        /// `ID`, `ID@VERSION`, a digest or `default`; absent gives the
+        /// surface back to the profile's base theme.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        theme: Option<String>,
+    },
+    /// Activate a stored profile.
+    ProfileUse {
+        /// The profile's ID.
+        profile: String,
+    },
+    /// Open the manager that is installed with this core (COR-012). The
+    /// request carries nothing: the core knows the program, and starts it
+    /// without arguments.
+    ManagerOpen,
+    /// Write a profile to a package for somebody else (PRF-006).
+    ProfileExport {
+        /// The profile's ID.
+        profile: String,
+        /// Digests of the themes the user agreed to embed.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        embed: Vec<String>,
+        /// Absolute path of the package to write; absent only says what it
+        /// would be.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        destination: Option<String>,
+    },
+    /// Go back to the theme that was active before the present one
+    /// (CLI-004).
+    ThemeRevert,
+    /// Every capability granted to an installed release (CLI-004).
+    PermissionList,
+    /// Take one granted capability back; the theme stays installed.
+    PermissionRevoke {
+        /// `ID`, `ID@VERSION` or a digest.
+        theme: String,
+        /// The capability ID.
+        capability: String,
+        /// The profile it counts in; absent for the one a theme change
+        /// applies to now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+    },
 }
 
 impl GlintRequest {
@@ -225,6 +288,15 @@ impl GlintRequest {
         "theme-export",
         "safe-mode",
         "recover-apply",
+        "profile-list",
+        "profile-create",
+        "profile-set-surface",
+        "profile-use",
+        "manager-open",
+        "profile-export",
+        "theme-revert",
+        "permission-list",
+        "permission-revoke",
     ];
 
     /// The stable `type` name.
@@ -248,10 +320,19 @@ impl GlintRequest {
             GlintRequest::ThemeExport { .. } => "theme-export",
             GlintRequest::SafeMode => "safe-mode",
             GlintRequest::RecoverApply => "recover-apply",
+            GlintRequest::ProfileList => "profile-list",
+            GlintRequest::ProfileCreate { .. } => "profile-create",
+            GlintRequest::ProfileSetSurface { .. } => "profile-set-surface",
+            GlintRequest::ProfileUse { .. } => "profile-use",
+            GlintRequest::ManagerOpen => "manager-open",
+            GlintRequest::ProfileExport { .. } => "profile-export",
+            GlintRequest::ThemeRevert => "theme-revert",
+            GlintRequest::PermissionList => "permission-list",
+            GlintRequest::PermissionRevoke { .. } => "permission-revoke",
         }
     }
 
-    /// True for the theme operations the server hands to
+    /// True for the theme and manager operations the server hands to
     /// [`Control::operate`](crate::Control::operate).
     pub const fn is_operation(&self) -> bool {
         matches!(
@@ -265,11 +346,21 @@ impl GlintRequest {
                 | GlintRequest::ThemeExport { .. }
                 | GlintRequest::SafeMode
                 | GlintRequest::RecoverApply
+                | GlintRequest::ProfileList
+                | GlintRequest::ProfileCreate { .. }
+                | GlintRequest::ProfileSetSurface { .. }
+                | GlintRequest::ProfileUse { .. }
+                | GlintRequest::ManagerOpen
+                | GlintRequest::ProfileExport { .. }
+                | GlintRequest::ThemeRevert
+                | GlintRequest::PermissionList
+                | GlintRequest::PermissionRevoke { .. }
         )
     }
 
     /// True for the operations that change state (everything but
-    /// `theme-list`, `theme-review` and `theme-export`).
+    /// `theme-list`, `theme-review`, `theme-export`, `profile-list`,
+    /// `profile-export` and `permission-list`).
     pub const fn changes_state(&self) -> bool {
         matches!(
             self,
@@ -279,6 +370,11 @@ impl GlintRequest {
                 | GlintRequest::ThemeRemove { .. }
                 | GlintRequest::SafeMode
                 | GlintRequest::RecoverApply
+                | GlintRequest::ProfileCreate { .. }
+                | GlintRequest::ProfileSetSurface { .. }
+                | GlintRequest::ProfileUse { .. }
+                | GlintRequest::ThemeRevert
+                | GlintRequest::PermissionRevoke { .. }
         )
     }
 }
@@ -404,7 +500,8 @@ pub enum ResponseBody {
     ThemeReviewed(Box<ThemeReviewReply>),
     /// For [`GlintRequest::ThemePin`].
     ThemePinned(ThemePinReply),
-    /// For [`GlintRequest::ThemeUse`] and [`GlintRequest::SafeMode`].
+    /// For [`GlintRequest::ThemeUse`], [`GlintRequest::SafeMode`],
+    /// [`GlintRequest::ProfileUse`] and [`GlintRequest::ThemeRevert`].
     ThemeActivated(Box<ThemeActivationReply>),
     /// For [`GlintRequest::ThemeRemove`].
     ThemeRemoved(ThemeRemoveReply),
@@ -412,6 +509,23 @@ pub enum ResponseBody {
     ThemeExported(ThemeExportReply),
     /// For [`GlintRequest::RecoverApply`].
     ApplyRecovered(ApplyRecoveryReply),
+    /// For [`GlintRequest::ProfileList`].
+    ProfileList(ProfileListReply),
+    /// For [`GlintRequest::ProfileCreate`] and
+    /// [`GlintRequest::ProfileSetSurface`].
+    ProfileChanged(ProfileChangeReply),
+    /// For [`GlintRequest::ManagerOpen`].
+    ManagerOpened {
+        /// The core started it; `false` when the one it started before is
+        /// still open.
+        started: bool,
+    },
+    /// For [`GlintRequest::ProfileExport`].
+    ProfileExported(ProfileExportReply),
+    /// For [`GlintRequest::PermissionList`].
+    PermissionList(PermissionListReply),
+    /// For [`GlintRequest::PermissionRevoke`].
+    PermissionRevoked(PermissionRevokeReply),
 }
 
 /// The core's status.

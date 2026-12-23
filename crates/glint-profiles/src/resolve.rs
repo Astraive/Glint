@@ -25,8 +25,8 @@ pub const REDUCED_MOTION_DURATION: &str = "0ms";
 /// Resolve `profile` into a [`ResolvedPlan`].
 ///
 /// Precedence, lowest first (see [`Layer`]): the bundled `default_theme`,
-/// the profile's base theme, per-surface override themes, the user's token
-/// overrides and wallpaper, per-monitor overrides, then `host` restrictions,
+/// the profile's base theme, per-surface override themes, the user's layout,
+/// token overrides and wallpaper, per-monitor overrides, then `host` restrictions,
 /// which always win. The function is pure and deterministic: the same inputs
 /// always give an equal plan, with diagnostics in the same order. It never
 /// fails; whatever it cannot honour is reported as a [`Diagnostic`] and the
@@ -156,7 +156,14 @@ fn lookup<'a, P: ThemeProvider + ?Sized>(
     }
 }
 
-type RawSurfaces<'a> = BTreeMap<String, &'a Surface>;
+/// The winning theme's own declaration of a surface and the user's placement
+/// keys over it, to lay a monitor's keys over both.
+struct RawSurface<'a> {
+    theme: &'a Surface,
+    layout: Map<String, Value>,
+}
+
+type RawSurfaces<'a> = BTreeMap<String, RawSurface<'a>>;
 
 /// The base theme as requested: the usable release, or why it is not.
 struct RequestedBase<'a> {
@@ -176,11 +183,14 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
     restrictions: &mut Vec<Diagnostic>,
 ) -> (BTreeMap<String, ResolvedSurface>, RawSurfaces<'a>) {
     let base = requested_base.theme;
+    // Every desktop needs a panel or a launcher, but the default theme's own
+    // widgets belong to it alone.
     let mut ids: BTreeSet<&str> = default_theme
         .manifest
         .surfaces
         .keys()
         .map(String::as_str)
+        .filter(|id| base.is_none() || !id.starts_with("custom:"))
         .collect();
     if let Some(base) = base {
         ids.extend(base.manifest.surfaces.keys().map(String::as_str));
@@ -287,6 +297,27 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
             }
             continue;
         };
+        // Layer 4: the user's layout for this surface on every monitor.
+        let mut placement_layer = layer;
+        let mut definition = definition;
+        let mut layout = Map::new();
+        if let Some(keys) = profile.layout.get(id) {
+            let pointer = child_pointer("/layout", id);
+            match refine_placement(id, surface, keys.clone()) {
+                Ok(refined) if !keys.is_empty() => {
+                    definition = refined;
+                    placement_layer = Layer::User;
+                    layout.clone_from(keys);
+                }
+                Ok(_) => {}
+                Err(err) => diagnostics.push(invalid_placement(
+                    ResolveCode::LayoutInvalid,
+                    id,
+                    &pointer,
+                    &err,
+                )),
+            }
+        }
         let fallback = failure.filter(|(requested, ..)| layer < *requested).map(
             |(requested, theme_label, reason, pointer)| {
                 let code = if layer == Layer::BaseTheme {
@@ -325,15 +356,20 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
                 } else {
                     ""
                 };
-                restrictions.push(Diagnostic::new(
-                    ResolveCode::SurfaceBlocked,
-                    pointer,
-                    Some(id),
-                    format!(
-                        "the host cannot offer {capability}, which the {id} surface requires; \
-                         it is not shown"
-                    ),
-                ));
+                // What only the default theme adds is not missing from a theme
+                // that never had it.
+                let filler = layer == Layer::Default && base.is_some() && fallback.is_none();
+                if !filler {
+                    restrictions.push(Diagnostic::new(
+                        ResolveCode::SurfaceBlocked,
+                        pointer,
+                        Some(id),
+                        format!(
+                            "the host cannot offer {capability}, which the {id} surface requires; \
+                             it is not shown"
+                        ),
+                    ));
+                }
                 SurfaceStatus::Blocked {
                     capability: capability.as_str().to_owned(),
                 }
@@ -352,7 +388,13 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
         } else {
             Some(theme.release.clone())
         };
-        raw.insert(id.to_owned(), surface);
+        raw.insert(
+            id.to_owned(),
+            RawSurface {
+                theme: surface,
+                layout,
+            },
+        );
         resolved.insert(
             id.to_owned(),
             ResolvedSurface {
@@ -360,6 +402,7 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
                 layer,
                 theme: theme.release.clone(),
                 definition,
+                placement_layer,
                 monitors: BTreeMap::new(),
                 status,
                 fallback,
@@ -367,6 +410,18 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
                 permissions: permissions(theme),
             },
         );
+    }
+    for id in profile
+        .layout
+        .keys()
+        .filter(|id| !resolved.contains_key(*id))
+    {
+        diagnostics.push(Diagnostic::new(
+            ResolveCode::LayoutSurfaceUnknown,
+            child_pointer("/layout", id),
+            Some(id),
+            format!("{id} is not in the resolved plan; its layout is ignored"),
+        ));
     }
     (resolved, raw)
 }
@@ -682,35 +737,25 @@ fn apply_monitors(
             }
             let mut placement = surface.definition.placement.clone();
             if !placement_keys.is_empty() {
-                match refine_placement(id, theme_surface, placement_keys) {
+                let mut keys = theme_surface.layout.clone();
+                keys.extend(placement_keys);
+                match refine_placement(id, theme_surface.theme, keys) {
                     Ok(refined) => {
                         placement = refined.placement;
                         changed = true;
                     }
-                    Err(err) => {
-                        let prefix = child_pointer("/surfaces", id);
-                        let at = err
-                            .pointer()
-                            .strip_prefix(&prefix)
-                            .and_then(|rest| rest.strip_prefix("/placement"))
-                            .map_or_else(|| pointer.clone(), |rest| format!("{pointer}{rest}"));
-                        diagnostics.push(Diagnostic::new(
-                            ResolveCode::MonitorOverrideInvalid,
-                            at,
-                            Some(id),
-                            format!(
-                                "placement override ignored: {} {}",
-                                err.code().as_str(),
-                                err.message()
-                            ),
-                        ));
-                    }
+                    Err(err) => diagnostics.push(invalid_placement(
+                        ResolveCode::MonitorOverrideInvalid,
+                        id,
+                        &pointer,
+                        &err,
+                    )),
                 }
             }
             let layer = if changed {
                 Layer::Monitor
             } else {
-                surface.layer
+                surface.placement_layer
             };
             surface.monitors.insert(
                 monitor.clone(),
@@ -724,8 +769,34 @@ fn apply_monitors(
     }
 }
 
-/// The theme's own placement with the monitor's keys laid over it,
-/// validated (with the theme's behaviour) by `glint-surfaces`.
+/// The diagnostic for placement keys at `pointer` that `glint-surfaces`
+/// refuses, pointing at the key at fault.
+fn invalid_placement(
+    code: ResolveCode,
+    id: &str,
+    pointer: &str,
+    err: &glint_surfaces::SurfaceError,
+) -> Diagnostic {
+    let prefix = child_pointer("/surfaces", id);
+    let at = err
+        .pointer()
+        .strip_prefix(&prefix)
+        .and_then(|rest| rest.strip_prefix("/placement"))
+        .map_or_else(|| pointer.to_owned(), |rest| format!("{pointer}{rest}"));
+    Diagnostic::new(
+        code,
+        at,
+        Some(id),
+        format!(
+            "placement override ignored: {} {}",
+            err.code().as_str(),
+            err.message()
+        ),
+    )
+}
+
+/// The theme's own placement with the user's or a monitor's keys laid over
+/// it, validated (with the theme's behaviour) by `glint-surfaces`.
 fn refine_placement(
     id: &str,
     theme_surface: &Surface,

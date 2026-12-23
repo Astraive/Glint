@@ -40,7 +40,7 @@ mod db;
 mod error;
 mod paths;
 
-pub use active::{ActiveTheme, activate_in, validate_digest, validate_profile_id};
+pub use active::{ActiveTheme, PreviousTheme, activate_in, validate_digest, validate_profile_id};
 #[cfg(feature = "fake-clock")]
 pub use clock::FakeClock;
 pub use clock::unix_now;

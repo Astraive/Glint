@@ -229,7 +229,9 @@ impl InstallerFailure {
         }
         match error.code() {
             SourceErrorCode::NotFound => Some(InstallerFailure::SourceNotFound),
-            SourceErrorCode::PermissionDenied => Some(InstallerFailure::PermissionDenied),
+            SourceErrorCode::PermissionDenied | SourceErrorCode::StagingRootInvalid => {
+                Some(InstallerFailure::PermissionDenied)
+            }
             SourceErrorCode::Unsupported => Some(InstallerFailure::UnsupportedPlatform),
             SourceErrorCode::NotAFile | SourceErrorCode::NotADirectory => {
                 Some(InstallerFailure::InvalidArchive)
@@ -241,14 +243,22 @@ impl InstallerFailure {
     /// The class of a package error.
     pub fn of_package(error: &PackageError) -> Option<Self> {
         match error.code() {
-            PackageCode::Io | PackageCode::StagingRootInvalid | PackageCode::StagingConflict => {
-                of_cause(error)
+            PackageCode::Io => of_cause(error),
+            // Something else is, or was put, where Glint's private directory
+            // belongs: a matter of who may write there.
+            PackageCode::StagingRootInvalid | PackageCode::StagingConflict => {
+                Some(InstallerFailure::PermissionDenied)
             }
+            // The package is fine; it does not fit where Glint keeps themes.
+            PackageCode::PathTooLong => Some(InstallerFailure::UnsupportedPlatform),
             PackageCode::MissingManifest
             | PackageCode::ManifestNotUtf8
             | PackageCode::InvalidManifest
             | PackageCode::UnknownCapability
             | PackageCode::InvalidSurface => Some(InstallerFailure::InvalidManifest),
+            PackageCode::HashMismatch | PackageCode::FileSetMismatch => {
+                Some(InstallerFailure::HashMismatch)
+            }
             PackageCode::PackDestinationInvalid => None,
             _ => Some(InstallerFailure::InvalidArchive),
         }

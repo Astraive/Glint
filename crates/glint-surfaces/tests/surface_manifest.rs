@@ -326,8 +326,7 @@ fn shared_manifest_fixtures_with_surfaces() {
 
 #[test]
 fn bundled_default_theme_surfaces_validate() {
-    // THM-001's fallback theme declares a panel with only an entry; the
-    // catalog defaults make it a 40 px top edge.
+    // The panel has only an entry; the catalog defaults make it a 40 px top edge.
     let text = std::fs::read_to_string(repo_root().join("themes/default/glint.json"))
         .expect("default theme manifest");
     let manifest = parse_theme_manifest(&text).expect("schema accepts");

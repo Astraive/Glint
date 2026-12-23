@@ -12,7 +12,7 @@ use glint_daemon::{
     ThemeSelection,
 };
 use glint_installer::{Installer, SurfaceHost};
-use glint_profiles::ResolveCode;
+use glint_profiles::{ResolveCode, SurfaceReport};
 use glint_schema::parse_profile_lock;
 use support::*;
 
@@ -47,6 +47,16 @@ fn codes(selection: &ThemeSelection) -> Vec<&'static str> {
         .iter()
         .map(|warning| warning.code)
         .collect()
+}
+
+/// What was decided for one surface.
+fn report<'a>(selection: &'a ThemeSelection, surface: &str) -> &'a SurfaceReport {
+    selection
+        .resolution
+        .surfaces
+        .iter()
+        .find(|report| report.surface == surface)
+        .unwrap()
 }
 
 #[test]
@@ -120,7 +130,7 @@ fn a_surface_the_host_cannot_show_is_skipped_with_its_reason() {
     assert_eq!(selection.skipped.len(), 1);
     assert_eq!(selection.skipped[0].id, "dock");
     assert_eq!(selection.skipped[0].capability.as_str(), "surface.dock");
-    let dock = &selection.resolution.surfaces[0];
+    let dock = report(&selection, "dock");
     assert_eq!(dock.surface, "dock");
     assert_eq!(dock.capability, "unknown-capability");
 }
@@ -157,7 +167,7 @@ fn a_tampered_base_theme_falls_back_to_the_default_and_says_why() {
         presented(&selection),
         [
             ("dock", "dev.example.glassdock/dock.html"),
-            ("panel", "surfaces/panel/index.html"),
+            ("panel", "dist/panel/index.html"),
         ]
     );
 }
@@ -179,7 +189,7 @@ fn a_tampered_override_falls_back_to_the_base_theme_only_for_its_surface() {
             ("panel", "dev.example.mono/panel.html"),
         ]
     );
-    let fallback = selection.resolution.surfaces[0].fallback.as_ref().unwrap();
+    let fallback = report(&selection, "dock").fallback.as_ref().unwrap();
     assert_eq!(fallback.from, "dev.example.glassdock@1.1.0");
     assert_eq!(fallback.reason, "corrupt");
     assert_eq!(fallback.to.as_deref(), Some("dev.example.mono@1.0.0"));
@@ -224,11 +234,7 @@ fn lock_drift_falls_back_and_offers_a_migration_the_user_can_accept() {
         ("dock", "dev.example.mono/dock.html")
     );
     assert_eq!(
-        selection.resolution.surfaces[0]
-            .fallback
-            .as_ref()
-            .unwrap()
-            .reason,
+        report(&selection, "dock").fallback.as_ref().unwrap().reason,
         "digest-mismatch"
     );
     assert_eq!(codes(&selection), ["GLINT_LOCK_DIGEST_MISMATCH"]);
@@ -307,6 +313,28 @@ fn a_hand_edited_profile_is_honoured_only_as_far_as_the_lock_allows() {
     assert_eq!(migration.changes[0].pinned, None);
 }
 
+/// The user's layout is what the shell is given to show (PRF-001).
+#[test]
+fn the_users_layout_reaches_the_presented_surfaces() {
+    let home = Home::new();
+    home.install_mix();
+    activate_mix(&home);
+    let file = home.paths.profile_dir("work").join("profile.json");
+    let edited = mix().to_json_string().replacen(
+        "{\n",
+        "{\n  \"layout\": { \"panel\": { \"anchor\": \"bottom\" } },\n",
+        1,
+    );
+    fs::write(&file, edited).unwrap();
+
+    let mut daemon = Daemon::new(host(SHOWN));
+    let selection = boot(&mut daemon, &home.paths);
+    assert!(codes(&selection).is_empty(), "{:?}", codes(&selection));
+    let panel = &selection.surfaces[1];
+    assert_eq!(panel.id, "panel");
+    assert_eq!(panel.placement.anchor, Some(glint_surfaces::Anchor::Bottom));
+}
+
 #[test]
 fn a_profile_that_cannot_be_read_uses_the_last_known_good_one() {
     let home = Home::new();
@@ -343,10 +371,7 @@ fn any_failure_to_load_the_profile_selects_the_default_theme() {
     }
     let mut daemon = Daemon::new(host(SHOWN));
     let selection = boot(&mut daemon, &home.paths);
-    assert_eq!(
-        presented(&selection),
-        [("panel", "surfaces/panel/index.html")]
-    );
+    assert_eq!(presented(&selection), [("panel", "dist/panel/index.html")]);
     match &selection.origin {
         ThemeOrigin::BundledDefault { reason } => {
             assert_eq!(reason.as_str(), "profile-unusable", "{reason}");
@@ -416,14 +441,23 @@ fn a_version_5_database_is_upgraded_with_its_active_profile() {
     // The store stays, its index is rebuilt from it.
     fs::remove_file(home.paths.database_file()).unwrap();
     {
-        let mut storage = glint_storage::Storage::open_with_migrations(
+        let storage = glint_storage::Storage::open_with_migrations(
             &home.paths,
             &glint_storage::MIGRATIONS[..5],
         )
         .unwrap();
         assert_eq!(storage.schema_version(), 5);
-        storage.set_active_theme("work", &mono).unwrap();
-        storage.set_active_theme("work", &mono).unwrap();
+        // Written by hand: this build's own writer needs later tables.
+        storage
+            .connection()
+            .execute_batch(&format!(
+                "INSERT INTO profiles (profile_id, display_name, base_digest, revision, updated_at)
+                      VALUES ('work', 'work', '{mono}', 2, 0);
+                 INSERT INTO active_profile (singleton, profile_id, activated_at)
+                      VALUES (1, 'work', 0);"
+            ))
+            .unwrap();
+        storage.write_active_record().unwrap();
     }
     let mut daemon = Daemon::new(host(SHOWN));
     let selection = boot(&mut daemon, &home.paths);
@@ -488,7 +522,7 @@ fn an_override_that_needs_what_the_host_lacks_is_refused_but_not_the_profile() {
     let mut daemon = Daemon::new(host(SHOWN));
     let selection = boot(&mut daemon, &home.paths);
     assert!(!selection.is_fallback());
-    let dock = &selection.resolution.surfaces[0];
+    let dock = report(&selection, "dock");
     assert_eq!(dock.fallback.as_ref().unwrap().reason, "capability-refused");
     assert_eq!(presented(&selection)[0].1, "dev.example.mono/dock.html");
 }

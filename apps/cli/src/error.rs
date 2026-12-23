@@ -156,6 +156,18 @@ pub mod codes {
     pub const NOT_IMPLEMENTED: &str = "GLINT_CLI_NOT_IMPLEMENTED";
     /// An I/O failure inside the CLI itself (not a package verdict).
     pub const IO: &str = "GLINT_CLI_IO";
+    /// The folder of a new theme exists already (CRT-001).
+    pub const EXISTS: &str = "GLINT_CLI_EXISTS";
+    /// There is no theme in the folder (CRT-002).
+    pub const NO_THEME: &str = "GLINT_CLI_NO_THEME";
+    /// Building a theme needs Node.js, and it is not installed (CRT-002).
+    pub const NO_NODE: &str = "GLINT_CLI_NO_NODE";
+    /// The packages of a theme are not installed (CRT-002).
+    pub const BUILD_TOOL_MISSING: &str = "GLINT_CLI_BUILD_TOOL_MISSING";
+    /// The theme's sources do not build (CRT-002); `buildCode` says why.
+    pub const BUILD_FAILED: &str = "GLINT_CLI_BUILD_FAILED";
+    /// A theme with sources has no `dist/` yet (CRT-003).
+    pub const NOT_BUILT: &str = "GLINT_CLI_NOT_BUILT";
     /// A Glint core holds the single-instance lock but cannot be asked over
     /// IPC (booting, not serving, or it started mid-command); nothing was
     /// changed (CLI-006).

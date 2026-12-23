@@ -16,10 +16,23 @@
 mod capabilities;
 #[cfg(windows)]
 mod probe;
+mod shortcut;
 
 pub use capabilities::{WindowsCapabilityFamily, WindowsCapabilityMap};
+pub use shortcut::{PANIC_SHORTCUT, PanicShortcut};
 
-use glint_platform::{Capability, CapabilityAdapter, CapabilityError};
+use std::sync::Arc;
+
+use glint_platform::{
+    Capability, CapabilityAdapter, CapabilityError, PlatformAdapter, PlatformSession,
+};
+
+/// The adapter for a Windows session, for a
+/// [`PlatformRegistry`](glint_platform::PlatformRegistry).
+pub fn platform_adapter(session: &PlatformSession) -> Option<Arc<dyn PlatformAdapter>> {
+    (session.os() == "windows")
+        .then(|| -> Arc<dyn PlatformAdapter> { Arc::new(WindowsAdapter::new()) })
+}
 
 /// The Windows discovery adapter.
 #[derive(Debug, Default)]

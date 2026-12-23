@@ -55,9 +55,11 @@ pub use error::{ErrorCategory, ErrorCode, IpcError};
 pub use hub::{DEFAULT_QUEUE_CAPACITY, Hub, Next, Subscriber};
 pub use operations::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
-    OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo, Publisher, ReviewTarget,
-    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply,
-    ThemeRemoveReply, ThemeReviewReply,
+    GrantInfo, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo,
+    PermissionListReply, PermissionRevokeReply, ProfileChangeReply, ProfileExportArchive,
+    ProfileExportReply, ProfileExportTheme, ProfileInfo, ProfileListReply, ProfileTheme, Publisher,
+    ReviewTarget, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
+    ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
 };
 pub use protocol::{
     API_VERSION, ClientFrame, ConnectionCounts, GlintRequest, Hello, Outcome, RequestEnvelope,
@@ -66,8 +68,9 @@ pub use protocol::{
 };
 pub use server::{Control, ServerHandle, ServerOptions, serve};
 pub use snapshot::{
-    CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, MAX_SNAPSHOT_WARNINGS, StateSummary,
-    SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeSummary, WarningInfo,
+    CapabilityState, CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, MAX_SNAPSHOT_WARNINGS,
+    SettingsSummary, SourceSummary, StateSummary, SurfaceFallback, SurfacePermission,
+    SurfaceResolution, ThemeSummary, WarningInfo,
 };
 
 /// A raw byte stream to an endpoint, without the handshake or the check who

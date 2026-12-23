@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:glint:schema:glint-package-integrity:v1",
+  "$comment": "PROPOSED format (PKG-006): not a frozen standard. It may change until stabilized by tests and an ADR. The Rust parser in crates/glint-schema (src/integrity.rs) is authoritative where this schema and the parser disagree. That `files` names exactly the package's files, and that `fileCount` agrees with them, is checked by the package reader (crates/glint-package) and not expressible here.",
+  "x-glint-status": "proposed",
+  "title": "Glint package integrity list (package-integrity.json) v1",
+  "description": "The digest of every file of a package. Optional. It is not a signature: it says which bytes belong together, not who published them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "fileCount",
+    "files"
+  ],
+  "properties": {
+    "$schema": {
+      "description": "Editor hint only; Glint never dereferences it.",
+      "type": "string"
+    },
+    "schemaVersion": {
+      "description": "Format version.",
+      "const": 1
+    },
+    "fileCount": {
+      "description": "Number of files in the package, not counting package-integrity.json.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "files": {
+      "description": "SHA-256 of every file in the package except package-integrity.json, by its path from the package root.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$"
+      }
+    }
+  }
+}

@@ -150,29 +150,19 @@ describe("the list", () => {
     expect(model.snapshot().list?.packages).toHaveLength(1);
   });
 
-  it("says what changed only when the list shows it", async () => {
-    const core = new CoreStub({});
-    core.packages.push(themeOf(MIDNIGHT));
-    const themes = core.bridge.themes;
-    core.bridge.themes = async () => structuredClone(await themes());
-    const model = new InstalledModel(core.bridge);
-    await model.load();
-    const pinned: (boolean | undefined)[] = [];
-    model.subscribe(() => {
-      const { list, notice } = model.snapshot();
-      if (notice !== null) pinned.push(list?.packages[1]?.pinned);
-    });
-    await model.pin(themeOf(MIDNIGHT), true);
-    expect(pinned).toEqual([true]);
-  });
-
   it("pins, exports and says so", async () => {
     const core = new CoreStub({});
     const theme = themeOf(MIDNIGHT);
     core.packages.push(theme);
     const model = new InstalledModel(core.bridge);
+    // Whenever the notice says it is pinned, the list says so too.
+    const seen: unknown[] = [];
+    model.subscribe(() => {
+      const { notice, list } = model.snapshot();
+      if (notice) seen.push(list?.packages[1]?.pinned);
+    });
     await model.pin(theme, true);
-    expect(model.snapshot().list?.packages[1]?.pinned).toBe(true);
+    expect(seen).toEqual([true]);
     await model.exportTheme(theme);
     expect(model.snapshot().notice).toEqual({ kind: "done", text: "Exported to C:\\Users\\someone\\Downloads\\out.glint" });
   });

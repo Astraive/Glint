@@ -62,6 +62,47 @@ fn cases() -> Vec<(&'static str, Value, &'static str)> {
             json!({ "digest": digest }),
             "writes a new file to the downloads folder; the page cannot choose the path",
         ),
+        (
+            "safe_mode",
+            json!({}),
+            "activates the bundled default theme in its own profile",
+        ),
+        (
+            "recover_apply",
+            json!({}),
+            "restores the settings an interrupted change may have changed",
+        ),
+        ("profile_list", json!({}), "reads the stored profiles"),
+        (
+            "profile_create",
+            json!({ "profile": "work", "theme": digest }),
+            "stores a new profile; never replaces one",
+        ),
+        (
+            "profile_set_surface",
+            json!({ "profile": "work", "surface": "dock", "theme": digest }),
+            "changes one surface of a stored profile",
+        ),
+        (
+            "profile_use",
+            json!({ "profile": "work" }),
+            "activates a stored profile",
+        ),
+        (
+            "core_stop",
+            json!({}),
+            "asks the user's own core to stop cleanly",
+        ),
+        (
+            "system_report",
+            json!({}),
+            "reads the redacted diagnostics, the size of the cache and the monitors",
+        ),
+        (
+            "save_report",
+            json!({}),
+            "writes the redacted diagnostics as a new file to the downloads folder",
+        ),
     ]
 }
 
@@ -158,6 +199,10 @@ mod window {
         for (command, arguments, _) in cases() {
             let result = call(&window, command, &arguments, APP);
             assert!(!is_refused(&result), "{command}: {result:?}");
+            if command == "save_report" {
+                let saved = result.as_ref().unwrap()["path"].as_str().unwrap();
+                std::fs::remove_file(saved).unwrap();
+            }
             if let Err(problem) = result {
                 assert!(problem["code"].is_string(), "{command}: {problem}");
                 assert!(problem["category"].is_string(), "{command}: {problem}");

@@ -91,6 +91,7 @@ fn a_package_is_reviewed_installed_kept_and_removed_over_ipc() {
                 .all(|permission| !permission.reason.is_empty())
         );
         assert_eq!(seen.permissions.len(), 2);
+        assert_eq!(seen.surfaces, ["panel"]);
         // The headless host offers neither.
         assert_eq!(seen.capability_notices.len(), 2);
         assert!(

@@ -1,6 +1,7 @@
 // The manager shell: navigation for every app area, the Home status page fed
-// by the core over IPC, the Installed page, and the colour scheme and motion
-// switches, floating over the living backdrop. UI SDK supplies the behaviour (per-component
+// by the core over IPC with the welcome page in its place at first, the other
+// pages, and the colour scheme and motion switches, floating over the living
+// backdrop. UI SDK supplies the behaviour (per-component
 // imports only); brand.css and app.css supply the look.
 
 import type { ColorSchemeValue } from "@ui-sdk/core";
@@ -13,18 +14,21 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab, TabsTabIcon } from "@ui-sdk/react/tabs";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AreaMark } from "./AreaMark.tsx";
 import { Backdrop } from "./backdrop/Backdrop.tsx";
+import { CustomizePage } from "./customize/CustomizePage.tsx";
 import { InstalledPage } from "./installed/InstalledPage.tsx";
 import { InstalledModel, type InstalledState } from "./installed/model.ts";
+import { IntegrationsPage } from "./integrations/IntegrationsPage.tsx";
 import type { Bridge, DaemonStatus } from "./ipc.ts";
+import { useCoreStatus } from "./live.ts";
 import { AREAS, type Area } from "./pages.ts";
-import { colorScheme, motion } from "./preferences.ts";
-import { describeStatus, type StatusRow, type StatusView, type Tone } from "./status.ts";
-
-/** How often Home asks the core again while it is shown. */
-export const REFRESH_MS = 5000;
+import { Rows } from "./parts.tsx";
+import { colorScheme, motion, welcome } from "./preferences.ts";
+import { SettingsPage } from "./settings/SettingsPage.tsx";
+import { describeStatus, type StatusView, type Tone } from "./status.ts";
+import { WelcomePage } from "./welcome/WelcomePage.tsx";
 
 const CHECKING: Omit<StatusView, "tone"> & { tone: "pending" } = {
   tone: "pending",
@@ -34,19 +38,6 @@ const CHECKING: Omit<StatusView, "tone"> & { tone: "pending" } = {
   rows: [],
   warnings: [],
 };
-
-function Rows({ rows }: { rows: StatusRow[] }) {
-  return (
-    <dl className="rows">
-      {rows.map((row) => (
-        <div key={row.label}>
-          <dt>{row.label}</dt>
-          <dd>{row.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
 
 function StatusPanel({ status }: { status: DaemonStatus | null }) {
   const view = status === null ? CHECKING : describeStatus(status);
@@ -101,34 +92,16 @@ interface HomeProps {
 }
 
 function Home({ bridge, initialStatus, onTone }: HomeProps) {
-  const [status, setStatus] = useState<DaemonStatus | null>(initialStatus);
+  const [status, refresh] = useCoreStatus(bridge, initialStatus);
 
   useEffect(() => {
     if (status !== null) onTone(describeStatus(status).tone);
   }, [status, onTone]);
 
-  const refresh = useCallback(async () => {
-    setStatus(await bridge.status());
-  }, [bridge]);
-
-  useEffect(() => {
-    let live = true;
-    const tick = async () => {
-      const next = await bridge.status();
-      if (live) setStatus(next);
-    };
-    void tick();
-    const timer = setInterval(() => void tick(), REFRESH_MS);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [bridge]);
-
   return (
     <div className="stage home">
       <header className="page-header">
-        <h1>Home</h1>
+        <h1 tabIndex={-1}>Home</h1>
         <Button className="button" onClick={refresh} pendingAnnouncement="Checking the daemon">
           Check again
         </Button>
@@ -207,15 +180,27 @@ export interface AppProps {
   /** Area and Installed state to start with (tests). */
   initialArea?: string;
   initialInstalled?: Partial<InstalledState>;
+  /** Whether the welcome page is due; the saved preference when left out. */
+  firstRun?: boolean;
 }
 
-export function App({ bridge, initialStatus = null, initialArea = "home", initialInstalled }: AppProps) {
+export function App({ bridge, initialStatus = null, initialArea = "home", initialInstalled, firstRun }: AppProps) {
   const [area, setArea] = useState(initialArea);
   const [installed] = useState(() => new InstalledModel(bridge, initialInstalled));
   const { dragging, reading, question } = useSyncExternalStore(installed.subscribe, installed.snapshot, installed.snapshot);
   const [tone, setTone] = useState<Tone | "pending">("pending");
   const scheme = usePreference(colorScheme);
   const moving = usePreference(motion).value === "on";
+  const welcomed = usePreference(welcome).value === "seen";
+  const newHere = firstRun ?? !welcomed;
+  const pages = useRef<HTMLElement>(null);
+  // Counts the times a button on one page led to another one.
+  const [arrivals, setArrivals] = useState(0);
+
+  // That button is gone, so the new page is read from its heading.
+  useEffect(() => {
+    if (arrivals > 0) pages.current?.querySelector<HTMLElement>(".page:not([hidden]) h1")?.focus();
+  }, [arrivals]);
 
   useEffect(
     () =>
@@ -228,7 +213,7 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
   );
 
   return (
-    <Preferences preferences={[colorScheme, motion]}>
+    <Preferences preferences={[colorScheme, motion, welcome]}>
       <Backdrop
         area={area}
         tone={tone}
@@ -262,13 +247,35 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
             <MotionSwitch />
           </div>
         </nav>
-        <main className="pages">
+        <main className="pages" ref={pages}>
           {AREAS.map((entry) => (
             <TabsPanel className="page" key={entry.id} value={entry.id}>
-              {entry.id === "home" ? (
+              {entry.id === "home" && newHere ? (
+                <WelcomePage
+                  bridge={bridge}
+                  onTone={setTone}
+                  onDone={() => {
+                    welcome.set("seen");
+                    setArrivals((count) => count + 1);
+                  }}
+                />
+              ) : entry.id === "home" ? (
                 <Home bridge={bridge} initialStatus={initialStatus} onTone={setTone} />
               ) : entry.id === "installed" ? (
                 <InstalledPage model={installed} />
+              ) : entry.id === "customize" ? (
+                <CustomizePage bridge={bridge} />
+              ) : entry.id === "integrations" ? (
+                <IntegrationsPage bridge={bridge} />
+              ) : entry.id === "settings" ? (
+                <SettingsPage
+                  bridge={bridge}
+                  onWelcome={() => {
+                    welcome.set("new");
+                    setArea("home");
+                    setArrivals((count) => count + 1);
+                  }}
+                />
               ) : (
                 <Planned area={entry} />
               )}

@@ -13,11 +13,12 @@ use glint_installer::{
     SettingRef, SurfaceHost, store_digest,
 };
 use glint_platform::{ActivationRefusal, CapabilitySnapshot, evaluate_manifest};
-use glint_schema::{Profile, parse_theme_manifest};
+use glint_schema::{Profile, ThemeRef, parse_theme_manifest};
 
 use crate::daemon::BUNDLED_DEFAULT_MANIFEST;
 use crate::error::DaemonError;
 use crate::operations::{BUNDLED_DEFAULT_THEME, ThemeOutcome};
+use crate::profiles;
 use crate::resolution::{Candidate, LockChange, lock_changes, select};
 use crate::service::ThemeSelection;
 
@@ -32,6 +33,20 @@ pub enum ApplyTarget {
     SafeMode,
     /// A whole profile, replacing the stored one with the same ID.
     Profile(Box<Profile>),
+    /// The stored profile with this ID.
+    Stored(String),
+    /// The profile and base theme that were active before the present ones
+    /// (CLI-004).
+    Previous,
+    /// A stored profile with one surface from another theme (PRF-004).
+    Surface {
+        /// The profile.
+        profile: String,
+        /// The surface that changes.
+        surface: String,
+        /// Where it comes from; `None` for the profile's base theme.
+        theme: Option<String>,
+    },
 }
 
 /// A request to change what Glint presents.
@@ -72,6 +87,12 @@ impl ApplyRequest {
         self
     }
 }
+
+/// The setting name that every native adapter uses for hiding the system's
+/// taskbar, dock or panel. Such a change is planned only when the adapter can
+/// undo it, and like every native change it waits for the user's approval
+/// (SRF-005). A theme cannot ask for it.
+pub const TASKBAR_SETTING: &str = "taskbar.visibility";
 
 /// A native preference the plan would change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,6 +174,25 @@ fn base_of(
     }
 }
 
+/// What to activate to go back: the base release of before, in the profile
+/// that was active then. The rest of that profile is as it is now.
+fn previous(installer: &Installer) -> Result<ApplyTarget, DaemonError> {
+    let before = installer.previous_theme()?;
+    if before.profile_id == SAFE_MODE_PROFILE {
+        return Ok(ApplyTarget::SafeMode);
+    }
+    let package = installer.find(&before.package_digest)?;
+    let mut profile = installer.editable_profile(&before.profile_id)?;
+    let release = package
+        .release()
+        .ok_or_else(|| InstallError::StoreCorrupt {
+            digest: package.digest.clone(),
+            reason: "its index entry does not name a valid release",
+        })?;
+    profile.base_theme = Some(ThemeRef::new(release.key, release.version));
+    Ok(ApplyTarget::Profile(Box::new(profile)))
+}
+
 /// Plan `request` against the current state.
 pub(crate) fn plan(
     installer: &mut Installer,
@@ -161,7 +201,22 @@ pub(crate) fn plan(
     request: ApplyRequest,
 ) -> Result<DesiredState, DaemonError> {
     let mut whole_profile = None;
-    let (profile_id, package) = match request.target {
+    let target = match request.target {
+        ApplyTarget::Previous => previous(installer)?,
+        ApplyTarget::Stored(id) => ApplyTarget::Profile(Box::new(installer.editable_profile(&id)?)),
+        ApplyTarget::Surface {
+            profile,
+            surface,
+            theme,
+        } => ApplyTarget::Profile(Box::new(profiles::with_surface(
+            installer,
+            &profile,
+            &surface,
+            theme.as_deref(),
+        )?)),
+        target => target,
+    };
+    let (profile_id, package) = match target {
         ApplyTarget::SafeMode => (SAFE_MODE_PROFILE.to_owned(), bundled(installer, snapshot)?),
         ApplyTarget::Theme(query) => {
             let package = if is_default_alias(&query) {
@@ -176,6 +231,9 @@ pub(crate) fn plan(
             let id = profile.id.clone();
             whole_profile = Some(*profile);
             (id, package)
+        }
+        ApplyTarget::Stored(_) | ApplyTarget::Surface { .. } | ApplyTarget::Previous => {
+            unreachable!("turned into a whole profile above")
         }
     };
     let mut plan = ApplyPlan::new(profile_id, package.digest.clone());
@@ -276,6 +334,13 @@ fn compare(
         setting: change.setting.clone(),
     };
     let semantics = adapter.semantics();
+    if change.setting == TASKBAR_SETTING && !semantics.is_reversible() {
+        // Not even with approval: the user could not get it back.
+        return Err(DaemonError::InvalidRequest(format!(
+            "{} cannot bring the taskbar back, so Glint does not hide it",
+            change.adapter
+        )));
+    }
     let current = if semantics.can_snapshot {
         Some(adapter.snapshot(&change.setting).map_err(|error| {
             apply_error(ApplyError::SnapshotFailed {

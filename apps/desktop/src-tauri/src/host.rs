@@ -16,8 +16,8 @@ use std::process::ExitCode;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use glint_ipc::{
-    PackageInfo, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
-    ThemeRemoveReply, ThemeReviewReply,
+    ApplyRecoveryReply, PackageInfo, ProfileChangeReply, ProfileListReply, ThemeActivationReply,
+    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply, ThemeReviewReply,
 };
 use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::webview::NewWindowResponse;
@@ -26,7 +26,9 @@ use tauri::{
     WebviewWindowBuilder, WindowEvent,
 };
 
-use crate::bridge::{Bridge, DaemonStatus, PingResult, Problem};
+use crate::bridge::{
+    Bridge, DaemonStatus, Monitor, PingResult, Problem, SavedReport, SystemReport,
+};
 use crate::files::{FileEvent, Offer, Offers};
 use crate::navigation::{Refused, RefusedAction, check_navigation};
 
@@ -233,10 +235,108 @@ async fn theme_export<R: Runtime>(
     app: AppHandle<R>,
     digest: String,
 ) -> Result<ThemeExportReply, Problem> {
-    let folder = app.path().download_dir().map_err(|error| {
-        Problem::bridge_failed(format!("no downloads folder to export to: {error}"))
-    })?;
+    let folder = downloads(&app)?;
     blocking(&app, move |bridge| bridge.export(digest, &folder)).await?
+}
+
+/// Activate the bundled default theme in the safe-mode profile.
+#[tauri::command]
+async fn safe_mode<R: Runtime>(app: AppHandle<R>) -> Result<ThemeActivationReply, Problem> {
+    blocking(&app, Bridge::safe_mode).await?
+}
+
+/// Undo a theme change that was interrupted.
+#[tauri::command]
+async fn recover_apply<R: Runtime>(app: AppHandle<R>) -> Result<ApplyRecoveryReply, Problem> {
+    blocking(&app, Bridge::recover).await?
+}
+
+/// Every stored profile.
+#[tauri::command]
+async fn profile_list<R: Runtime>(app: AppHandle<R>) -> Result<ProfileListReply, Problem> {
+    blocking(&app, Bridge::profiles).await?
+}
+
+/// Create a profile with an installed release as its base theme.
+#[tauri::command]
+async fn profile_create<R: Runtime>(
+    app: AppHandle<R>,
+    profile: String,
+    theme: String,
+) -> Result<ProfileChangeReply, Problem> {
+    blocking(&app, move |bridge| bridge.create_profile(profile, theme)).await?
+}
+
+/// Take one surface of a profile from another release, or from the profile's
+/// base theme again.
+#[tauri::command]
+async fn profile_set_surface<R: Runtime>(
+    app: AppHandle<R>,
+    profile: String,
+    surface: String,
+    theme: Option<String>,
+) -> Result<ProfileChangeReply, Problem> {
+    blocking(&app, move |bridge| {
+        bridge.set_surface(profile, surface, theme)
+    })
+    .await?
+}
+
+/// Activate a stored profile.
+#[tauri::command]
+async fn profile_use<R: Runtime>(
+    app: AppHandle<R>,
+    profile: String,
+) -> Result<ThemeActivationReply, Problem> {
+    blocking(&app, move |bridge| bridge.use_profile(profile)).await?
+}
+
+/// Ask the core to stop. Glint's surfaces close with it; the desktop itself
+/// was never changed.
+#[tauri::command]
+async fn core_stop<R: Runtime>(app: AppHandle<R>) -> Result<bool, Problem> {
+    blocking(&app, Bridge::stop_core).await?
+}
+
+/// The monitors this window can be moved to.
+fn monitors<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Vec<Monitor>> {
+    let place = |monitor: &tauri::window::Monitor| *monitor.position();
+    let primary = window.primary_monitor()?.as_ref().map(place);
+    Ok(window
+        .available_monitors()?
+        .iter()
+        .map(|monitor| Monitor {
+            width: monitor.size().width,
+            height: monitor.size().height,
+            scale: monitor.scale_factor(),
+            primary: Some(place(monitor)) == primary,
+        })
+        .collect())
+}
+
+/// `glint doctor` for the page: the redacted report, the cache and the
+/// monitors. Made only when a page that shows it asks; nothing is sent.
+#[tauri::command]
+async fn system_report<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+) -> Result<SystemReport, Problem> {
+    let monitors = monitors(&window).ok();
+    blocking(&app, move |bridge| bridge.system_report(monitors)).await
+}
+
+/// Save the redacted report into the user's downloads folder.
+#[tauri::command]
+async fn save_report<R: Runtime>(app: AppHandle<R>) -> Result<SavedReport, Problem> {
+    let folder = downloads(&app)?;
+    blocking(&app, move |bridge| bridge.save_report(&folder)).await?
+}
+
+/// Where exports and reports go. The page cannot choose another place.
+fn downloads<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Problem> {
+    app.path().download_dir().map_err(|error| {
+        Problem::bridge_failed(format!("no downloads folder to write to: {error}"))
+    })
 }
 
 /// The manager's state and commands on `builder`.
@@ -261,6 +361,15 @@ pub fn configure<R: Runtime>(
             theme_pin,
             theme_remove,
             theme_export,
+            safe_mode,
+            recover_apply,
+            profile_list,
+            profile_create,
+            profile_set_surface,
+            profile_use,
+            core_stop,
+            system_report,
+            save_report,
         ])
 }
 

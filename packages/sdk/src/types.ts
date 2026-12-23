@@ -1,7 +1,8 @@
-import type { CapabilityAvailability } from "@glint/types";
 import type {
+  CapabilityAvailability,
   CapabilityId,
   EventDelivery,
+  EventReading,
   EventSnapshot,
   EventTopic,
   SurfaceKind,
@@ -50,7 +51,18 @@ export interface ThemeRuntimeContext {
   };
   readonly reducedMotion: boolean;
   readonly locale: string;
+  /** What the user allowed this theme. A usable one can still be refused later. */
+  readonly grants: readonly CapabilityId[];
 }
+
+/** The active semantic design tokens, by token name (`text.primary`). */
+export interface ThemeTokens {
+  readonly scheme: "dark" | "light";
+  readonly values: Readonly<Record<string, string>>;
+}
+
+/** The last value of a channel, or `null` when nothing was published yet. */
+export type ChannelListener = (value: Result<ThemeSetting | null>) => void;
 
 export interface ThemeClient {
   readonly storage: {
@@ -58,17 +70,51 @@ export interface ThemeClient {
     set(key: string, value: ThemeSetting): Promise<Result<void>>;
   };
   readonly context: { get(): Promise<Result<ThemeRuntimeContext>> };
+  readonly tokens: { get(): Promise<Result<ThemeTokens>> };
+  /** Values shared by the surfaces of this theme, passed on by the core. */
+  readonly channels: {
+    publish(channel: string, value: ThemeSetting): Promise<Result<void>>;
+    subscribe(channel: string, listener: ChannelListener): Promise<Result<BridgeSubscription>>;
+  };
+}
+
+type Reading<Topic extends EventTopic> = Extract<EventReading, { topic: Topic }>;
+export type AudioReading = Reading<"audio">;
+export type WorkspacesReading = Reading<"workspaces">;
+
+/** At least one of both. */
+export interface AudioChange {
+  /** Whole percent, 0 to 100. */
+  readonly percent?: number;
+  readonly muted?: boolean;
+}
+
+export interface CapabilityReading {
+  readonly id: CapabilityId;
+  readonly availability: CapabilityAvailability;
 }
 
 export type BridgeOperation =
   | { readonly method: "capabilities.get"; readonly params: { readonly id: CapabilityId } }
-  | { readonly method: "surfaces.toggle"; readonly params: { readonly id: SurfaceKind } }
+  | {
+      readonly method: "surfaces.toggle" | "surfaces.close";
+      readonly params: { readonly id: SurfaceKind };
+    }
+  | { readonly method: "system.audio.set"; readonly params: AudioChange }
+  | { readonly method: "desktop.workspaces.switch"; readonly params: { readonly index: number } }
   | { readonly method: "theme.storage.get"; readonly params: { readonly key: string } }
   | {
       readonly method: "theme.storage.set";
       readonly params: { readonly key: string; readonly value: ThemeSetting };
     }
-  | { readonly method: "theme.context.get"; readonly params: Readonly<Record<string, never>> }
+  | {
+      readonly method: "theme.context.get" | "theme.tokens.get";
+      readonly params: Readonly<Record<string, never>>;
+    }
+  | {
+      readonly method: "theme.channel.publish";
+      readonly params: { readonly channel: string; readonly value: ThemeSetting };
+    }
   | {
       readonly method: "events.snapshot";
       readonly params: { readonly topics: readonly EventTopic[] };
@@ -76,10 +122,21 @@ export type BridgeOperation =
 
 export type BridgeRequest = RequestIdentity & BridgeOperation;
 
-export type BridgeSubscriptionRequest = RequestIdentity & {
-  readonly method: "events.subscribe";
-  readonly params: { readonly topics: readonly EventTopic[] };
-};
+export type BridgeSubscriptionOperation =
+  | {
+      readonly method: "events.subscribe";
+      readonly params: { readonly topics: readonly EventTopic[] };
+    }
+  | {
+      readonly method: "capabilities.subscribe";
+      readonly params: { readonly ids: readonly CapabilityId[] };
+    }
+  | {
+      readonly method: "theme.channel.subscribe";
+      readonly params: { readonly channel: string };
+    };
+
+export type BridgeSubscriptionRequest = RequestIdentity & BridgeSubscriptionOperation;
 
 export interface BridgeSubscriptionPort {
   readonly response: unknown;
@@ -87,12 +144,17 @@ export interface BridgeSubscriptionPort {
   close(): void;
 }
 
-export interface EventSubscription {
-  /** Retire the current lease and emit a new snapshot before any updates. */
+export interface BridgeSubscription {
+  /** Retire the current lease and emit the current state before any updates. */
   reconnect(): Promise<Result<void>>;
   /** Release the lease permanently. Additional calls are harmless. */
   unsubscribe(): void;
 }
+
+export type EventSubscription = BridgeSubscription;
+
+/** Every observed capability, each time one of them changes. */
+export type CapabilityListener = (readings: Result<readonly CapabilityReading[]>) => void;
 
 export type EventListener = (event: Result<EventDelivery>) => void;
 
@@ -115,8 +177,24 @@ export interface ClientOptions {
 export interface GlintClient {
   /** Theme settings and context from the host-selected package scope. */
   readonly theme: ThemeClient;
-  readonly capabilities: { get(id: CapabilityId): Promise<Result<CapabilityAvailability>> };
-  readonly surfaces: { toggle(id: SurfaceKind): Promise<Result<void>> };
+  readonly capabilities: {
+    get(id: CapabilityId): Promise<Result<CapabilityAvailability>>;
+    subscribe(
+      ids: readonly CapabilityId[],
+      listener: CapabilityListener,
+    ): Promise<Result<BridgeSubscription>>;
+  };
+  readonly surfaces: {
+    toggle(id: SurfaceKind): Promise<Result<void>>;
+    close(id: SurfaceKind): Promise<Result<void>>;
+  };
+  readonly system: {
+    /** Answers with what the system reports after the change. */
+    readonly audio: { set(change: AudioChange): Promise<Result<AudioReading>> };
+  };
+  readonly desktop: {
+    readonly workspaces: { switchTo(index: number): Promise<Result<WorkspacesReading>> };
+  };
   readonly events: {
     snapshot(topics: readonly EventTopic[]): Promise<Result<EventSnapshot>>;
     subscribe(

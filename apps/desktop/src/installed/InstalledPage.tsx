@@ -7,28 +7,16 @@ import { FileInput, FileInputTrigger } from "@ui-sdk/react/file-input";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { InstalledTheme } from "../ipc.ts";
+import { Notices, ToneText } from "../parts.tsx";
 import { UNREACHABLE } from "../status.ts";
-import type { InstalledModel, InstalledState, Notice } from "./model.ts";
+import type { InstalledModel, InstalledState } from "./model.ts";
 import { QuestionDialog } from "./QuestionDialog.tsx";
-import { dateText, originText, problemText, usageOf } from "./words.ts";
+import { dateText, originText, usageOf } from "./words.ts";
 
 /** The chosen file moves on to the review at once, so the input holds none. */
 const NO_FILES: File[] = [];
 
 const USE_TONES = { active: "ok", used: "attention", unused: "down" } as const;
-
-function NoticePlate({ notice }: { notice: Notice }) {
-  return (
-    <div className="plate notice" data-kind={notice.kind}>
-      <p>{notice.text}</p>
-      {notice.kind === "failed" && (
-        <p className="notice-detail">
-          {problemText(notice.problem)} <code>{notice.problem.code}</code>
-        </p>
-      )}
-    </div>
-  );
-}
 
 interface ThemeRowProps {
   theme: InstalledTheme;
@@ -47,9 +35,8 @@ function ThemeRow({ theme, activeDigest, model, onAsk }: ThemeRowProps) {
         <p>
           {theme.version}, {originText(theme)}, installed {dateText(theme.installed_at)}
         </p>
-        <p className="theme-use" data-tone={USE_TONES[use]}>
-          <span className="tone-mark" aria-hidden="true" />
-          {text}
+        <p className="theme-use">
+          <ToneText tone={USE_TONES[use]} text={text} />
         </p>
       </div>
       <div className="theme-actions">
@@ -119,7 +106,7 @@ export function InstalledPage({ model }: InstalledPageProps) {
   }, [model]);
 
   return (
-    <div className="stage home installed">
+    <div className="stage home beside">
       <header className="page-header">
         <h1>Installed</h1>
         <FileInput
@@ -142,9 +129,7 @@ export function InstalledPage({ model }: InstalledPageProps) {
         <p className="lead" aria-live="polite">
           {lead(state)}
         </p>
-        <div className="notices" aria-live="polite">
-          {state.notice && <NoticePlate notice={state.notice} key={state.notice.text} />}
-        </div>
+        <Notices notice={state.notice} />
         {state.list !== null && state.list.packages.length > 0 && (
           <ul className="plate themes" aria-label="Installed themes">
             {state.list.packages.map((theme) => (

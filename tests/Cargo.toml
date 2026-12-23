@@ -17,6 +17,10 @@ name = "integration"
 path = "integration/main.rs"
 
 [[test]]
+name = "platform_capabilities"
+path = "integration/platform_capabilities.rs"
+
+[[test]]
 name = "e2e"
 path = "e2e/main.rs"
 
@@ -31,10 +35,13 @@ planted-panic = []
 
 [dependencies]
 glint-core = { path = "../crates/glint-core" }
+glint-linux = { path = "../crates/glint-linux" }
+glint-macos = { path = "../crates/glint-macos" }
 glint-package = { path = "../crates/glint-package" }
 glint-platform = { path = "../crates/glint-platform" }
 glint-schema = { path = "../crates/glint-schema" }
 glint-storage = { path = "../crates/glint-storage", features = ["fake-clock"] }
+glint-windows = { path = "../crates/glint-windows" }
 serde_json = "1"
 tempfile = "3.27.0"
 
