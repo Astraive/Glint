@@ -71,8 +71,8 @@ pub use seal::{remove_package_dir, seal_entry, unseal_entry, unseal_package_dir}
 pub use staging::{MAX_PACKAGE_PATH_LEN, check_path_len};
 pub use validate::{is_known_capability, known_capabilities};
 pub use writer::{
-    EXCLUDED_CONFIG_TOOLS, EXCLUDED_DIR_NAMES, EXCLUDED_FILE_NAMES, PackageDigest,
-    is_excluded_name, pack_directory, pack_directory_with_limits,
+    EXCLUDED_CONFIG_TOOLS, EXCLUDED_DIR_NAMES, EXCLUDED_FILE_NAMES, PROJECT_DIR_NAMES,
+    PackageDigest, is_excluded_name, pack_directory, pack_directory_with_limits,
 };
 
 /// Lowercase hexadecimal encoding of a digest.
