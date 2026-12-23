@@ -785,28 +785,26 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         }
         let action = self.supervisor.on_crash(surface, now);
         let count = self.supervisor.crashes(surface);
+        let mut theme = None;
         let consequence = match action {
             RecoveryAction::Restart { after } => {
                 self.restarts.push((surface.to_owned(), now + after));
                 format!("it opens again in {} ms", after.as_millis())
             }
-            RecoveryAction::SafeMode => "safe mode follows".to_owned(),
+            RecoveryAction::SafeMode => match self.perform(ThemeOperation::SafeMode) {
+                Ok(report) => {
+                    theme = report.theme.map(Box::new);
+                    "safe mode is on".to_owned()
+                }
+                Err(error) => format!("safe mode did not start, so it stays closed: {error}"),
+            },
             _ => "it stays closed, because the default theme itself crashes".to_owned(),
         };
-        self.warn(
-            BootStage::StartShell,
-            warnings::RENDERER_CRASHED,
-            format!("{surface} crashed ({count} times); {consequence}"),
-        );
-        if action == RecoveryAction::SafeMode
-            && let Err(error) = self.perform(ThemeOperation::SafeMode)
-        {
-            self.warn(
-                BootStage::StartShell,
-                warnings::RENDERER_CRASHED,
-                format!("safe mode did not start, {surface} stays closed: {error}"),
-            );
-        }
+        self.emit(LifecycleEvent::RendererCrashed {
+            surface: surface.to_owned(),
+            message: format!("{surface} crashed ({count} times); {consequence}"),
+            theme,
+        });
     }
 
     /// Open the surfaces again whose pause is over at `now`.

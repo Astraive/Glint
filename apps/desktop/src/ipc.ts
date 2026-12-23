@@ -108,6 +108,8 @@ export interface WarningInfo {
   message: string;
   /** Class in the installer error taxonomy (INS-006), if it has one. */
   failure?: string;
+  /** The surface of the theme that is shown now, for a warning about one. */
+  surface?: string;
 }
 
 export interface CoreSnapshot {

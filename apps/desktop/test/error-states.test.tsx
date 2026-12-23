@@ -66,10 +66,10 @@ describe("a theme that does not fit this system", () => {
 });
 
 describe("a theme whose page crashes", () => {
-  const crash = (message: string): WarningInfo => ({ stage: "start-shell", code: RENDERER_CRASHED, message });
+  const crash = (message: string): WarningInfo => ({ stage: "start-shell", code: RENDERER_CRASHED, message, surface: "panel" });
   const theme = running().snapshot.theme as NonNullable<CoreSnapshot["theme"]>;
 
-  it("says that only this part closed while the core opens it again", () => {
+  it("says that the rest stays while the core opens it again", () => {
     const status = running({ warnings: [crash("panel crashed (1 times); it opens again in 1000 ms")] });
     const html = main(page({ initialStatus: status }));
     expect(html).toContain("A part of the theme crashed");
@@ -80,10 +80,11 @@ describe("a theme whose page crashes", () => {
   });
 
   it("says that the default theme is shown once the core gave up on it", () => {
-    const status = running({ warnings: [crash("panel crashed (5 times); safe mode follows")], theme: { ...theme, origin: "installed", profile_id: "safe-mode", version: "0.3.0" } });
+    const status = running({ warnings: [crash("panel crashed (5 times); safe mode is on")], theme: { ...theme, origin: "installed", profile_id: "safe-mode", version: "0.3.0" } });
     const html = main(page({ initialStatus: status }));
-    expect(html).toContain("A theme kept crashing");
-    expect(html).toContain("Glint ended its pages and shows official.default 0.3.0, which comes with Glint.");
+    expect(html).toContain("A theme crashed, and safe mode is on");
+    expect(html).not.toContain("The rest of the theme stays");
+    expect(html).toContain("Glint shows official.default 0.3.0 now, which comes with Glint.");
     expect(html).toContain("Your profile is unchanged.");
     expect(html).toContain(RENDERER_CRASHED);
   });

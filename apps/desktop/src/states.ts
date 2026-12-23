@@ -20,22 +20,26 @@ export interface StateView {
   code: string;
 }
 
-/** A theme's page died: what the core did about it, in its own words, and what is shown now. */
+/**
+ * A theme's page died: what the core did about it, in its own words, and what is
+ * shown now. The core keeps the newest crash of each surface, and only while the
+ * theme is shown. In safe mode it is the crash that led there or one of the default
+ * theme, so nothing here says which.
+ */
 export function crashState({ warnings, theme }: Pick<CoreSnapshot, "warnings" | "theme">): StateView | null {
   const crashes = warnings.filter(({ code }) => code === RENDERER_CRASHED);
   if (crashes.length === 0) return null;
-  const said = [...new Set(crashes.map(({ message }) => message))];
   const safe = theme?.profile_id === SAFE_MODE;
   return {
-    title: safe ? "A theme kept crashing" : "A part of the theme crashed",
+    title: safe ? "A theme crashed, and safe mode is on" : "A part of the theme crashed",
     facts: [
-      ...said.map((message) => `${message.charAt(0).toUpperCase()}${message.slice(1)}.`),
+      ...crashes.map(({ message }) => `${message.charAt(0).toUpperCase()}${message.slice(1)}.`),
       ...(safe
         ? [
-            `Glint ended its pages and shows ${theme.theme_id} ${theme.version}, which comes with Glint.`,
+            `Glint shows ${theme.theme_id} ${theme.version} now, which comes with Glint.`,
             "Your profile is unchanged. Choose it again on the Customize page, or use another theme.",
           ]
-        : ["Only that part closed. The rest of the theme stays."]),
+        : ["The rest of the theme stays."]),
     ],
     code: RENDERER_CRASHED,
   };
