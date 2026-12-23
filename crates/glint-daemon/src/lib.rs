@@ -57,7 +57,7 @@ mod profiles;
 mod resolution;
 mod service;
 
-pub use apply::{ApplyRequest, ApplyTarget, DesiredState, NativePreference};
+pub use apply::{ApplyRequest, ApplyTarget, DesiredState, NativePreference, TASKBAR_SETTING};
 pub use daemon::{BUNDLED_DEFAULT_MANIFEST, Daemon, HEADLESS_ADAPTER};
 pub use error::{DaemonError, ErrorCode};
 pub use operations::{

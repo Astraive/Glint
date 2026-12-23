@@ -202,7 +202,7 @@ jobs:
       # this machine offers and what WebView2 refused.
       - name: Show the Windows capability map and the WebView2 policy log
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
-        run: cargo test --locked -p glint-windows --test discover --test webview_policy -- --nocapture --test-threads=1
+        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test panic_shortcut -- --nocapture --test-threads=1
 
       # PRJ-003: a green job here is hosted-runner evidence only. It never marks
       # a platform supported; see docs/quality/test-matrix.md.

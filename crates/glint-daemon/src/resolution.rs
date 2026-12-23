@@ -12,7 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use glint_installer::{InstallError, InstalledPackage, Installer, ProfileState, store_digest};
 use glint_platform::{
-    ActivationRefusal, Availability, CapabilityId, CapabilitySnapshot, evaluate_manifest, registry,
+    ActivationRefusal, Availability, CapabilityError, CapabilityErrorCode, CapabilityId,
+    CapabilitySnapshot, evaluate_manifest, registry,
 };
 use glint_profiles::{
     Diagnostic, HostEnvironment, HostFacts, LockedThemes, SurfaceReport, SurfaceStatus, ThemeInput,
@@ -23,7 +24,7 @@ use glint_schema::{
     Sha256Digest, ThemeManifest, ThemeRef, TokenFile, parse_theme_manifest, parse_tokens,
 };
 use glint_storage::ActiveTheme;
-use glint_surfaces::parse_surface_id;
+use glint_surfaces::{PolicyRefusal, SurfaceGrants, check_surface, parse_surface_id};
 
 use crate::daemon::{BUNDLED_DEFAULT_MANIFEST, read_bounded, read_manifest};
 use crate::error::DaemonError;
@@ -180,7 +181,7 @@ fn bundled_default(
         ThemeOrigin::BundledDefault { reason },
         &default_theme.manifest,
         &plan,
-        snapshot,
+        &facts,
         resolution,
     )
 }
@@ -250,7 +251,7 @@ pub(crate) fn select(
         ),
     };
     Ok(Resolved {
-        selection: selection(origin, manifest, &plan, snapshot, resolution)?,
+        selection: selection(origin, manifest, &plan, &facts, resolution)?,
         refusals: themes.refusals,
     })
 }
@@ -340,16 +341,30 @@ fn selection(
     origin: ThemeOrigin,
     manifest: &ThemeManifest,
     plan: &glint_profiles::ResolvedPlan,
-    snapshot: &CapabilitySnapshot,
+    facts: &Facts<'_>,
     resolution: ProfileResolution,
 ) -> Result<ThemeSelection, DaemonError> {
+    let snapshot = facts.snapshot;
+    let own = BUNDLED_DEFAULT_THEME.digest();
     // A base theme the gate refuses never gets here, so a refusal can only
     // be the bundled default theme's.
     let activation = evaluate_manifest(manifest, snapshot)
         .map_err(|refusal| DaemonError::DefaultThemeInvalid(refusal.to_string()))?;
     let mut surfaces = Vec::new();
     let mut skipped = Vec::new();
+    let mut grants = BTreeMap::new();
     for surface in plan.surfaces.values() {
+        let digest = store_digest(&surface.theme.digest);
+        let allowed = if digest == own {
+            SurfaceGrants::ALL
+        } else {
+            facts
+                .grants
+                .get(digest)
+                .map_or_else(SurfaceGrants::default, |consented| {
+                    SurfaceGrants::from_consent(&surface.definition.kind, consented)
+                })
+        };
         let blocker = match &surface.status {
             SurfaceStatus::Active => None,
             SurfaceStatus::Blocked { capability } => surface
@@ -361,7 +376,27 @@ fn selection(
             _ => surface.definition.capabilities.required.first(),
         };
         match blocker.and_then(|id| snapshot.require(id).err().map(|error| (id, error))) {
-            None => surfaces.push(surface.definition.clone()),
+            // The shell refuses it too. Leaving it out here lets the rest of the
+            // theme work, and says what is missing.
+            None => match check_surface(&surface.definition, allowed, true) {
+                Err(PolicyRefusal::NeedsConsent(id)) => {
+                    if let Some(capability) = capability(&id) {
+                        skipped.push(SkippedSurface {
+                            id: surface.id.clone(),
+                            error: CapabilityError::new(
+                                CapabilityErrorCode::PermissionDenied,
+                                Some(capability.clone()),
+                                "you have not allowed this theme to use it",
+                            ),
+                            capability,
+                        });
+                    }
+                }
+                _ => {
+                    grants.insert(surface.id.clone(), allowed);
+                    surfaces.push(surface.definition.clone());
+                }
+            },
             Some((capability, error)) => skipped.push(SkippedSurface {
                 id: surface.id.clone(),
                 capability: capability.clone(),
@@ -375,6 +410,7 @@ fn selection(
         version: manifest.version.to_string(),
         activation,
         surfaces,
+        grants,
         skipped,
         resolution,
     })

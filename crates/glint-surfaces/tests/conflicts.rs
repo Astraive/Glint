@@ -1,7 +1,8 @@
 //! MIT-licensed, repository-owned synthetic reservation policy fixtures.
 use glint_surfaces::{
-    HeadlessBackend, PlacementKind, ReservationDecision, ReservationDeferral,
-    ReservationObservation, SurfaceBackend, SurfaceDefinition, plan_reservation,
+    DesktopContext, FullscreenApp, FullscreenPolicy, HeadlessBackend, PlacementKind,
+    ReservationDecision, ReservationDeferral, ReservationObservation, SurfaceBackend,
+    SurfaceDefinition, plan_reservation,
 };
 use serde_json::json;
 
@@ -80,4 +81,41 @@ fn unknown_or_unsupported_reservations_do_not_become_success() {
     );
     assert!(backend.open_surfaces().is_empty());
     assert!(no_edge.open_surfaces().is_empty());
+}
+
+#[test]
+fn surfaces_hide_for_a_full_screen_application_unless_the_user_keeps_them() {
+    let full = |app: Option<&str>, workspace: Option<&str>| DesktopContext {
+        locked: false,
+        fullscreen: Some(FullscreenApp {
+            app: app.map(str::to_owned),
+            workspace: workspace.map(str::to_owned),
+        }),
+    };
+    let policy = FullscreenPolicy {
+        keep_over_apps: ["editor.exe".to_owned()].into(),
+        keep_on_workspaces: ["work".to_owned()].into(),
+        ..FullscreenPolicy::default()
+    };
+    for (desktop, hides) in [
+        (DesktopContext::default(), false),
+        (full(Some("game.exe"), Some("play")), true),
+        (full(Some("editor.exe"), Some("play")), false),
+        (full(Some("game.exe"), Some("work")), false),
+        // What the host cannot name is not taken for an exception.
+        (full(None, None), true),
+    ] {
+        assert_eq!(policy.hides(&desktop), hides, "{desktop:?}");
+    }
+    let never = FullscreenPolicy {
+        hide: false,
+        ..policy
+    };
+    assert!(!never.hides(&full(Some("game.exe"), None)));
+    // Signing in and unlocking are the system's: no setting changes that.
+    let locked = DesktopContext {
+        locked: true,
+        fullscreen: None,
+    };
+    assert!(never.hides(&locked));
 }

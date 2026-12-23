@@ -106,6 +106,14 @@ pub trait SurfaceBackend {
         }
     }
 
+    /// Whether this host draws Glint's mark on its surfaces: a strip with the
+    /// Glint name and the theme's name, outside the renderer, where theme code
+    /// can neither draw nor remove it. Without it the shell opens no surface
+    /// that stays above others or takes the keyboard (SEC-003).
+    fn marks_surfaces(&self) -> bool {
+        false
+    }
+
     /// Read the availability of a requested work-area reservation without
     /// creating, moving or displaying any surface. Backends that do not
     /// observe reservations must leave the default `Unknown` in place.
@@ -211,6 +219,16 @@ impl HeadlessBackend {
         self.state().open.keys().cloned().collect()
     }
 
+    /// Surface IDs that are shown, sorted.
+    pub fn visible_surfaces(&self) -> Vec<String> {
+        self.state()
+            .open
+            .iter()
+            .filter(|(_, surface)| surface.visible)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     /// Logical reservations: one per visible edge that opted in. No OS mutation.
     pub fn reservations(&self) -> usize {
         self.state()
@@ -264,6 +282,11 @@ impl SurfaceBackend for HeadlessBackend {
         // This in-memory backend has no external reservation provider. Its
         // logical accounting is not an OS availability probe.
         Ok(ReservationObservation::Free)
+    }
+
+    // Simulated, like the placements: it draws nothing.
+    fn marks_surfaces(&self) -> bool {
+        true
     }
 
     fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
