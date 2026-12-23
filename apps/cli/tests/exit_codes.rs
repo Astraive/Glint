@@ -427,7 +427,7 @@ fn missing_paths_exit_7() {
 #[test]
 fn failure_schema_pairs_each_kind_with_its_exit_code() {
     let schema = output_schema();
-    let mut envelope = json(&["theme", "dev"], UNSUPPORTED);
+    let mut envelope = json(&["theme", "update", "x"], UNSUPPORTED);
     for (expected, kind) in KINDS {
         envelope["error"]["kind"] = Value::from(kind);
         for code in 1..=18 {
@@ -445,7 +445,7 @@ fn failure_schema_pairs_each_kind_with_its_exit_code() {
 #[test]
 fn schema_checker_rejects_malformed_envelopes() {
     let schema = output_schema();
-    let good = json(&["theme", "dev"], UNSUPPORTED);
+    let good = json(&["theme", "update", "x"], UNSUPPORTED);
     let mut cases = Vec::new();
     let mut ok_with_error = good.clone();
     ok_with_error["ok"] = Value::Bool(true);
