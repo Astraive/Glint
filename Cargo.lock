@@ -1344,10 +1344,17 @@ dependencies = [
 name = "glint-renderer"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.3",
+ "glint-events",
  "glint-installer",
  "glint-package",
+ "glint-platform",
+ "glint-schema",
  "glint-sources",
  "glint-storage",
+ "glint-surfaces",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
 ]

@@ -12,6 +12,10 @@
 //!   requests with the [`CONTENT_SECURITY_POLICY`], and keeps a bounded
 //!   [`RefusalLog`].
 //!
+//! - [`bridge::Bridge`] answers what a page asks through `@glint/sdk`, after it
+//!   checked the page's token, the manifest, the user's consent and the system's
+//!   capabilities, for every request again.
+//!
 //! The adapter has to ask: a CSP alone does not cover navigations and new
 //! windows, and an engine event alone does not cover `eval`. The table of what
 //! each engine enforces, and the gaps, is in
@@ -20,6 +24,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod bridge;
 mod origin;
 mod policy;
 

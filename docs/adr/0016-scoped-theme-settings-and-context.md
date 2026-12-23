@@ -50,7 +50,7 @@ creates the page, and that decides everything:
 
 ## Consequences
 
-`glint-bridge` implements the host side without any window or webview, and the
+`glint_renderer::bridge` implements the host side without any window or webview, and the
 native hosts only carry its text. Until such a host exists, no installed theme can
 store anything. Status stays Proposed until one has run it.
 

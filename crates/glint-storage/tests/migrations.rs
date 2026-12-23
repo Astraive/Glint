@@ -490,3 +490,44 @@ fn profile_grants_start_empty_on_upgrade_from_digest_only_rows() {
         assert_eq!(actual, count);
     }
 }
+
+/// SDK-005: a theme's settings outlive an update and go with the package.
+#[test]
+fn theme_settings_go_with_the_last_release_of_their_package() {
+    let (_tmp, paths) = temp_paths();
+    let storage = Storage::open(&paths).unwrap();
+    let db = storage.connection();
+    let install = |digest: char, id: &str| {
+        let digest: String = std::iter::repeat_n(digest, 64).collect();
+        db.execute(
+            "INSERT INTO packages (digest, kind, package_id, version, store_name, archive_size,
+                                   source_kind, source_locator, installed_at)
+             VALUES (?1, 'theme', ?2, '1.0.0', ?1, 1, 'local-archive', 'x', 0)",
+            [&digest, id],
+        )
+        .unwrap();
+        digest
+    };
+    let old = install('a', "dev.example.a");
+    let new = install('b', "dev.example.a");
+    install('c', "dev.example.b");
+    for id in ["dev.example.a", "dev.example.b"] {
+        db.execute(
+            "INSERT INTO theme_settings VALUES ('theme', ?1, 'local', 'format', '\"24h\"')",
+            [id],
+        )
+        .unwrap();
+    }
+    let settings = || -> i64 {
+        db.query_row("SELECT count(*) FROM theme_settings", [], |row| row.get(0))
+            .unwrap()
+    };
+    let remove = |digest: &str| {
+        db.execute("DELETE FROM packages WHERE digest = ?1", [digest])
+            .unwrap();
+    };
+    remove(&old);
+    assert_eq!(settings(), 2);
+    remove(&new);
+    assert_eq!(settings(), 1);
+}
