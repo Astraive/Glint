@@ -44,8 +44,10 @@ pub fn update(theme: Option<&str>, check: bool) -> Result<Success, CliError> {
         return Err(planned("theme update` without `--check", Some("INS-008")));
     }
     let registries = Registries::open()?;
-    let wanted = theme.map(installed_id).transpose()?;
     let (list, route) = theme::installed()?;
+    let wanted = theme
+        .map(|query| installed_id(query, &list.packages))
+        .transpose()?;
     // The newest installed version of each theme.
     let mut newest: BTreeMap<&str, (Version, &PackageInfo)> = BTreeMap::new();
     for package in &list.packages {
@@ -102,12 +104,16 @@ pub fn update(theme: Option<&str>, check: bool) -> Result<Success, CliError> {
 
 /// The ID of the installed theme that `query` names, or the typed "not
 /// installed" of every other command.
-fn installed_id(query: &str) -> Result<String, CliError> {
+fn installed_id(query: &str, packages: &[PackageInfo]) -> Result<String, CliError> {
     let query = if query == DEFAULT_ALIAS {
         DEFAULT_THEME_ID
     } else {
         query
     };
+    if packages.iter().any(|package| package.id == query) {
+        return Ok(query.to_owned());
+    }
+    // `ID@VERSION` or a digest.
     Ok(review(ReviewTarget::Theme(query.to_owned()))?.id)
 }
 
