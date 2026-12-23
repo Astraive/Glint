@@ -4,17 +4,22 @@
       "system.audio.read",
       "system.audio.write",
       "system.network.read",
-      "desktop.workspaces.switch"
+      "desktop.workspaces.switch",
+      "system.power.sleep",
+      "system.power.shutdown"
     ],
     "granted": [
       "system.audio.read",
       "system.audio.write",
-      "desktop.workspaces.switch"
+      "desktop.workspaces.switch",
+      "system.power.shutdown"
     ],
     "system": {
       "system.audio.read": "supported",
       "system.audio.write": "supported",
-      "system.network.read": "supported"
+      "system.network.read": "supported",
+      "system.power.sleep": "supported",
+      "system.power.shutdown": "supported"
     },
     "surfaces": [
       "launcher",
@@ -62,6 +67,11 @@
       "value": null
     },
     {
+      "name": "show a surface",
+      "request": {"method": "surfaces.show", "params": {"id": "launcher"}},
+      "value": null
+    },
+    {
       "name": "close a surface",
       "request": {"method": "surfaces.close", "params": {"id": "launcher"}},
       "value": null
@@ -70,6 +80,16 @@
       "name": "a surface of another theme",
       "request": {"method": "surfaces.toggle", "params": {"id": "dock"}},
       "error": "permission-denied"
+    },
+    {
+      "name": "sleep, which the user did not allow",
+      "request": {"method": "system.power.sleep", "params": {}},
+      "error": "permission-denied"
+    },
+    {
+      "name": "restart",
+      "request": {"method": "system.power.shutdown", "params": {"restart": true}},
+      "value": null
     },
     {
       "name": "volume",
@@ -104,7 +124,7 @@
     {
       "name": "context",
       "request": {"method": "theme.context.get", "params": {}},
-      "value": {"platform": "linux", "scale": 1.25, "bounds": {"x": -20, "y": 0, "width": 640, "height": 48}, "reducedMotion": true, "locale": "en-IN", "grants": ["system.audio.read", "system.audio.write"]}
+      "value": {"platform": "linux", "scale": 1.25, "bounds": {"x": -20, "y": 0, "width": 640, "height": 48}, "reducedMotion": true, "locale": "en-IN", "grants": ["system.audio.read", "system.audio.write", "system.power.shutdown"]}
     },
     {
       "name": "follow a channel",

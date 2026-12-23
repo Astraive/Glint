@@ -49,7 +49,7 @@ impl Fixture {
         }
     }
 
-    /// Two readings per topic, in a fixed order suitable for an offline demo.
+    /// Two readings per topic but brightness, in a fixed order suitable for an offline demo.
     /// Fixture data is repository-authored and covered by the repository's MIT license.
     pub fn demo() -> Self {
         Self::new([

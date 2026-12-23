@@ -89,6 +89,11 @@ export interface AudioChange {
   readonly muted?: boolean;
 }
 
+export interface ShutDownOptions {
+  /** Start again afterwards. */
+  readonly restart: boolean;
+}
+
 export interface CapabilityReading {
   readonly id: CapabilityId;
   readonly availability: CapabilityAvailability;
@@ -97,11 +102,16 @@ export interface CapabilityReading {
 export type BridgeOperation =
   | { readonly method: "capabilities.get"; readonly params: { readonly id: CapabilityId } }
   | {
-      readonly method: "surfaces.toggle" | "surfaces.close";
+      readonly method: "surfaces.toggle" | "surfaces.show" | "surfaces.close";
       readonly params: { readonly id: SurfaceKind };
     }
   | { readonly method: "system.audio.set"; readonly params: AudioChange }
   | { readonly method: "desktop.workspaces.switch"; readonly params: { readonly index: number } }
+  | {
+      readonly method: "system.power.sleep";
+      readonly params: Readonly<Record<string, never>>;
+    }
+  | { readonly method: "system.power.shutdown"; readonly params: ShutDownOptions }
   | { readonly method: "theme.storage.get"; readonly params: { readonly key: string } }
   | {
       readonly method: "theme.storage.set";
@@ -186,11 +196,18 @@ export interface GlintClient {
   };
   readonly surfaces: {
     toggle(id: SurfaceKind): Promise<Result<void>>;
+    /** One that is shown stays shown. */
+    show(id: SurfaceKind): Promise<Result<void>>;
     close(id: SurfaceKind): Promise<Result<void>>;
   };
   readonly system: {
     /** Answers with what the system reports after the change. */
     readonly audio: { set(change: AudioChange): Promise<Result<AudioReading>> };
+    /** Ask the user first: unsaved work can be lost. */
+    readonly power: {
+      sleep(): Promise<Result<void>>;
+      shutDown(options?: ShutDownOptions): Promise<Result<void>>;
+    };
   };
   readonly desktop: {
     readonly workspaces: { switchTo(index: number): Promise<Result<WorkspacesReading>> };

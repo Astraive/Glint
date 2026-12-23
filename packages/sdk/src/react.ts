@@ -71,6 +71,10 @@ const battery: ControlSpec<"battery", never> = {
   topic: "battery",
   read: TOPIC_CAPABILITIES.battery,
 };
+const brightness: ControlSpec<"brightness", never> = {
+  topic: "brightness",
+  read: TOPIC_CAPABILITIES.brightness,
+};
 const network: ControlSpec<"network", never> = {
   topic: "network",
   read: TOPIC_CAPABILITIES.network,
@@ -100,6 +104,11 @@ export function useClock(): GlintReading<"clock"> {
 /** Observe battery data; a missing battery value stays unavailable. */
 export function useBattery(): GlintReading<"battery"> {
   return useControl(battery).reading;
+}
+
+/** Observe the brightness of the display. */
+export function useBrightness(): GlintReading<"brightness"> {
+  return useControl(brightness).reading;
 }
 
 /** Observe whether the computer is online. */
