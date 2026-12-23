@@ -265,9 +265,6 @@ for (const surface of Object.keys(manifest.surfaces)) {
         );
         assert.deepEqual(violations, [], `${scheme} ${Object.keys(capabilities).length}`);
         assert.ok(passes > 5);
-        if (process.env.GLINT_PICTURES && capabilities === everything) {
-          console.error(`picture ${surface} ${scheme} ${await page.picture()}`);
-        }
         await page.close();
       }
     }

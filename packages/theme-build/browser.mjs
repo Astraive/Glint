@@ -188,10 +188,6 @@ export async function launch() {
         await call("Input.dispatchKeyEvent", { type: "keyUp", ...event });
       },
       insert: (text) => call("Input.insertText", { text }),
-      picture: async () => {
-        const { data } = await call("Page.captureScreenshot", { format: "webp", quality: 80 });
-        return data;
-      },
       close: async () => {
         listeners.delete(sessionId);
         await send("Target.closeTarget", { targetId });
