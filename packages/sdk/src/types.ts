@@ -28,7 +28,7 @@ export type Result<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: BridgeError };
 
-export type { CapabilityAvailability } from "@glint/types";
+export type { CapabilityAvailability, CapabilityId, SurfaceKind } from "@glint/types";
 
 export interface RequestIdentity {
   readonly version: typeof BRIDGE_VERSION;

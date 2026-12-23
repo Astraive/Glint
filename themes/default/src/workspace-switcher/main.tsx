@@ -27,7 +27,7 @@ function Switcher({
 
   const onKeyDown = (event: KeyboardEvent) => {
     const all = buttons();
-    const at = all.findIndex((button) => button === document.activeElement);
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
     const step = STEPS[event.key];
     const next =
       step !== undefined
