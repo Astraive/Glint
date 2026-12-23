@@ -4,13 +4,11 @@ import { show } from "../shared/page.tsx";
 
 function VolumeDisplay() {
   const audio = useAudio();
-  const reading =
-    "value" in audio
-      ? {
-          percent: audio.value.muted ? 0 : audio.value.percent,
-          text: audio.value.muted ? "Muted" : `${audio.value.percent} %`,
-        }
-      : null;
+  const reading = !("value" in audio)
+    ? null
+    : audio.value.muted
+      ? ({ percent: 0, text: "Muted", state: "info" } as const)
+      : { percent: audio.value.percent, text: `${audio.value.percent} %` };
   return <LevelDisplay level="volume" label="Volume" reading={reading} />;
 }
 

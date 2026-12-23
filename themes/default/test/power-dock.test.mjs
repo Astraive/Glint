@@ -94,6 +94,13 @@ test("every power action is asked about first, and Enter alone does not confirm"
     await page.until(`document.querySelector('h1').innerText === ${JSON.stringify(question)}`);
     assert.deepEqual(mock.power, []);
     assert.equal(await focused(page), "Cancel");
+    // The focus is in a dialog that says what is asked and what can be lost.
+    const dialog = "document.activeElement.closest('[role=dialog]')";
+    assert.equal(await page.evaluate(`${dialog}.ariaLabel`), question);
+    const said = await page.evaluate(
+      `document.getElementById(${dialog}.getAttribute("aria-describedby")).innerText`,
+    );
+    assert.match(said, title === "Sleep" ? /Downloads and calls stop/ : /can be lost/);
     await audit(page, title);
     await page.key("Enter", { text: "\r" });
     await page.until("document.querySelector('h1').innerText === 'Power'");

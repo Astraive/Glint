@@ -312,7 +312,7 @@
           "x-glint-fallback": "text.primary"
         },
         "status.info.fill": {
-          "description": "Background of a badge or button that says that something to know.",
+          "description": "Background of a badge or button that says that there is something to know.",
           "$ref": "#/$defs/color",
           "x-glint-fallback": "accent.default"
         },
@@ -322,7 +322,7 @@
           "x-glint-fallback": "text.on-accent"
         },
         "status.info.text": {
-          "description": "Text and icons on a surface that say that something to know.",
+          "description": "Text and icons on a surface that say that there is something to know.",
           "$ref": "#/$defs/color",
           "x-glint-fallback": "text.primary"
         }
