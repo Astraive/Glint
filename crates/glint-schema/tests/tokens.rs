@@ -11,7 +11,8 @@ use std::path::Path;
 use glint_schema::{
     BRAND_NAMES, CONTRAST_REQUIREMENTS, ColorScheme, MAX_TOKENS_BYTES, Rgba, TOKEN_REGISTRY,
     TokenError, TokenErrorCode, TokenKind, color_pointer, contrast_ratio, css_variable_name,
-    is_brand_name, is_token_name, parse_tokens, token_spec, validate_token_value, validate_tokens,
+    fallback_token, is_brand_name, is_token_name, parse_tokens, token_spec, validate_token_value,
+    validate_tokens,
 };
 use serde_json::{Value, json};
 
@@ -218,7 +219,9 @@ fn json_schema_lists_exactly_the_registry() {
             .map(|v| v.as_str().unwrap().to_owned())
             .collect()
     };
-    assert_eq!(required("/$defs/colorScheme/required"), expect(true));
+    let mut colours = expect(true);
+    colours.retain(|name| fallback_token(name).is_none());
+    assert_eq!(required("/$defs/colorScheme/required"), colours);
     assert_eq!(required("/properties/tokens/required"), expect(false));
     // The TypeScript value table is generated from these references.
     for spec in TOKEN_REGISTRY {
@@ -233,9 +236,16 @@ fn json_schema_lists_exactly_the_registry() {
             TokenKind::Shadow => ("properties/tokens", "shadow"),
             other => panic!("{other:?} has no schema definition"),
         };
+        let property = &schema.pointer(&format!("/{section}/properties")).unwrap()[spec.name];
         assert_eq!(
-            schema.pointer(&format!("/{section}/properties/{}/$ref", spec.name)),
-            Some(&json!(format!("#/$defs/{definition}"))),
+            property["$ref"],
+            json!(format!("#/$defs/{definition}")),
+            "{}",
+            spec.name
+        );
+        assert_eq!(
+            property["x-glint-fallback"].as_str(),
+            fallback_token(spec.name),
             "{}",
             spec.name
         );
