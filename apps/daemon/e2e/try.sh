@@ -30,15 +30,14 @@ try() { # try <name> <change> <VAR=value>...
   kill -TERM $core; wait $core
 }
 scale="swaymsg -q 'output HEADLESS-1 scale 1.25'"
-try baseline "$scale"
-try nothing true
-try mode "swaymsg -q 'output HEADLESS-1 mode 1600x900'"
-try fullscreen "foot --fullscreen sleep 2 & sleep 1"
-try scale2 "swaymsg -q 'output HEADLESS-1 scale 2'"
-try settle "$scale" GLINT_TRY_SETTLE=1500
-try nodmabuf "$scale" WEBKIT_DISABLE_DMABUF_RENDERER=1
-try nocompositing "$scale" WEBKIT_DISABLE_COMPOSITING_MODE=1
-try cairo "$scale" GSK_RENDERER=cairo
-try cpuskia "$scale" WEBKIT_SKIA_ENABLE_CPU_RENDERING=1
-try crash 'kill -9 $(pgrep WebKitWebProces)'
+try software "$scale" LIBGL_ALWAYS_SOFTWARE=1
+try swrast "$scale" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_LOADER_DRIVER_OVERRIDE=swrast
+try killed "$scale; sleep 2; kill -9 \$(pgrep WebKitWebProces)"
+try late "$scale" GLINT_TRY_LATE=1000
+try late50 "$scale" GLINT_TRY_LATE=50
+try gl "$scale" GSK_RENDERER=gl LIBGL_ALWAYS_SOFTWARE=1
+click="swaymsg seat - cursor set 60 20; swaymsg seat - cursor press button1; swaymsg seat - cursor release button1"
+try click "$click"
+try clicksoft "$click" LIBGL_ALWAYS_SOFTWARE=1
+grep -h EGL "$out"/try-software.log "$out"/try-swrast.log | sort | uniq -c
 kill %1

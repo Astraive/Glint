@@ -148,7 +148,13 @@ pub(super) fn build(
     window.set_decorated(plan.mode() == HostMode::Window);
     let size = |length: f64| length.round() as i32;
     let (width, height) = (size(place.bounds.width), size(place.bounds.height));
-    window.set_default_size(width, height);
+    if plan.mode() == HostMode::Window {
+        // The title bar and the text above the page come on top.
+        page.set_size_request(-1, height);
+        window.set_default_size(width, -1);
+    } else {
+        window.set_default_size(width, height);
+    }
     window.set_child(Some(&marked(plan, definition, layer, content, page)));
 
     if plan.mode() == HostMode::LayerShell {

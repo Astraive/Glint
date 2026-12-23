@@ -560,7 +560,18 @@ impl Ui {
             );
             let backdrop =
                 window::on_outside_click(&self.plan, definition, &window, &place, &reporter);
-            reporter.wants_page();
+            match std::env::var("GLINT_TRY_LATE")
+                .ok()
+                .and_then(|ms| ms.parse().ok())
+            {
+                Some(ms) => {
+                    let reporter = reporter.clone();
+                    glib::timeout_add_local_once(Duration::from_millis(ms), move || {
+                        reporter.wants_page();
+                    });
+                }
+                None => reporter.wants_page(),
+            }
             surface.windows.push(PageWindow {
                 page,
                 place,
