@@ -128,6 +128,10 @@ impl Menu {
 }
 
 fn by_key(mut menu: Menu, term: &Term) -> io::Result<Option<String>> {
+    // `read_key` would return at once, forever.
+    if !term.is_term() {
+        return Err(io::Error::other("it is not one that can be read by key"));
+    }
     term.write_line("Choose a theme. Up and Down move, Enter uses it, Esc changes nothing.")?;
     loop {
         let (rows, columns) = term.size();
