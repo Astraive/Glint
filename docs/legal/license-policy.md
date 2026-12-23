@@ -62,9 +62,9 @@ Adding an exception (a `[[licenses.exceptions]]` entry in `deny.toml`, or a chan
 
 `glint profile export --embed-themes` copies installed themes into a package the user gives to somebody else (PRF-006). That is redistribution by the user, so Glint refuses it unless the theme's manifest names a license that lets anyone pass on an unchanged copy without a condition Glint would have to meet:
 
-0BSD, Apache-2.0 (also with the LLVM exception), BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, CC-BY-4.0, CC0-1.0, ISC, MIT, MPL-2.0, Unicode-3.0 and Zlib.
+0BSD, Apache-2.0 (also with the LLVM exception), BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, CC-BY-4.0, CC0-1.0, ISC, MIT, Unicode-3.0 and Zlib.
 
-The list is `REDISTRIBUTABLE_LICENSES` in `crates/glint-schema/src/license.rs`. An `OR` needs one of them, an `AND` all of them; anything else, free text included, counts as no permission. GPL-family licenses do allow copies, but ask whoever passes them on to also provide the source, which Glint cannot do for the user. The theme's archive is copied byte for byte, so its author, license and notices stay with it. A theme that cannot be embedded can still be named by the package.
+The list is `REDISTRIBUTABLE_LICENSES` in `crates/glint-schema/src/license.rs`. An `OR` needs one of them, an `AND` all of them; anything else, free text included, counts as no permission. GPL-family licenses and MPL-2.0 (section 3.2, for a built form such as a theme's bundle) do allow copies, but ask whoever passes them on to also provide the source, which Glint cannot do for the user. The theme's archive is copied byte for byte, so its author, license and notices stay with it. A theme that cannot be embedded can still be named by the package.
 
 This says nothing about which license Glint's own themes get (O11).
 
