@@ -1,4 +1,4 @@
-# ADR 0019: Package and registry signing, trust words and revocation
+# ADR 0020: Package and registry signing, trust words and revocation
 
 - **Status:** Proposed
 - **Date:** 2026-12-23

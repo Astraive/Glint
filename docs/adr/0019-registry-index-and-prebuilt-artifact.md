@@ -1,4 +1,4 @@
-# ADR 0018: Discover from a registry index, install one prebuilt artifact
+# ADR 0019: Discover from a registry index, install one prebuilt artifact
 
 - **Status:** Accepted
 - **Date:** 2026-12-23
