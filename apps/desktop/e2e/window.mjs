@@ -560,7 +560,8 @@ async function main() {
   console.log(integrations);
   assert.ok(integrations.includes(capabilities.adapter));
   assert.ok(integrations.includes("official.default"));
-  assert.equal(await page.run(`document.querySelector('[aria-label="Surfaces"]').children.length`), 4);
+  const { surfaces: bundled } = JSON.parse(readFileSync(join(import.meta.dirname, "../../../themes/default/glint.json"), "utf8"));
+  assert.equal(await page.run(`document.querySelector('[aria-label="Surfaces"]').children.length`), Object.keys(bundled).length);
   await fits(page, "Integrations", mode);
 
   step("a profile is made, given another theme for its panel and used");
