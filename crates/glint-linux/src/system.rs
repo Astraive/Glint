@@ -29,6 +29,7 @@ pub struct LinuxSystem {
     system_bus: String,
     session_bus: Option<String>,
     audio: audio::Server,
+    starts_services: bool,
 }
 
 impl LinuxSystem {
@@ -41,11 +42,18 @@ impl LinuxSystem {
                 .unwrap_or_else(|| "unix:path=/run/dbus/system_bus_socket".to_owned()),
             session_bus: environment.session_bus.clone(),
             audio: audio::Server::new(environment),
+            starts_services: true,
         }
     }
 
     fn system(&self) -> Result<Connection, CapabilityError> {
-        Connection::open(&self.system_bus).map_err(|error| bus_error("the system bus", &error))
+        let bus = Connection::open(&self.system_bus)
+            .map_err(|error| bus_error("the system bus", &error))?;
+        Ok(if self.starts_services {
+            bus
+        } else {
+            bus.only_running()
+        })
     }
 
     fn session_address(&self) -> Result<&str, CapabilityError> {
@@ -58,7 +66,9 @@ impl LinuxSystem {
     }
 
     fn session(&self) -> Result<Connection, CapabilityError> {
+        // Players are found by the names on the bus, so they all run.
         Connection::open(self.session_address()?)
+            .map(Connection::only_running)
             .map_err(|error| bus_error("the session bus", &error))
     }
 
@@ -117,44 +127,81 @@ impl LinuxSystem {
         watch::rules(self.session_address()?, media::rules(), changed)
     }
 
-    /// One availability for each capability the providers serve, asked now.
-    pub fn availability(&self) -> Vec<(&'static str, Availability)> {
-        let audio = audio::output(&self.audio);
-        let writable = |result: &Result<(), CapabilityError>| match result {
-            Ok(()) => Availability::Supported,
-            Err(error) => unavailable(error),
-        };
-        let readable = |result: Result<(), CapabilityError>| match result {
-            Ok(()) => Availability::ReadOnly,
-            Err(error) => unavailable(&error),
-        };
-        let media = self.media().map(drop);
-        // One connection for all of them, and one reason when there is none.
-        let (network, battery, mains, bluetooth) = match self.system() {
-            Ok(mut bus) => (
-                network::online(&mut bus).map(drop),
-                power::battery(&mut bus).map(drop),
-                power::on_mains(&mut bus).map(drop),
-                bluetooth::read(&mut bus).map(drop),
-            ),
-            Err(error) => (
-                Err(error.clone()),
-                Err(error.clone()),
-                Err(error.clone()),
-                Err(error),
-            ),
-        };
-        vec![
-            ("system.audio.read", readable(audio.clone())),
-            ("system.audio.write", writable(&audio)),
-            ("system.network.read", readable(network)),
-            ("system.battery.read", readable(battery)),
-            ("system.power.source.read", readable(mains)),
-            ("system.bluetooth.read", readable(bluetooth)),
-            ("system.media.read", readable(media.clone())),
-            ("system.media.control", writable(&media)),
-        ]
+    /// The same providers, which leave a service alone that does not run. A
+    /// question that is asked again and again must not start one that the user
+    /// stopped.
+    #[must_use]
+    pub(crate) fn only_running(mut self) -> Self {
+        self.starts_services = false;
+        self
     }
+
+    /// One availability for each capability the providers serve, asked now, one
+    /// service after another.
+    pub fn availability(&self) -> Vec<(&'static str, Availability)> {
+        QUESTIONS
+            .iter()
+            .flat_map(|&(_, about, ask)| about.iter().copied().zip(ask(self)))
+            .collect()
+    }
+}
+
+/// Whom a question goes to, the capabilities it is about, and how to ask: one
+/// state for each of them.
+type Question = (
+    &'static str,
+    &'static [&'static str],
+    fn(&LinuxSystem) -> Vec<Availability>,
+);
+
+/// Each of them asks one service only.
+pub(crate) const QUESTIONS: [Question; 5] = [
+    (
+        "the audio server",
+        &["system.audio.read", "system.audio.write"],
+        |system| both(&audio::output(&system.audio)),
+    ),
+    (
+        "the media player",
+        &["system.media.read", "system.media.control"],
+        |system| both(&system.media().map(drop)),
+    ),
+    ("NetworkManager", &["system.network.read"], |system| {
+        let online = system
+            .system()
+            .and_then(|mut bus| network::online(&mut bus));
+        vec![readable(&online.map(drop))]
+    }),
+    (
+        "UPower",
+        &["system.battery.read", "system.power.source.read"],
+        |system| match system.system() {
+            Ok(mut bus) => vec![
+                readable(&power::battery(&mut bus).map(drop)),
+                readable(&power::on_mains(&mut bus).map(drop)),
+            ],
+            Err(error) => vec![unavailable(&error); 2],
+        },
+    ),
+    ("BlueZ", &["system.bluetooth.read"], |system| {
+        vec![readable(&system.bluetooth().map(drop))]
+    }),
+];
+
+fn readable(result: &Result<(), CapabilityError>) -> Availability {
+    match result {
+        Ok(()) => Availability::ReadOnly,
+        Err(error) => unavailable(error),
+    }
+}
+
+/// Reading and changing the same thing.
+fn both(result: &Result<(), CapabilityError>) -> Vec<Availability> {
+    let writable = match result {
+        Ok(()) => Availability::Supported,
+        Err(error) => unavailable(error),
+    };
+    vec![readable(result), writable]
 }
 
 impl AudioBackend for LinuxSystem {
