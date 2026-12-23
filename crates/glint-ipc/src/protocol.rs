@@ -296,7 +296,7 @@ impl GlintRequest {
         }
     }
 
-    /// True for the theme operations the server hands to
+    /// True for the theme and manager operations the server hands to
     /// [`Control::operate`](crate::Control::operate).
     pub const fn is_operation(&self) -> bool {
         matches!(
@@ -314,6 +314,7 @@ impl GlintRequest {
                 | GlintRequest::ProfileCreate { .. }
                 | GlintRequest::ProfileSetSurface { .. }
                 | GlintRequest::ProfileUse { .. }
+                | GlintRequest::ManagerOpen
         )
     }
 
@@ -331,7 +332,6 @@ impl GlintRequest {
                 | GlintRequest::ProfileCreate { .. }
                 | GlintRequest::ProfileSetSurface { .. }
                 | GlintRequest::ProfileUse { .. }
-                | GlintRequest::ManagerOpen
         )
     }
 }
