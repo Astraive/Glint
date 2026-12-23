@@ -28,6 +28,7 @@ const ENTRYPOINTS: &str = "dist/entrypoints.json";
 pub struct Theme {
     pub(crate) release: PackageRelease,
     pub(crate) manifest: ThemeManifest,
+    manifest_text: String,
     pub(crate) surfaces: Vec<SurfaceDefinition>,
     pub(crate) tokens: TokenFile,
     policy: RendererPolicy,
@@ -98,9 +99,9 @@ impl Theme {
         origin: PackageOrigin,
         staged: Option<StagedPackage>,
     ) -> Result<Self, PreviewError> {
-        let manifest =
+        let manifest_text =
             read(&files, "glint.json").ok_or_else(|| content("there is no glint.json"))?;
-        let manifest = parse_theme_manifest(&manifest).map_err(content)?;
+        let manifest = parse_theme_manifest(&manifest_text).map_err(content)?;
         let surfaces = surface_definitions(&manifest).map_err(content)?;
         let tokens = match &manifest.tokens {
             Some(path) => read(&files, path).ok_or_else(|| content("there is no tokens file"))?,
@@ -113,10 +114,16 @@ impl Theme {
             fingerprints: fingerprints(&files, &manifest, &surfaces, &tokens),
             tokens: parse_tokens(&tokens).map_err(content)?,
             manifest,
+            manifest_text,
             surfaces,
             policy: RendererPolicy::new(files),
             _staged: staged,
         })
+    }
+
+    /// The `glint.json` that this was read from.
+    pub fn manifest_text(&self) -> &str {
+        &self.manifest_text
     }
 
     /// Name and version, for people.
