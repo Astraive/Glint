@@ -97,6 +97,32 @@ mod on_this_mac {
     }
 
     #[test]
+    fn a_power_log_that_ends_is_opened_again() {
+        let logs = || -> Vec<String> {
+            let parent = std::process::id().to_string();
+            text("/usr/bin/pgrep", &["-P", &parent, "-f", "pmset -g pslog"])
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        };
+        let (sender, woken) = mpsc::channel();
+        let changed = Arc::new(move || {
+            let _ = sender.send(());
+        });
+        let watch = MacosSystem.watch(Topic::Battery, changed).unwrap();
+        let first = logs();
+        assert_eq!(first.len(), 1, "{first:?}");
+        // What it prints at the start is over.
+        while woken.recv_timeout(Duration::from_secs(1)).is_ok() {}
+        text("/bin/kill", &[&first[0]]);
+        assert!(woken.recv_timeout(Duration::from_secs(20)).is_ok());
+        let second = logs();
+        assert!(second.len() == 1 && second != first, "{second:?}");
+        drop(watch);
+        assert!(logs().is_empty());
+    }
+
+    #[test]
     fn an_installed_application_starts_and_nothing_else_does() {
         let applications = MacosSystem.applications();
         println!("{} applications", applications.len());
