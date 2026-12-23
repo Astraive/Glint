@@ -139,29 +139,6 @@ pub fn system_backend(session: &PlatformSession) -> Option<Arc<dyn SystemBackend
     None
 }
 
-/// Calls `ask` when the session or the user wants this process to stop (SIGTERM,
-/// SIGINT or SIGHUP), from another thread and possibly several times.
-///
-/// # Errors
-///
-/// `adapter-failure` when the signals cannot be caught; `unsupported-platform` on
-/// another system.
-pub fn watch_session_end(ask: impl Fn() + Send + Sync + 'static) -> Result<(), CapabilityError> {
-    #[cfg(target_os = "linux")]
-    {
-        glint_system::session_end::watch(ask)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = ask;
-        Err(CapabilityError::new(
-            glint_platform::CapabilityErrorCode::UnsupportedPlatform,
-            None,
-            "only Linux ends a session this way",
-        ))
-    }
-}
-
 impl SessionAdapter {
     /// The adapter for an already classified session. It asks no service.
     pub fn new(session: SessionDiscovery) -> Self {

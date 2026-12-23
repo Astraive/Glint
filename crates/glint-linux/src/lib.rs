@@ -38,7 +38,6 @@ pub mod x11;
 
 pub use adapter::{
     SessionAdapter, native_adapters, platform_adapter, surface_host, system_backend,
-    watch_session_end,
 };
 pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};
 pub use credentials::git_credentials;
