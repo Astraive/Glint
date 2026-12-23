@@ -1252,6 +1252,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "glint-renderer"
+version = "0.0.0"
+dependencies = [
+ "glint-installer",
+ "glint-package",
+ "glint-sources",
+ "glint-storage",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "glint-schema"
 version = "0.0.0"
 dependencies = [
@@ -1327,6 +1339,23 @@ dependencies = [
  "glint-storage",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "glint-windows"
+version = "0.0.0"
+dependencies = [
+ "glint-installer",
+ "glint-package",
+ "glint-platform",
+ "glint-renderer",
+ "glint-sources",
+ "glint-storage",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]
@@ -3066,9 +3095,12 @@ name = "spike-linux-layer-shell"
 version = "0.0.0"
 dependencies = [
  "glint-linux",
+ "glint-renderer",
+ "glint-sources",
  "gtk4",
  "gtk4-layer-shell",
  "serde_json",
+ "tempfile",
  "webkit6",
 ]
 
@@ -3077,11 +3109,14 @@ name = "spike-macos-overlay"
 version = "0.0.0"
 dependencies = [
  "block2",
+ "glint-renderer",
+ "glint-sources",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
