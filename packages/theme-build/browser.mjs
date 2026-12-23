@@ -1,6 +1,6 @@
 // Drives a headless Chrome or Edge over its debugging port, for tests that have
 // to see a theme as an engine shows it. Needs nothing installed beside the browser.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -61,8 +61,11 @@ export async function serve(folder) {
   };
 }
 
-/** Starts a browser. `open` gives a page; `close` ends everything. */
-export async function launch() {
+/**
+ * Starts a browser. `open` gives a page; `close` ends everything. A WebView2 has
+ * one page and cannot open another: with `onePage` that one is used in turn.
+ */
+export async function launch({ onePage = false } = {}) {
   const binary = CANDIDATES.find((path) => path && existsSync(path));
   if (!binary) throw new Error("no Chrome or Edge found; name one in CHROME_BIN");
   const profile = mkdtempSync(join(tmpdir(), "glint-browser-"));
@@ -118,7 +121,9 @@ export async function launch() {
     });
 
   async function open(url, { width, height, media = [], timezone, onMessage } = {}) {
-    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+    const { targetId } = onePage
+      ? (await send("Target.getTargets")).targetInfos.find(({ type }) => type === "page")
+      : await send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const call = (method, params) => send(method, params, sessionId);
     const problems = [];
@@ -194,7 +199,12 @@ export async function launch() {
       screenshot: async () => (await call("Page.captureScreenshot", { format: "png" })).data,
       close: async () => {
         listeners.delete(sessionId);
-        await send("Target.closeTarget", { targetId });
+        if (onePage) {
+          await call("Page.navigate", { url: "about:blank" });
+          await send("Target.detachFromTarget", { sessionId });
+        } else {
+          await send("Target.closeTarget", { targetId });
+        }
       },
     };
   }
@@ -205,10 +215,21 @@ export async function launch() {
     version: async () => (await send("Browser.getVersion")).product,
     async close() {
       const ended = new Promise((done) => process_.once("exit", done));
-      await send("Browser.close").catch(() => {});
+      if (process.platform === "win32") {
+        // A renderer in an endless loop outlives its browser there, so this one
+        // ends with the processes it started.
+        spawnSync("taskkill", ["/PID", String(process_.pid), "/T", "/F"]);
+      } else {
+        await send("Browser.close").catch(() => {});
+      }
       await ended;
       socket.close();
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch (error) {
+        // Windows keeps files of a process that is just ending.
+        console.log(`left behind: ${profile} (${error.code})`);
+      }
     },
   };
 }

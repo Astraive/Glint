@@ -151,17 +151,18 @@ jobs:
         timeout-minutes: 10
         run: node apps/desktop/e2e/window.mjs target/debug
 
-      # QA-008: the engine of the WebView2 Runtime itself, without the host
-      # that WIN-004 will be. Pictures that differ are printed into the log.
-      - name: Compare pictures of the themes in the WebView2 engine
+      # QA-008: in a real WebView2, without the host that WIN-004 will be.
+      # Pictures that differ are printed into the log.
+      - name: Compare pictures of the themes in a WebView2
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
         timeout-minutes: 10
         shell: pwsh
         run: |
           pnpm --filter "./examples/*" build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:CHROME_BIN = (Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" | Select-Object -Last 1).FullName
-          Write-Host $env:CHROME_BIN
+          cargo build --locked -p glint-windows --example blank_webview
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:CHROME_BIN = "$PWD\target\debug\examples\blank_webview.exe"
           pnpm run test:visual
 
       # SEC-002: these tests need a second OS account, so `cargo test` ignores
