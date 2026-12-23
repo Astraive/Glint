@@ -559,14 +559,14 @@ for success and failure alike:
 {
   "schemaVersion": 1,
   "glintVersion": "0.0.0",
-  "command": "theme dev",
+  "command": "theme update",
   "ok": false,
   "exitCode": 3,
   "error": {
     "kind": "unsupported",
     "code": "GLINT_CLI_NOT_IMPLEMENTED",
-    "message": "`glint theme dev` is not implemented yet (planned in CRT-005); nothing was changed",
-    "details": { "plannedIn": "CRT-005" }
+    "message": "`glint theme update` without `--check` is not implemented yet (planned in INS-008); nothing was changed",
+    "details": { "plannedIn": "INS-008" }
   }
 }
 ```
