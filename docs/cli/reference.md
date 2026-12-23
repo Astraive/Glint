@@ -398,7 +398,8 @@ does not build or validate, the last good one stays, with the code and the place
 missing on the platform, what was refused, and which renderer crashed.
 
 A page that crashes or hangs is loaded again after a pause; at the fifth time the
-default theme takes its place. What a browser other than Glint's own cannot switch
+default theme takes its place. A page that hangs may keep a process of the browser
+busy until the browser is closed. What a browser other than Glint's own cannot switch
 off is in the [renderer policy](../security/renderer-policy.md#gaps-for-rnd-008).
 
 | Code | Meaning |

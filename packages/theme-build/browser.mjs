@@ -1,6 +1,6 @@
 // Drives a headless Chrome or Edge over its debugging port, for tests that have
 // to see a theme as an engine shows it. Needs nothing installed beside the browser.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -234,7 +234,13 @@ export async function launch() {
     targets,
     async close() {
       const ended = new Promise((done) => process_.once("exit", done));
-      await send("Browser.close").catch(() => {});
+      if (process.platform === "win32") {
+        // A renderer in an endless loop outlives its browser there, so this one
+        // ends with the processes it started.
+        spawnSync("taskkill", ["/PID", String(process_.pid), "/T", "/F"]);
+      } else {
+        await send("Browser.close").catch(() => {});
+      }
       await ended;
       socket.close();
       try {
