@@ -16,9 +16,11 @@ use std::process::ExitCode;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use glint_ipc::{
-    ApplyRecoveryReply, PackageInfo, ProfileChangeReply, ProfileListReply, ThemeActivationReply,
-    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply, ThemeReviewReply,
+    ApplyRecoveryReply, PackageInfo, ProfileChangeReply, ProfileInspectReply, ProfileListReply,
+    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
+    ThemeReviewReply,
 };
+use serde_json::Value;
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::webview::NewWindowResponse;
 use tauri::{
@@ -297,6 +299,29 @@ async fn profile_use<R: Runtime>(
     blocking(&app, move |bridge| bridge.use_profile(profile)).await?
 }
 
+/// What a profile gives on this computer, as it is stored or as it was edited.
+#[tauri::command]
+async fn profile_inspect<R: Runtime>(
+    app: AppHandle<R>,
+    profile: String,
+    document: Option<Value>,
+) -> Result<ProfileInspectReply, Problem> {
+    blocking(&app, move |bridge| {
+        bridge.inspect_profile(profile, document)
+    })
+    .await?
+}
+
+/// Replace a stored profile, if it still has the revision that was edited.
+#[tauri::command]
+async fn profile_save<R: Runtime>(
+    app: AppHandle<R>,
+    revision: u64,
+    document: Value,
+) -> Result<ProfileChangeReply, Problem> {
+    blocking(&app, move |bridge| bridge.save_profile(revision, document)).await?
+}
+
 /// What the configured registries list, from this computer or the network.
 #[tauri::command]
 async fn discover_list<R: Runtime>(
@@ -354,11 +379,21 @@ fn monitors<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Vec<Monitor>
     Ok(window
         .available_monitors()?
         .iter()
-        .map(|monitor| Monitor {
-            width: monitor.size().width,
-            height: monitor.size().height,
-            scale: monitor.scale_factor(),
-            primary: Some(place(monitor)) == primary,
+        .map(|monitor| {
+            let area = monitor.work_area();
+            let inset = |at: i32, from: i32| u32::try_from(at - from).unwrap_or(0);
+            Monitor {
+                width: monitor.size().width,
+                height: monitor.size().height,
+                scale: monitor.scale_factor(),
+                work: [
+                    inset(area.position.x, monitor.position().x),
+                    inset(area.position.y, monitor.position().y),
+                    area.size.width,
+                    area.size.height,
+                ],
+                primary: Some(place(monitor)) == primary,
+            }
         })
         .collect())
 }
@@ -416,6 +451,8 @@ pub fn configure<R: Runtime>(
             profile_create,
             profile_set_surface,
             profile_use,
+            profile_inspect,
+            profile_save,
             discover_list,
             discover_preview,
             discover_get,

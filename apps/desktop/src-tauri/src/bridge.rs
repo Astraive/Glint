@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 use glint_diagnostics::{Findings, support_bundle};
 use glint_ipc::{
     ApplyRecoveryReply, Client, ClientOptions, CoreSnapshot, Endpoint, GlintRequest, ImportOrigin,
-    IpcError, PackageInfo, ProfileChangeReply, ProfileListReply, ResponseBody, ReviewTarget,
-    StatusReply, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
-    ThemeRemoveReply, ThemeReviewReply,
+    IpcError, PackageInfo, ProfileChangeReply, ProfileInspectReply, ProfileListReply, ResponseBody,
+    ReviewTarget, StatusReply, ThemeActivationReply, ThemeExportReply, ThemeImportReply,
+    ThemeListReply, ThemeRemoveReply, ThemeReviewReply,
 };
 use glint_sources::http::HttpClient;
 use glint_storage::{GlintPaths, StorageError};
@@ -199,6 +199,9 @@ pub struct Monitor {
     pub height: u32,
     /// Scale factor (1.5 for 150%).
     pub scale: f64,
+    /// The part that taskbars and docks leave free, in physical pixels from the
+    /// monitor's corner: x, y, width and height (MGR-008).
+    pub work: [u32; 4],
     /// It is the primary one.
     pub primary: bool,
 }
@@ -497,6 +500,36 @@ impl Bridge {
             ResponseBody::ProfileChanged(reply) => Ok(reply),
             _ => Err(unexpected()),
         }
+    }
+
+    /// `profile-inspect`: what a profile gives, as it is stored or as
+    /// `document` says (MGR-007). Changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer, or what is wrong with the document.
+    pub fn inspect_profile(
+        &self,
+        profile: String,
+        document: Option<Value>,
+    ) -> Result<ProfileInspectReply, Problem> {
+        match self.operate(GlintRequest::ProfileInspect { profile, document })? {
+            ResponseBody::ProfileInspected(reply) => Ok(*reply),
+            _ => Err(unexpected()),
+        }
+    }
+
+    /// `profile-save`: replace a profile that still has `revision`.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer or refused; nothing changed then.
+    pub fn save_profile(
+        &self,
+        revision: u64,
+        document: Value,
+    ) -> Result<ProfileChangeReply, Problem> {
+        self.change_profile(GlintRequest::ProfileSave { revision, document })
     }
 
     /// `profile-use`.
