@@ -29,6 +29,7 @@ use glint_storage::ActiveTheme;
 use crate::daemon::{BUNDLED_DEFAULT_MANIFEST, HEADLESS_ADAPTER, read_manifest};
 use crate::error::DaemonError;
 use crate::profiles;
+use crate::update::{self, UpdateRequest, UpdateReview};
 
 /// The bundled default theme archive, packed from `themes/default` at build
 /// time (`build.rs`), for `theme-use default` and `safe-mode`.
@@ -128,6 +129,9 @@ pub enum ThemeOperation {
     /// Go back to the theme that was active before the present one
     /// (CLI-004).
     Revert,
+    /// Replace a theme by a newer release from its source, or go back
+    /// (INS-008). Without an approval it only says what would change.
+    Update(UpdateRequest),
     /// Every capability granted to an installed release (CLI-004).
     PermissionList,
     /// Take one granted capability back. The theme stays installed.
@@ -216,6 +220,7 @@ impl ThemeOperation {
             ThemeOperation::ProfileUse { .. } => "profile-use",
             ThemeOperation::ProfileExport { .. } => "profile-export",
             ThemeOperation::Revert => "theme-revert",
+            ThemeOperation::Update(_) => "theme-update",
             ThemeOperation::PermissionList => "permission-list",
             ThemeOperation::PermissionRevoke { .. } => "permission-revoke",
         }
@@ -235,6 +240,10 @@ impl ThemeOperation {
                 | ThemeOperation::ProfileSetSurface { .. }
                 | ThemeOperation::ProfileUse { .. }
                 | ThemeOperation::Revert
+                | ThemeOperation::Update(UpdateRequest {
+                    approval: Some(_),
+                    ..
+                })
                 | ThemeOperation::PermissionRevoke { .. }
         )
     }
@@ -304,6 +313,8 @@ pub enum ThemeOutcome {
     },
     /// For [`ThemeOperation::ProfileExport`].
     ProfileExported(ProfileExport),
+    /// For [`ThemeOperation::Update`].
+    Updated(Box<UpdateReview>),
     /// For [`ThemeOperation::PermissionList`].
     PermissionsListed(Vec<Grant>),
     /// For [`ThemeOperation::PermissionRevoke`].
@@ -348,7 +359,7 @@ pub fn recover_apply(
     }
 }
 
-fn absolute(path: &Path, what: &'static str) -> Result<(), DaemonError> {
+pub(crate) fn absolute(path: &Path, what: &'static str) -> Result<(), DaemonError> {
     if path.is_absolute() {
         Ok(())
     } else {
@@ -450,42 +461,55 @@ fn review(
     snapshot: &CapabilitySnapshot,
     target: ReviewTarget,
 ) -> Result<ThemeReview, DaemonError> {
-    let profile_id = installer.target_profile()?;
     match target {
-        ReviewTarget::Path(path) => {
-            let staged = stage(installer, path)?;
-            let digest = staged.candidate.sha256_hex();
-            let provenance = &staged.origin;
-            Ok(ThemeReview {
-                size: staged.candidate.archive_size,
-                origin: package_origin(provenance)?.as_str().to_owned(),
-                source_kind: provenance.kind.to_string(),
-                source_locator: provenance.locator.clone(),
-                signing: signing_name(provenance.signing).to_owned(),
-                installed: installer.package(&digest)?,
-                granted: installer.granted_capabilities(&profile_id, &digest)?,
-                digest,
-                profile_id,
-                ..declared(&staged.candidate.manifest, snapshot)
-            })
-        }
+        ReviewTarget::Path(path) => review_staged(installer, snapshot, &stage(installer, path)?),
         ReviewTarget::Installed(query) => {
-            let package = installer.find(&query)?;
-            let manifest = installed_manifest(&package)?;
-            Ok(ThemeReview {
-                digest: package.digest.clone(),
-                size: package.archive_size,
-                origin: package.origin.clone(),
-                source_kind: package.source_kind.clone(),
-                source_locator: package.source_locator.clone(),
-                signing: package.signing.clone(),
-                granted: installer.granted_capabilities(&profile_id, &package.digest)?,
-                installed: Some(package),
-                profile_id,
-                ..declared(&manifest, snapshot)
-            })
+            review_installed(installer, snapshot, installer.find(&query)?)
         }
     }
+}
+
+pub(crate) fn review_staged(
+    installer: &Installer,
+    snapshot: &CapabilitySnapshot,
+    staged: &StagedPackage,
+) -> Result<ThemeReview, DaemonError> {
+    let profile_id = installer.target_profile()?;
+    let digest = staged.candidate.sha256_hex();
+    let provenance = &staged.origin;
+    Ok(ThemeReview {
+        size: staged.candidate.archive_size,
+        origin: package_origin(provenance)?.as_str().to_owned(),
+        source_kind: provenance.kind.to_string(),
+        source_locator: provenance.locator.clone(),
+        signing: signing_name(provenance.signing).to_owned(),
+        installed: installer.package(&digest)?,
+        granted: installer.granted_capabilities(&profile_id, &digest)?,
+        digest,
+        profile_id,
+        ..declared(&staged.candidate.manifest, snapshot)
+    })
+}
+
+pub(crate) fn review_installed(
+    installer: &Installer,
+    snapshot: &CapabilitySnapshot,
+    package: InstalledPackage,
+) -> Result<ThemeReview, DaemonError> {
+    let profile_id = installer.target_profile()?;
+    let manifest = installed_manifest(&package)?;
+    Ok(ThemeReview {
+        digest: package.digest.clone(),
+        size: package.archive_size,
+        origin: package.origin.clone(),
+        source_kind: package.source_kind.clone(),
+        source_locator: package.source_locator.clone(),
+        signing: package.signing.clone(),
+        granted: installer.granted_capabilities(&profile_id, &package.digest)?,
+        installed: Some(package),
+        profile_id,
+        ..declared(&manifest, snapshot)
+    })
 }
 
 /// What the manifest itself says, with the rest still empty.
@@ -633,6 +657,7 @@ pub(crate) fn run(
             destination.as_deref(),
         )?)),
         ThemeOperation::Revert => Err(DaemonError::OperationUnsupported("theme-revert")),
+        ThemeOperation::Update(request) => update::run(installer, snapshot, &request),
         ThemeOperation::PermissionList => Ok(ThemeOutcome::PermissionsListed(installer.grants()?)),
         ThemeOperation::PermissionRevoke {
             theme,

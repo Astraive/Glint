@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use glint_daemon::{Daemon, DaemonService, ThemeSelection};
 use glint_installer::Installer;
@@ -46,6 +46,22 @@ impl Home {
             .install(staged.candidate, staged.origin)
             .unwrap()
             .digest
+    }
+
+    /// Pack a theme that may ask for `optional` capabilities, as a server
+    /// would offer it. Returns the archive.
+    pub fn pack(&self, id: &str, version: &str, surfaces: &[&str], optional: &[&str]) -> PathBuf {
+        let dir = self.tmp.path().join(format!("src-{id}-{version}"));
+        write_theme(&dir, id, version, surfaces, &[]);
+        let path = dir.join("glint.json");
+        let manifest = fs::read_to_string(&path).unwrap().replace(
+            "\"requiredCapabilities\": []",
+            &format!("\"optionalCapabilities\": {optional:?}"),
+        );
+        fs::write(path, manifest).unwrap();
+        let archive = self.tmp.path().join(format!("{id}-{version}.glint"));
+        glint_package::pack_directory(&dir, &archive).unwrap();
+        archive
     }
 
     /// `mono` (panel and dock) and `glassdock` (dock and panel) installed.

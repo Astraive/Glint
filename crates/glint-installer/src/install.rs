@@ -211,6 +211,12 @@ impl Installer {
         &self.storage
     }
 
+    /// The state database, for the permission engine: consent is recorded
+    /// there and nowhere else (CAP-004).
+    pub fn storage_mut(&mut self) -> &mut Storage {
+        &mut self.storage
+    }
+
     /// Where sources must stage candidates for this installer
     /// (`PackageSource::stage(source, installer.staging_root())`).
     pub fn staging_root(&self) -> PathBuf {
@@ -732,7 +738,13 @@ impl Installer {
     /// Identity policy (INS-004, ADR 0006): classify the candidate against
     /// the installed releases of its package key and refuse a digest
     /// conflict or an origin collision. Returns the candidate's origin.
-    fn check_identity(
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::IdentityConflict`](crate::ErrorCode::IdentityConflict),
+    /// [`ErrorCode::InvalidOrigin`](crate::ErrorCode::InvalidOrigin) and
+    /// storage errors.
+    pub fn check_identity(
         &self,
         candidate: &PackageCandidate,
         origin: &SourceOrigin,
