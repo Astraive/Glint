@@ -1,0 +1,56 @@
+# Maintainer: Astraive
+# Builds the main branch: Glint has no release yet. See packaging/README.md in
+# the repository for what was tried and what was not.
+pkgname=glint-git
+pkgver=0.0.0.r0.g0000000
+pkgrel=1
+pkgdesc='Themes for your desktop: core and command line, development version'
+arch=('x86_64')
+url='https://github.com/Astraive/Glint'
+license=('MIT')
+depends=('glibc' 'libgcc')
+makedepends=('cargo' 'git' 'python')
+optdepends=(
+  'glib2: GTK colour scheme, cursor theme and the GNOME wallpaper'
+  'libpulse: volume'
+  'networkmanager: network state'
+  'upower: battery state'
+)
+provides=('glint')
+conflicts=('glint')
+# makepkg's link-time optimisation does not fit the C code inside the crates.
+options=('!lto')
+install=glint.install
+source=('glint::git+https://github.com/Astraive/Glint.git')
+sha256sums=('SKIP')
+
+_build=(--package glint-cli --package glint-daemon-app --features glint-daemon-app/packaged)
+
+pkgver() {
+  cd glint
+  printf '0.0.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd glint
+  cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
+}
+
+build() {
+  cd glint
+  CARGO_TARGET_DIR=target cargo build --release --frozen "${_build[@]}"
+  python scripts/release/bill_of_materials.py --target "$CARCH-unknown-linux-gnu" \
+    "${_build[@]}" --sbom target/glint.cdx.json --notices target/THIRD-PARTY.txt
+}
+
+check() {
+  cd glint
+  GLINT_HOME=$(mktemp -d) target/release/glint-daemon --once
+}
+
+package() {
+  cd glint
+  install -Dm755 -t "$pkgdir/usr/bin" target/release/glint target/release/glint-daemon
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE target/THIRD-PARTY.txt
+  install -Dm644 -t "$pkgdir/usr/share/doc/glint" target/glint.cdx.json
+}
