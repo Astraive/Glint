@@ -32,7 +32,7 @@ use std::time::Duration;
 use rusqlite::ErrorCode as SqliteCode;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 
-use crate::active::{self, ActiveTheme};
+use crate::active::{self, ActiveTheme, PreviousTheme};
 use crate::error::StorageError;
 use crate::paths::GlintPaths;
 
@@ -100,6 +100,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "package-pins",
         sql: include_str!("migrations/007_package_pins.sql"),
         tables: &["packages"],
+    },
+    Migration {
+        version: 8,
+        name: "previous-theme",
+        sql: include_str!("migrations/008_previous_theme.sql"),
+        tables: &["previous_theme"],
     },
 ];
 
@@ -294,6 +300,16 @@ impl Storage {
     /// [`ErrorCode::Database`](crate::ErrorCode::Database).
     pub fn active_theme(&self) -> Result<Option<ActiveTheme>, StorageError> {
         active::query_active(&self.conn).map_err(StorageError::db("read active profile"))
+    }
+
+    /// The profile and base release that were active before the present ones
+    /// (CLI-004). Either may be gone since then.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Database`](crate::ErrorCode::Database).
+    pub fn previous_theme(&self) -> Result<Option<PreviousTheme>, StorageError> {
+        active::query_previous(&self.conn).map_err(StorageError::db("read previous theme"))
     }
 
     /// Make `profile_id` active with base release `digest`, in one

@@ -29,12 +29,12 @@ use glint_installer::{
 use glint_ipc::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
     CapabilityState, CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest,
-    Hub, IpcError, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo,
-    ProfileChangeReply, ProfileInfo, ProfileListReply, ProfileTheme, Publisher, ResponseBody,
-    ServerHandle, ServerOptions, SettingsSummary, SourceSummary, StateSummary, StatusReply,
-    SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeActivationReply, ThemeExportReply,
-    ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
-    ThemeSummary, WarningInfo,
+    GrantInfo, Hub, IpcError, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo,
+    PermissionInfo, PermissionListReply, PermissionRevokeReply, ProfileChangeReply, ProfileInfo,
+    ProfileListReply, ProfileTheme, Publisher, ResponseBody, ServerHandle, ServerOptions,
+    SettingsSummary, SourceSummary, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
+    SurfaceResolution, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
+    ThemePinReply, ThemeRemoveReply, ThemeReviewReply, ThemeSummary, WarningInfo,
 };
 use glint_platform::{
     ActivationRefusal, ActivationReport, Availability, Capability, CapabilityCheck, CapabilityRole,
@@ -473,6 +473,17 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
         GlintRequest::ProfileUse { profile } => ThemeOperation::ProfileUse {
             profile: profile.clone(),
         },
+        GlintRequest::ThemeRevert => ThemeOperation::Revert,
+        GlintRequest::PermissionList => ThemeOperation::PermissionList,
+        GlintRequest::PermissionRevoke {
+            theme,
+            capability,
+            profile,
+        } => ThemeOperation::PermissionRevoke {
+            theme: theme.clone(),
+            capability: capability.clone(),
+            profile: profile.clone(),
+        },
         other => {
             return Err(IpcError::new(
                 glint_ipc::ErrorCode::UnknownRequest,
@@ -804,6 +815,35 @@ fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
         ThemeOutcome::ProfileChanged { profile, warnings } => {
             ResponseBody::ProfileChanged(ProfileChangeReply::new(profile_info(&profile), warnings))
         }
+        ThemeOutcome::PermissionsListed(grants) => {
+            ResponseBody::PermissionList(PermissionListReply::new(
+                grants
+                    .into_iter()
+                    .map(|grant| GrantInfo {
+                        profile_id: grant.profile_id,
+                        id: grant.id,
+                        version: grant.version,
+                        digest: grant.digest,
+                        capability: grant.capability,
+                    })
+                    .collect(),
+            ))
+        }
+        ThemeOutcome::PermissionRevoked {
+            package,
+            profile,
+            capability,
+            revoked,
+        } => ResponseBody::PermissionRevoked(PermissionRevokeReply::new(
+            GrantInfo {
+                profile_id: profile,
+                id: package.id,
+                version: package.version,
+                digest: package.digest,
+                capability: capability.to_owned(),
+            },
+            revoked,
+        )),
         // `ThemeOutcome` is non-exhaustive: a new outcome without a wire
         // reply is an internal error, never a fake success.
         other => {
@@ -998,9 +1038,9 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
 fn install_failure(error: &InstallError) -> (OperationFailure, String) {
     let install_code = error.code().as_str();
     let kind = match install_code {
-        "GLINT_INSTALL_NOT_INSTALLED" | "GLINT_INSTALL_PROFILE_NOT_FOUND" => {
-            OperationErrorKind::NotFound
-        }
+        "GLINT_INSTALL_NOT_INSTALLED"
+        | "GLINT_INSTALL_PROFILE_NOT_FOUND"
+        | "GLINT_INSTALL_NO_PREVIOUS_THEME" => OperationErrorKind::NotFound,
         "GLINT_INSTALL_PROFILE_INVALID"
         | "GLINT_INSTALL_PROFILE_EXISTS"
         | "GLINT_INSTALL_AMBIGUOUS"

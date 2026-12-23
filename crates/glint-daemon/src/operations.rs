@@ -12,11 +12,13 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use glint_installer::{
-    Activated, ApplyError, BundledTheme, ExportedPackage, Imported, InstallError, InstalledPackage,
-    Installer, NativeAdapter, Removed, RollbackReport, StoredProfile, package_origin, signing_name,
+    Activated, ApplyError, BundledTheme, ExportedPackage, Grant, Imported, InstallError,
+    InstalledPackage, Installer, NativeAdapter, Removed, RollbackReport, StoredProfile,
+    package_origin, signing_name,
 };
 use glint_platform::{
     ActivationRefusal, ActivationReport, CapabilitySnapshot, evaluate_manifest, gate_activation,
+    registry,
 };
 use glint_schema::{Author, Platform, ThemeManifest, parse_theme_manifest};
 use glint_sources::{LocalSource, PackageSource, StagedPackage, ThemeSource};
@@ -108,6 +110,21 @@ pub enum ThemeOperation {
         /// The profile.
         profile: String,
     },
+    /// Go back to the theme that was active before the present one
+    /// (CLI-004).
+    Revert,
+    /// Every capability granted to an installed release (CLI-004).
+    PermissionList,
+    /// Take one granted capability back. The theme stays installed.
+    PermissionRevoke {
+        /// `ID`, `ID@VERSION` or a digest.
+        theme: String,
+        /// The capability ID.
+        capability: String,
+        /// The profile it counts in; `None` for the one a theme change
+        /// applies to now.
+        profile: Option<String>,
+    },
 }
 
 /// The package to review.
@@ -182,6 +199,9 @@ impl ThemeOperation {
             ThemeOperation::ProfileCreate { .. } => "profile-create",
             ThemeOperation::ProfileSetSurface { .. } => "profile-set-surface",
             ThemeOperation::ProfileUse { .. } => "profile-use",
+            ThemeOperation::Revert => "theme-revert",
+            ThemeOperation::PermissionList => "permission-list",
+            ThemeOperation::PermissionRevoke { .. } => "permission-revoke",
         }
     }
 
@@ -198,6 +218,8 @@ impl ThemeOperation {
                 | ThemeOperation::ProfileCreate { .. }
                 | ThemeOperation::ProfileSetSurface { .. }
                 | ThemeOperation::ProfileUse { .. }
+                | ThemeOperation::Revert
+                | ThemeOperation::PermissionRevoke { .. }
         )
     }
 }
@@ -263,6 +285,19 @@ pub enum ThemeOutcome {
         profile: Box<StoredProfile>,
         /// Files that could not be written, or that were kept aside.
         warnings: Vec<String>,
+    },
+    /// For [`ThemeOperation::PermissionList`].
+    PermissionsListed(Vec<Grant>),
+    /// For [`ThemeOperation::PermissionRevoke`].
+    PermissionRevoked {
+        /// The release that no longer has it.
+        package: Box<InstalledPackage>,
+        /// The profile it counted in.
+        profile: String,
+        /// The registered capability ID.
+        capability: &'static str,
+        /// Whether it was granted before.
+        revoked: bool,
     },
 }
 
@@ -559,5 +594,37 @@ pub(crate) fn run(
         // Needs the shell: the core applies it as a transaction
         // (`ApplyTarget::Stored`).
         ThemeOperation::ProfileUse { .. } => Err(DaemonError::OperationUnsupported("profile-use")),
+        ThemeOperation::Revert => Err(DaemonError::OperationUnsupported("theme-revert")),
+        ThemeOperation::PermissionList => Ok(ThemeOutcome::PermissionsListed(installer.grants()?)),
+        ThemeOperation::PermissionRevoke {
+            theme,
+            capability,
+            profile,
+        } => {
+            let capability = registry::lookup(&capability)
+                .ok_or_else(|| {
+                    DaemonError::InvalidRequest(format!("there is no permission {capability:?}"))
+                })?
+                .id;
+            let package = installer.find(&theme)?;
+            let profile = match profile {
+                Some(profile) => profile,
+                None => installer.target_profile()?,
+            };
+            if !installer
+                .profiles()?
+                .iter()
+                .any(|stored| stored.profile.id == profile)
+            {
+                return Err(InstallError::ProfileNotFound(profile).into());
+            }
+            let revoked = installer.revoke_capability(&profile, &package.digest, capability)?;
+            Ok(ThemeOutcome::PermissionRevoked {
+                package: Box::new(package),
+                profile,
+                capability,
+                revoked,
+            })
+        }
     }
 }

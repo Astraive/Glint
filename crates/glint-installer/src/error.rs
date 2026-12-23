@@ -74,6 +74,8 @@ pub enum ErrorCode {
     ProfileNotFound,
     /// A profile with this ID exists already; it is never replaced.
     ProfileExists,
+    /// No other theme was active before the present one.
+    NoPreviousTheme,
 }
 
 impl ErrorCode {
@@ -102,6 +104,7 @@ impl ErrorCode {
         ErrorCode::ProfileInvalid,
         ErrorCode::ProfileNotFound,
         ErrorCode::ProfileExists,
+        ErrorCode::NoPreviousTheme,
     ];
 
     /// The stable string form, e.g. `GLINT_INSTALL_IN_USE`.
@@ -130,6 +133,7 @@ impl ErrorCode {
             ErrorCode::ProfileInvalid => "GLINT_INSTALL_PROFILE_INVALID",
             ErrorCode::ProfileNotFound => "GLINT_INSTALL_PROFILE_NOT_FOUND",
             ErrorCode::ProfileExists => "GLINT_INSTALL_PROFILE_EXISTS",
+            ErrorCode::NoPreviousTheme => "GLINT_INSTALL_NO_PREVIOUS_THEME",
         }
     }
 }
@@ -223,6 +227,8 @@ pub enum InstallError {
     ProfileNotFound(String),
     /// A profile with this ID exists already.
     ProfileExists(String),
+    /// There is nothing to go back to.
+    NoPreviousTheme,
     /// Removing a release failed after the profiles that used it had moved
     /// away from it. The release stays installed; the profiles stay moved.
     /// Its code and category are those of `source`.
@@ -263,6 +269,7 @@ impl InstallError {
             InstallError::ProfileInvalid(_) => ErrorCode::ProfileInvalid,
             InstallError::ProfileNotFound(_) => ErrorCode::ProfileNotFound,
             InstallError::ProfileExists(_) => ErrorCode::ProfileExists,
+            InstallError::NoPreviousTheme => ErrorCode::NoPreviousTheme,
             InstallError::NotRemoved { source, .. } => source.code(),
         }
     }
@@ -456,6 +463,9 @@ impl fmt::Display for InstallError {
                 f,
                 "profile {id} exists already and was not changed; choose another name"
             ),
+            InstallError::NoPreviousTheme => {
+                f.write_str("no other theme was active before this one")
+            }
             InstallError::NotRemoved { .. } => Ok(()), // written above
         }
     }
