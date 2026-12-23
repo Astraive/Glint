@@ -1,9 +1,10 @@
 //! Which themes may be passed on inside another package (PRF-006).
 
 /// Licenses that let anyone pass on an unchanged copy without a further
-/// condition Glint would have to meet: the list of
-/// `docs/legal/license-policy.md` and CC-BY-4.0, which artwork often has. The
-/// copy keeps the author, the license and every notice of the original.
+/// condition Glint would have to meet (`docs/legal/license-policy.md`). The
+/// copy keeps the author, the license and every notice of the original. MPL-2.0
+/// is not one of them: whoever passes on a built form must also offer its
+/// source (section 3.2).
 pub const REDISTRIBUTABLE_LICENSES: &[&str] = &[
     "0BSD",
     "Apache-2.0",
@@ -14,7 +15,6 @@ pub const REDISTRIBUTABLE_LICENSES: &[&str] = &[
     "CC0-1.0",
     "ISC",
     "MIT",
-    "MPL-2.0",
     "Unicode-3.0",
     "Zlib",
 ];
@@ -101,6 +101,8 @@ mod tests {
         for license in [
             "",
             "GPL-3.0-only",
+            "MPL-2.0",
+            "MIT AND MPL-2.0",
             "MIT AND CC-BY-NC-4.0",
             "MIT AND GPL-3.0-only OR CC-BY-NC-4.0",
             "GPL-2.0-only WITH Classpath-exception-2.0",
