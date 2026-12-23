@@ -103,6 +103,17 @@ pub(super) fn install(
                         name: name.clone(),
                         url: url.clone(),
                     },
+                    RemoteOrigin::Git {
+                        url,
+                        reference,
+                        subpath,
+                        commit,
+                    } => ImportOrigin::Git {
+                        url: url.clone(),
+                        reference: reference.clone(),
+                        subpath: subpath.clone(),
+                        commit: commit.clone(),
+                    },
                 }),
             };
             match ipc::request(&mut client, request)? {
@@ -589,6 +600,7 @@ pub fn package_info(package: &InstalledPackage) -> PackageInfo {
         package.installed_at,
         is_bundled(package),
     )
+    .with_commit(package.git_commit.clone())
 }
 
 /// The wire form of the active profile.
@@ -605,15 +617,19 @@ fn is_active(package: &PackageInfo, active: Option<&ActiveInfo>) -> bool {
 }
 
 fn package_json(package: &PackageInfo, active: Option<&ActiveInfo>) -> Value {
+    let mut source = json!({
+        "kind": package.source_kind,
+        "locator": package.source_locator,
+    });
+    if let Some(commit) = &package.commit {
+        source["commit"] = json!(commit);
+    }
     json!({
         "id": package.id,
         "version": package.version,
         "digest": package.digest,
         "origin": package.origin,
-        "source": {
-            "kind": package.source_kind,
-            "locator": package.source_locator,
-        },
+        "source": source,
         "size": package.size,
         "installedAt": package.installed_at,
         "bundled": package.bundled,

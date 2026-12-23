@@ -136,7 +136,6 @@ const SENSITIVE_FLAGS: &[Flag] = &[
     },
     Flag { long: "yes" },
 ];
-const CLI_005: Status = Status::Planned(Some("CLI-005"));
 
 /// The whole proposed command tree.
 pub const COMMANDS: &[Command] = &[
@@ -266,11 +265,11 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["theme", "update"],
-        summary: "Update an installed theme",
-        args: &[ID],
+        summary: "Look for newer versions of installed themes",
+        args: &[OPTIONAL_THEME],
         options: &[],
-        flags: &[],
-        status: CLI_005,
+        flags: &[Flag { long: "check" }],
+        status: Status::Implemented,
     },
     Command {
         path: &["theme", "export"],
