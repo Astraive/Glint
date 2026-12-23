@@ -309,7 +309,8 @@ While it serves, the core asks the adapter again every 15 s
 theme again, closes or opens the surfaces it affects and publishes a
 `capabilities` delta, and a `theme` delta when the selection changed. The
 adapters have no change events yet, so a pulled monitor can take up to 15 s to be
-noticed. The manager and `glint doctor` show each state in words.
+noticed. The manager's Integrations page puts each state into words;
+`glint doctor` counts them.
 
 `cargo test -p glint-tests --test platform_capabilities` runs the session matrix,
 a monitor that is unplugged and a permission that is denied, on mocks.
