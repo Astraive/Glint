@@ -630,8 +630,8 @@ async function main() {
   await until("the panel to grow", async () => (await place()).includes("48 high"));
   assert.equal(document().layout, undefined, "a draft stores nothing");
   await fits(page, "Profile editor", mode);
-  // Drag it to the left side of the small monitor.
-  const spot = await page.run(`(() => { ${widget}.scrollIntoView({ block: "center" }); const w = ${widget}.getBoundingClientRect(); const m = document.querySelector(".monitor").getBoundingClientRect(); return { x: w.x + w.width / 2, y: w.y + w.height / 2, left: m.x + 4, middle: m.y + m.height / 2 }; })()`);
+  // Drag it to the left side of the small monitor, held beside the grip in its middle that resizes it.
+  const spot = await page.run(`(() => { ${widget}.scrollIntoView({ block: "center" }); const w = ${widget}.getBoundingClientRect(); const m = document.querySelector(".monitor").getBoundingClientRect(); return { x: w.x + w.width / 4, y: w.y + w.height / 2, left: m.x + 4, middle: m.y + m.height / 2 }; })()`);
   const mouse = (type, x, y) => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
   await mouse("mousePressed", spot.x, spot.y);
   await mouse("mouseMoved", (spot.x + spot.left) / 2, spot.middle);
