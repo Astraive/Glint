@@ -41,11 +41,11 @@ success. `details.plannedIn` names the owning ticket.
 | `glint theme browse [--registry NAME] [--preview THEME]` | implemented | - |
 | `glint theme search [--registry NAME] QUERY` | implemented | - |
 | `glint theme info ID` | implemented | - |
-| `glint theme install [--sha256 DIGEST] SOURCE` | implemented for registries and `.glint` links | Git repositories: SRC-003 |
+| `glint theme install [--sha256 DIGEST] SOURCE` | implemented | - |
 | `glint theme import PATH` | implemented | - |
 | `glint theme use ID` | implemented (`ID` may be `default`) | - |
 | `glint theme list` | implemented | - |
-| `glint theme update ID` | not implemented | CLI-005 |
+| `glint theme update --check [THEME]` | implemented; without `--check` it is not | the update itself: INS-008 |
 | `glint theme export [-o PATH] ID` | implemented | - |
 | `glint theme remove ID [--fallback]` | implemented | - |
 | `glint theme revert` | implemented | - |
@@ -98,8 +98,10 @@ never mistaken for a file:
 
 These commands use the network, through the CLI itself and never through the
 core. How a [registry](../architecture/registries.md) is read, cached and told
-from a theme is described there. No account or sign-in is ever needed or asked
-for. The first of `HTTPS_PROXY`, `ALL_PROXY` and `HTTP_PROXY` that is set names an
+from a theme is described there, and so are [themes from Git](../architecture/git-sources.md).
+No account is ever needed, and nothing asks for a sign-in; only a private Git
+server gets the one that the system's credential manager already has. With
+`network.offline = true` in `config.toml` nobody is asked for anything. The first of `HTTPS_PROXY`, `ALL_PROXY` and `HTTP_PROXY` that is set names an
 HTTP proxy, which is used for every host that `NO_PROXY` does not name. A SOCKS
 proxy is not supported: the commands then fail (`GLINT_SOURCE_PROXY_UNUSABLE` or
 `GLINT_REGISTRY_PROXY_UNUSABLE`, exit 10) and send nothing.
@@ -111,12 +113,11 @@ proxy is not supported: the commands then fail (`GLINT_SOURCE_PROXY_UNUSABLE` or
 | `glint registry sync [NAME]` | Asks for the current index of one or all registries. When one fails the others are still synced, and the command fails with `details.registries` | `registrySync` |
 | `glint theme browse`, `glint theme search QUERY` | The newest version of every listed theme, or those whose name or ID has every word of `QUERY`. A registry that cannot be reached is listed from the cache and named in `problems`; with nothing to list the command fails | `themeBrowse` |
 | `glint theme browse --preview THEME` | Downloads the preview image of `REGISTRY/ID`, unless it is cached, and prints where it is | `themePreview` |
-| `glint theme install SOURCE` | Downloads the `.glint` that `REGISTRY/ID[@VERSION]` or an `https` link names, checks its SHA-256 before unpacking (the registry's, or `--sha256` for a link) and installs it like `glint theme import`, with its origin. A link's query, for example a token, is used for the download and never stored or shown. It is not activated | `themeImport` |
+| `glint theme install SOURCE` | Downloads the theme that `REGISTRY/ID[@VERSION]`, an `https` link to a `.glint` or a Git repository (`URL.git`, optionally `#ref` or `#ref:directory`) names, checks its SHA-256 before unpacking (the registry's, or `--sha256` for a link; from Git the commit is pinned and recorded) and installs it like `glint theme import`, with its origin. A link's query, for example a token, is used for the download and never stored or shown. It is not activated | `themeImport` |
+| `glint theme update --check [THEME]` | Asks the source of every installed theme, or of one, and nobody else, whether it has a newer version, and names the permissions that version adds or drops. Installs and changes nothing; the version is installed with `glint theme install`. When a source cannot be asked the others still are, and the command fails with `details.themes` | `themeUpdateCheck` |
 
 `ID` may be the last part of a package ID when only one package of the registry
-ends with it: `official/mono` for `official.mono`. A Git repository cannot be
-installed yet (`GLINT_SOURCE_UNSUPPORTED`, SRC-003), and nothing checks for
-updates yet (`glint theme update`).
+ends with it: `official/mono` for `official.mono`.
 
 Without a network the error is `GLINT_REGISTRY_OFFLINE` or
 `GLINT_SOURCE_OFFLINE`, exit 10. Installed themes and every other command keep
@@ -524,14 +525,14 @@ for success and failure alike:
 {
   "schemaVersion": 1,
   "glintVersion": "0.0.0",
-  "command": "theme update",
+  "command": "theme dev",
   "ok": false,
   "exitCode": 3,
   "error": {
     "kind": "unsupported",
     "code": "GLINT_CLI_NOT_IMPLEMENTED",
-    "message": "`glint theme update` is not implemented yet (planned in CLI-005); nothing was changed",
-    "details": { "plannedIn": "CLI-005" }
+    "message": "`glint theme dev` is not implemented yet (planned in CRT-005); nothing was changed",
+    "details": { "plannedIn": "CRT-005" }
   }
 }
 ```

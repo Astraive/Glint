@@ -42,6 +42,16 @@
         }
       }
     },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "offline": {
+          "description": "Glint asks no server for anything; what is installed or cached still works.",
+          "type": "boolean"
+        }
+      }
+    },
     "registry": {
       "type": "object",
       "additionalProperties": true,

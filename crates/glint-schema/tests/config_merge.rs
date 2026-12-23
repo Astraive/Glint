@@ -60,6 +60,7 @@ fn bundled_defaults_are_complete_safe_and_quiet() {
 
     assert_eq!(config.app.startup, Startup::UserSession);
     assert_eq!(config.app.locale, "system");
+    assert!(!config.network.offline);
     assert_eq!(config.registry.default, "official");
     assert!(config.registry.auto_sync);
     assert_eq!(config.registry.cache_ttl, Duration::from_secs(24 * 3600));
@@ -431,6 +432,11 @@ fn unknown_keys_in_security_sections_are_rejected() {
         "/security/allow_everything",
     );
     assert_err(
+        &user_err("[network]\nofline = true\n"),
+        ConfigErrorCode::UnknownField,
+        "/network/ofline",
+    );
+    assert_err(
         &user_err(
             "[registries.friends]\ntype = \"git\"\nurl = \"https://g.example/r\"\ntoken = \"x\"\n",
         ),
@@ -707,7 +713,7 @@ fn config_schema_matches_the_parser() {
         for key in spec["properties"].as_object().unwrap().keys() {
             pointers.insert(format!("/{table}/{key}"));
         }
-        let strict = table == "packages" || table == "security";
+        let strict = ["network", "packages", "security"].contains(&table.as_str());
         assert_eq!(
             spec["additionalProperties"],
             json!(!strict),

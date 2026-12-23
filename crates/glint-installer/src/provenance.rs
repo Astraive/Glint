@@ -29,7 +29,8 @@ use crate::install::InstalledPackage;
 /// The ADR 0006 origin of a staged package.
 ///
 /// Local archives and directories share the origin `local`. Remote kinds map
-/// to `registry:`, `git:` and `artifact:` origins from their canonical URL;
+/// to `registry:`, `git:` and `artifact:` origins from their canonical URL,
+/// Git with the directory but without the branch, tag or commit;
 /// a registry source without an index URL (the registry name only) cannot
 /// be mapped and is refused, because ADR 0006 keys registries by URL.
 ///
@@ -40,8 +41,15 @@ pub fn package_origin(origin: &SourceOrigin) -> Result<PackageOrigin, InstallErr
     let invalid = |detail: String| InstallError::InvalidOrigin(detail);
     match origin.kind {
         SourceKind::LocalArchive | SourceKind::LocalDirectory => Ok(PackageOrigin::local()),
-        SourceKind::Git => PackageOrigin::git(&origin.locator, None)
-            .map_err(|error| invalid(error.message().to_owned())),
+        SourceKind::Git => {
+            // `URL[#REF[:DIRECTORY]]`
+            let (url, fragment) = origin
+                .locator
+                .split_once('#')
+                .unwrap_or((&origin.locator, ""));
+            let subpath = fragment.split_once(':').map(|(_, subpath)| subpath);
+            PackageOrigin::git(url, subpath).map_err(|error| invalid(error.message().to_owned()))
+        }
         SourceKind::ArtifactUrl => PackageOrigin::artifact(&origin.locator)
             .map_err(|error| invalid(error.message().to_owned())),
         SourceKind::Registry => PackageOrigin::registry(&origin.locator).map_err(|_| {
