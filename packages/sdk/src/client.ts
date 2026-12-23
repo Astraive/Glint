@@ -35,7 +35,7 @@ function validAudioChange({ percent, muted }: AudioChange): boolean {
 }
 
 /** A write answers with the reading it led to, never with the request. */
-function decodeResult<Topic extends "audio" | "workspaces">(
+function decodeResult<Topic extends "audio" | "brightness" | "workspaces">(
   topic: Topic,
   raw: unknown,
 ): Result<Extract<EventReading, { topic: Topic }>> {
@@ -123,6 +123,14 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
                 (raw) => decodeResult("audio", raw),
               )
             : Promise.resolve(failed("unsupported", "Supply a volume of 0–100 or a mute state.")),
+      },
+      brightness: {
+        set: (percent) =>
+          Number.isInteger(percent) && percent >= 0 && percent <= 100
+            ? request({ method: "system.brightness.set", params: { percent } }, (raw) =>
+                decodeResult("brightness", raw),
+              )
+            : Promise.resolve(failed("unsupported", "Supply a brightness of 0–100.")),
       },
       power: {
         sleep: () => request({ method: "system.power.sleep", params: {} }, acknowledged),

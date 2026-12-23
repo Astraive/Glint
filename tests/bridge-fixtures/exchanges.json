@@ -5,6 +5,7 @@
       "system.audio.write",
       "system.network.read",
       "desktop.workspaces.switch",
+      "system.brightness.write",
       "system.power.sleep",
       "system.power.shutdown"
     ],
@@ -12,12 +13,14 @@
       "system.audio.read",
       "system.audio.write",
       "desktop.workspaces.switch",
+      "system.brightness.write",
       "system.power.shutdown"
     ],
     "system": {
       "system.audio.read": "supported",
       "system.audio.write": "supported",
       "system.network.read": "supported",
+      "system.brightness.write": "supported",
       "system.power.sleep": "supported",
       "system.power.shutdown": "supported"
     },
@@ -92,6 +95,11 @@
       "value": null
     },
     {
+      "name": "brightness",
+      "request": {"method": "system.brightness.set", "params": {"percent": 70}},
+      "value": {"topic": "brightness", "percent": 70}
+    },
+    {
       "name": "volume",
       "request": {"method": "system.audio.set", "params": {"percent": 55}},
       "value": {"topic": "audio", "percent": 55, "muted": false}
@@ -124,7 +132,7 @@
     {
       "name": "context",
       "request": {"method": "theme.context.get", "params": {}},
-      "value": {"platform": "linux", "scale": 1.25, "bounds": {"x": -20, "y": 0, "width": 640, "height": 48}, "reducedMotion": true, "locale": "en-IN", "grants": ["system.audio.read", "system.audio.write", "system.power.shutdown"]}
+      "value": {"platform": "linux", "scale": 1.25, "bounds": {"x": -20, "y": 0, "width": 640, "height": 48}, "reducedMotion": true, "locale": "en-IN", "grants": ["system.audio.read", "system.audio.write", "system.brightness.write", "system.power.shutdown"]}
     },
     {
       "name": "follow a channel",

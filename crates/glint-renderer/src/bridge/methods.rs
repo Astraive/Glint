@@ -78,6 +78,7 @@ pub(super) enum Method {
     ShowSurface(String),
     CloseSurface(String),
     SetAudio(AudioParams),
+    SetBrightness(u8),
     SwitchWorkspace(u32),
     Sleep,
     ShutDown { restart: bool },
@@ -117,6 +118,12 @@ struct TopicsParams {
 pub(super) struct AudioParams {
     pub(super) percent: Option<u8>,
     pub(super) muted: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrightnessParams {
+    percent: u8,
 }
 
 #[derive(Deserialize)]
@@ -260,6 +267,10 @@ impl Method {
                 }
                 Self::SetAudio(change)
             }
+            "system.brightness.set" => match params(value)? {
+                BrightnessParams { percent } if percent <= 100 => Self::SetBrightness(percent),
+                _ => return Err(BridgeError::unsupported("give a brightness of 0 to 100")),
+            },
             "desktop.workspaces.switch" => match params(value)? {
                 IndexParams { index: 0 } => {
                     return Err(BridgeError::unsupported("workspaces are counted from 1"));
@@ -310,6 +321,7 @@ impl Method {
                 .map(|id| (id, false))
                 .collect(),
             Self::SetAudio(_) => vec![("system.audio.write", true)],
+            Self::SetBrightness(_) => vec![("system.brightness.write", true)],
             Self::SwitchWorkspace(_) => vec![("desktop.workspaces.switch", true)],
             Self::Sleep => vec![("system.power.sleep", true)],
             Self::ShutDown { .. } => vec![("system.power.shutdown", true)],
