@@ -16,6 +16,7 @@ pub enum Status {
     Implemented,
     /// Recognised but not implemented; the ticket that owns it, if one is
     /// scheduled.
+    #[expect(dead_code, reason = "every command does its work now")]
     Planned(Option<&'static str>),
 }
 
