@@ -15,15 +15,15 @@ service that goes away is a reading with a typed error. Watches wait for the
 system; none polls. The core uses the same calls to say which capabilities are
 usable, every 15 s.
 
-| | Linux |
-|---|---|
-| Volume, read and set | `pactl`, which PulseAudio and PipeWire answer |
-| Battery, power source | UPower |
-| Network | NetworkManager |
-| Bluetooth, media players | BlueZ, MPRIS |
-| Applications | not provided |
-| Other applications' windows, sleep, shut down | not provided |
-| Workspaces | [compositor clients](compositor-workspace-observations.md), not connected |
+| | Windows | Linux |
+|---|---|---|
+| Volume, read and set | Core Audio, on COM threads of its own | `pactl`, which PulseAudio and PipeWire answer |
+| Battery, power source | `GetSystemPowerStatus`, woken by power setting notifications | UPower |
+| Network | connectivity hint; the name only with `NetworkLabel::Granted` | NetworkManager |
+| Bluetooth, media players | not provided | BlueZ, MPRIS |
+| Applications | not provided | not provided |
+| Other applications' windows, sleep, shut down | not provided | not provided |
+| Workspaces | not provided: no public interface | [compositor clients](compositor-workspace-observations.md), not connected |
 
 - **Absent is a state.** A machine without a battery or an output is
   `hardware-unavailable`; a service that does not run, or a tool that is not
@@ -46,6 +46,7 @@ first, and a failure or a crash puts it back and names what could not be.
 
 | Adapter | Settings | Through |
 |---|---|---|
+| `windows.wallpaper` | `wallpaper`, `slideshow` | `IDesktopWallpaper`, per monitor |
 | `linux.wallpaper` | `wallpaper` | GNOME: `gsettings`; Plasma: its scripting interface on D-Bus; other sessions are `unsupported-session` |
 | `linux.gtk` | `gtkColorScheme` (`dark`, `light`, `default`), `cursorTheme` | `gsettings`, on GNOME, Hyprland, Sway and Niri |
 | `linux.plasma` | `kdeColorScheme`, `kdeGlobalTheme` | Plasma's `plasma-apply-*` tools, on Plasma only |
@@ -58,9 +59,20 @@ first, and a failure or a crash puts it back and names what could not be.
   back the user's own colours, cursor and Plasma style; for icons, application
   style, splash screen and window decoration there is no such tool, so they are
   named when they differ.
+- On Windows Glint refuses to change a wallpaper that it could not bring back:
+  one whose file is gone, or Windows' own slideshow. Windows Spotlight is not
+  recognised: its picture of the moment comes back, not Spotlight.
 - On GNOME and Plasma the setting itself comes back as it was, also when it
   names a file that is gone. A GNOME setting that was never changed comes back
   with its default value written down.
+- A **slideshow** is `{"everySeconds": 600, "pictures": [...]}` or
+  `{"daily": [{"from": "07:00", "picture": "..."}]}`. One thread sleeps until the
+  next change. It pauses while the emergency shortcut keeps the surfaces off,
+  also through `glint safe-mode`, and while the core is stopped. Another
+  wallpaper ends it, and undoing the apply brings the one from before back.
+- `slideshows.json` in the data directory remembers each slideshow and the
+  wallpaper from before it. A display that is away, or does not take its
+  wallpaper back, stays in it and is tried again at the next start of the core.
 
 ## Not there yet
 
@@ -71,9 +83,15 @@ first, and a failure or a crash puts it back and names what could not be.
 - Profiles and themes cannot name these preferences (`integrations` in a manifest
   is refused until SCH-005, #95), and no command or page offers them. Callers of
   `Runtime::apply_profile` can.
+- Nobody can end the slideshows as such: `SlideshowControl::stop`, which brings
+  every wallpaper from before back, has no command or page yet.
 
 ## Still to be seen by a person
 
 | Where | What to do |
 |---|---|
+| Windows 11 (WIN-006) | `cargo test -p glint-windows --test audio -- --include-ignored --nocapture`; unplug or disable the output when it says so |
+| Windows 11 (WIN-002, WIN-014) | with two monitors: `cargo test -p glint-windows --test wallpaper -- --nocapture --test-threads=1`, and look at both |
+| Windows 11 laptop (WIN-007) | `cargo test -p glint-windows --test power_network -- --nocapture`, on battery and on mains |
+| Windows 11 (WIN-013) | start `glint-daemon`, press Ctrl+Alt+Shift+R while a theme's renderer hangs; needs the native surfaces of WIN-003 and WIN-004 |
 | GNOME, Plasma, Hyprland (LNX-006) | everything in the Linux column and the three Linux adapters |
