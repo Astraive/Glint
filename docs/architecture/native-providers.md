@@ -79,7 +79,9 @@ first, and a failure or a crash puts it back and names what could not be.
   wallpaper ends it, and undoing the apply brings the one from before back.
 - `slideshows.json` in the data directory remembers each slideshow and the
   wallpaper from before it. A display that is away, or does not take its
-  wallpaper back, stays in it and is tried again at the next start of the core.
+  wallpaper back, stays in it and is tried again at the next start of the core,
+  also when the user chose another wallpaper for it meanwhile. While the file can
+  be neither read nor renamed, Glint changes no wallpaper.
 
 ## Not there yet
 
