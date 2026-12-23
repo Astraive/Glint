@@ -1,0 +1,25 @@
+{
+  "name": "@glint/theme-build",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Builds the surfaces of a Glint theme into static, package-local pages.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "glint-theme-build": "./build.mjs"
+  },
+  "exports": {
+    ".": "./build.mjs",
+    "./browser": "./browser.mjs"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@glint/theme-schema": "workspace:*",
+    "vite": "8.4.4"
+  }
+}

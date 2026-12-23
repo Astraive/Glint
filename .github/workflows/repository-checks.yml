@@ -302,6 +302,19 @@ jobs:
         run: pnpm --filter @glint/sdk test
       - name: Check the SDK reference and its examples
         run: pnpm --filter @glint/sdk run docs:check
+      - name: Run theme build tool tests
+        run: pnpm --filter @glint/theme-build test
+      - name: Type-check the default theme
+        run: pnpm --filter @glint/theme-default typecheck
+      # The binary embeds the committed dist/. When it is stale, the step prints
+      # the current files, so they can be taken from the log.
+      - name: Check that the built default theme is up to date
+        run: pnpm --filter @glint/theme-default run build:check
+      # THM-002, A11Y-002: in Chrome, which the hosted image has.
+      - name: Test the default theme in a browser
+        run: pnpm --filter @glint/theme-default test
+        env:
+          GLINT_PICTURES: "1"
 
   manager-ui:
     name: Manager UI (TypeScript)

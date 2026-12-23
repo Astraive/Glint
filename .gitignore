@@ -6,6 +6,8 @@ target/
 node_modules/
 dist/
 /packages/sdk/.examples/
+# The built default theme goes into the binary, which is built without Node.js.
+!/themes/default/dist/
 
 # Python bytecode
 __pycache__/
