@@ -658,6 +658,11 @@ impl Engine {
         }
     }
 
+    /// The stage had no room for this many texts of its frames.
+    pub(crate) fn dropped(&mut self, texts: u64) {
+        self.bridge.overflowed(texts);
+    }
+
     /// Show or hide a surface; `None` toggles it.
     pub(crate) fn show(&mut self, desktop: usize, surface: &str, shown: Option<bool>) {
         for frame in self
@@ -797,9 +802,10 @@ impl Engine {
             .chain(self.bridge.refusals().entries());
         let refused: Vec<Value> = refusals
             .map(|refusal| {
+                let what = Some(refusal.target.as_str()).filter(|target| !target.is_empty());
                 json!({
                     "reason": refusal.reason.as_str(),
-                    "what": refusal.target,
+                    "what": what.unwrap_or("requests"),
                     "count": refusal.count,
                 })
             })

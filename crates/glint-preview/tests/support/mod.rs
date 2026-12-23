@@ -128,13 +128,16 @@ impl Stage {
         let (port, key) = rest.split_once('/').unwrap();
         let (port, key) = (port.parse().unwrap(), key.trim_end_matches('/').to_owned());
         let events = listen(port, &key);
-        Self {
+        let stage = Self {
             preview,
             port,
             key,
             events,
             requests: 0,
-        }
+        };
+        // Every page starts again when a stage opens.
+        stage.event("state");
+        stage
     }
 
     /// The next event of this kind.

@@ -341,6 +341,10 @@ fn perform(path: &str, body: &[u8], engine: &EngineHandle) -> Option<()> {
             let Message { frame, text } = serde_json::from_value(value).ok()?;
             engine.ask(move |engine| engine.message(frame, &text))
         }
+        "dropped" => {
+            let texts = value.as_u64()?;
+            engine.ask(move |engine| engine.dropped(texts))
+        }
         "crash" => {
             let Crash { frame } = serde_json::from_value(value).ok()?;
             engine.ask(move |engine| engine.crashed(frame, Instant::now()))

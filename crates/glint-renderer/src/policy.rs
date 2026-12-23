@@ -166,13 +166,23 @@ impl RefusalLog {
     }
 
     pub(crate) fn record(&mut self, kind: RequestKind, reason: RefusalReason, target: String) {
+        self.record_times(kind, reason, target, 1);
+    }
+
+    pub(crate) fn record_times(
+        &mut self,
+        kind: RequestKind,
+        reason: RefusalReason,
+        target: String,
+        times: u64,
+    ) {
         let same = |old: &Refusal| old.kind == kind && old.reason == reason && old.target == target;
         let count = match self.entries.iter().position(same) {
             Some(index) => self
                 .entries
                 .remove(index)
-                .map_or(1, |old| old.count.saturating_add(1)),
-            None => 1,
+                .map_or(times, |old| old.count.saturating_add(times)),
+            None => times,
         };
         if self.entries.len() == Self::CAPACITY
             && let Some(oldest) = self.entries.pop_front()
