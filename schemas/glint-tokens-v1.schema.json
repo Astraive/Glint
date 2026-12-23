@@ -4,7 +4,7 @@
   "$comment": "PROPOSED format (THM-004): not a frozen standard. The Rust parser in crates/glint-schema (src/tokens.rs) is authoritative where this schema and the parser disagree; tests keep the token names aligned with its registry. Contrast requirements (WCAG AA pairs per colour scheme), the dedicated brand-name error code and fine value ranges are enforced by the parser only. The token lists are generated from TOKEN_REGISTRY.",
   "x-glint-status": "proposed",
   "title": "Glint design tokens (tokens.json) v1",
-  "description": "Values for the closed registry of semantic design tokens. Names describe roles (background.default, text.primary, focus.ring, panel.height), never brand colours. Colour tokens are per scheme (dark and/or light, each complete); all other tokens are scheme independent and required.",
+  "description": "Values for the closed registry of semantic design tokens. Names describe roles (background.default, text.primary, focus.ring, panel.height), never brand colours. Colour tokens are per scheme (dark and/or light, each complete but for the optional status colours, which fall back to the token in x-glint-fallback); all other tokens are scheme independent and required.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -265,6 +265,66 @@
         "focus.ring": {
           "description": "Keyboard focus indicator (3:1 against surfaces).",
           "$ref": "#/$defs/color"
+        },
+        "status.success.fill": {
+          "description": "Background of a badge or button that says that something worked.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "accent.default"
+        },
+        "status.success.on-fill": {
+          "description": "Text and icons drawn on status.success.fill.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "text.on-accent"
+        },
+        "status.success.text": {
+          "description": "Text and icons on a surface that say that something worked.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "text.primary"
+        },
+        "status.warning.fill": {
+          "description": "Background of a badge or button that says that something needs attention soon.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "accent.default"
+        },
+        "status.warning.on-fill": {
+          "description": "Text and icons drawn on status.warning.fill.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "text.on-accent"
+        },
+        "status.warning.text": {
+          "description": "Text and icons on a surface that say that something needs attention soon.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "text.primary"
+        },
+        "status.danger.fill": {
+          "description": "Background of a badge or button that says that something failed or cannot be undone.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "accent.default"
+        },
+        "status.danger.on-fill": {
+          "description": "Text and icons drawn on status.danger.fill.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "text.on-accent"
+        },
+        "status.danger.text": {
+          "description": "Text and icons on a surface that say that something failed or cannot be undone.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "text.primary"
+        },
+        "status.info.fill": {
+          "description": "Background of a badge or button that says that something to know.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "accent.default"
+        },
+        "status.info.on-fill": {
+          "description": "Text and icons drawn on status.info.fill.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "text.on-accent"
+        },
+        "status.info.text": {
+          "description": "Text and icons on a surface that say that something to know.",
+          "$ref": "#/$defs/color",
+          "x-glint-fallback": "text.primary"
         }
       }
     },

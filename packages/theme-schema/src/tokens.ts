@@ -5,6 +5,7 @@
 
 import { type Diagnostic, type ErrorCode, ManifestRejection } from "./codes.ts";
 import {
+  COLOR_FALLBACKS,
   COLOR_SCHEMES,
   COLOR_TOKENS,
   VALUE_TOKENS,
@@ -57,6 +58,26 @@ export const CONTRAST_REQUIREMENTS: readonly (readonly [ColorTokenName, ColorTok
   ["focus.ring", "background.default", 3],
   ["focus.ring", "surface.default", 3],
   ["focus.ring", "surface.raised", 3],
+  ["status.success.on-fill", "status.success.fill", 4.5],
+  ["status.success.text", "background.default", 4.5],
+  ["status.success.text", "surface.default", 4.5],
+  ["status.success.text", "surface.raised", 4.5],
+  ["status.success.text", "surface.overlay", 4.5],
+  ["status.warning.on-fill", "status.warning.fill", 4.5],
+  ["status.warning.text", "background.default", 4.5],
+  ["status.warning.text", "surface.default", 4.5],
+  ["status.warning.text", "surface.raised", 4.5],
+  ["status.warning.text", "surface.overlay", 4.5],
+  ["status.danger.on-fill", "status.danger.fill", 4.5],
+  ["status.danger.text", "background.default", 4.5],
+  ["status.danger.text", "surface.default", 4.5],
+  ["status.danger.text", "surface.raised", 4.5],
+  ["status.danger.text", "surface.overlay", 4.5],
+  ["status.info.on-fill", "status.info.fill", 4.5],
+  ["status.info.text", "background.default", 4.5],
+  ["status.info.text", "surface.default", 4.5],
+  ["status.info.text", "surface.raised", 4.5],
+  ["status.info.text", "surface.overlay", 4.5],
 ];
 
 /** Accepted tokens as normalised CSS text (Rust `TokenFile`). */
@@ -254,14 +275,22 @@ export function contrastRatio(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+/** The stand-in of a token that a file may leave out. */
+const fallbackOf = (name: string): ColorTokenName | undefined =>
+  (COLOR_FALLBACKS as Partial<Record<string, ColorTokenName>>)[name];
+
 function checkContrast(
   scheme: ColorScheme,
   pointer: string,
+  given: ReadonlySet<string>,
   colors: ReadonlyMap<string, string>,
   problems: TokenError[],
 ): void {
   const translucent = new Set<string>();
   for (const [foreground, background, minimum] of CONTRAST_REQUIREMENTS) {
+    // A pair of stand-ins is a pair of the contract that is checked already.
+    const optional = [foreground, background].filter((name) => fallbackOf(name) !== undefined);
+    if (optional.length > 0 && !optional.some((name) => given.has(name))) continue;
     const fg = colors.get(foreground);
     const bg = colors.get(background);
     // A missing colour is already reported.
@@ -328,7 +357,7 @@ function section<Name extends TokenName>(
     out.set(known, tokenValue(known, kind(known), value, at));
   }
   for (const name of names) {
-    if (!out.has(name)) {
+    if (!out.has(name) && fallbackOf(name) === undefined) {
       problems.push({
         code: "GLINT_TOKENS_MISSING_TOKEN",
         pointer: child(pointer, name),
@@ -358,7 +387,12 @@ function colorSchemes(root: JsonObject, problems: TokenError[]): DesignTokens["c
       );
     }
     const values = section(asObject(colors, at), at, COLOR_TOKENS, () => "color", problems);
-    checkContrast(scheme, at, values, problems);
+    const given = new Set<string>(values.keys());
+    for (const [name, other] of Object.entries(COLOR_FALLBACKS)) {
+      const value = values.get(other);
+      if (value !== undefined && !given.has(name)) values.set(name, value);
+    }
+    checkContrast(scheme, at, given, values, problems);
     out[scheme] = Object.fromEntries(values);
   }
   return out as DesignTokens["colors"];

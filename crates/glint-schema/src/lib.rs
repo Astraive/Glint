@@ -161,7 +161,7 @@ pub use tokens::{
     BRAND_NAMES, CONTRAST_REQUIREMENTS, CSS_PREFIX, ColorScheme, ContrastRequirement,
     MAX_TOKENS_BYTES, Rgba, SUPPORTED_TOKENS_SCHEMA_VERSION, TOKEN_REGISTRY, TokenError,
     TokenErrorCode, TokenFile, TokenKind, TokenSpec, color_pointer, contrast_ratio,
-    css_variable_name, is_brand_name, is_token_name, parse_tokens, token_spec,
+    css_variable_name, fallback_token, is_brand_name, is_token_name, parse_tokens, token_spec,
     validate_token_value, validate_tokens,
 };
 
