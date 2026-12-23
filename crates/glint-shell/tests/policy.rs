@@ -1,0 +1,143 @@
+//! SRF-005 in the shell: what a theme may open, full-screen applications and
+//! the emergency switch, over the in-memory host.
+
+use std::collections::BTreeMap;
+
+use glint_shell::{
+    BackendError, BackendErrorKind, DesktopContext, FullscreenApp, FullscreenPolicy,
+    HeadlessBackend, PresentRequest, Shell, ShellService, ShellStatus,
+};
+use glint_surfaces::{MAX_SURFACES, SurfaceDefinition};
+use serde_json::json;
+
+fn window(id: &str) -> SurfaceDefinition {
+    SurfaceDefinition::parse(
+        id,
+        &json!({
+            "entry": "dist/index.html",
+            "placement": { "kind": "floating", "anchor": "top", "width": 200, "height": 40 },
+            "behavior": { "focus": "none" }
+        }),
+    )
+    .unwrap()
+}
+
+fn request(surfaces: Vec<SurfaceDefinition>) -> PresentRequest {
+    PresentRequest::new("dev.example.theme", "1.0.0", surfaces)
+}
+
+fn full_screen(app: &str) -> DesktopContext {
+    DesktopContext {
+        locked: false,
+        fullscreen: Some(FullscreenApp {
+            app: Some(app.to_owned()),
+            workspace: None,
+        }),
+    }
+}
+
+#[test]
+fn a_theme_gets_no_undeclared_and_no_unbounded_windows() {
+    let backend = HeadlessBackend::new();
+    let mut shell = Shell::new(backend.clone());
+    let mut surfaces: Vec<_> = (0..MAX_SURFACES + 5)
+        .map(|n| window(&format!("custom:dev.example.s{n}")))
+        .collect();
+    surfaces.insert(1, window("custom:dev.example.s0"));
+    let report = shell.present(request(surfaces)).unwrap();
+    assert_eq!(report.opened.len(), MAX_SURFACES);
+    assert_eq!(report.failed.len(), 6);
+    assert_eq!(report.failed[0].id, "custom:dev.example.s0");
+    assert!(
+        report
+            .failed
+            .iter()
+            .all(|failure| failure.error.kind == BackendErrorKind::PermissionDenied)
+    );
+    assert_eq!(backend.opened_total(), MAX_SURFACES);
+
+    let undeclared = shell.show_surface("custom:dev.example.popup").unwrap_err();
+    assert_eq!(undeclared.kind, BackendErrorKind::PermissionDenied);
+    // Asking for an open surface shows that one, never a second window.
+    shell.show_surface("custom:dev.example.s0").unwrap();
+    shell.show_surface("custom:dev.example.s0").unwrap();
+    assert_eq!(backend.opened_total(), MAX_SURFACES);
+}
+
+#[test]
+fn surfaces_leave_a_full_screen_application_alone_and_come_back() {
+    let backend = HeadlessBackend::new();
+    let mut shell = Shell::new(backend.clone());
+    shell.present(request(vec![window("panel")])).unwrap();
+    assert!(shell.desktop_changed(full_screen("game.exe")).is_empty());
+    assert!(backend.visible_surfaces().is_empty());
+    assert_eq!(backend.open_surfaces(), ["panel"], "still allocated");
+
+    // A theme that is applied meanwhile stays hidden too.
+    shell
+        .stage(request(vec![window("panel"), window("dock")]), false)
+        .unwrap();
+    assert!(shell.promote().is_complete());
+    assert!(backend.visible_surfaces().is_empty());
+
+    assert!(shell.desktop_changed(DesktopContext::default()).is_empty());
+    assert_eq!(backend.visible_surfaces().len(), 2);
+
+    // The user keeps Glint over this one.
+    let keep = FullscreenPolicy {
+        keep_over_apps: ["game.exe".to_owned()].into(),
+        ..FullscreenPolicy::default()
+    };
+    assert!(shell.set_fullscreen_policy(keep).is_empty());
+    shell.desktop_changed(full_screen("game.exe"));
+    assert_eq!(backend.visible_surfaces().len(), 2);
+    shell.desktop_changed(full_screen("other.exe"));
+    assert!(backend.visible_surfaces().is_empty());
+    // Changing the choice takes effect at once.
+    let never = FullscreenPolicy {
+        hide: false,
+        ..FullscreenPolicy::default()
+    };
+    assert!(shell.set_fullscreen_policy(never).is_empty());
+    assert_eq!(backend.visible_surfaces().len(), 2);
+}
+
+#[test]
+fn a_discarded_stage_does_not_uncover_a_full_screen_application() {
+    let backend = HeadlessBackend::new();
+    let mut shell = Shell::new(backend.clone());
+    shell.present(request(vec![window("panel")])).unwrap();
+    shell.desktop_changed(full_screen("game.exe"));
+    shell.stage(request(vec![window("dock")]), false).unwrap();
+    assert!(shell.discard().is_empty());
+    assert!(backend.visible_surfaces().is_empty());
+    shell.desktop_changed(DesktopContext::default());
+    assert_eq!(backend.visible_surfaces(), ["panel"]);
+}
+
+#[test]
+fn the_emergency_switch_closes_everything_until_it_is_released() {
+    let backend = HeadlessBackend::new();
+    let mut shell = Shell::new(backend.clone());
+    shell
+        .present(request(vec![window("panel"), window("dock")]))
+        .unwrap();
+    shell.stage(request(vec![window("panel")]), false).unwrap();
+    // One surface hangs; the others are closed all the same.
+    backend.fail_close("dock", BackendError::new(BackendErrorKind::Timeout, "hung"));
+    let closed = shell.disable();
+    assert_eq!(closed.closed.len(), 2);
+    assert_eq!(closed.failed[0].id, "dock");
+    assert_eq!(shell.status(), ShellStatus::Disabled);
+    assert_eq!(backend.open_surfaces(), ["dock"]);
+
+    assert!(shell.present(request(vec![window("panel")])).is_err());
+    assert!(shell.stage(request(vec![window("panel")]), true).is_err());
+
+    shell.resume();
+    assert_eq!(shell.status(), ShellStatus::Idle);
+    let report = shell
+        .present(request(vec![window("panel")]).with_grants(BTreeMap::new()))
+        .unwrap();
+    assert_eq!(report.opened, ["panel"]);
+}

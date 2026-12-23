@@ -52,6 +52,7 @@ use glint_core::{
     ManagerProgram, PlatformRegistry, PlatformSession, RuntimeOptions, ShutdownReason,
     ShutdownSignal, describe, hand_over, operation_channel, platform_runtime, probe_ipc,
 };
+use glint_windows::{PANIC_SHORTCUT, PanicShortcut};
 
 /// Clean shutdown.
 const EXIT_OK: u8 = 0;
@@ -192,6 +193,7 @@ fn run(args: &Args) -> Option<ExitCode> {
             say(event);
             observer.observe(event);
         });
+    let surfaces = runtime.panic_switch();
     let paths = match runtime.start() {
         Ok(ready) => {
             ipc.publish_ready(ready);
@@ -231,6 +233,16 @@ fn run(args: &Args) -> Option<ExitCode> {
         }
     };
     say(format_args!("ipc listening {}", server.endpoint()));
+
+    // Kept until the core stops. Without it the surfaces can still be closed by
+    // stopping the core.
+    let shortcut = PanicShortcut::register(move || surfaces.press());
+    match &shortcut {
+        Ok(_) => say(format_args!(
+            "{PANIC_SHORTCUT} switches all surfaces off and on"
+        )),
+        Err(error) => say(error),
+    }
 
     if args.once {
         signal.trigger(ShutdownReason::Requested);

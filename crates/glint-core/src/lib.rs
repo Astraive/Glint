@@ -88,7 +88,7 @@ pub use glint_daemon::{
 };
 pub use glint_ipc::{IpcError, ServerHandle as IpcServer, StatusReply as IpcStatus};
 pub use glint_platform::{PlatformAdapter, PlatformRegistry, PlatformSession};
-pub use glint_shell::{HeadlessBackend, Shell, ShellService};
+pub use glint_shell::{DesktopContext, FullscreenApp, HeadlessBackend, Shell, ShellService};
 pub use glint_storage::GlintPaths;
 pub use handoff::{
     HANDOFF_WAIT, HandoffError, IntentError, LaunchIntent, MANAGER_LINK, ManagerProgram, describe,
@@ -106,7 +106,7 @@ pub use operations::{
     OperationError, OperationInbox, OperationReport, OperationSender, operation_channel,
 };
 pub use runtime::{CAPABILITY_REFRESH, ReadyReport, Runtime, RuntimeOptions, ShutdownReport};
-pub use signal::ShutdownSignal;
+pub use signal::{PanicSwitch, ShutdownSignal};
 
 /// The runtime Glint runs today: the real daemon over the capability adapter
 /// the app selected for the session (CAP-007), and the shell over the headless

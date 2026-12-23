@@ -1295,8 +1295,10 @@ dependencies = [
 name = "glint-shell"
 version = "0.0.0"
 dependencies = [
+ "glint-platform",
  "glint-schema",
  "glint-surfaces",
+ "serde_json",
 ]
 
 [[package]]

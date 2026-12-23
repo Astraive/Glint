@@ -16,8 +16,10 @@
 mod capabilities;
 #[cfg(windows)]
 mod probe;
+mod shortcut;
 
 pub use capabilities::{WindowsCapabilityFamily, WindowsCapabilityMap};
+pub use shortcut::{PANIC_SHORTCUT, PanicShortcut};
 
 use std::sync::Arc;
 

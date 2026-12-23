@@ -293,6 +293,8 @@ pub mod warnings {
     /// After a theme operation (CLI-006) the theme could not be selected
     /// again; the previously selected theme stays presented.
     pub const RESELECT_FAILED: &str = "GLINT_CORE_WARN_RESELECT_FAILED";
+    /// The user switched all surfaces off with the emergency shortcut.
+    pub const SURFACES_DISABLED: &str = "GLINT_CORE_WARN_SURFACES_DISABLED";
     /// The surface backend failed to open a surface.
     pub const SURFACE_FAILED: &str = "GLINT_CORE_WARN_SURFACE_FAILED";
 }

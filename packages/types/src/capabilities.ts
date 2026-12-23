@@ -428,7 +428,7 @@ export const CAPABILITY_REGISTRY: { readonly [K in CapabilityId]: CapabilitySpec
     access: "present",
     sensitivity: "low",
     effect: "glint-owned-ui",
-    summary: "Show transparent, optionally click-through overlay windows.",
+    summary: "Show overlay windows that stay above other windows, transparent and optionally click-through.",
     platformNotes: "Windows: planned (layered windows). Linux, macOS: planned.",
   },
   "host.global-hotkey": {

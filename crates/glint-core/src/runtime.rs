@@ -12,7 +12,8 @@ use glint_daemon::{
 use glint_installer::{StoredProfile, SurfaceHost};
 use glint_profiles::{ResolveCode, Severity};
 use glint_shell::{
-    CloseReport, PresentReport, PresentRequest, ShellError, ShellService, SurfaceFailure,
+    CloseReport, DesktopContext, FullscreenPolicy, PresentReport, PresentRequest, ShellError,
+    ShellService, ShellStatus, SurfaceFailure,
 };
 use glint_storage::GlintPaths;
 
@@ -22,7 +23,7 @@ use crate::lifecycle::{
     BootStage, LifecycleEvent, LifecycleState, ShutdownReason, ShutdownStage, warnings,
 };
 use crate::operations::{OperationError, OperationInbox, OperationReport};
-use crate::signal::ShutdownSignal;
+use crate::signal::{PanicSwitch, ShutdownSignal};
 
 /// How often [`Runtime::run_serving`] checks the shutdown signal while no
 /// operation is queued.
@@ -117,6 +118,7 @@ fn present_request(selection: &ThemeSelection) -> PresentRequest {
         selection.version.clone(),
         selection.surfaces.clone(),
     )
+    .with_grants(selection.grants.clone())
 }
 
 /// `id@version sha256:... -> sha256:...` per changed pin.
@@ -217,6 +219,7 @@ pub struct Runtime<D: DaemonService, S: ShellService> {
     observer: Option<Observer>,
     ready: Option<ReadyReport>,
     instance: Option<InstanceLock>,
+    panic: PanicSwitch,
 }
 
 impl<D: DaemonService, S: ShellService> fmt::Debug for Runtime<D, S> {
@@ -241,7 +244,14 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             observer: None,
             ready: None,
             instance: None,
+            panic: PanicSwitch::new(),
         }
+    }
+
+    /// The user's emergency switch (SRF-005), for the host's shortcut.
+    /// [`run_serving`](Self::run_serving) follows it.
+    pub fn panic_switch(&self) -> PanicSwitch {
+        self.panic.clone()
     }
 
     /// Call `observer` with every lifecycle event as it happens.
@@ -477,6 +487,17 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 format!("{} at {}", diagnostic.code.as_str(), diagnostic.pointer),
             );
         }
+        let shell = &report.settings.shell;
+        // Nothing is open yet, so nothing can fail to hide.
+        self.shell.set_fullscreen_policy(FullscreenPolicy {
+            hide: shell.hide_on_fullscreen,
+            keep_over_apps: shell.fullscreen_keep_over_apps.iter().cloned().collect(),
+            keep_on_workspaces: shell
+                .fullscreen_keep_on_workspaces
+                .iter()
+                .cloned()
+                .collect(),
+        });
         let summary = match report.user_config {
             UserConfig::Absent => "bundled defaults",
             UserConfig::Applied => "user config applied",
@@ -662,6 +683,9 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             if let Some(reason) = signal.reason() {
                 break reason;
             }
+            if self.panic.take() {
+                self.toggle_surfaces();
+            }
             if refreshed.elapsed() >= self.options.capability_refresh {
                 self.refresh_capabilities();
                 refreshed = Instant::now();
@@ -677,6 +701,52 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             "the core is shutting down; nothing was changed",
         ));
         self.shutdown(reason)
+    }
+
+    /// Close every surface at once and keep them closed, or present the theme
+    /// again (SRF-005).
+    pub fn toggle_surfaces(&mut self) {
+        if self.shell.status() != ShellStatus::Disabled {
+            let closed = self.shell.disable();
+            self.warn_surfaces(&closed.failed);
+            self.warn(
+                BootStage::StartShell,
+                warnings::SURFACES_DISABLED,
+                format!(
+                    "{} surface(s) closed; nothing opens until the shortcut is pressed again",
+                    closed.closed.len()
+                ),
+            );
+            return;
+        }
+        self.shell.resume();
+        let Some(theme) = self.ready.as_ref().map(|ready| ready.theme.clone()) else {
+            return;
+        };
+        match self.shell.present(present_request(&theme)) {
+            Ok(report) => {
+                self.warn_surfaces(&report.failed);
+                self.emit(LifecycleEvent::OperationCompleted {
+                    operation: "surfaces-enable",
+                    summary: format!("{} surface(s) open again", report.opened.len()),
+                });
+                if let Some(ready) = self.ready.as_mut() {
+                    ready.shell = report;
+                }
+            }
+            Err(error) => self.warn(
+                BootStage::StartShell,
+                warnings::SURFACE_FAILED,
+                format!("presenting {}: {error}", theme.theme_id),
+            ),
+        }
+    }
+
+    /// The host saw the desktop change: another application fills the screen,
+    /// or the session was locked. The shell hides or shows its surfaces.
+    pub fn desktop_changed(&mut self, desktop: DesktopContext) {
+        let failed = self.shell.desktop_changed(desktop);
+        self.warn_surfaces(&failed);
     }
 
     /// Ask the capability adapter again (CAP-007). When something changed, the

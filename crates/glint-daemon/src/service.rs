@@ -8,6 +8,7 @@
 //! changes. Every value crossing the contract is owned data: no handle to
 //! the database or the installer ever leaves the daemon.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -17,7 +18,7 @@ use glint_platform::{
 };
 use glint_schema::{AppConfig, ConfigDiagnostic, ConfigErrorCode};
 use glint_storage::{ActiveTheme, GlintPaths};
-use glint_surfaces::SurfaceDefinition;
+use glint_surfaces::{SurfaceDefinition, SurfaceGrants};
 
 use crate::apply::{ApplyRequest, DesiredState};
 use crate::error::{DaemonError, refusal_failure};
@@ -415,6 +416,9 @@ pub struct ThemeSelection {
     /// comes from the release its report in
     /// [`resolution`](Self::resolution) names.
     pub surfaces: Vec<SurfaceDefinition>,
+    /// What the user allowed each of them beyond an ordinary window, by
+    /// surface ID (SEC-003).
+    pub grants: BTreeMap<String, SurfaceGrants>,
     /// Resolved surfaces left out because their capability is unusable.
     pub skipped: Vec<SkippedSurface>,
     /// Per-surface diagnostics, lock drift and the offered migration.

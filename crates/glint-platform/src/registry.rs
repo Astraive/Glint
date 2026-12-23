@@ -446,7 +446,7 @@ pub const REGISTRY: &[CapabilitySpec] = &[
         Present,
         Low,
         Glint,
-        "Show transparent, optionally click-through overlay windows.",
+        "Show overlay windows that stay above other windows, transparent and optionally click-through.",
         "Windows: planned (layered windows). Linux, macOS: planned.",
     ),
     spec(
