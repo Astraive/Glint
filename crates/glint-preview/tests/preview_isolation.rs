@@ -22,14 +22,17 @@ fn everything_works() -> CapabilityFixture {
     }
 }
 
+type Files = BTreeMap<PathBuf, (u64, std::time::SystemTime)>;
+
 /// Every file below `folder`, with its size and time.
-fn contents(folder: &Path) -> BTreeMap<PathBuf, (u64, std::time::SystemTime)> {
+fn contents(folder: &Path) -> Files {
     let mut found = BTreeMap::new();
     let mut folders = vec![folder.to_owned()];
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).unwrap() {
             let entry = entry.unwrap();
-            let data = entry.metadata().unwrap();
+            // Not the entry's own, which Windows updates late for an open file.
+            let data = fs::metadata(entry.path()).unwrap();
             if data.is_dir() {
                 folders.push(entry.path());
             } else {
@@ -130,25 +133,23 @@ fn a_preview_of_an_installed_theme_leaves_glints_own_files_alone() {
             .unwrap()
             .digest
     };
-    let before = contents(&tmp.path().join("home"));
     let runtime = ThemeRuntime::new(paths.clone());
     // The installer is open elsewhere, as in a running core.
     let running = Installer::open(&paths).unwrap();
+    let before = contents(&tmp.path().join("home"));
+    assert!(
+        before
+            .keys()
+            .any(|path| path.starts_with(paths.store_dir()))
+    );
     let preview = runtime
         .preview(&[(&digest, "local")], everything_works())
         .unwrap();
     assert_eq!(preview.state()["desktops"][0]["title"], "Fixture 1.0.0");
     drop(preview);
+    // The packages, the database and everything else, by name, size and time.
+    assert_eq!(contents(&tmp.path().join("home")), before);
     drop(running);
-    let after = contents(&tmp.path().join("home"));
-    let packages = |files: &BTreeMap<PathBuf, _>| -> Vec<PathBuf> {
-        files
-            .keys()
-            .filter(|path| path.starts_with(paths.store_dir()))
-            .cloned()
-            .collect()
-    };
-    assert_eq!(packages(&before), packages(&after));
 
     // Not a digest, not installed, or not what was installed.
     let unknown = "0".repeat(64);
@@ -216,12 +217,28 @@ fn the_address_answers_only_its_own_pages() {
             "{missing}"
         );
     }
-    assert_eq!(
-        stage
-            .get(&format!("{theme}/.glint/frame.js?frame=999"))
-            .status,
-        403
-    );
+
+    // A page that is not the one of a frame is no page on the bridge, and has no
+    // WebRTC either.
+    let page = stage.get(&format!("{theme}/panel.html")).body;
+    assert!(page.starts_with("<!doctype html><script src=\"/.glint/frame.js\"></script>"));
+    for script in ["frame.js", "frame.js?frame=999"] {
+        let script = stage.get(&format!("{theme}/.glint/{script}"));
+        assert_eq!(script.status, 200);
+        assert!(script.body.contains("RTC") && !script.body.contains("token"));
+    }
+    // Another site cannot end a frame's page by reading its script.
+    let panel = stage.frame("panel");
+    let script = format!("/.glint/frame.js?frame={}", panel["id"]);
+    let host = &theme["http://".len()..];
+    for (site, status) in [
+        ("cross-site", 403),
+        ("same-site", 403),
+        ("same-origin", 200),
+    ] {
+        let headers = [("Host", host), ("Sec-Fetch-Site", site)];
+        assert_eq!(request(port, "GET", &script, &headers, "").status, status);
+    }
     assert_eq!(
         get(&format!("p0.localhost:{port}"), "/shared.css").status,
         403

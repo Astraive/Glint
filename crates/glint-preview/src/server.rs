@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::PlatformProfile;
-use crate::engine::{Asset, EngineHandle};
+use crate::engine::{Asset, EngineHandle, SCRIPT_PATH};
 
 /// How long a browser may take to send its request or to take the answer.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -67,6 +67,8 @@ struct Request {
     target: String,
     host: String,
     origin: String,
+    /// Which site a browser says the request comes from; empty from others.
+    site: String,
     body: Vec<u8>,
 }
 
@@ -119,6 +121,7 @@ fn read_request(stream: &mut TcpStream) -> io::Result<Option<Request>> {
         target: target.to_owned(),
         host: header("Host").to_owned(),
         origin: header("Origin").to_owned(),
+        site: header("Sec-Fetch-Site").to_owned(),
         body,
     }))
 }
@@ -200,6 +203,11 @@ fn theme_page(
     let target = request.target.strip_prefix('/').unwrap_or_default();
     let path = target.split('?').next().unwrap_or_default().to_owned();
     let frame = query(target, "frame").and_then(|frame| frame.parse().ok());
+    // Each time a frame's script is read, the frame gets a new page on the bridge
+    // and the one before is over. No other site may cause that.
+    if path == SCRIPT_PATH && !matches!(request.site.as_str(), "" | "same-origin") {
+        return refuse(stream, "403 Forbidden");
+    }
     let theme = theme.to_owned();
     // The one difference to a native host: the stage frames the page.
     let policy = CONTENT_SECURITY_POLICY.replace(
