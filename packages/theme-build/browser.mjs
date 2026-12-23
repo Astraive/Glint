@@ -57,7 +57,12 @@ export async function serve(folder) {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   return {
     url: `http://127.0.0.1:${server.address().port}`,
-    close: () => new Promise((done) => server.close(done)),
+    close: () => {
+      const closed = new Promise((done) => server.close(done));
+      // A browser keeps connections open that it never used.
+      server.closeAllConnections();
+      return closed;
+    },
   };
 }
 
