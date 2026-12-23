@@ -23,7 +23,7 @@
 //! per scheme (`dark`, `light`; at least one) and every declared scheme must
 //! define every colour token but the `status.*` ones, which may be left out: a
 //! file without them takes the theme's own accent and text ([`fallback_token`],
-//! ADR 0019). All other tokens are scheme independent and all are required. Colours are hexadecimal only (`#rgb`, `#rgba`, `#rrggbb`,
+//! ADR 0021). All other tokens are scheme independent and all are required. Colours are hexadecimal only (`#rgb`, `#rgba`, `#rrggbb`,
 //! `#rrggbbaa`); other values follow the small grammars of [`TokenKind`]. No
 //! value can carry a URL, a function other than `cubic-bezier`, or markup, so
 //! a token value can never fetch anything.
@@ -346,7 +346,7 @@ pub fn token_spec(name: &str) -> Option<&'static TokenSpec> {
 
 /// The token whose value stands in for `name` when a `tokens.json` leaves it
 /// out, or `None` for a token every file must have. Only the `status.*` tokens
-/// have one (ADR 0019): the stand-ins keep the contrast that is asked of them.
+/// have one (ADR 0021): the stand-ins keep the contrast that is asked of them.
 pub fn fallback_token(name: &str) -> Option<&'static str> {
     match name.strip_prefix("status.")?.rsplit_once('.')?.1 {
         "fill" => Some("accent.default"),

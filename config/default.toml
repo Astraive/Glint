@@ -20,11 +20,11 @@ default = "official"
 auto_sync = true
 cache_ttl = "24h"
 
-# PLACEHOLDER: the official library location is not decided yet. The reserved
-# .invalid domain guarantees nothing is ever fetched from it.
+# The official theme library (REG-005). A default like the others: a user can
+# point it elsewhere, add registries of their own or use none.
 [registries.official]
 type = "git"
-url = "https://glint-library.invalid/glint-library.git"
+url = "https://github.com/Astraive/glint-library.git"
 branch = "main"
 
 [theme]

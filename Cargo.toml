@@ -21,6 +21,7 @@ members = [
     "crates/glint-permissions",
     "crates/glint-platform",
     "crates/glint-profiles",
+    "crates/glint-registry",
     "crates/glint-renderer",
     "crates/glint-schema",
     "crates/glint-shell",

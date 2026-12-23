@@ -492,6 +492,100 @@ fn unresolved_status_paths_keep_typed_errors_without_the_private_path() {
     assert!(!body.to_string().contains(private));
 }
 
+/// INS-010: a data path that SQLite cannot open is reported with its length
+/// and the limit, never with the path.
+#[test]
+fn doctor_reports_a_database_path_that_is_too_long() {
+    let env = Env::new();
+    let limit = glint_storage::MAX_DATABASE_PATH_BYTES;
+    let mut home = env.home();
+    while home.as_os_str().len() <= limit {
+        home.push("d".repeat(100));
+    }
+    let length = home.join("data").join("glint.sqlite3").as_os_str().len();
+    let output = env
+        .command(&["doctor", "--json"])
+        .env("GLINT_HOME", &home)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(OK));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_redacted(&env, &stdout);
+    let body: Value = serde_json::from_str(&stdout).unwrap();
+    assert!(schema::validate(&output_schema(), &body).is_empty());
+    let data = &body["data"];
+    assert_eq!(data["overall"], "fail");
+    let check = data["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["id"] == "database")
+        .unwrap();
+    assert_eq!(check["status"], "fail");
+    let message = check["message"].as_str().unwrap();
+    for part in [
+        "GLINT_STORAGE_DATABASE",
+        &format!("{length} bytes"),
+        &format!("at most {limit}"),
+        "GLINT_HOME",
+    ] {
+        assert!(message.contains(part), "{part} missing: {message}");
+    }
+    assert!(!home.exists(), "diagnostics never create state");
+}
+
+/// INS-010: a healthy database beyond Windows' 260 characters is read like
+/// any other one.
+#[test]
+fn doctor_reads_a_database_at_a_long_path() {
+    let env = Env::new();
+    let mut home = env.home();
+    while home.as_os_str().len() <= 260 {
+        home.push("d".repeat(60));
+    }
+    let paths = glint_storage::GlintPaths::under_root(&home).unwrap();
+    drop(glint_storage::Storage::open(&paths).unwrap());
+    let output = env
+        .command(&["doctor", "--json"])
+        .env("GLINT_HOME", &home)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(OK));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_redacted(&env, &stdout);
+    let body: Value = serde_json::from_str(&stdout).unwrap();
+    let data = &body["data"];
+    let database = &data["storage"]["database"];
+    assert_eq!(database["readable"], true, "{database}");
+    assert_eq!(database["quickCheck"], "ok");
+    let check = data["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["id"] == "database")
+        .unwrap();
+    assert_eq!(check["status"], "ok", "{check}");
+}
+
+/// SQLite gets the canonical path, so its errors can name the place behind a
+/// link. That place is replaced like the configured one.
+#[cfg(unix)]
+#[test]
+fn the_place_behind_a_link_is_redacted_too() {
+    let tmp = tempfile::tempdir().unwrap();
+    let real = tmp.path().join("private-share");
+    fs::create_dir(&real).unwrap();
+    let link = tmp.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let paths = glint_storage::GlintPaths::under_root(link.join("glint")).unwrap();
+    drop(glint_storage::Storage::open(&paths).unwrap());
+    let opened = paths.sqlite_file().unwrap();
+    assert!(opened.to_string_lossy().contains("private-share"));
+    let redactor = glint_diagnostics::Redactor::for_user(Some(&paths));
+    let shown = redactor.text(&format!("unable to open {}", opened.display()));
+    assert_eq!(shown, "unable to open <glint-data>/glint.sqlite3");
+}
+
 #[test]
 fn doctor_and_status_read_a_running_core_over_ipc() {
     let env = Env::new();

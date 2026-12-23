@@ -55,11 +55,12 @@ pub use error::{ErrorCategory, ErrorCode, IpcError};
 pub use hub::{DEFAULT_QUEUE_CAPACITY, Hub, Next, Subscriber};
 pub use operations::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
-    GrantInfo, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo,
-    PermissionListReply, PermissionRevokeReply, ProfileChangeReply, ProfileExportArchive,
-    ProfileExportReply, ProfileExportTheme, ProfileInfo, ProfileInspectReply, ProfileListReply,
-    ProfileTheme, Publisher, ReviewTarget, ThemeActivationReply, ThemeExportReply,
-    ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
+    GrantInfo, ImportOrigin, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo,
+    PermissionInfo, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
+    ProfileExportArchive, ProfileExportReply, ProfileExportTheme, ProfileInfo, ProfileInspectReply,
+    ProfileListReply, ProfileTheme, Publisher, ReviewTarget, ThemeActivationReply,
+    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply,
+    ThemeReviewReply,
 };
 pub use protocol::{
     API_VERSION, ClientFrame, ConnectionCounts, GlintRequest, Hello, Outcome, RequestEnvelope,

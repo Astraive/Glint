@@ -120,13 +120,20 @@ fn registry_forms() {
         registry("community", "carbon", Some("2.0.0-beta.1"))
     );
     assert_eq!(ok("a1/b-2"), registry("a1", "b-2", None));
+    // A whole package ID, for a last part that two packages share.
+    assert_eq!(
+        ok("community/dev.example.carbon@1.0.0"),
+        registry("community", "dev.example.carbon", Some("1.0.0"))
+    );
     for bad in [
         "Official/mono",
         "official/Mono",
         "official/mo_no",
         "official/-mono",
         "official/mono-",
-        "official/mo.no",
+        "official/mo..no",
+        "official/.mono",
+        "official/mono.",
         "official/",
     ] {
         let code = err(bad);

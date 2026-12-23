@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use glint_package::PackageError;
 
 use crate::SourceKind;
+use crate::http::{HttpError, HttpErrorKind};
 
 /// Stable, machine-readable source error codes.
 ///
@@ -24,8 +25,8 @@ pub enum SourceErrorCode {
     NotADirectory,
     /// The operating system refused access to the source.
     PermissionDenied,
-    /// This source kind is not implemented by the resolver (remote kinds
-    /// until M4). Never a fake success.
+    /// This source kind is not implemented by the resolver. Never a fake
+    /// success.
     Unsupported,
     /// The package layer refused or failed on the source content; see
     /// [`SourceError::package_error`] for the `GLINT_PACKAGE_*` code.
@@ -34,6 +35,25 @@ pub enum SourceErrorCode {
     StagingRootInvalid,
     /// Another I/O failure that is not a verdict about the source.
     Io,
+    /// The address of a remote source, or one it redirects to, is not a public
+    /// `https` address.
+    AddressRefused,
+    /// The environment names a proxy that Glint cannot use; nothing was sent.
+    ProxyUnusable,
+    /// The server of a remote source could not be reached.
+    Offline,
+    /// The server of a remote source did not answer in time.
+    Timeout,
+    /// The server has nothing at the address of a remote source.
+    RemoteNotFound,
+    /// The server asks for a sign-in.
+    AuthRequired,
+    /// The download is larger than a package may be.
+    TooLarge,
+    /// The download failed in another way.
+    DownloadFailed,
+    /// The downloaded archive does not have the expected SHA-256.
+    HashMismatch,
 }
 
 impl SourceErrorCode {
@@ -47,6 +67,15 @@ impl SourceErrorCode {
         SourceErrorCode::PackageRejected,
         SourceErrorCode::StagingRootInvalid,
         SourceErrorCode::Io,
+        SourceErrorCode::AddressRefused,
+        SourceErrorCode::ProxyUnusable,
+        SourceErrorCode::Offline,
+        SourceErrorCode::Timeout,
+        SourceErrorCode::RemoteNotFound,
+        SourceErrorCode::AuthRequired,
+        SourceErrorCode::TooLarge,
+        SourceErrorCode::DownloadFailed,
+        SourceErrorCode::HashMismatch,
     ];
 
     /// The stable string form, e.g. `GLINT_SOURCE_NOT_FOUND`.
@@ -60,6 +89,15 @@ impl SourceErrorCode {
             SourceErrorCode::PackageRejected => "GLINT_SOURCE_PACKAGE_REJECTED",
             SourceErrorCode::StagingRootInvalid => "GLINT_SOURCE_STAGING_ROOT_INVALID",
             SourceErrorCode::Io => "GLINT_SOURCE_IO",
+            SourceErrorCode::AddressRefused => "GLINT_SOURCE_ADDRESS_REFUSED",
+            SourceErrorCode::ProxyUnusable => "GLINT_SOURCE_PROXY_UNUSABLE",
+            SourceErrorCode::Offline => "GLINT_SOURCE_OFFLINE",
+            SourceErrorCode::Timeout => "GLINT_SOURCE_TIMEOUT",
+            SourceErrorCode::RemoteNotFound => "GLINT_SOURCE_REMOTE_NOT_FOUND",
+            SourceErrorCode::AuthRequired => "GLINT_SOURCE_AUTH_REQUIRED",
+            SourceErrorCode::TooLarge => "GLINT_SOURCE_TOO_LARGE",
+            SourceErrorCode::DownloadFailed => "GLINT_SOURCE_DOWNLOAD_FAILED",
+            SourceErrorCode::HashMismatch => "GLINT_SOURCE_HASH_MISMATCH",
         }
     }
 }
@@ -85,12 +123,12 @@ pub enum SourceError {
     NotADirectory(PathBuf),
     /// Access to the source was denied.
     PermissionDenied(PathBuf),
-    /// The resolver does not implement this source kind yet.
+    /// The resolver does not implement this source kind.
     Unsupported {
         /// The requested kind.
         kind: SourceKind,
-        /// Where the backend is planned, for the message.
-        planned: &'static str,
+        /// What this resolver does instead, for the message.
+        note: &'static str,
     },
     /// The package layer refused or failed.
     PackageRejected(PackageError),
@@ -102,6 +140,15 @@ pub enum SourceError {
         context: &'static str,
         /// The underlying error.
         source: io::Error,
+    },
+    /// Downloading a remote source failed.
+    Download(HttpError),
+    /// The downloaded archive is not the expected one. It was not unpacked.
+    HashMismatch {
+        /// Lowercase hexadecimal SHA-256 that was expected.
+        expected: String,
+        /// The one the download has.
+        found: String,
     },
 }
 
@@ -117,6 +164,18 @@ impl SourceError {
             SourceError::PackageRejected(_) => SourceErrorCode::PackageRejected,
             SourceError::StagingRootInvalid(_) => SourceErrorCode::StagingRootInvalid,
             SourceError::Io { .. } => SourceErrorCode::Io,
+            SourceError::Download(error) => match error.kind() {
+                HttpErrorKind::Refused => SourceErrorCode::AddressRefused,
+                HttpErrorKind::Proxy => SourceErrorCode::ProxyUnusable,
+                HttpErrorKind::Offline => SourceErrorCode::Offline,
+                HttpErrorKind::Timeout => SourceErrorCode::Timeout,
+                HttpErrorKind::NotFound => SourceErrorCode::RemoteNotFound,
+                HttpErrorKind::AuthRequired => SourceErrorCode::AuthRequired,
+                HttpErrorKind::TooLarge => SourceErrorCode::TooLarge,
+                HttpErrorKind::Failed => SourceErrorCode::DownloadFailed,
+                HttpErrorKind::Local => SourceErrorCode::Io,
+            },
+            SourceError::HashMismatch { .. } => SourceErrorCode::HashMismatch,
         }
     }
 
@@ -158,6 +217,12 @@ impl From<PackageError> for SourceError {
     }
 }
 
+impl From<HttpError> for SourceError {
+    fn from(error: HttpError) -> Self {
+        SourceError::Download(error)
+    }
+}
+
 impl fmt::Display for SourceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: ", self.code())?;
@@ -172,16 +237,24 @@ impl fmt::Display for SourceError {
             SourceError::PermissionDenied(path) => {
                 write!(f, "access to {} was denied", path.display())
             }
-            SourceError::Unsupported { kind, planned } => write!(
-                f,
-                "{} sources are not implemented yet (planned: {planned})",
-                kind.as_str()
-            ),
+            SourceError::Unsupported { kind, note } => {
+                write!(
+                    f,
+                    "{} sources are not supported here: {note}",
+                    kind.as_str()
+                )
+            }
             SourceError::PackageRejected(error) => write!(f, "{error}"),
             SourceError::StagingRootInvalid(path) => {
                 write!(f, "staging root {} is unusable", path.display())
             }
             SourceError::Io { context, source } => write!(f, "{context}: {source}"),
+            SourceError::Download(error) => write!(f, "{error}"),
+            SourceError::HashMismatch { expected, found } => write!(
+                f,
+                "the download is not the expected archive: its SHA-256 is {found}, not {expected}; \
+                 it was not unpacked"
+            ),
         }
     }
 }
@@ -191,6 +264,7 @@ impl std::error::Error for SourceError {
         match self {
             SourceError::PackageRejected(error) => Some(error),
             SourceError::Io { source, .. } => Some(source),
+            SourceError::Download(error) => Some(error),
             _ => None,
         }
     }

@@ -5,17 +5,19 @@ mod creator;
 mod doctor;
 mod permissions;
 mod profile;
+mod registry;
 mod theme;
 
 use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use glint_installer::InstallerFailure;
 use glint_package::{PackageError, default_staging_root};
 use glint_schema::Platform;
 use glint_sources::{
-    ParseOptions, SourceError, SourceUrlErrorCode, ThemeSource, parse_theme_source_with,
+    ParseOptions, SourceError, SourceUrlError, SourceUrlErrorCode, ThemeSource,
+    parse_theme_source_with,
 };
 use serde_json::{Value, json};
 
@@ -87,6 +89,17 @@ fn dispatch(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<S
         ),
         ["profile", "use"] => profile::use_profile(&invocation.args[0]),
         ["profile", "export"] => profile::export(invocation, json, terminal),
+        ["theme", "browse"] => match invocation.option("preview") {
+            Some(theme) => registry::preview(theme, invocation.option("registry")),
+            None => registry::browse(None, invocation.option("registry")),
+        },
+        ["theme", "search"] => {
+            registry::browse(Some(&invocation.args[0]), invocation.option("registry"))
+        }
+        ["theme", "install"] => registry::install(&invocation.args[0], invocation.option("sha256")),
+        ["registry", "list"] => registry::list(),
+        ["registry", "add"] => registry::add(&invocation.args[0], &invocation.args[1]),
+        ["registry", "sync"] => registry::sync(invocation.args.first().map(String::as_str)),
         ["safe-mode"] => theme::safe_mode(),
         ["recover"] => theme::recover(),
         ["doctor"] => doctor::doctor(invocation, json, terminal),
@@ -261,7 +274,7 @@ fn platform_name(platform: Platform) -> &'static str {
 /// # Errors
 ///
 /// Exit 2 with the `GLINT_SOURCE_URL_*` code for a refused form, exit 3 for a
-/// remote source, which these commands do not fetch.
+/// remote source, which `glint theme install` fetches.
 fn local_source(input: &str) -> Result<ThemeSource, CliError> {
     let mut options = ParseOptions::new();
     if let Some(home) = std::env::home_dir().filter(|home| home.is_absolute()) {
@@ -273,7 +286,7 @@ fn local_source(input: &str) -> Result<ThemeSource, CliError> {
         Ok(remote) => {
             return Err(source_error(&SourceError::Unsupported {
                 kind: remote.kind(),
-                planned: "M4",
+                note: "`glint theme install` downloads themes",
             }));
         }
         Err(error) => {
@@ -289,22 +302,33 @@ fn local_source(input: &str) -> Result<ThemeSource, CliError> {
             let exists = error.code() != SourceUrlErrorCode::NetworkPath
                 && fs::symlink_metadata(input).is_ok();
             if !plain_name && !exists {
-                let code = error.code().as_str();
-                let display = error.to_string();
-                let message = display
-                    .strip_prefix(code)
-                    .and_then(|rest| rest.strip_prefix(": "))
-                    .unwrap_or(&display);
-                return Err(CliError::new(ErrorKind::Usage, code, message));
+                return Err(source_url_error(&error));
             }
             PathBuf::from(input)
         }
     };
-    Ok(if path.is_dir() {
+    Ok(local_path(&path))
+}
+
+/// The theme at `path`: a directory or an archive.
+fn local_path(path: &Path) -> ThemeSource {
+    let path = path.to_path_buf();
+    if path.is_dir() {
         ThemeSource::LocalDirectory { path }
     } else {
         ThemeSource::LocalArchive { path }
-    })
+    }
+}
+
+/// Exit 2 for a source string that is refused.
+fn source_url_error(error: &SourceUrlError) -> CliError {
+    let code = error.code().as_str();
+    let display = error.to_string();
+    let message = display
+        .strip_prefix(code)
+        .and_then(|rest| rest.strip_prefix(": "))
+        .unwrap_or(&display);
+    CliError::new(ErrorKind::Usage, code, message)
 }
 
 /// Ask `question` on the terminal; only a yes counts. `--json` and a call
@@ -433,7 +457,7 @@ mod tests {
             (
                 SourceError::Unsupported {
                     kind: SourceKind::Git,
-                    planned: "M4",
+                    note: "test",
                 },
                 ErrorKind::Unsupported,
             ),
