@@ -154,6 +154,10 @@ pub struct WarningInfo {
     pub code: String,
     /// Detail (not stable).
     pub message: String,
+    /// Its class in the installer error taxonomy (INS-006), when it is
+    /// about an installer failure. Older v1 cores omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
 }
 
 impl WarningInfo {
@@ -167,7 +171,15 @@ impl WarningInfo {
             stage: stage.into(),
             code: code.into(),
             message: message.into(),
+            failure: None,
         }
+    }
+
+    /// With this class.
+    #[must_use]
+    pub fn with_failure(mut self, failure: Option<impl ToString>) -> Self {
+        self.failure = failure.map(|failure| failure.to_string());
+        self
     }
 }
 
@@ -275,6 +287,10 @@ pub struct ThemeSummary {
     pub digest: Option<String>,
     /// Why the bundled default was chosen (`no-active-theme`, ...).
     pub fallback_reason: Option<String>,
+    /// The reason's class in the installer error taxonomy (INS-006), when
+    /// it is an installer failure. Older v1 cores omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
     /// Presented surface IDs, in manifest order.
     pub surfaces: Vec<String>,
     /// Surface IDs left out because a capability is unusable.
@@ -379,6 +395,7 @@ impl ThemeSummary {
             revision: None,
             digest: None,
             fallback_reason: Some(fallback_reason.into()),
+            failure: None,
             surfaces: Vec::new(),
             skipped: Vec::new(),
             resolution: Vec::new(),
@@ -401,10 +418,18 @@ impl ThemeSummary {
             revision: Some(revision),
             digest: Some(digest.into()),
             fallback_reason: None,
+            failure: None,
             surfaces: Vec::new(),
             skipped: Vec::new(),
             resolution: Vec::new(),
         }
+    }
+
+    /// With this class.
+    #[must_use]
+    pub fn with_failure(mut self, failure: Option<impl ToString>) -> Self {
+        self.failure = failure.map(|failure| failure.to_string());
+        self
     }
 
     /// With these per-surface diagnostics.

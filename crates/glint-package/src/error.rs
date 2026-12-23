@@ -27,7 +27,7 @@ pub enum ErrorCode {
     /// The ZIP structure is inconsistent, truncated or lies about itself.
     Malformed,
     /// A valid but deliberately unsupported ZIP feature: ZIP64, multiple
-    /// disks, archive comments, data descriptors or masked headers.
+    /// disks, archive or entry comments, data descriptors or masked headers.
     UnsupportedArchiveFeature,
     /// More entries than `max_entries`.
     TooManyEntries,

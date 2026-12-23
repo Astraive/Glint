@@ -37,6 +37,9 @@
 //!
 //! Every failure is an [`InstallError`] with a stable [`ErrorCode`]
 //! (`GLINT_INSTALL_*`) and a category from `glint-storage`.
+//! [`InstallError::failure`] and [`ApplyError::failure`] name its class in the
+//! error taxonomy ([`InstallerFailure`], INS-006), which has the exit code,
+//! the message and the hint every front end shows.
 //!
 //! # Example
 //!
@@ -59,6 +62,7 @@
 mod bundled;
 mod error;
 mod export;
+mod failure;
 mod fault;
 mod fsutil;
 mod install;
@@ -70,16 +74,17 @@ mod rollback;
 
 pub use bundled::{
     Activated, BUNDLED_LOCATOR, BundledTheme, DEFAULT_ALIAS, DEFAULT_PROFILE, DEFAULT_THEME_ID,
-    Imported, SAFE_MODE_PROFILE, is_bundled,
+    Imported, Removed, SAFE_MODE_PROFILE, is_bundled,
 };
 pub use error::{ErrorCode, InstallError};
 pub use export::ExportedPackage;
+pub use failure::InstallerFailure;
 pub use fault::{FaultInjector, FaultPoint};
 pub use install::{InstallOptions, InstalledPackage, Installer};
 pub use profile::{
     PROFILE_FILE, PROFILE_LOCK_FILE, ProfileNotice, ProfileNoticeCode, ProfileState, store_digest,
 };
-pub use provenance::package_origin;
+pub use provenance::{package_origin, signing_name};
 pub use recover::RecoveryReport;
 pub use rollback::{
     ApplyError, ApplyErrorCode, ApplyOutcome, ApplyPlan, NativeAdapter, NativeChange, NativeError,

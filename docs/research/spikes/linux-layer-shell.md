@@ -64,7 +64,7 @@ the host, 3 no layer-shell in this session.
 | Fullscreen window | Covers the panel (layer `top` is below fullscreen) |
 | Second output | Panel and reservation on it alone; after the output is removed the process keeps running without a surface |
 | Scale 1.25 | Reservation right (`0,44 1536x820`); a panel *started* at 1.25 is drawn; a *running* panel loses its content, see below |
-| First load | 0.3 to 0.6 s warm, 0.9 to 4.2 s for the first start on a fresh machine |
+| First load | 0.3 to 0.6 s warm, 0.9 to 9.1 s for the first start on a fresh machine |
 | Host process at rest | 3 to 27 clock ticks in 10 s, so at most 2.7 % of one core, the 1 s workspace poll included |
 | `requestAnimationFrame` | 62 per second |
 | Memory (proportional) | host 131 MiB, web process 188 MiB, network process 35 MiB |

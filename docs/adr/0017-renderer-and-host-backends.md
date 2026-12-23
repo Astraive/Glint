@@ -42,8 +42,9 @@ Three rules hold for every engine, because all three showed the same behaviour:
 1. Each package has its own origin on a custom scheme, answered by the host from
    verified files. The CSP is a response header.
 2. The host decides every navigation and new window. On WebView2 it also
-   answers every resource request; on both WebKits, content rules in the engine
-   take that place.
+   answers every request that `WebResourceRequested` covers; on both WebKits,
+   content rules in the engine take that place. That event is not known to cover
+   WebSocket, so on WebView2 the CSP counts as its only layer until measured.
 3. The host expects the renderer process to die, notices, and loads again.
 
 ### Fallbacks

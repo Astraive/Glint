@@ -582,7 +582,10 @@ pub fn doctor(
         (None, true, Some(version)) if version > latest => check(
             "database",
             "fail",
-            format!("schema {version} is newer than this build's {latest}; it is never touched"),
+            format!(
+                "schema {version} is newer than this build's {latest}, so only the newer Glint can use it; \
+                 `glint safe-mode` keeps it aside and starts a fresh one"
+            ),
         ),
         (None, true, Some(version)) if version < latest => check(
             "database",
@@ -615,11 +618,16 @@ pub fn doctor(
             "recovery",
             "warn",
             format!(
-                "{} journalled install(s)/removal(s), {} interrupted apply(s), {} staging and {} trash entr(ies); recovered at the next start",
+                "{} journalled install(s)/removal(s), {} staging and {} trash entr(ies), recovered at the next start; {} interrupted apply(s){}",
                 db.pending_installs.unwrap_or(0),
-                db.pending_applies.unwrap_or(0),
                 staging.unwrap_or(0),
-                trash.unwrap_or(0)
+                trash.unwrap_or(0),
+                db.pending_applies.unwrap_or(0),
+                if db.pending_applies.unwrap_or(0) > 0 {
+                    ", run `glint recover` to undo"
+                } else {
+                    ""
+                }
             ),
         )
     });

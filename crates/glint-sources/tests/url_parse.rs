@@ -246,6 +246,31 @@ fn home_expansion_needs_a_home_dir() {
     assert_eq!(err("~user/x.glint"), C::InvalidLocalPath);
 }
 
+/// `~/` extends the home directory and can never be replaced by what follows.
+#[test]
+fn a_rooted_path_after_the_home_prefix_is_rejected() {
+    for bad in [
+        "~//etc/secret.glint",
+        r"~/\etc\secret.glint",
+        r"~\\server\share\x.glint",
+        r"~/\\server\share\x.glint",
+        "~///server/share/x.glint",
+        r"~/\??\UNC\server\share\x.glint",
+        r"~/C:\Windows\x.glint",
+        "~/C:/Windows/x.glint",
+        "~/c:x.glint",
+    ] {
+        assert_eq!(err(bad), C::InvalidLocalPath, "{bad:?}");
+    }
+    for (good, rest) in [("~/themes/x.glint", "themes/x.glint"), ("~/a", "a")] {
+        let (ThemeSource::LocalArchive { path } | ThemeSource::LocalDirectory { path }) = ok(good)
+        else {
+            panic!("{good} is a local path");
+        };
+        assert_eq!(path, home().join(rest));
+    }
+}
+
 #[test]
 fn canonical_display_round_trips() {
     for input in [
@@ -486,6 +511,9 @@ fn network_paths_are_rejected() {
         r"\\.\pipe\x",
         "//server/share/x.glint",
         r"/\server\share",
+        r"\??\UNC\server\share\x.glint",
+        r"\??\C:\themes\x.glint",
+        "/??/UNC/server/share/x.glint",
     ] {
         assert_eq!(err(bad), C::NetworkPath, "{bad:?}");
     }

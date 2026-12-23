@@ -8,16 +8,18 @@
 //! installer (`apps/cli/src/commands/theme.rs`), so both paths produce the
 //! same state.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use glint_installer::{
-    Activated, BundledTheme, ExportedPackage, Imported, InstallError, InstalledPackage, Installer,
+    Activated, ApplyError, BundledTheme, ExportedPackage, Imported, InstallError, InstalledPackage,
+    Installer, NativeAdapter, Removed, RollbackReport, package_origin, signing_name,
 };
 use glint_platform::{
     ActivationRefusal, ActivationReport, CapabilitySnapshot, evaluate_manifest, gate_activation,
 };
-use glint_schema::parse_theme_manifest;
-use glint_sources::{LocalSource, PackageSource, ThemeSource};
+use glint_schema::{Author, Platform, ThemeManifest, parse_theme_manifest};
+use glint_sources::{LocalSource, PackageSource, StagedPackage, ThemeSource};
 use glint_storage::ActiveTheme;
 
 use crate::daemon::{BUNDLED_DEFAULT_MANIFEST, HEADLESS_ADAPTER, read_manifest};
@@ -41,6 +43,19 @@ pub enum ThemeOperation {
     Import {
         /// Absolute path of a `.glint` or a theme directory.
         path: PathBuf,
+        /// Digest of the package the user reviewed; any other one is
+        /// refused.
+        reviewed: Option<String>,
+    },
+    /// What a package is and asks for, before it is installed or used
+    /// (MGR-004). Nothing is installed and no permission is granted.
+    Review(ReviewTarget),
+    /// Keep an installed release, or stop keeping it (INS-009).
+    Pin {
+        /// `ID`, `ID@VERSION` or a digest.
+        theme: String,
+        /// Whether to keep it.
+        pinned: bool,
     },
     /// Activate an installed release (`default`: the bundled theme).
     Use {
@@ -51,6 +66,9 @@ pub enum ThemeOperation {
     Remove {
         /// `ID`, `ID@VERSION` or a digest.
         theme: String,
+        /// Also when profiles use it: they get the bundled default theme
+        /// first (INS-009).
+        fallback: bool,
     },
     /// Export a release to `destination` (absolute).
     Export {
@@ -61,6 +79,61 @@ pub enum ThemeOperation {
     },
     /// Activate the bundled default theme in the `safe-mode` profile.
     SafeMode,
+    /// Roll back an interrupted apply ([`recover_apply`]).
+    RecoverApply,
+}
+
+/// The package to review.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewTarget {
+    /// The archive or directory at this absolute path.
+    Path(PathBuf),
+    /// An installed release: `ID`, `ID@VERSION` or a digest.
+    Installed(String),
+}
+
+/// What a user should know about a package before installing or using it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ThemeReview {
+    /// Manifest `id`.
+    pub id: String,
+    /// Manifest `version`.
+    pub version: String,
+    /// Display name, in the author's words.
+    pub name: String,
+    /// Description, in the author's words.
+    pub description: Option<String>,
+    /// Who the manifest says made it. Nothing verifies this.
+    pub author: Author,
+    /// License expression.
+    pub license: String,
+    /// Operating systems the author supports.
+    pub platforms: Vec<Platform>,
+    /// Capabilities it cannot run without.
+    pub required: Vec<String>,
+    /// Capabilities it uses when it may.
+    pub optional: Vec<String>,
+    /// Content digest of the archive.
+    pub digest: String,
+    /// Archive size in bytes.
+    pub size: u64,
+    /// ADR 0006 origin.
+    pub origin: String,
+    /// Source kind (`local-archive`, ...).
+    pub source_kind: String,
+    /// Canonical source location.
+    pub source_locator: String,
+    /// Signing status (`unsigned` until SEC-005).
+    pub signing: String,
+    /// The installed release, when this very package is installed.
+    pub installed: Option<InstalledPackage>,
+    /// The profile a theme change applies to now.
+    pub profile_id: String,
+    /// Capabilities granted to this release in that profile.
+    pub granted: BTreeSet<String>,
+    /// What this host offers of the capabilities it declares.
+    pub advisory: Result<ActivationReport, ActivationRefusal>,
 }
 
 impl ThemeOperation {
@@ -69,10 +142,13 @@ impl ThemeOperation {
         match self {
             ThemeOperation::List => "theme-list",
             ThemeOperation::Import { .. } => "theme-import",
+            ThemeOperation::Review(_) => "theme-review",
+            ThemeOperation::Pin { .. } => "theme-pin",
             ThemeOperation::Use { .. } => "theme-use",
             ThemeOperation::Remove { .. } => "theme-remove",
             ThemeOperation::Export { .. } => "theme-export",
             ThemeOperation::SafeMode => "safe-mode",
+            ThemeOperation::RecoverApply => "recover-apply",
         }
     }
 
@@ -81,9 +157,11 @@ impl ThemeOperation {
         matches!(
             self,
             ThemeOperation::Import { .. }
+                | ThemeOperation::Pin { .. }
                 | ThemeOperation::Use { .. }
                 | ThemeOperation::Remove { .. }
                 | ThemeOperation::SafeMode
+                | ThemeOperation::RecoverApply
         )
     }
 }
@@ -94,8 +172,8 @@ impl ThemeOperation {
 pub enum ThemeOutcome {
     /// For [`ThemeOperation::List`].
     Listed {
-        /// Installed releases.
-        packages: Vec<InstalledPackage>,
+        /// Installed releases, each with the profiles that use it.
+        packages: Vec<(InstalledPackage, Vec<String>)>,
         /// The active profile.
         active: Option<ActiveTheme>,
     },
@@ -117,16 +195,58 @@ pub enum ThemeOutcome {
         /// Activated in the `safe-mode` profile.
         safe_mode: bool,
     },
-    /// For [`ThemeOperation::Remove`].
-    Removed {
-        /// The removed release.
+    /// For [`ThemeOperation::Review`].
+    Reviewed(Box<ThemeReview>),
+    /// For [`ThemeOperation::Pin`].
+    Pinned {
+        /// The release as it is now.
         package: InstalledPackage,
+        /// The profiles that use it.
+        profiles: Vec<String>,
     },
+    /// For [`ThemeOperation::Remove`].
+    Removed(Removed),
     /// For [`ThemeOperation::Export`].
     Exported {
         /// The written archive.
         exported: ExportedPackage,
     },
+    /// For [`ThemeOperation::RecoverApply`].
+    Recovered {
+        /// What was restored; `None` when no apply was interrupted.
+        rollback: Option<RollbackReport>,
+        /// The active profile, which the interrupted apply never changed.
+        active: Option<ActiveTheme>,
+    },
+}
+
+/// Accept the recovery startup offers for an interrupted apply (INS-005):
+/// restore every native preference it may have changed, as far as `adapters`
+/// can, and clear its journal, so that themes can be changed again. `None`
+/// when no apply was interrupted.
+///
+/// # Errors
+///
+/// [`DaemonError::Apply`] with [`ApplyError::RecoveryIncomplete`] when
+/// something could not be restored; its report says what. The journal is
+/// cleared then too: nothing here could do better on another try.
+/// [`DaemonError::Operation`] when the state database failed; the journal is
+/// kept.
+pub fn recover_apply(
+    installer: &mut Installer,
+    adapters: &mut [Box<dyn NativeAdapter>],
+) -> Result<Option<RollbackReport>, DaemonError> {
+    let rollback = installer
+        .recover_apply(adapters)
+        .map_err(DaemonError::Operation)?;
+    match rollback {
+        Some(rollback) if !rollback.is_complete() => Err(DaemonError::Apply(Box::new(
+            ApplyError::RecoveryIncomplete {
+                rollback: Box::new(rollback),
+            },
+        ))),
+        rollback => Ok(rollback),
+    }
 }
 
 fn absolute(path: &Path, what: &'static str) -> Result<(), DaemonError> {
@@ -173,23 +293,7 @@ impl ActivationTarget<'_> {
             _ => None,
         };
         let manifest = match &installed {
-            Some(package) => {
-                let path = package.path.join("glint.json");
-                read_manifest(&path).map_err(|source| {
-                    DaemonError::Operation(if source.kind() == std::io::ErrorKind::InvalidData {
-                        InstallError::StoreCorrupt {
-                            digest: package.digest.clone(),
-                            reason: "unusable installed manifest",
-                        }
-                    } else {
-                        InstallError::Io {
-                            context: "read installed manifest",
-                            path,
-                            source,
-                        }
-                    })
-                })?
-            }
+            Some(package) => installed_manifest(package)?,
             None => parse_theme_manifest(BUNDLED_DEFAULT_MANIFEST)
                 .map_err(|error| DaemonError::DefaultThemeInvalid(error.to_string()))?,
         };
@@ -226,27 +330,144 @@ impl ActivationTarget<'_> {
     }
 }
 
+/// Read the package at `path` through the strict reader into private staging.
+fn stage(installer: &Installer, path: PathBuf) -> Result<StagedPackage, DaemonError> {
+    absolute(&path, "the package path")?;
+    let source = if path.is_dir() {
+        ThemeSource::LocalDirectory { path }
+    } else {
+        ThemeSource::LocalArchive { path }
+    };
+    LocalSource::new()
+        .stage(&source, &installer.staging_root())
+        .map_err(DaemonError::Source)
+}
+
+/// Describe a package without installing it. A path is staged and dropped
+/// again, so an import has to read it once more: it names the digest it
+/// expects ([`ThemeOperation::Import`]).
+fn review(
+    installer: &Installer,
+    snapshot: &CapabilitySnapshot,
+    target: ReviewTarget,
+) -> Result<ThemeReview, DaemonError> {
+    let profile_id = installer.target_profile()?;
+    match target {
+        ReviewTarget::Path(path) => {
+            let staged = stage(installer, path)?;
+            let digest = staged.candidate.sha256_hex();
+            let provenance = &staged.origin;
+            Ok(ThemeReview {
+                size: staged.candidate.archive_size,
+                origin: package_origin(provenance)?.as_str().to_owned(),
+                source_kind: provenance.kind.to_string(),
+                source_locator: provenance.locator.clone(),
+                signing: signing_name(provenance.signing).to_owned(),
+                installed: installer.package(&digest)?,
+                granted: installer.granted_capabilities(&profile_id, &digest)?,
+                digest,
+                profile_id,
+                ..declared(&staged.candidate.manifest, snapshot)
+            })
+        }
+        ReviewTarget::Installed(query) => {
+            let package = installer.find(&query)?;
+            let manifest = installed_manifest(&package)?;
+            Ok(ThemeReview {
+                digest: package.digest.clone(),
+                size: package.archive_size,
+                origin: package.origin.clone(),
+                source_kind: package.source_kind.clone(),
+                source_locator: package.source_locator.clone(),
+                signing: package.signing.clone(),
+                granted: installer.granted_capabilities(&profile_id, &package.digest)?,
+                installed: Some(package),
+                profile_id,
+                ..declared(&manifest, snapshot)
+            })
+        }
+    }
+}
+
+/// What the manifest itself says, with the rest still empty.
+fn declared(manifest: &ThemeManifest, snapshot: &CapabilitySnapshot) -> ThemeReview {
+    ThemeReview {
+        id: manifest.id.clone(),
+        version: manifest.version.to_string(),
+        name: manifest.name.clone(),
+        description: manifest.description.clone(),
+        author: manifest.author.clone(),
+        license: manifest.license.clone(),
+        platforms: manifest.compatibility.platforms.clone(),
+        advisory: evaluate_manifest(manifest, snapshot),
+        required: manifest.required_capabilities.clone(),
+        optional: manifest.optional_capabilities.clone(),
+        digest: String::new(),
+        size: 0,
+        origin: String::new(),
+        source_kind: String::new(),
+        source_locator: String::new(),
+        signing: String::new(),
+        installed: None,
+        profile_id: String::new(),
+        granted: BTreeSet::new(),
+    }
+}
+
+/// The manifest of an installed release, from its store entry.
+fn installed_manifest(package: &InstalledPackage) -> Result<ThemeManifest, DaemonError> {
+    let path = package.path.join("glint.json");
+    read_manifest(&path).map_err(|source| {
+        DaemonError::Operation(if source.kind() == std::io::ErrorKind::InvalidData {
+            InstallError::StoreCorrupt {
+                digest: package.digest.clone(),
+                reason: "unusable installed manifest",
+            }
+        } else {
+            InstallError::Io {
+                context: "read installed manifest",
+                path,
+                source,
+            }
+        })
+    })
+}
+
 /// Run on the daemon's installer using its latest discovered capabilities.
 pub(crate) fn run(
     installer: &mut Installer,
     snapshot: &CapabilitySnapshot,
+    adapters: &mut [Box<dyn NativeAdapter>],
     operation: ThemeOperation,
 ) -> Result<ThemeOutcome, DaemonError> {
     match operation {
-        ThemeOperation::List => Ok(ThemeOutcome::Listed {
-            packages: installer.installed()?,
-            active: installer.active_theme()?,
-        }),
-        ThemeOperation::Import { path } => {
-            absolute(&path, "the package path")?;
-            let source = if path.is_dir() {
-                ThemeSource::LocalDirectory { path }
-            } else {
-                ThemeSource::LocalArchive { path }
-            };
-            let staged = LocalSource::new()
-                .stage(&source, &installer.staging_root())
-                .map_err(DaemonError::Source)?;
+        ThemeOperation::List => {
+            let mut packages = Vec::new();
+            for package in installer.installed()? {
+                let profiles = installer.profiles_using(&package.digest)?;
+                packages.push((package, profiles));
+            }
+            Ok(ThemeOutcome::Listed {
+                packages,
+                active: installer.active_theme()?,
+            })
+        }
+        ThemeOperation::Review(target) => review(installer, snapshot, target)
+            .map(|review| ThemeOutcome::Reviewed(Box::new(review))),
+        ThemeOperation::Pin { theme, pinned } => {
+            let package = installer.find(&theme)?;
+            let package = installer.set_pinned(&package.digest, pinned)?;
+            let profiles = installer.profiles_using(&package.digest)?;
+            Ok(ThemeOutcome::Pinned { package, profiles })
+        }
+        ThemeOperation::Import { path, reviewed } => {
+            let staged = stage(installer, path)?;
+            let found = staged.candidate.sha256_hex();
+            if let Some(reviewed) = reviewed
+                && reviewed != found
+            {
+                return Err(InstallError::NotAsReviewed { reviewed, found }.into());
+            }
             let advisory = evaluate_manifest(&staged.candidate.manifest, snapshot);
             let imported =
                 installer.import(staged.candidate, staged.origin, &BUNDLED_DEFAULT_THEME)?;
@@ -257,10 +478,15 @@ pub(crate) fn run(
             })
         }
         ThemeOperation::Use { theme } => ActivationTarget::Use(&theme).outcome(installer, snapshot),
-        ThemeOperation::Remove { theme } => {
+        ThemeOperation::Remove { theme, fallback } => {
             let package = installer.find(&theme)?;
-            installer.remove(&package.digest)?;
-            Ok(ThemeOutcome::Removed { package })
+            let removed = if fallback {
+                installer.remove_with_fallback(&package.digest, &BUNDLED_DEFAULT_THEME)?
+            } else {
+                installer.remove(&package.digest)?;
+                Removed::unused(package)
+            };
+            Ok(ThemeOutcome::Removed(removed))
         }
         ThemeOperation::Export { theme, destination } => {
             absolute(&destination, "the export destination")?;
@@ -270,5 +496,9 @@ pub(crate) fn run(
             })
         }
         ThemeOperation::SafeMode => ActivationTarget::SafeMode.outcome(installer, snapshot),
+        ThemeOperation::RecoverApply => Ok(ThemeOutcome::Recovered {
+            rollback: recover_apply(installer, adapters)?,
+            active: installer.active_theme()?,
+        }),
     }
 }

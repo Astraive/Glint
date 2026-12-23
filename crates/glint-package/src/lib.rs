@@ -9,9 +9,6 @@
 //! installer's job (INS). [`pack_directory`] writes a byte-for-byte
 //! reproducible archive from a theme directory and returns its
 //! [`PackageDigest`]; its output always passes the reader.
-//! [`export_package_tree`] re-packs an extracted package tree the same way,
-//! without the authoring exclusions, for exporting installed releases
-//! (PKG-005).
 //!
 //! The design follows the SPK-007 spike
 //! (`docs/research/spikes/package-security.md`): the archive is identified by
@@ -45,7 +42,6 @@
 #![warn(missing_docs)]
 
 mod error;
-mod export;
 mod limits;
 mod path;
 mod reader;
@@ -56,7 +52,6 @@ mod validate;
 mod writer;
 
 pub use error::{ErrorCode, PackageError, PathRejection};
-pub use export::export_package_tree;
 pub use limits::PackageLimits;
 pub use path::{
     EXECUTABLE_EXTENSIONS, MANIFEST_NAME, is_executable_name, is_reserved_device_name,
@@ -66,10 +61,10 @@ pub use reader::{
     PackageCandidate, PackageFile, VerifiedPackageMetadata, archive_files, default_staging_root,
     inspect_archive, inspect_archive_in,
 };
-pub use seal::{remove_package_dir, unseal_package_dir};
+pub use seal::{remove_package_dir, seal_entry, unseal_entry, unseal_package_dir};
 pub use validate::{is_known_capability, known_capabilities};
 pub use writer::{
-    EXCLUDED_DIR_NAMES, EXCLUDED_FILE_NAMES, EXCLUDED_FILE_PREFIXES, PackageDigest,
+    EXCLUDED_CONFIG_TOOLS, EXCLUDED_DIR_NAMES, EXCLUDED_FILE_NAMES, PackageDigest,
     is_excluded_name, pack_directory, pack_directory_with_limits,
 };
 
