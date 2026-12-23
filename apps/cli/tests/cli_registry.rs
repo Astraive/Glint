@@ -11,6 +11,8 @@
 
 #[path = "../../../crates/glint-sources/tests/support/mod.rs"]
 mod remote;
+#[path = "support/online.rs"]
+mod server;
 mod support;
 
 use std::fs;
@@ -21,75 +23,14 @@ use std::process::Command;
 use std::thread;
 
 use serde_json::Value;
+use server::{OK, PROXY_VARIABLES, run};
 use support::home::Home;
-use support::schema;
 
-const OK: i32 = 0;
 const USAGE: i32 = 2;
 const NOT_FOUND: i32 = 7;
 const DOWNLOAD_FAILED: i32 = 10;
 
 const HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
-const PROXY_VARIABLES: [&str; 8] = [
-    "HTTPS_PROXY",
-    "https_proxy",
-    "ALL_PROXY",
-    "all_proxy",
-    "HTTP_PROXY",
-    "http_proxy",
-    "NO_PROXY",
-    "no_proxy",
-];
-
-/// `glint ARGS --json` with every request sent to `proxy`.
-fn run(
-    home: &Home,
-    proxy: &str,
-    root: &Path,
-    args: &[&str],
-    expected_exit: i32,
-    shape: Option<&str>,
-) -> Value {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_glint"));
-    for name in PROXY_VARIABLES {
-        command.env_remove(name);
-    }
-    // Glint never needs a program for this (SRC-003): where only `PATH` could
-    // find one, there is none. Windows keeps its own tools there.
-    if cfg!(target_os = "linux") {
-        command.env("PATH", "/none");
-    }
-    let output = command
-        .args(args)
-        .arg("--json")
-        .env("GLINT_HOME", home.root())
-        .env("HTTPS_PROXY", proxy)
-        .env("SSL_CERT_FILE", root)
-        .current_dir(home.work())
-        .output()
-        .expect("run glint");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(
-        output.status.code(),
-        Some(expected_exit),
-        "glint {args:?}\n{stdout}"
-    );
-    let envelope: Value = serde_json::from_str(&stdout).expect("one JSON document");
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/glint-cli-output-v1.schema.json");
-    let schema: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
-    let mut errors = schema::validate(&schema, &envelope);
-    if let Some(shape) = shape {
-        errors.extend(schema::validate_at(
-            &schema,
-            &format!("#/$defs/data/{shape}"),
-            &envelope["data"],
-        ));
-    }
-    assert!(errors.is_empty(), "glint {args:?}: {errors:#?}\n{stdout}");
-    envelope
-}
 
 /// Nothing listens there: port 9 is "discard", and reserved.
 const NO_NETWORK: &str = "http://127.0.0.1:9";
@@ -290,7 +231,17 @@ fn what_cannot_be_meant_is_refused_without_asking_anybody() {
             "GLINT_REGISTRY_UNKNOWN",
         ),
         (&["theme", "install", "./x.glint"], USAGE, "GLINT_CLI_USAGE"),
-        (&["theme", "update"], 3, "GLINT_CLI_NOT_IMPLEMENTED"),
+        (&["theme", "update"], USAGE, "GLINT_CLI_USAGE"),
+        (
+            &["theme", "update", "--check", "--yes"],
+            USAGE,
+            "GLINT_CLI_USAGE",
+        ),
+        (
+            &["theme", "update", "--undo", "dev.me.unknown"],
+            NOT_FOUND,
+            "GLINT_DAEMON_NO_EARLIER_RELEASE",
+        ),
         (
             &["theme", "update", "--check", "dev.me.unknown"],
             NOT_FOUND,
@@ -334,63 +285,13 @@ fn what_cannot_be_meant_is_refused_without_asking_anybody() {
 mod online {
     use std::path::PathBuf;
 
-    use glint_package::pack_directory;
     use serde_json::json;
 
-    use super::remote::repository::{Entry, FILE, Repository};
-    use super::remote::{Internet, ROOT, Reply, header};
+    use super::remote::repository::{FILE, Repository};
+    use super::remote::{Reply, header};
+    use super::server::*;
     use super::support::daemon::Daemon;
     use super::*;
-
-    const RAW: &str = "raw.githubusercontent.com";
-    const HASH_MISMATCH: i32 = 11;
-    const INVALID_PACKAGE: i32 = 4;
-
-    struct Fixture {
-        home: Home,
-        internet: Internet,
-        root: PathBuf,
-    }
-
-    /// A packed theme, and its lowercase hexadecimal SHA-256.
-    fn theme(home: &Home, id: &str, version: &str) -> (Vec<u8>, String) {
-        theme_that_may(home, id, version, &["surface.panel"])
-    }
-
-    fn theme_that_may(
-        home: &Home,
-        id: &str,
-        version: &str,
-        permissions: &[&str],
-    ) -> (Vec<u8>, String) {
-        let dir = home.work().join(format!("{id}-{version}"));
-        fs::create_dir_all(dir.join("dist/panel")).unwrap();
-        let manifest = json!({
-            "schemaVersion": 1, "kind": "theme", "id": id, "name": id, "version": version,
-            "author": { "name": "Fixture" }, "license": "MIT",
-            "compatibility": { "glint": "*", "platforms": ["windows", "linux", "macos"] },
-            "renderer": { "kind": "glint-web", "entrypointVersion": 1 },
-            "optionalCapabilities": permissions,
-            "surfaces": { "panel": { "entry": "dist/panel/index.html" } }
-        });
-        fs::write(dir.join("glint.json"), manifest.to_string()).unwrap();
-        fs::write(dir.join("dist/panel/index.html"), "<!doctype html><p>x</p>").unwrap();
-        let archive = home.work().join(format!("{id}-{version}.glint"));
-        let packed = pack_directory(&dir, &archive).unwrap();
-        (fs::read(archive).unwrap(), packed.sha256_hex())
-    }
-
-    /// The files of a packed [`theme`], for a Git repository.
-    fn files(home: &Home, base: &str, id: &str, version: &str) -> Vec<Entry> {
-        let dir = home.work().join(format!("{id}-{version}"));
-        ["glint.json", "dist/panel/index.html"]
-            .into_iter()
-            .map(|file| {
-                let content = fs::read(dir.join(file)).unwrap();
-                (FILE, format!("{base}{file}"), content)
-            })
-            .collect()
-    }
 
     /// The states that `theme update --check` found.
     fn states(check: &Value) -> Vec<(&str, &str)> {
@@ -404,58 +305,6 @@ mod online {
                 )
             })
             .collect()
-    }
-
-    fn entry(id: &str, name: &str, version: &str, path: &str, sha256: &str) -> Value {
-        json!({
-            "id": id, "kind": "theme", "name": name, "version": version, "path": path,
-            "preview": "previews/it.png", "platforms": ["windows", "linux", "macos"],
-            "integrity": format!("sha256:{sha256}"),
-        })
-    }
-
-    fn index(name: &str, packages: &[Value]) -> Reply {
-        let index = json!({
-            "schemaVersion": 1, "registryId": name, "name": name, "packages": packages,
-        });
-        Reply::tagged(index.to_string(), name)
-    }
-
-    impl Fixture {
-        /// The official library with one theme, Mono 1.0.0.
-        fn new() -> (Self, String) {
-            let home = Home::new();
-            let internet = Internet::new();
-            let root = home.work().join("root.pem");
-            fs::write(&root, ROOT).unwrap();
-            let (archive, sha256) = theme(&home, "official.mono", "1.0.0");
-            let library = format!("{RAW}/Astraive/glint-library/main");
-            let mono = "themes/mono-1.0.0.glint";
-            internet.serve(
-                &format!("{library}/registry.json"),
-                index(
-                    "official",
-                    &[entry("official.mono", "Mono", "1.0.0", mono, &sha256)],
-                ),
-            );
-            internet.serve(&format!("{library}/{mono}"), Reply::body(archive));
-            let fixture = Self {
-                home,
-                internet,
-                root,
-            };
-            (fixture, sha256)
-        }
-
-        fn glint(&self, args: &[&str], exit: i32, shape: Option<&str>) -> Value {
-            let proxy = self.internet.proxy();
-            run(&self.home, &proxy, &self.root, args, exit, shape)
-        }
-
-        fn error(&self, args: &[&str], exit: i32) -> String {
-            let envelope = self.glint(args, exit, None);
-            envelope["error"]["code"].as_str().unwrap().to_owned()
-        }
     }
 
     #[test]

@@ -222,8 +222,8 @@ Once `Runtime::start` returns, the host serves the core over local IPC
   `recover-apply` (INS-005), `theme-review` (MGR-004), `theme-pin`
   (INS-009), `profile-list`, `profile-create`, `profile-set-surface` and
   `profile-use` (PRF-004), `profile-inspect` and `profile-save` (MGR-007),
-  `profile-export` (PRF-006), and `theme-revert`, `permission-list` and
-  `permission-revoke` (CLI-004). Those were added to version 1 as new request
+  `profile-export` (PRF-006), `theme-revert`, `permission-list` and
+  `permission-revoke` (CLI-004), and `theme-update` (INS-008). Those were added to version 1 as new request
   types, which ADR 0010's evolution rule allows; a core without them answers
   `GLINT_IPC_UNKNOWN_REQUEST`, one that does not perform operations
   `GLINT_IPC_OPERATION_UNSUPPORTED`. Anything else is

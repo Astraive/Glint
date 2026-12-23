@@ -1,6 +1,7 @@
-//! `glint theme update --check` (CLI-005): whether the sources of installed
-//! themes have something newer, and what it would be allowed to do. Nothing is
-//! installed or activated; the update itself is INS-008.
+//! `glint theme update` (CLI-005, INS-008): whether the sources of installed
+//! themes have something newer and what it would change, the update itself after
+//! a yes, and the way back. The core, or the store when none runs, compares the
+//! releases and moves the profiles; this asks the sources and the user.
 //!
 //! A source is looked for only where the theme came from (ADR 0006), and only
 //! asked about that theme: no request says what else is installed.
@@ -9,7 +10,8 @@ use std::collections::BTreeMap;
 
 use glint_installer::{DEFAULT_ALIAS, DEFAULT_THEME_ID};
 use glint_ipc::{
-    GlintRequest, PackageInfo, PermissionInfo, ResponseBody, ReviewTarget, ThemeReviewReply,
+    GlintRequest, PackageInfo, PermissionInfo, ResponseBody, ReviewTarget, SurfaceChange,
+    ThemeReviewReply, ThemeUpdateReply, UpdateApproval, UpdatePackage,
 };
 use glint_registry::{RegistryError, RegistryErrorCode, find};
 use glint_schema::PackageOrigin;
@@ -19,8 +21,9 @@ use serde_json::{Value, json};
 
 use super::profile::ask;
 use super::registry::{Fetched, Registries, registry_error};
-use super::{planned, source_error, source_url_error, theme};
-use crate::error::CliError;
+use super::{Terminal, source_error, source_url_error, theme};
+use crate::cli::Invocation;
+use crate::error::{CliError, ErrorKind, codes};
 use crate::ipc;
 use crate::output::Success;
 
@@ -33,40 +36,99 @@ enum Found {
     /// The same version has another content now. Glint never replaces an
     /// installed version (ADR 0006).
     Changed,
-    /// A newer version, looked at but not installed, and where to install it
-    /// from.
-    Newer(Box<ThemeReviewReply>, String),
+    /// A newer version, looked at but not installed.
+    Newer(Box<Newer>),
 }
 
-/// `glint theme update --check [THEME]`.
-pub fn update(theme: Option<&str>, check: bool) -> Result<Success, CliError> {
-    if !check {
-        return Err(planned("theme update` without `--check", Some("INS-008")));
-    }
-    let registries = Registries::open()?;
-    let (list, route) = theme::installed()?;
-    let wanted = theme
-        .map(|query| installed_id(query, &list.packages))
-        .transpose()?;
-    // The newest installed version of each theme.
-    let mut newest: BTreeMap<&str, (Version, &PackageInfo)> = BTreeMap::new();
-    for package in &list.packages {
-        if wanted.as_ref().is_some_and(|wanted| *wanted != package.id) {
-            continue;
+struct Newer {
+    review: ThemeReviewReply,
+    /// What `glint theme install` takes to install it.
+    source: String,
+    fetched: Fetched,
+}
+
+/// `glint theme update [--check | --undo] [--yes] [--allow PERMISSION] [THEME]`.
+pub fn update(
+    invocation: &Invocation,
+    json: bool,
+    terminal: Terminal,
+) -> Result<Success, CliError> {
+    let theme = invocation.args.first().map(String::as_str);
+    let check = invocation.flag("check");
+    let undo = invocation.flag("undo");
+    let yes = invocation.flag("yes");
+    let allow = invocation.option("allow");
+    if check {
+        if undo || yes || allow.is_some() {
+            return Err(CliError::usage(
+                "`--check` only looks: it takes no `--undo`, `--yes` or `--allow`",
+            ));
         }
+        return look_at_all(theme);
+    }
+    let Some(theme) = theme else {
+        return Err(CliError::usage(
+            "name the theme to update; `glint theme update --check` looks at all of them",
+        ));
+    };
+    if undo {
+        if yes || allow.is_some() {
+            return Err(CliError::usage(
+                "`--undo` asks nothing: the earlier version has the permissions it had",
+            ));
+        }
+        return go_back(theme);
+    }
+    let allow: Vec<&str> = allow
+        .into_iter()
+        .flat_map(|list| list.split(','))
+        .map(str::trim)
+        .collect();
+    update_one(theme, yes, &allow, json, terminal)
+}
+
+/// The installed releases to look at: of each theme the newest one that a
+/// profile uses, or the newest one.
+fn releases<'a>(
+    theme: Option<&str>,
+    packages: &'a [PackageInfo],
+) -> Result<Vec<(Version, &'a PackageInfo)>, CliError> {
+    let wanted = theme.map(|query| installed(query, packages)).transpose()?;
+    let mut chosen: BTreeMap<&str, ((bool, Version), &PackageInfo)> = BTreeMap::new();
+    for package in packages {
+        let named = match &wanted {
+            None => true,
+            Some(Wanted::Theme(id)) => *id == package.id,
+            Some(Wanted::Release(digest)) => *digest == package.digest,
+        };
         let Ok(version) = Version::parse(&package.version) else {
             continue;
         };
-        let known = newest.get(package.id.as_str());
-        if known.is_none_or(|(known, _)| *known < version) {
-            newest.insert(&package.id, (version, package));
+        let rank = (!package.profiles.is_empty(), version);
+        if named
+            && chosen
+                .get(package.id.as_str())
+                .is_none_or(|(known, _)| *known < rank)
+        {
+            chosen.insert(&package.id, (rank, package));
         }
     }
+    Ok(chosen
+        .into_values()
+        .map(|((_, version), package)| (version, package))
+        .collect())
+}
+
+/// `glint theme update --check [THEME]`.
+fn look_at_all(theme: Option<&str>) -> Result<Success, CliError> {
+    let registries = Registries::open()?;
+    let (list, route) = theme::installed()?;
+    let newest = releases(theme, &list.packages)?;
 
     let mut themes = Vec::new();
     let mut text = String::new();
     let mut failed: Option<CliError> = None;
-    for (version, package) in newest.values() {
+    for (version, package) in &newest {
         let label = format!("{} {}", package.id, package.version);
         match look(&registries, package, version) {
             Ok(found) => {
@@ -102,19 +164,26 @@ pub fn update(theme: Option<&str>, check: bool) -> Result<Success, CliError> {
     })
 }
 
-/// The ID of the installed theme that `query` names, or the typed "not
-/// installed" of every other command.
-fn installed_id(query: &str, packages: &[PackageInfo]) -> Result<String, CliError> {
+/// What the user named: a theme, or one release of it.
+enum Wanted {
+    Theme(String),
+    Release(String),
+}
+
+/// What `query` names, or the typed "not installed" of every other command.
+fn installed(query: &str, packages: &[PackageInfo]) -> Result<Wanted, CliError> {
     let query = if query == DEFAULT_ALIAS {
         DEFAULT_THEME_ID
     } else {
         query
     };
     if packages.iter().any(|package| package.id == query) {
-        return Ok(query.to_owned());
+        return Ok(Wanted::Theme(query.to_owned()));
     }
     // `ID@VERSION` or a digest.
-    Ok(review(ReviewTarget::Theme(query.to_owned()))?.id)
+    Ok(Wanted::Release(
+        review(ReviewTarget::Theme(query.to_owned()))?.digest,
+    ))
 }
 
 /// Ask the source of `package`, whose version is `installed`.
@@ -172,11 +241,11 @@ fn look(
         }
         (registries.fetch(&source)?, package.source_locator.clone())
     };
-    compare(&fetched, package, installed, source)
+    compare(fetched, package, installed, source)
 }
 
 fn compare(
-    fetched: &Fetched,
+    fetched: Fetched,
     package: &PackageInfo,
     installed: &Version,
     source: String,
@@ -188,7 +257,11 @@ fn compare(
     let there = review(ReviewTarget::Path(path.to_string_lossy().into_owned()))?;
     Ok(match Version::parse(&there.version) {
         Ok(version) if there.id == package.id && version > *installed => {
-            Found::Newer(Box::new(there), source)
+            Found::Newer(Box::new(Newer {
+                review: there,
+                source,
+                fetched,
+            }))
         }
         Ok(version) if there.id == package.id && version < *installed => Found::Current,
         _ => Found::Changed,
@@ -216,7 +289,12 @@ fn describe(package: &PackageInfo, found: &Found) -> Result<(Value, String), Cli
              keeps what is installed"
                 .to_owned(),
         ),
-        Found::Newer(there, source) => {
+        Found::Newer(newer) => {
+            let Newer {
+                review: there,
+                source,
+                ..
+            } = &**newer;
             let here = review(ReviewTarget::Theme(package.digest.clone()))?;
             let (added, removed) = permission_delta(&here.permissions, &there.permissions);
             let mut line = format!("{} is available", there.version);
@@ -236,20 +314,10 @@ fn describe(package: &PackageInfo, found: &Found) -> Result<(Value, String), Cli
                 line.push_str(", with the same permissions");
             }
             line.push_str(&format!(
-                "\n  `glint theme install {source}` installs it beside this one"
+                "\n  `glint theme update {}` shows what it changes and asks before it updates",
+                package.id
             ));
-            let added: Vec<Value> = added
-                .iter()
-                .map(|permission| {
-                    json!({
-                        "id": permission.id,
-                        "role": permission.role.as_str(),
-                        "access": permission.access,
-                        "sensitivity": permission.sensitivity,
-                        "reason": permission.reason,
-                    })
-                })
-                .collect();
+            let added: Vec<Value> = added.into_iter().map(permission_json).collect();
             let entry = json!({
                 "id": package.id,
                 "installed": package.version,
@@ -269,6 +337,16 @@ fn describe(package: &PackageInfo, found: &Found) -> Result<(Value, String), Cli
     Ok((entry, line))
 }
 
+fn permission_json(permission: &PermissionInfo) -> Value {
+    json!({
+        "id": permission.id,
+        "role": permission.role.as_str(),
+        "access": permission.access,
+        "sensitivity": permission.sensitivity,
+        "reason": permission.reason,
+    })
+}
+
 /// What `there` asks for and `here` does not, and the other way around.
 fn permission_delta<'a>(
     here: &'a [PermissionInfo],
@@ -282,4 +360,269 @@ fn permission_delta<'a>(
         .map(|old| old.id.as_str())
         .collect();
     (added, removed)
+}
+
+/// Ask the core, or the store when none runs, about an update.
+fn send(
+    theme: &str,
+    package: Option<UpdatePackage>,
+    approval: Option<UpdateApproval>,
+) -> Result<(ThemeUpdateReply, &'static str), CliError> {
+    let (body, route) = ask(GlintRequest::ThemeUpdate {
+        theme: theme.to_owned(),
+        package,
+        approval,
+    })?;
+    match body {
+        ResponseBody::ThemeUpdated(reply) => Ok((*reply, route)),
+        other => Err(ipc::unexpected(&other)),
+    }
+}
+
+/// `glint theme update THEME`: show what the newer version changes, and make
+/// the change after a yes.
+fn update_one(
+    theme: &str,
+    yes: bool,
+    allow: &[&str],
+    json: bool,
+    terminal: Terminal,
+) -> Result<Success, CliError> {
+    let registries = Registries::open()?;
+    let (list, route) = theme::installed()?;
+    let newest = releases(Some(theme), &list.packages)?;
+    let Some((version, package)) = newest.first() else {
+        return Err(CliError::new(
+            ErrorKind::NotFound,
+            codes::NO_UPDATE_SOURCE,
+            format!("{theme} has no version that can be compared; nothing was changed"),
+        ));
+    };
+    let newer = match look(&registries, package, version)? {
+        Found::NoSource => {
+            return Err(CliError::new(
+                ErrorKind::NotFound,
+                codes::NO_UPDATE_SOURCE,
+                format!(
+                    "{} was imported from a file, so there is no place to look for updates; \
+                     `glint theme import` takes a newer file",
+                    package.id
+                ),
+            ));
+        }
+        found @ (Found::Current | Found::Changed) => {
+            let (mut entry, line) = describe(package, &found)?;
+            entry["route"] = json!(route);
+            return Ok(Success {
+                data: entry,
+                text: format!("{} {}: {line}", package.id, package.version),
+            });
+        }
+        Found::Newer(newer) => newer,
+    };
+    let path = theme::absolute(newer.fetched.archive.path())?;
+    let offered = || UpdatePackage {
+        path: path.to_string_lossy().into_owned(),
+        origin: theme::import_origin(&newer.fetched.origin),
+    };
+    let (look, _) = send(&package.digest, Some(offered()), None)?;
+    let shown = update_json(&look, "available");
+    let mut permissions = look.kept.clone();
+    if yes {
+        permissions.extend(allow.iter().map(|id| (*id).to_owned()));
+    } else {
+        let question = format!(
+            "{}\nUpdate {} from {} to {}{}?",
+            changes(&look),
+            look.to.id,
+            look.from.version,
+            look.to.version,
+            if look.added.is_empty() {
+                String::new()
+            } else {
+                format!(" and allow it: {}", look.added.join(", "))
+            },
+        );
+        let mut needs = format!(
+            "`glint theme update` changes {} from {} to {}",
+            look.to.id, look.from.version, look.to.version
+        );
+        if !look.added.is_empty() {
+            needs.push_str(&format!(
+                ", which asks for new permissions (`--allow {}`)",
+                look.added.join(",")
+            ));
+        }
+        let agreed = super::confirm(&question, &needs, json, terminal)
+            .map_err(|error| error.with_detail("update", shown.clone()))?;
+        if !agreed {
+            let mut data = update_json(&look, "declined");
+            data["route"] = json!(route);
+            return Ok(Success {
+                data,
+                text: format!("{} {} stays as it is", look.from.id, look.from.version),
+            });
+        }
+        permissions.extend(look.added.iter().cloned());
+    }
+    let approval = UpdateApproval {
+        digest: look.to.digest,
+        permissions,
+    };
+    let (done, route) = send(&package.digest, Some(offered()), Some(approval))
+        .map_err(|error| error.with_detail("update", shown))?;
+    Ok(finished(&done, "updated", route))
+}
+
+/// `glint theme update --undo THEME`: the version that the last update
+/// replaced, in every profile that has the newer one.
+fn go_back(theme: &str) -> Result<Success, CliError> {
+    let (look, _) = send(theme, None, None)?;
+    let approval = UpdateApproval {
+        digest: look.to.digest,
+        permissions: Vec::new(),
+    };
+    let (done, route) = send(&look.from.digest, None, Some(approval))?;
+    Ok(finished(&done, "undone", route))
+}
+
+fn finished(done: &ThemeUpdateReply, state: &str, route: &str) -> Success {
+    let mut text = format!(
+        "{state}: {} {} -> {}\n{}",
+        done.to.id,
+        done.from.version,
+        done.to.version,
+        changes(done)
+    );
+    if state == "updated" {
+        text.push_str(&format!(
+            "\n  {} stays installed; `glint theme update --undo {}` goes back to it.",
+            done.from.version, done.to.id
+        ));
+    }
+    for warning in &done.warnings {
+        text.push_str(&format!("\n  warning: {warning}"));
+    }
+    let mut data = update_json(done, state);
+    data["warnings"] = json!(done.warnings);
+    data["route"] = json!(route);
+    Success { data, text }
+}
+
+/// What an update changes, for a person.
+fn changes(update: &ThemeUpdateReply) -> String {
+    let mut lines = Vec::new();
+    for id in &update.added {
+        let line = update
+            .to
+            .permissions
+            .iter()
+            .find(|permission| permission.id == *id)
+            .map_or_else(
+                || id.clone(),
+                |permission| {
+                    format!(
+                        "{id} ({}, {}): {}",
+                        permission.role.as_str(),
+                        permission.access,
+                        permission.reason
+                    )
+                },
+            );
+        lines.push(format!("  new permission: {line}"));
+    }
+    for id in &update.kept {
+        lines.push(format!("  still allowed: {id}"));
+    }
+    for id in &update.removed {
+        lines.push(format!("  no longer needs: {id}"));
+    }
+    for notice in &update.to.capability_notices {
+        lines.push(format!(
+            "  here: {} is {} ({})",
+            notice.id,
+            notice.status.as_str(),
+            notice.reason
+        ));
+    }
+    for profile in &update.profiles {
+        let active = if profile.active { " (active)" } else { "" };
+        lines.push(format!("  profile {}{active}:", profile.id));
+        lines.extend(
+            profile
+                .surfaces
+                .iter()
+                .map(|change| format!("    {}: {}", change.surface, surface(change))),
+        );
+    }
+    if update.profiles.is_empty() {
+        lines.push("  no profile uses it".to_owned());
+    }
+    lines.join("\n")
+}
+
+fn surface(change: &SurfaceChange) -> String {
+    let before = change.before.as_deref().unwrap_or("nothing");
+    let after = change.after.as_deref().unwrap_or("nothing");
+    let mut text = match change.effect.as_str() {
+        "unchanged" => format!("stays {after}"),
+        "updated" => format!("{before} -> {after}"),
+        "replaced" => format!("{after}, because the new version no longer has it"),
+        "added" => format!("new, from {after}"),
+        "removed" => "no longer shown, because the new version does not have it".to_owned(),
+        other => format!("{other}: {before} -> {after}"),
+    };
+    if change.moved {
+        text.push_str(", in another place or size");
+    }
+    if let Some(capability) = &change.blocked {
+        text.push_str(&format!(" (not shown here: no {capability})"));
+    }
+    text
+}
+
+fn update_json(update: &ThemeUpdateReply, state: &str) -> Value {
+    let release =
+        |review: &ThemeReviewReply| json!({ "version": review.version, "digest": review.digest });
+    let added: Vec<Value> = update
+        .to
+        .permissions
+        .iter()
+        .filter(|permission| update.added.contains(&permission.id))
+        .map(permission_json)
+        .collect();
+    let profiles: Vec<Value> = update
+        .profiles
+        .iter()
+        .map(|profile| {
+            let surfaces: Vec<Value> = profile
+                .surfaces
+                .iter()
+                .map(|change| {
+                    json!({
+                        "surface": change.surface,
+                        "before": change.before,
+                        "after": change.after,
+                        "effect": change.effect,
+                        "moved": change.moved,
+                        "blocked": change.blocked,
+                    })
+                })
+                .collect();
+            json!({ "id": profile.id, "active": profile.active, "surfaces": surfaces })
+        })
+        .collect();
+    json!({
+        "id": update.to.id,
+        "installed": update.from.version,
+        "state": state,
+        "from": release(&update.from),
+        "to": release(&update.to),
+        "permissions": {
+            "added": added,
+            "removed": update.removed,
+            "kept": update.kept,
+        },
+        "profiles": profiles,
+    })
 }

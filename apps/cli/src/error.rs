@@ -174,6 +174,9 @@ pub mod codes {
     pub const DAEMON_UNAVAILABLE: &str = "GLINT_CLI_DAEMON_UNAVAILABLE";
     /// Themes from Git are switched off in `config.toml` (CLI-005).
     pub const GIT_NOT_ALLOWED: &str = "GLINT_CLI_GIT_NOT_ALLOWED";
+    /// The theme was imported from a file: nothing says where a newer version
+    /// would be (INS-008).
+    pub const NO_UPDATE_SOURCE: &str = "GLINT_CLI_NO_UPDATE_SOURCE";
     /// `--include-sensitive` was given without confirmation (`--yes`, or
     /// an answer on a terminal) (CLI-003).
     pub const CONFIRMATION_REQUIRED: &str = "GLINT_CLI_CONFIRMATION_REQUIRED";

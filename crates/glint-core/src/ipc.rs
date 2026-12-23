@@ -20,7 +20,8 @@ use std::time::Duration;
 
 use glint_daemon::{
     ActivationTarget, CapabilityReport, DaemonError, ProfileView, RemoteOrigin, ReviewTarget,
-    ThemeOperation, ThemeOrigin, ThemeOutcome, ThemeReview, ThemeSelection, UserConfig,
+    ThemeOperation, ThemeOrigin, ThemeOutcome, ThemeReview, ThemeSelection, UpdateApproval,
+    UpdateRequest, UpdateReview, UpdateTo, UserConfig,
 };
 use glint_installer::{
     Activated, InstallError, InstalledPackage, Installer, InstallerFailure, RollbackReport,
@@ -32,10 +33,11 @@ use glint_ipc::{
     GrantInfo, Hub, ImportOrigin, IpcError, LockedTheme, OperationErrorKind, OperationFailure,
     PackageInfo, PermissionInfo, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
     ProfileExportArchive, ProfileExportReply, ProfileExportTheme, ProfileInfo, ProfileInspectReply,
-    ProfileListReply, ProfileTheme, Publisher, ResponseBody, ServerHandle, ServerOptions,
-    SettingsSummary, SourceSummary, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
-    SurfaceResolution, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
-    ThemePinReply, ThemeRemoveReply, ThemeReviewReply, ThemeSummary, WarningInfo,
+    ProfileListReply, ProfileTheme, ProfileUpdate, Publisher, ResponseBody, ServerHandle,
+    ServerOptions, SettingsSummary, SourceSummary, StateSummary, StatusReply, SurfaceChange,
+    SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeActivationReply, ThemeExportReply,
+    ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
+    ThemeSummary, ThemeUpdateReply, WarningInfo,
 };
 use glint_package::PackageError;
 use glint_platform::{
@@ -474,6 +476,59 @@ fn surface_resolution(report: &SurfaceReport) -> SurfaceResolution {
     }))
 }
 
+fn remote_origin(origin: &ImportOrigin) -> RemoteOrigin {
+    match origin {
+        ImportOrigin::ArtifactUrl { url } => RemoteOrigin::Artifact { url: url.clone() },
+        ImportOrigin::Registry { name, url } => RemoteOrigin::Registry {
+            name: name.clone(),
+            url: url.clone(),
+        },
+        ImportOrigin::Git {
+            url,
+            reference,
+            subpath,
+            commit,
+        } => RemoteOrigin::Git {
+            url: url.clone(),
+            reference: reference.clone(),
+            subpath: subpath.clone(),
+            commit: commit.clone(),
+        },
+    }
+}
+
+fn update_reply(review: UpdateReview) -> ThemeUpdateReply {
+    ThemeUpdateReply {
+        from: review_reply(review.from),
+        to: review_reply(review.to),
+        added: review.added.into_iter().map(str::to_owned).collect(),
+        removed: review.removed,
+        kept: review.kept,
+        profiles: review
+            .profiles
+            .into_iter()
+            .map(|profile| ProfileUpdate {
+                id: profile.profile_id,
+                active: profile.active,
+                surfaces: profile
+                    .surfaces
+                    .into_iter()
+                    .map(|change| SurfaceChange {
+                        surface: change.surface,
+                        before: change.before,
+                        after: change.after,
+                        effect: change.effect.as_str().to_owned(),
+                        moved: change.moved,
+                        blocked: change.blocked,
+                    })
+                    .collect(),
+            })
+            .collect(),
+        applied: review.applied,
+        warnings: review.warnings,
+    }
+}
+
 /// Map a wire request onto the daemon's operation. Paths must be absolute:
 /// the core's working directory is not the client's.
 fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
@@ -499,25 +554,26 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
         } => ThemeOperation::Import {
             path: path(value, "the package path")?,
             reviewed: reviewed.clone(),
-            origin: origin.as_ref().map(|origin| match origin {
-                ImportOrigin::ArtifactUrl { url } => RemoteOrigin::Artifact { url: url.clone() },
-                ImportOrigin::Registry { name, url } => RemoteOrigin::Registry {
-                    name: name.clone(),
-                    url: url.clone(),
-                },
-                ImportOrigin::Git {
-                    url,
-                    reference,
-                    subpath,
-                    commit,
-                } => RemoteOrigin::Git {
-                    url: url.clone(),
-                    reference: reference.clone(),
-                    subpath: subpath.clone(),
-                    commit: commit.clone(),
-                },
-            }),
+            origin: origin.as_ref().map(remote_origin),
         },
+        GlintRequest::ThemeUpdate {
+            theme,
+            package,
+            approval,
+        } => ThemeOperation::Update(UpdateRequest {
+            theme: theme.clone(),
+            to: match package {
+                Some(package) => UpdateTo::Package {
+                    path: path(&package.path, "the package path")?,
+                    origin: remote_origin(&package.origin),
+                },
+                None => UpdateTo::Previous,
+            },
+            approval: approval.as_ref().map(|approval| UpdateApproval {
+                digest: approval.digest.clone(),
+                permissions: approval.permissions.clone(),
+            }),
+        }),
         GlintRequest::ThemeReview(target) => ThemeOperation::Review(match target {
             glint_ipc::ReviewTarget::Path(value) => {
                 ReviewTarget::Path(path(value, "the package path")?)
@@ -917,6 +973,9 @@ fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
         ThemeOutcome::Reviewed(review) => {
             ResponseBody::ThemeReviewed(Box::new(review_reply(*review)))
         }
+        ThemeOutcome::Updated(review) => {
+            ResponseBody::ThemeUpdated(Box::new(update_reply(*review)))
+        }
         ThemeOutcome::Pinned { package, profiles } => ResponseBody::ThemePinned(
             ThemePinReply::new(package_info(&package).with_use(package.pinned, profiles)),
         ),
@@ -1198,6 +1257,19 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
         DaemonError::InvalidRequest(detail) => (
             OperationFailure::new(error.code().as_str(), OperationErrorKind::InvalidRequest),
             detail.clone(),
+        ),
+        DaemonError::NotAnUpdate(detail) => (
+            OperationFailure::new(error.code().as_str(), OperationErrorKind::InvalidRequest),
+            detail.clone(),
+        ),
+        DaemonError::PermissionNotApproved(permissions) => (
+            OperationFailure::new(error.code().as_str(), OperationErrorKind::PermissionDenied)
+                .with_detail("permissions", permissions.clone()),
+            error.to_string(),
+        ),
+        DaemonError::NoEarlierRelease(_) => (
+            OperationFailure::new(error.code().as_str(), OperationErrorKind::NotFound),
+            error.to_string(),
         ),
         DaemonError::OperationUnsupported(_) => (
             OperationFailure::new(error.code().as_str(), OperationErrorKind::Unsupported),

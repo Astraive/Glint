@@ -101,10 +101,7 @@ fn dispatch(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<S
             registry::browse(Some(&invocation.args[0]), invocation.option("registry"))
         }
         ["theme", "install"] => registry::install(&invocation.args[0], invocation.option("sha256")),
-        ["theme", "update"] => {
-            let theme = invocation.args.first().map(String::as_str);
-            update::update(theme, invocation.flag("check"))
-        }
+        ["theme", "update"] => update::update(invocation, json, terminal),
         ["registry", "list"] => registry::list(),
         ["registry", "add"] => registry::add(&invocation.args[0], &invocation.args[1]),
         ["registry", "sync"] => registry::sync(invocation.args.first().map(String::as_str)),

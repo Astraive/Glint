@@ -33,6 +33,9 @@
 //! the last known-good profile when a file is damaged, and
 //! [`Installer::verify`] checks a release against its content address.
 //!
+//! [`Installer::switch_release`] and [`ApplyPlan::switch`] move profiles from one
+//! release of a theme to another and remember which one was replaced (INS-008).
+//!
 //! # Errors
 //!
 //! Every failure is an [`InstallError`] with a stable [`ErrorCode`]
@@ -72,6 +75,7 @@ mod provenance;
 mod record;
 mod recover;
 mod rollback;
+mod switch;
 
 pub use bundled::{
     Activated, BUNDLED_LOCATOR, BundledTheme, DEFAULT_ALIAS, DEFAULT_PROFILE, DEFAULT_THEME_ID,
@@ -94,3 +98,4 @@ pub use rollback::{
     NativeErrorKind, PendingApply, PendingNative, RestoreSemantics, RollbackReport, SettingRef,
     SurfaceHost, Unrestored, UnrestoredReason,
 };
+pub use switch::ReleaseSwitch;

@@ -58,9 +58,9 @@ pub use operations::{
     GrantInfo, ImportOrigin, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo,
     PermissionInfo, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
     ProfileExportArchive, ProfileExportReply, ProfileExportTheme, ProfileInfo, ProfileInspectReply,
-    ProfileListReply, ProfileTheme, Publisher, ReviewTarget, ThemeActivationReply,
-    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply,
-    ThemeReviewReply,
+    ProfileListReply, ProfileTheme, ProfileUpdate, Publisher, ReviewTarget, SurfaceChange,
+    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply,
+    ThemeRemoveReply, ThemeReviewReply, ThemeUpdateReply, UpdateApproval, UpdatePackage,
 };
 pub use protocol::{
     API_VERSION, ClientFrame, ConnectionCounts, GlintRequest, Hello, Outcome, RequestEnvelope,

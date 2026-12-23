@@ -1297,6 +1297,7 @@ version = "0.0.0"
 dependencies = [
  "glint-installer",
  "glint-package",
+ "glint-permissions",
  "glint-platform",
  "glint-profiles",
  "glint-schema",
