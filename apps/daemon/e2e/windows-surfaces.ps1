@@ -17,7 +17,9 @@
 param(
     [Parameter(Mandatory)] [string] $Daemon,
     # Where to keep a picture of every step.
-    [string] $Pictures
+    [string] $Pictures,
+    # For the script itself: a process, and what to do in its console.
+    [uint32[]] $Console
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,7 +69,6 @@ public static class Desk {
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool AttachConsole(uint process);
     [DllImport("kernel32.dll")] static extern bool FreeConsole();
     [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
-    [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GenerateConsoleCtrlEvent(uint what, uint group);
 
     public static void KnowPixels() {
@@ -117,33 +118,19 @@ public static class Desk {
         keybd_event(key, 0, 2, IntPtr.Zero);
     }
 
-    /// Ctrl+C (0) or Ctrl+Break (1) in the console of a process.
-    public static void Control(uint process, uint what) {
-        Attached(process, () => {
-            if (!GenerateConsoleCtrlEvent(what, 0)) throw new Win32Exception();
-            System.Threading.Thread.Sleep(300);
-        });
-    }
-
-    /// The close button of its console window.
-    public static void CloseConsole(uint process) {
-        Attached(process, () => {
-            if (GetConsoleWindow() == IntPtr.Zero) throw new Exception("the console has no window");
-            PostMessageW(GetConsoleWindow(), 0x10, IntPtr.Zero, IntPtr.Zero);
-            System.Threading.Thread.Sleep(300);
-        });
-    }
-
-    static void Attached(uint process, Action what) {
-        // This process must not end with the other one.
-        SetConsoleCtrlHandler(IntPtr.Zero, true);
+    /// Leaves the own console for the one of `process` and does there what a
+    /// person would: Ctrl+C (0), Ctrl+Break (1) or the close button (2).
+    public static void Console(uint process, uint what) {
         FreeConsole();
-        try {
-            if (!AttachConsole(process)) throw new Win32Exception();
-            what();
-        } finally {
-            FreeConsole();
+        if (!AttachConsole(process)) throw new Win32Exception();
+        var window = GetConsoleWindow();
+        if (what != 2) {
+            if (!GenerateConsoleCtrlEvent(what, 0)) throw new Win32Exception();
+            return;
         }
+        FreeConsole();
+        if (window == IntPtr.Zero) throw new Exception("the console has no window");
+        PostMessageW(window, 0x10, IntPtr.Zero, IntPtr.Zero);
     }
 }
 
@@ -195,6 +182,10 @@ public class Core {
 }
 '@
 
+if ($Console) {
+    [Desk]::Console($Console[0], $Console[1])
+    exit
+}
 [Desk]::KnowPixels()
 $Daemon = (Resolve-Path $Daemon).Path
 $root = Join-Path ([IO.Path]::GetTempPath()) "glint-surfaces-$PID"
@@ -303,6 +294,12 @@ function Wait-End([string] $Reason, [int] $Code = 0) {
     Check 'no window is left' (@(Surfaces -Hidden).Count -eq 0)
 }
 
+# In a process of its own, because it reaches every process of that console.
+function Use-Console([uint32] $What) {
+    Start-Process pwsh -WindowStyle Hidden -Wait -ArgumentList '-NoProfile', '-Command', `
+        "& '$PSCommandPath' x -Console $($core.Process.Id),$What"
+}
+
 function Stop-Pages {
     $pages = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
             Where-Object { $_.CommandLine -like "*$root*" -and $_.CommandLine -like '*--type=renderer*' })
@@ -401,9 +398,9 @@ $form.Add_Shown({ $form.Activate() })
         $id = [uint32] $core.Process.Id
         $hidden = { [Desk]::Windows() | Where-Object { $_.Class -eq 'GlintSession' -and $_.Process -eq $id } }
         switch ($way) {
-            'Ctrl+C' { [Desk]::Control($id, 0); }
-            'Ctrl+Break' { [Desk]::Control($id, 1) }
-            'the console window closes' { [Desk]::CloseConsole($id) }
+            'Ctrl+C' { Use-Console 0 }
+            'Ctrl+Break' { Use-Console 1 }
+            'the console window closes' { Use-Console 2 }
             'the session ends' {
                 # What Windows sends at a logoff: every window is asked, then told.
                 foreach ($window in [Desk]::Windows() | Where-Object Process -EQ $id) {

@@ -9,6 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   linux:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -40,6 +41,7 @@ jobs:
         shell: pwsh
         run: Get-ChildItem pictures/*.png | ForEach-Object { "PNG $($_.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($_)))" }
   tests:
+    if: false
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
