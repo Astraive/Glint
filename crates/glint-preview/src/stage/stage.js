@@ -6,7 +6,7 @@
 const embedded = location.hash === "#embedded";
 document.body.classList.toggle("embedded", embedded);
 
-/** A frame may leave this many texts waiting; more are dropped. */
+/** A frame may leave this many texts waiting; more are dropped, and counted. */
 const MAX_WAITING = 256;
 /** A page that is there but does not answer for this long has stopped working. */
 const PATIENCE = 6000;
@@ -187,7 +187,10 @@ addEventListener("message", ({ source, origin, data }) => {
     escape(frame);
   } else if (typeof data.text === "string") {
     // A flood costs the frame its own texts and nobody else anything.
-    if (frame.waiting >= MAX_WAITING) return;
+    if (frame.waiting >= MAX_WAITING) {
+      frame.dropped += 1;
+      return;
+    }
     frame.waiting += 1;
     void post("message", { frame: id, text: data.text }).then(() => {
       frame.waiting -= 1;
@@ -224,6 +227,8 @@ setInterval(() => {
   const late = now - watched > 3 * WATCH || document.hidden;
   watched = now;
   for (const [id, frame] of frames) {
+    if (frame.dropped > 0) void post("dropped", frame.dropped);
+    frame.dropped = 0;
     if (late) {
       frame.asked &&= now;
     } else if (frame.asked === null) {

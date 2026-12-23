@@ -367,6 +367,14 @@ impl<P: Provider> Bridge<P> {
         Some(answer.to_string())
     }
 
+    /// A host dropped this many texts of pages before they got here, because they
+    /// came faster than it carries them.
+    pub fn overflowed(&mut self, texts: u64) {
+        let (kind, reason) = (RequestKind::Bridge, RefusalReason::TooMany);
+        self.refused
+            .record_times(kind, reason, String::new(), texts);
+    }
+
     fn refuse(&mut self, reason: RefusalReason, method: &str) {
         // A page chooses this text, so only what a method name can hold is kept.
         let name: String = method

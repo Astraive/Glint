@@ -268,7 +268,7 @@ async function hostile(browser) {
 
   step("a flood costs only the page that sends it");
   await launcher.evaluate(`for (let i = 0; i < 20000; i += 1) glintHost.post('{"version":1,"requestId":"f' + i + '","method":"theme.tokens.get","params":{}}')`);
-  await waitFor("the flood in the log", async () => (await preview.state()).refused.some(({ reason }) => reason === "too-many"));
+  await waitFor("the flood in the log", async () => (await preview.state()).refused.some(({ reason, what, count }) => reason === "too-many" && what === "requests" && count > 1000));
   const started = Date.now();
   await stage.evaluate(`document.querySelector('[aria-label="Show launcher"]').click()`);
   await waitFor("the stage to answer", async () => (await preview.state()).desktops[0].frames.some((f) => f.surface === "launcher" && f.shown));

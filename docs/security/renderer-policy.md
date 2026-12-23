@@ -58,7 +58,7 @@ spikes, which show the default theme through this policy.
 | Inline script, `eval` | CSP | CSP | CSP |
 | Remote script, image, `fetch` | CSP, then the host answers 403 | CSP, then content rules [1] | CSP, then content rules [1] |
 | Beacon | CSP, then the host answers 403 | not tried | not tried |
-| WebSocket | **CSP only** [2] | CSP, then content rules [1] | CSP, then content rules [1] |
+| WebSocket | CSP, then the engine arguments [2] | CSP, then content rules [1] | CSP, then content rules [1] |
 | Form, frame | CSP, then the navigation event | CSP, then the navigation event | CSP, then the navigation event |
 | Navigation to `https:`, `mailto:`, another package | navigation event | navigation event | navigation event |
 | Navigation to `data:` | the engine itself | navigation event | navigation event |
@@ -72,8 +72,9 @@ leaving out the header, on both WebKits by the spikes' own page without a policy
 1. Remote image and WebSocket also failed in the WebKit spikes with neither CSP
    nor content rules, for another reason. For these two the content rules are set
    but not shown to be what stops them.
-2. Without the CSP, a WebSocket to a listener on the same machine connected.
-   WebView2 raised no `WebResourceRequested` and no other event for it.
+2. Without the CSP and the [arguments](#ways-out-that-are-no-fetch), a WebSocket to a
+   listener on the same machine connected. WebView2 raised no `WebResourceRequested`
+   and no other event for it.
 
 WebView2 reports what it refuses by itself only through the DevTools protocol
 (`Log.entryAdded`), which works with DevTools switched off.
@@ -85,8 +86,9 @@ These differences are what RND-008 has to weigh:
 
 1. **`eval` and inline scripts have one layer.** Only the CSP stops them. If an
    engine bug ignores the header, nothing else does.
-2. **A WebSocket on WebView2 has one layer.** The host is never asked, so only
-   `connect-src 'none'` keeps a theme from sending data that way.
+2. **WebView2 never asks the host about a WebSocket, WebTransport or WebRTC.** Below
+   the CSP and the host script, only the arguments it was started with stop them. A
+   host that starts it without them has one layer there.
 3. **Neither WebKit lets the host answer every request.** Their second layer is a
    content rule list, enforced by the engine it is meant to back up.
 4. **Both WebKits refuse `file:` and `window.open` silently.** Nothing leaks, but
@@ -110,7 +112,22 @@ RND-009, measured by [`exfiltration_channels.rs`](../../crates/glint-windows/tes
 in WebView2 on hosted Windows. Each channel gets a TCP and a UDP listener of its own.
 With everything on, none is reached and no program starts.
 
-RESULTS
+| Channel | Without any of it | What stops it |
+|---|---|---|
+| Link, link that downloads | the engine connects before the host cancels the click | navigation event, and the arguments for that connection |
+| Link in a new window | nothing | new-window event |
+| Link `ping` | nothing | the arguments switch it off |
+| Beacon, `fetch` with `keepalive`, image, event source, preload, modulepreload | the host answers 403 | CSP, then the host |
+| WebSocket, WebTransport | **connects** | CSP, then the arguments |
+| `prefetch` | **connects** | CSP, then the arguments |
+| `preconnect`, `prerender` | **connects** | **the arguments only** |
+| `dns-prefetch` | not seen: a lookup reaches no listener | header and arguments, not measured |
+| Speculation rules | nothing | CSP |
+| WebRTC over UDP and TCP | **sends** | host script, then the arguments |
+| `calculator:`, `ms-settings:`, `mailto:` | not tried | navigation and new-window events |
+
+With only the arguments, without the CSP and the host script, no listener was
+reached either. That page found WebRTC in itself and in an empty frame.
 
 The host adds three things to the CSP:
 
