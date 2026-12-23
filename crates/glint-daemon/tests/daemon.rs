@@ -379,6 +379,7 @@ fn theme_operations_run_on_the_daemons_installer() {
         .theme_operation(ThemeOperation::Import {
             path: dir.clone(),
             reviewed: None,
+            origin: None,
         })
         .unwrap()
     else {
@@ -391,6 +392,7 @@ fn theme_operations_run_on_the_daemons_installer() {
         .theme_operation(ThemeOperation::Import {
             path: "relative/theme".into(),
             reviewed: None,
+            origin: None,
         })
         .unwrap_err();
     assert_eq!(relative.code(), ErrorCode::InvalidRequest);
@@ -487,6 +489,7 @@ fn use_on_a_permission_gated_host_keeps_the_previous_profile_and_revision() {
         .theme_operation(ThemeOperation::Import {
             path: dir,
             reviewed: None,
+            origin: None,
         })
         .unwrap()
     else {
@@ -533,6 +536,7 @@ fn theme_use_allows_required_capabilities_the_daemon_discovered() {
         .theme_operation(ThemeOperation::Import {
             path: dir,
             reviewed: None,
+            origin: None,
         })
         .unwrap();
     let ThemeOutcome::Activated {

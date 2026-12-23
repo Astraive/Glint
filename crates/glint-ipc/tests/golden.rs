@@ -287,6 +287,7 @@ fn every_request_type_is_listed_and_round_trips() {
         GlintRequest::ThemeImport {
             path: "/fixtures/midnight.glint".into(),
             reviewed: None,
+            origin: None,
         },
         GlintRequest::ThemeReview(glint_ipc::ReviewTarget::Path(
             "/fixtures/midnight.glint".into(),
@@ -408,6 +409,37 @@ fn capability_advice_is_an_optional_v1_response_extension() {
     assert_eq!(
         serde_json::from_slice::<ThemeImportReply>(&i).unwrap(),
         import
+    );
+}
+
+/// The origin of a downloaded package (SRC-005) is optional: a request of an
+/// older client decodes, and one without it looks as before.
+#[test]
+fn the_origin_of_an_import_is_optional() {
+    let old = serde_json::json!({
+        "type": "theme-import", "payload": { "path": "/fixtures/midnight.glint" }
+    });
+    let request: GlintRequest = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&request).unwrap(), old);
+
+    let request = GlintRequest::ThemeImport {
+        path: "/fixtures/midnight.glint".into(),
+        reviewed: None,
+        origin: Some(glint_ipc::ImportOrigin::Registry {
+            name: "official".into(),
+            url: "https://library.example/themes.git".into(),
+        }),
+    };
+    let wire = serde_json::to_value(&request).unwrap();
+    assert_eq!(
+        wire["payload"]["origin"],
+        serde_json::json!({
+            "kind": "registry", "name": "official", "url": "https://library.example/themes.git"
+        })
+    );
+    assert_eq!(
+        serde_json::from_value::<GlintRequest>(wire).unwrap(),
+        request
     );
 }
 
