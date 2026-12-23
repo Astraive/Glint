@@ -292,6 +292,7 @@ async function crashes(browser) {
     });
     const page = await browser.frame(`panel.html?frame=${id}`);
     await page.until(`document.readyState === "complete"`);
+    console.log(`${new Date().toISOString()} frame ${id}: ${crash === 1 ? "its renderer dies" : "it hangs"}`);
     if (crash === 1) void page.crash();
     else void page.evaluate("for (;;);").catch(() => {});
     await waitFor(`crash ${crash}`, async () => (await preview.state()).notes.length === crash, 60);

@@ -112,7 +112,7 @@ RND-009, measured by [`exfiltration_channels.rs`](../../crates/glint-windows/tes
 in WebView2 on hosted Windows. Each channel gets a TCP and a UDP listener of its own.
 With everything on, none is reached and no program starts.
 
-| Channel | Without any of it | What stops it |
+| Channel | Without CSP, host script and arguments | What stops it |
 |---|---|---|
 | Link, link that downloads | the engine connects before the host cancels the click | navigation event, and the arguments for that connection |
 | Link in a new window | nothing | new-window event |
@@ -124,7 +124,7 @@ With everything on, none is reached and no program starts.
 | `dns-prefetch` | not seen: a lookup reaches no listener | header and arguments, not measured |
 | Speculation rules | nothing | CSP |
 | WebRTC over UDP and TCP | **sends** | host script, then the arguments |
-| `calculator:`, `ms-settings:`, `mailto:` | not tried | navigation and new-window events |
+| `calculator:`, `ms-settings:`, `mailto:` | the host cancels it | navigation and new-window events |
 
 With only the arguments, without the CSP and the host script, no listener was
 reached either. That page found WebRTC in itself and in an empty frame.
