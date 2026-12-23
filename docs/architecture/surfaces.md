@@ -368,8 +368,8 @@ WebView2 version that `glint doctor` prints.
 | 11 | Start again, end `glint-daemon.exe` in the Task Manager | The panel is gone. A maximised window fills the screen, at the latest after another window opens |
 | 12 | Import a theme whose page never answers (`while (true);` in its script), use it, press **Ctrl+Alt+Shift+R** | The default panel is back within a few seconds |
 
-Steps 4 and 5 decide WIN-008, 8 WIN-005, 10 COR-010, 12 WIN-013, and the rest
-WIN-003 and WIN-004.
+WIN-008 stays open until steps 4 and 5 have been seen, and WIN-005 until step 8.
+The others look with a person's eyes at what CI has shown on the hosted machine.
 
 ## Error codes
 

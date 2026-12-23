@@ -8,53 +8,12 @@ concurrency:
   group: windows-host-scratch
   cancel-in-progress: true
 jobs:
-  linux:
-    if: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-      - run: cargo fmt --all -- --check
-        continue-on-error: true
-      - run: python3 scripts/check-crate-boundaries.py
-        continue-on-error: true
-      - run: cargo clippy --locked --keep-going -p glint-core -p glint-daemon -p glint-renderer -p glint-shell -p glint-surfaces -p glint-system -p glint-linux -p glint-windows -p glint-diagnostics -p glint-daemon-app -p glint-cli --all-targets -- -D warnings
-      - if: always()
-        run: cargo test --locked --no-fail-fast -p glint-core -p glint-daemon -p glint-renderer -p glint-shell -p glint-surfaces -p glint-system -p glint-linux -p glint-windows -p glint-diagnostics -p glint-daemon-app -p glint-cli
-  screen:
+  all:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-      - run: cargo build --locked -p glint-daemon-app
-      - run: pwsh apps/daemon/e2e/windows-surfaces.ps1 target/debug/glint-daemon.exe pictures
-        if: always()
-        timeout-minutes: 8
-      - name: pictures
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem pictures/*.png | ForEach-Object { "PNG $($_.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($_)))" }
-  tests:
-    if: false
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-      - run: cargo test --locked --no-fail-fast -p glint-windows --test surface_host -- --nocapture --test-threads=1
-        if: always()
-        timeout-minutes: 7
-      - run: cargo test --locked --no-fail-fast -p glint-windows --test live_core -- --nocapture --test-threads=1
-        if: always()
-        timeout-minutes: 7
-      - run: cargo test --locked --no-fail-fast -p glint-windows --test recovery --test panic_shortcut --test webview_policy --test discover -- --nocapture --test-threads=1
-        if: always()
-        timeout-minutes: 7
+      - run: cargo test --workspace --locked --no-fail-fast
