@@ -295,6 +295,8 @@ pub mod warnings {
     pub const RESELECT_FAILED: &str = "GLINT_CORE_WARN_RESELECT_FAILED";
     /// The user switched all surfaces off with the emergency shortcut.
     pub const SURFACES_DISABLED: &str = "GLINT_CORE_WARN_SURFACES_DISABLED";
+    /// The recovery shortcut could not turn safe mode on (WIN-013).
+    pub const RECOVERY_FAILED: &str = "GLINT_CORE_WARN_RECOVERY_FAILED";
     /// The surface backend failed to open a surface.
     pub const SURFACE_FAILED: &str = "GLINT_CORE_WARN_SURFACE_FAILED";
 }
