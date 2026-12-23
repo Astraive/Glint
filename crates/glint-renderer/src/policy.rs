@@ -18,6 +18,10 @@ frame-ancestors 'none'";
 
 const VIOLATION_PREFIX: &str = "glint.renderer.csp-violation ";
 
+/// The port of the host in the webviews that Glint uses, as every injected script
+/// looks it up. A host that shows pages in another way puts its own port there.
+pub const WEBVIEW_PORT: &str = "window.chrome?.webview ?? window.webkit?.messageHandlers?.glint";
+
 /// Host script that reports what the CSP blocked. The adapter injects it at
 /// document start, before any theme script, and passes the messages it posts
 /// to [`RendererPolicy::observe_message`]. The engine enforces the CSP with or
@@ -46,6 +50,8 @@ pub enum RequestKind {
     Resource,
     /// Something the CSP blocked inside the engine.
     CspViolation,
+    /// Ask the core for something through the [bridge](crate::bridge).
+    Bridge,
 }
 
 /// Why it was refused.
@@ -71,6 +77,13 @@ pub enum RefusalReason {
     DamagedAsset,
     /// Refused by the engine for the CSP.
     Csp,
+    /// The page's token, the theme's manifest or the user's consent does not
+    /// cover the request.
+    PermissionDenied,
+    /// The core has no such request, or not with these parameters.
+    UnknownRequest,
+    /// The page sends more than it may.
+    TooMany,
 }
 
 impl RefusalReason {
@@ -86,6 +99,9 @@ impl RefusalReason {
             Self::NoSuchAsset => "no-such-asset",
             Self::DamagedAsset => "damaged-asset",
             Self::Csp => "csp",
+            Self::PermissionDenied => "permission-denied",
+            Self::UnknownRequest => "unknown-request",
+            Self::TooMany => "too-many",
         }
     }
 
@@ -149,7 +165,7 @@ impl RefusalLog {
         self.forgotten
     }
 
-    fn record(&mut self, kind: RequestKind, reason: RefusalReason, target: String) {
+    pub(crate) fn record(&mut self, kind: RequestKind, reason: RefusalReason, target: String) {
         let same = |old: &Refusal| old.kind == kind && old.reason == reason && old.target == target;
         let count = match self.entries.iter().position(same) {
             Some(index) => self
@@ -265,7 +281,7 @@ fn redact(url: &str) -> String {
     format!("{scheme}://{}", printable(host, 100))
 }
 
-fn printable(text: &str, limit: usize) -> String {
+pub(crate) fn printable(text: &str, limit: usize) -> String {
     text.chars()
         .filter(|c| c.is_ascii_graphic())
         .take(limit)
