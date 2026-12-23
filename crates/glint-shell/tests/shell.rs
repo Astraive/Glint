@@ -249,6 +249,10 @@ impl SurfaceBackend for ObservedBackend {
         self.inner.supports_placement(kind)
     }
 
+    fn marks_surfaces(&self) -> bool {
+        self.inner.marks_surfaces()
+    }
+
     fn observe_reservation(
         &self,
         _definition: &SurfaceDefinition,
@@ -619,6 +623,10 @@ struct OneEdge(HeadlessBackend);
 impl SurfaceBackend for OneEdge {
     fn name(&self) -> &str {
         "one-edge"
+    }
+
+    fn marks_surfaces(&self) -> bool {
+        self.0.marks_surfaces()
     }
 
     fn supports_placement(&self, kind: PlacementKind) -> bool {
