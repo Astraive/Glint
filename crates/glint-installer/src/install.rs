@@ -93,6 +93,9 @@ pub struct InstalledPackage {
     pub retrieved_at: i64,
     /// The user asked to keep this release (INS-009); it cannot be removed.
     pub pinned: bool,
+    /// The version that the last update to this release replaced, while going
+    /// back to it is possible (INS-008).
+    pub updated_from: Option<String>,
 }
 
 /// Options for [`Installer::install_with`].
@@ -835,6 +838,7 @@ impl Installer {
             signing: record.signing.clone(),
             retrieved_at: record.retrieved_at,
             pinned: false,
+            updated_from: None,
         }
     }
 
@@ -857,6 +861,7 @@ impl Installer {
         };
         Ok(InstalledPackage {
             pinned: row.get(14)?,
+            updated_from: row.get(15)?,
             ..self.installed_from(&record)
         })
     }
@@ -864,7 +869,8 @@ impl Installer {
 
 const PACKAGE_COLUMNS: &str = "digest, kind, package_id, version, archive_size, source_kind, \
      source_locator, installed_at, origin, registry, git_commit, local_path, signing, retrieved_at, \
-     pinned";
+     pinned, (SELECT r.version FROM theme_updates u JOIN packages r ON r.digest = u.replaced_digest \
+     WHERE u.digest = packages.digest)";
 
 pub(crate) fn insert_package(
     conn: &glint_storage::rusqlite::Connection,

@@ -30,6 +30,8 @@ pub mod commands;
 pub mod discover;
 pub mod files;
 pub mod navigation;
+pub mod picture;
+pub mod sources;
 
 #[cfg(windows)]
 pub mod host;

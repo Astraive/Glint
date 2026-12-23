@@ -14,8 +14,9 @@ use glint_schema::{
 use glint_sources::http::HttpClient;
 use glint_storage::GlintPaths;
 
+use crate::client::{Listing, RegistryClient};
 use crate::error::{RegistryError, RegistryErrorCode};
-use crate::repository::Repository;
+use crate::repository::{Repository, RepositoryKind};
 
 /// The registries themes can be discovered in, and how their indexes are kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +78,18 @@ impl RegistryConfig {
         Ok(resolve_config(&bundled_defaults(), Some(&user), &[])?
             .config
             .into())
+    }
+
+    /// Whether `registry` is the one that comes with Glint: its address decides,
+    /// never a name, which anybody can take.
+    pub fn is_bundled(registry: &Registry) -> bool {
+        resolve_config(&bundled_defaults(), None, &[]).is_ok_and(|defaults| {
+            defaults
+                .config
+                .registries
+                .values()
+                .any(|known| Repository::from(known) == Repository::from(registry))
+        })
     }
 
     /// The registry `name`.
@@ -160,6 +173,37 @@ impl RegistryEdit {
             ));
         }
         Ok(Self { file, text, config })
+    }
+
+    /// Read the index of the registry `name` that is about to be added.
+    ///
+    /// # Errors
+    ///
+    /// [`RegistryErrorCode::ThemeSource`] when the repository is one theme and
+    /// no registry, and those of [`RegistryClient::refresh`].
+    pub fn read_index(
+        &self,
+        paths: &GlintPaths,
+        name: &str,
+        http: &HttpClient,
+    ) -> Result<Listing, RegistryError> {
+        let registry = self.config.get(name)?;
+        let client = RegistryClient::new(http.clone(), paths, &self.config);
+        let error = match client.refresh(name, registry) {
+            Err(error) if error.code() == RegistryErrorCode::NoIndex => error,
+            answer => return answer,
+        };
+        let repository = Repository::from(registry);
+        match repository.classify(http) {
+            Ok(RepositoryKind::Theme { id, version }) => Err(RegistryError::new(
+                RegistryErrorCode::ThemeSource,
+                format!(
+                    "{repository} is the theme {id} {version}, not a registry: it has a \
+                     glint.json and no registry.json"
+                ),
+            )),
+            _ => Err(error),
+        }
     }
 
     /// Write `config.toml`, in one step.

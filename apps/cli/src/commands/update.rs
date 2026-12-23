@@ -13,38 +13,32 @@ use glint_ipc::{
     GlintRequest, PackageInfo, PermissionInfo, ResponseBody, ReviewTarget, SurfaceChange,
     ThemeReviewReply, ThemeUpdateReply, UpdateApproval, UpdatePackage,
 };
-use glint_registry::{RegistryError, RegistryErrorCode, find};
-use glint_schema::PackageOrigin;
-use glint_sources::{ThemeSource, parse_theme_source};
+use glint_registry::{Fetched, InstalledRelease, Newer};
 use semver::Version;
 use serde_json::{Value, json};
 
 use super::profile::ask;
-use super::registry::{Fetched, Registries, registry_error};
-use super::{Terminal, source_error, source_url_error, theme};
+use super::registry::Registries;
+use super::{Terminal, theme};
 use crate::cli::Invocation;
 use crate::error::{CliError, ErrorKind, codes};
 use crate::ipc;
 use crate::output::Success;
 
-/// What the source of an installed theme has.
+/// What the source of an installed theme has, [`Newer`] with the core's review.
 enum Found {
-    /// It is a file that was imported: there is nowhere to look.
     NoSource,
-    /// The installed version is the newest.
     Current,
-    /// The same version has another content now. Glint never replaces an
-    /// installed version (ADR 0006).
     Changed,
-    /// A newer version, looked at but not installed.
-    Newer(Box<Newer>),
+    Newer(Box<Reviewed>),
 }
 
-struct Newer {
+/// A newer version, looked at but not installed.
+struct Reviewed {
     review: ThemeReviewReply,
     /// What `glint theme install` takes to install it.
     source: String,
-    fetched: Fetched,
+    fetched: Box<Fetched>,
 }
 
 /// `glint theme update [--check | --undo] [--yes] [--allow PERMISSION] [THEME]`.
@@ -192,79 +186,26 @@ fn look(
     package: &PackageInfo,
     installed: &Version,
 ) -> Result<Found, CliError> {
-    let (fetched, source) = if let Some(url) = package.origin.strip_prefix("registry:") {
-        let (name, registry) = registries
-            .config
-            .entries
-            .iter()
-            .find(|(_, registry)| {
-                PackageOrigin::registry(&registry.url)
-                    .is_ok_and(|origin| origin.as_str() == package.origin)
-            })
-            .ok_or_else(|| {
-                registry_error(&RegistryError::new(
-                    RegistryErrorCode::UnknownRegistry,
-                    format!("no configured registry is at {url}, where it came from"),
-                ))
-            })?;
-        let listing = registries
-            .client
-            .refresh(name, registry)
-            .map_err(|error| registry_error(&error))?;
-        let entry =
-            find(&listing.index, &package.id, None).map_err(|error| registry_error(&error))?;
-        if entry.version <= *installed {
-            let same = entry.integrity.as_str().trim_start_matches("sha256:") == package.digest;
-            return Ok(if entry.version == *installed && !same {
-                Found::Changed
-            } else {
-                Found::Current
-            });
-        }
-        (
-            registries.fetch_entry(name, registry, entry)?,
-            format!("{name}/{}", package.id),
-        )
-    } else if package.origin == PackageOrigin::local().as_str() {
-        return Ok(Found::NoSource);
-    } else {
-        let source = parse_theme_source(&package.source_locator)
-            .map_err(|error| source_url_error(&error))?;
-        if let ThemeSource::Git { url, reference, .. } = &source {
-            let commit = registries
-                .git()
-                .resolve(url, reference.as_deref())
-                .map_err(|error| source_error(&error))?;
-            if package.commit.as_ref() == Some(&commit) {
-                return Ok(Found::Current);
-            }
-        }
-        (registries.fetch(&source)?, package.source_locator.clone())
-    };
-    compare(fetched, package, installed, source)
-}
-
-fn compare(
-    fetched: Fetched,
-    package: &PackageInfo,
-    installed: &Version,
-    source: String,
-) -> Result<Found, CliError> {
-    if fetched.archive.sha256() == package.digest {
-        return Ok(Found::Current);
-    }
-    let path = theme::absolute(fetched.archive.path())?;
-    let there = review(ReviewTarget::Path(path.to_string_lossy().into_owned()))?;
-    Ok(match Version::parse(&there.version) {
-        Ok(version) if there.id == package.id && version > *installed => {
-            Found::Newer(Box::new(Newer {
-                review: there,
+    let found = registries.newer(InstalledRelease {
+        id: &package.id,
+        version: installed,
+        digest: &package.digest,
+        origin: &package.origin,
+        locator: &package.source_locator,
+        commit: package.commit.as_deref(),
+    })?;
+    Ok(match found {
+        Newer::NoSource => Found::NoSource,
+        Newer::Current => Found::Current,
+        Newer::Changed => Found::Changed,
+        Newer::Available { fetched, source } => {
+            let path = theme::absolute(fetched.archive.path())?;
+            Found::Newer(Box::new(Reviewed {
+                review: review(ReviewTarget::Path(path.to_string_lossy().into_owned()))?,
                 source,
                 fetched,
             }))
         }
-        Ok(version) if there.id == package.id && version < *installed => Found::Current,
-        _ => Found::Changed,
     })
 }
 
@@ -290,7 +231,7 @@ fn describe(package: &PackageInfo, found: &Found) -> Result<(Value, String), Cli
                 .to_owned(),
         ),
         Found::Newer(newer) => {
-            let Newer {
+            let Reviewed {
                 review: there,
                 source,
                 ..

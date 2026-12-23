@@ -21,7 +21,7 @@ const OFFLINE: Problem = {
 };
 
 function theme(id: string, name: string, change: Partial<ListedTheme> = {}): ListedTheme {
-  return { id, name, version: "1.0.0", platforms: ["windows", "linux", "macos"], archive: true, ...change };
+  return { id, name, version: "1.0.0", platforms: ["windows", "linux", "macos"], ...change };
 }
 
 const MONO = theme("official.mono", "Mono");
@@ -32,6 +32,7 @@ const OFFICIAL: RegistryList = {
   name: "official",
   url: "https://github.com/Astraive/glint-library.git",
   default: true,
+  official: true,
   title: "Glint Library",
   state: "unchanged",
   synced_at: NOW - 3 * DAY,
@@ -43,6 +44,7 @@ const FRIEND: RegistryList = {
   name: "a-friend",
   url: "https://github.com/friend/themes.git",
   default: false,
+  official: false,
   title: null,
   state: null,
   synced_at: null,
@@ -62,7 +64,8 @@ describe("a listed theme", () => {
     const html = page(online(OFFICIAL, FRIEND), { installed: [themeOf({ ...MIDNIGHT, id: "official.mono", version: "1.0.0" })] });
     expect(html).toContain("3 themes");
     expect(html).toContain("By official, as its ID says. Not verified.");
-    expect(html).toContain("From Glint Library (official)");
+    expect(html).toContain("From official, which calls itself “Glint Library”");
+    expect(html).toContain("Glint&#x27;s registry");
     expect(html).toContain("Not for Windows");
     expect(html).toContain("Installed already.");
     // The button that would not work is off and says why.
@@ -81,7 +84,6 @@ describe("a listed theme", () => {
     ]);
     expect(platformBadges(MONO, "linux").map(({ text }) => text)).toEqual(["Linux", "Windows", "macOS"]);
     expect(obstacle(MONO, "windows")).toBeNull();
-    expect(obstacle({ ...MONO, archive: false }, "windows")).toContain("not a .glint");
     expect(authorText(theme("dev.example.midnight", "Midnight"))).toContain("By dev.example,");
     expect(sourceText(FRIEND)).toBe("From a-friend");
   });
