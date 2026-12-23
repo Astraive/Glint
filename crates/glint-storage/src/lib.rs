@@ -49,7 +49,8 @@ pub use db::{
 };
 pub use error::{ErrorCategory, ErrorCode, StorageError};
 pub use paths::{
-    BaseDirectories, GlintPaths, HOME_OVERRIDE_ENV, PathSource, PlatformLayout, is_real_dir,
+    BaseDirectories, GlintPaths, HOME_OVERRIDE_ENV, MAX_DATABASE_PATH_BYTES, PathSource,
+    PlatformLayout, is_real_dir,
 };
 /// The SQLite binding, re-exported so table-owning crates (the installer)
 /// use exactly this version.
