@@ -23,6 +23,7 @@ ADRs are the additive change log for decisions about Glint. The planning archive
 | [0015](0015-ferox-desktop-bundle-boundary.md) | Optional Ferox desktop bundle boundary | Accepted | 2026-12-18 |
 | [0016](0016-scoped-theme-settings-and-context.md) | Scoped theme settings and read-only render context | Proposed | 2026-12-17 |
 | [0017](0017-renderer-and-host-backends.md) | Renderer and host backends per operating system | Proposed | 2026-12-22 |
+| [0018](0018-ureq-and-rustls-for-https.md) | `ureq` with rustls and the system's certificate trust for HTTPS | Proposed | 2026-12-23 |
 
 Every new ADR must add a row to this table in the same change. The original plan-era register of what was decided versus only recommended stays at [`docs/plan/00-history/decisions-and-open-questions.md`](../plan/00-history/decisions-and-open-questions.md); ADRs 0001 to 0005 record the decisions already made at that snapshot.
 
