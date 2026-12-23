@@ -13,7 +13,7 @@ use glint_linux::x11::{Desktop, Edge, Level, Rect, Role};
 use glint_platform::CapabilityErrorCode as Code;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, WindowClass,
+    AtomEnum, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 
