@@ -376,7 +376,10 @@ fn theme_operations_run_on_the_daemons_installer() {
     let ThemeOutcome::Imported {
         imported, active, ..
     } = daemon
-        .theme_operation(ThemeOperation::Import { path: dir.clone() })
+        .theme_operation(ThemeOperation::Import {
+            path: dir.clone(),
+            reviewed: None,
+        })
         .unwrap()
     else {
         panic!("import outcome");
@@ -387,6 +390,7 @@ fn theme_operations_run_on_the_daemons_installer() {
     let relative = daemon
         .theme_operation(ThemeOperation::Import {
             path: "relative/theme".into(),
+            reviewed: None,
         })
         .unwrap_err();
     assert_eq!(relative.code(), ErrorCode::InvalidRequest);
@@ -409,6 +413,7 @@ fn theme_operations_run_on_the_daemons_installer() {
     let in_use = daemon
         .theme_operation(ThemeOperation::Remove {
             theme: "dev.example.ops".into(),
+            fallback: false,
         })
         .unwrap_err();
     assert_eq!(in_use.code(), ErrorCode::OperationFailed);
@@ -438,7 +443,8 @@ fn theme_operations_run_on_the_daemons_installer() {
         panic!("export outcome");
     };
     assert!(out.is_file());
-    assert!(exported.is_canonical());
+    let installed = daemon.installer().unwrap().find("dev.example.ops").unwrap();
+    assert_eq!(exported.digest, installed.digest);
 
     let ThemeOutcome::Activated { safe_mode, .. } =
         daemon.theme_operation(ThemeOperation::SafeMode).unwrap()
@@ -478,7 +484,10 @@ fn use_on_a_permission_gated_host_keeps_the_previous_profile_and_revision() {
     let glint_daemon::ThemeOutcome::Imported {
         advisory, active, ..
     } = daemon
-        .theme_operation(ThemeOperation::Import { path: dir })
+        .theme_operation(ThemeOperation::Import {
+            path: dir,
+            reviewed: None,
+        })
         .unwrap()
     else {
         panic!("expected installed but not activated");
@@ -521,7 +530,10 @@ fn theme_use_allows_required_capabilities_the_daemon_discovered() {
     let dir = home.tmp.path().join("available");
     write_theme(&dir, "dev.example.available", true);
     daemon
-        .theme_operation(ThemeOperation::Import { path: dir })
+        .theme_operation(ThemeOperation::Import {
+            path: dir,
+            reviewed: None,
+        })
         .unwrap();
     let ThemeOutcome::Activated {
         activated, report, ..

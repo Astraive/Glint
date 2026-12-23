@@ -1,52 +1,356 @@
 //! The Tauri window and its command set (Windows only).
 //!
-//! Exactly two commands exist, both read-only and both allow-listed for the
-//! `main` window in `capabilities/main.json` through the app manifest in
-//! `build.rs`; no Tauri core plugin permission is granted. IPC calls block,
-//! so each command runs on a blocking worker, never on the UI thread.
+//! The commands in [`crate::commands`] exist and no others. Each is
+//! allow-listed for the `main` window in `capabilities/main.json` through the
+//! app manifest in `build.rs`; no Tauri core plugin permission is granted, so
+//! files dropped on the window reach the page through a channel and not
+//! through Tauri's events. IPC calls block, so each command runs on a
+//! blocking worker, never on the UI thread.
+//!
+//! [`configure`] and [`open_window`] are generic over the runtime: the tests
+//! call the same commands and capability file on Tauri's mock runtime
+//! (MGR-012).
 
-// Without the embedded UI (see build.rs) the window is never built, so the
-// commands are compiled and linted but unused.
-#![cfg_attr(glint_desktop_no_ui, allow(dead_code, unused_imports))]
-
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use glint_ipc::{
+    PackageInfo, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
+    ThemeRemoveReply, ThemeReviewReply,
+};
+use tauri::ipc::{Channel, InvokeBody, Request};
+use tauri::webview::NewWindowResponse;
+use tauri::{
+    AppHandle, DragDropEvent, Manager, RunEvent, Runtime, State, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
+};
 
 use crate::bridge::{Bridge, DaemonStatus, PingResult, Problem};
-use crate::navigation::is_app_origin;
+use crate::files::{FileEvent, Offer, Offers};
+use crate::navigation::{Refused, RefusedAction, check_navigation};
+
+/// The request header that names the file `offer_file` brings.
+pub const FILE_NAME_HEADER: &str = "glint-file-name";
+
+/// The files on offer and the page that listens for them.
+#[derive(Default)]
+pub struct Files(Mutex<FilesInner>);
+
+#[derive(Default)]
+struct FilesInner {
+    offers: Offers,
+    page: Option<Channel<FileEvent>>,
+    /// What happened before the page listened.
+    waiting: Vec<FileEvent>,
+}
+
+impl Files {
+    /// With the file the manager was opened with, if there was one.
+    pub fn new(first: Option<PathBuf>) -> Self {
+        let files = Self::default();
+        if let Some(path) = first {
+            files.offer([std::path::absolute(&path).unwrap_or(path)]);
+        }
+        files
+    }
+
+    fn lock(&self) -> MutexGuard<'_, FilesInner> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn offer(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        let mut inner = self.lock();
+        let files = inner.offers.add(paths);
+        inner.tell(FileEvent::Offered { files });
+    }
+
+    /// Tell `page` what happens to files from now on, after what it missed.
+    pub fn watch(&self, page: Channel<FileEvent>) {
+        let mut inner = self.lock();
+        for event in std::mem::take(&mut inner.waiting) {
+            let _ = page.send(event);
+        }
+        inner.page = Some(page);
+    }
+
+    /// Forget every file on offer. The process ends without dropping its
+    /// state, so [`run`] calls this first or the copies would stay behind.
+    pub fn clear(&self) {
+        self.lock().offers.clear();
+    }
+
+    /// Pass on what the user drags over the window.
+    pub fn on_drag(&self, event: &DragDropEvent) {
+        match event {
+            DragDropEvent::Enter { paths, .. } if !paths.is_empty() => {
+                self.lock().tell(FileEvent::Over);
+            }
+            DragDropEvent::Drop { paths, .. } if !paths.is_empty() => {
+                self.offer(paths.iter().cloned());
+            }
+            DragDropEvent::Leave => self.lock().tell(FileEvent::Left),
+            _ => {}
+        }
+    }
+}
+
+impl FilesInner {
+    fn tell(&mut self, event: FileEvent) {
+        match &self.page {
+            // A page that is gone needs no news.
+            Some(page) => drop(page.send(event)),
+            None => self.waiting.push(event),
+        }
+    }
+}
+
+/// Run `work` with the bridge on a blocking worker.
+async fn blocking<R: Runtime, T: Send + 'static>(
+    app: &AppHandle<R>,
+    work: impl FnOnce(&Bridge) -> T + Send + 'static,
+) -> Result<T, Problem> {
+    let bridge = app.state::<Bridge>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || work(&bridge))
+        .await
+        .map_err(|error| Problem::bridge_failed(error.to_string()))
+}
 
 /// `get-status` and `get-snapshot` from the core, or why not.
 #[tauri::command]
-async fn daemon_status(app: AppHandle) -> DaemonStatus {
-    let bridge = app.state::<Bridge>().inner().clone();
-    tauri::async_runtime::spawn_blocking(move || bridge.status())
+async fn daemon_status<R: Runtime>(app: AppHandle<R>) -> DaemonStatus {
+    blocking(&app, Bridge::status)
         .await
-        .unwrap_or_else(|error| DaemonStatus::Unreachable {
-            problem: Problem::bridge_failed(error.to_string()),
-        })
+        .unwrap_or_else(|problem| DaemonStatus::Unreachable { problem })
 }
 
 /// `ping` the core, or why not.
 #[tauri::command]
-async fn daemon_ping(app: AppHandle) -> PingResult {
-    let bridge = app.state::<Bridge>().inner().clone();
-    tauri::async_runtime::spawn_blocking(move || bridge.ping())
+async fn daemon_ping<R: Runtime>(app: AppHandle<R>) -> PingResult {
+    blocking(&app, Bridge::ping)
         .await
-        .unwrap_or_else(|error| PingResult::Unreachable {
-            problem: Problem::bridge_failed(error.to_string()),
-        })
+        .unwrap_or_else(|problem| PingResult::Unreachable { problem })
 }
 
+/// Tell this page about files dropped on the window or opened with it, from
+/// the ones that waited for a page on.
+#[tauri::command]
+fn watch_files(files: State<'_, Files>, events: Channel<FileEvent>) {
+    files.watch(events);
+}
+
+/// Put a file on offer that the user chose in the page's file dialog. The
+/// request body is its content; the header [`FILE_NAME_HEADER`] is its name.
+#[tauri::command]
+async fn offer_file(files: State<'_, Files>, request: Request<'_>) -> Result<Offer, Problem> {
+    let InvokeBody::Raw(content) = request.body() else {
+        return Err(Problem::bridge_failed("a chosen file needs its content"));
+    };
+    let name = request
+        .headers()
+        .get(FILE_NAME_HEADER)
+        .and_then(|name| name.to_str().ok())
+        .unwrap_or("theme.glint");
+    files.lock().offers.add_content(name, content)
+}
+
+/// The user does not want a file on offer; its copy is deleted.
+#[tauri::command]
+fn forget_file(files: State<'_, Files>, offer: u32) {
+    files.lock().offers.remove(offer);
+}
+
+/// Every installed release and the active profile.
+#[tauri::command]
+async fn theme_list<R: Runtime>(app: AppHandle<R>) -> Result<ThemeListReply, Problem> {
+    blocking(&app, Bridge::themes).await?
+}
+
+/// What a file on offer, or an installed release, is and asks for.
+#[tauri::command]
+async fn theme_review<R: Runtime>(
+    app: AppHandle<R>,
+    offer: Option<u32>,
+    digest: Option<String>,
+) -> Result<ThemeReviewReply, Problem> {
+    match (offer, digest) {
+        (Some(offer), None) => {
+            let path = app.state::<Files>().lock().offers.path(offer)?;
+            blocking(&app, move |bridge| bridge.review_file(&path)).await?
+        }
+        (None, Some(digest)) => {
+            blocking(&app, move |bridge| bridge.review_installed(&digest)).await?
+        }
+        _ => Err(Problem::bridge_failed("review an offer or a release")),
+    }
+}
+
+/// Install a file on offer, if it still is the package with this digest.
+#[tauri::command]
+async fn theme_import<R: Runtime>(
+    app: AppHandle<R>,
+    offer: u32,
+    digest: String,
+) -> Result<ThemeImportReply, Problem> {
+    let path = app.state::<Files>().lock().offers.path(offer)?;
+    let imported = blocking(&app, move |bridge| bridge.import(&path, digest)).await??;
+    app.state::<Files>().lock().offers.remove(offer);
+    Ok(imported)
+}
+
+/// Make an installed release the active theme.
+#[tauri::command]
+async fn theme_use<R: Runtime>(
+    app: AppHandle<R>,
+    digest: String,
+) -> Result<ThemeActivationReply, Problem> {
+    blocking(&app, move |bridge| bridge.use_theme(digest)).await?
+}
+
+/// Keep an installed release, or stop keeping it.
+#[tauri::command]
+async fn theme_pin<R: Runtime>(
+    app: AppHandle<R>,
+    digest: String,
+    pinned: bool,
+) -> Result<PackageInfo, Problem> {
+    blocking(&app, move |bridge| bridge.pin(digest, pinned)).await?
+}
+
+/// Remove an installed release; with `fallback` also one that profiles use.
+#[tauri::command]
+async fn theme_remove<R: Runtime>(
+    app: AppHandle<R>,
+    digest: String,
+    fallback: bool,
+) -> Result<ThemeRemoveReply, Problem> {
+    blocking(&app, move |bridge| bridge.remove(digest, fallback)).await?
+}
+
+/// Export an installed release into the user's downloads folder.
+#[tauri::command]
+async fn theme_export<R: Runtime>(
+    app: AppHandle<R>,
+    digest: String,
+) -> Result<ThemeExportReply, Problem> {
+    let folder = app.path().download_dir().map_err(|error| {
+        Problem::bridge_failed(format!("no downloads folder to export to: {error}"))
+    })?;
+    blocking(&app, move |bridge| bridge.export(digest, &folder)).await?
+}
+
+/// The manager's state and commands on `builder`.
+pub fn configure<R: Runtime>(
+    builder: tauri::Builder<R>,
+    bridge: Bridge,
+    first: Option<PathBuf>,
+) -> tauri::Builder<R> {
+    builder
+        .manage(bridge)
+        .manage(Files::new(first))
+        .invoke_handler(tauri::generate_handler![
+            daemon_status,
+            daemon_ping,
+            watch_files,
+            offer_file,
+            forget_file,
+            theme_list,
+            theme_review,
+            theme_import,
+            theme_use,
+            theme_pin,
+            theme_remove,
+            theme_export,
+        ])
+}
+
+/// The configuration, capabilities and embedded UI this app ships with.
 #[cfg(not(glint_desktop_no_ui))]
-fn context() -> tauri::Context<tauri::Wry> {
+pub fn context<R: Runtime>() -> tauri::Context<R> {
     tauri::generate_context!()
 }
 
-/// Open the manager window and run until it closes.
-pub fn run() -> ExitCode {
+/// Whether the window may show `url`; what it may not show is logged.
+fn may_navigate(url: &Url) -> bool {
+    match check_navigation(url.scheme(), url.host_str(), url.port()) {
+        Ok(()) => true,
+        Err(refused) => {
+            log(&refused);
+            false
+        }
+    }
+}
+
+/// No page gets a second window, and none can hand an address to the system
+/// browser: the manager has no command for it.
+fn refuse_window<R: Runtime>(url: &Url) -> NewWindowResponse<R> {
+    log(&Refused::new(
+        RefusedAction::NewWindow,
+        url.scheme(),
+        url.host_str(),
+        url.port(),
+    ));
+    NewWindowResponse::Deny
+}
+
+fn log(refused: &Refused) {
+    eprintln!("glint-desktop: {refused}");
+}
+
+/// Let `e2e/window.mjs` look into the page: a debug build listens on the
+/// WebView2 debugging port named in `GLINT_DESKTOP_DEBUG_PORT`. Release builds
+/// do not have this.
+#[cfg(debug_assertions)]
+fn with_debug_port<'a, R: Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    let port = std::env::var("GLINT_DESKTOP_DEBUG_PORT")
+        .ok()
+        .and_then(|port| port.parse::<u16>().ok());
+    match port {
+        // The features are the ones wry turns off when it is given no
+        // arguments. Other arguments need another data directory.
+        Some(port) => builder
+            .additional_browser_args(&format!(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+                 --remote-debugging-port={port} --remote-allow-origins=*"
+            ))
+            .data_directory(std::env::temp_dir().join(format!("glint-desktop-debug-{port}"))),
+        None => builder,
+    }
+}
+
+/// Open the one manager window.
+///
+/// # Errors
+///
+/// Tauri's, when the window cannot be created.
+pub fn open_window<R: Runtime, M: Manager<R>>(app: &M) -> tauri::Result<WebviewWindow<R>> {
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()));
+    #[cfg(debug_assertions)]
+    let builder = with_debug_port(builder);
+    let window = builder
+        .title("Glint")
+        .inner_size(1100.0, 720.0)
+        .min_inner_size(720.0, 480.0)
+        .on_navigation(may_navigate)
+        .on_new_window(|url, _| refuse_window(&url))
+        .build()?;
+    let handle = window.app_handle().clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::DragDrop(event) = event {
+            handle.state::<Files>().on_drag(event);
+        }
+    });
+    Ok(window)
+}
+
+/// Open the manager window and run until it closes. `file` is a package to
+/// review first, from "Open with".
+pub fn run(file: Option<PathBuf>) -> ExitCode {
     #[cfg(glint_desktop_no_ui)]
     {
+        drop(file);
         eprintln!(
             "glint-desktop: built without the web UI (apps/desktop/dist was missing at compile \
              time); run `corepack pnpm@10.18.0 --filter @glint/desktop build` and rebuild"
@@ -55,21 +359,21 @@ pub fn run() -> ExitCode {
     }
     #[cfg(not(glint_desktop_no_ui))]
     {
-        let result = tauri::Builder::default()
-            .manage(Bridge::from_env())
-            .invoke_handler(tauri::generate_handler![daemon_status, daemon_ping])
+        let result = configure(tauri::Builder::default(), Bridge::from_env(), file)
             .setup(|app| {
-                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                    .title("Glint")
-                    .inner_size(1100.0, 720.0)
-                    .min_inner_size(720.0, 480.0)
-                    .on_navigation(|url| is_app_origin(url.scheme(), url.host_str()))
-                    .build()?;
+                open_window(app)?;
                 Ok(())
             })
-            .run(context());
+            .build(context());
         match result {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(app) => {
+                app.run(|app, event| {
+                    if matches!(event, RunEvent::Exit) {
+                        app.state::<Files>().clear();
+                    }
+                });
+                ExitCode::SUCCESS
+            }
             Err(error) => {
                 eprintln!("glint-desktop: {error}");
                 ExitCode::FAILURE

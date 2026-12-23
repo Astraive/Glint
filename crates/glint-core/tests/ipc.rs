@@ -109,6 +109,7 @@ fn operations_run_on_the_runtime_and_reach_a_second_client() {
         let error = client
             .request(GlintRequest::ThemeRemove {
                 theme: "dev.example.missing".into(),
+                fallback: false,
             })
             .unwrap_err();
         assert_eq!(error.code(), IpcCode::OperationFailed);
@@ -119,6 +120,7 @@ fn operations_run_on_the_runtime_and_reach_a_second_client() {
         let error = client
             .request(GlintRequest::ThemeImport {
                 path: "relative.glint".into(),
+                reviewed: None,
             })
             .unwrap_err();
         assert_eq!(

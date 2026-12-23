@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use glint_installer::{ApplyError, InstallError, SettingRef};
+use glint_installer::{ApplyError, InstallError, InstallerFailure, SettingRef};
 use glint_sources::SourceError;
 use glint_storage::{ErrorCategory, StorageError};
 
@@ -152,9 +152,7 @@ impl DaemonError {
                 _ => ErrorCategory::Failure,
             },
             DaemonError::ActivationRefused(refusal)
-                if refusal.blockers().iter().all(|blocker| {
-                    blocker.error.category() == glint_platform::ErrorCategory::Permission
-                }) =>
+                if refusal_failure(refusal) == InstallerFailure::PermissionDenied =>
             {
                 ErrorCategory::PermissionDenied
             }
@@ -168,6 +166,19 @@ impl DaemonError {
             DaemonError::InvalidState { .. } | DaemonError::DefaultThemeInvalid(_) => {
                 ErrorCategory::Failure
             }
+        }
+    }
+
+    /// The class of this error in the installer error taxonomy (INS-006), if
+    /// it has one.
+    pub fn failure(&self) -> Option<InstallerFailure> {
+        match self {
+            DaemonError::State(error) | DaemonError::Operation(error) => error.failure(),
+            DaemonError::Source(error) => InstallerFailure::of_source(error),
+            DaemonError::Apply(error) => error.failure(),
+            DaemonError::FallbackDisabled(reason) => reason.failure(),
+            DaemonError::ActivationRefused(refusal) => Some(refusal_failure(refusal)),
+            _ => None,
         }
     }
 
@@ -197,6 +208,20 @@ impl DaemonError {
             DaemonError::Source(error) => Some(error),
             _ => None,
         }
+    }
+}
+
+/// A refusal is a refused access when the system refuses all of what is
+/// missing, and a missing capability otherwise.
+pub(crate) fn refusal_failure(refusal: &glint_platform::ActivationRefusal) -> InstallerFailure {
+    if refusal
+        .blockers()
+        .iter()
+        .all(|blocker| blocker.error.category() == glint_platform::ErrorCategory::Permission)
+    {
+        InstallerFailure::PermissionDenied
+    } else {
+        InstallerFailure::MissingCapability
     }
 }
 

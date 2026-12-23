@@ -11,6 +11,12 @@ export interface Problem {
   category: ProblemCategory;
   /** Human-readable detail; not stable. */
   message: string;
+  /** Class in the installer error taxonomy (INS-006), if it has one. */
+  failure?: string;
+  /** The profiles that use a release that was not removed. */
+  profiles?: string[];
+  /** The profiles that no longer use a release whose removal then failed. */
+  moved_profiles?: string[];
 }
 
 export interface StatusReply {
@@ -57,6 +63,8 @@ export interface ThemeSummary {
   revision: number | null;
   digest: string | null;
   fallback_reason: string | null;
+  /** Class of the reason in the installer error taxonomy (INS-006), if it has one. */
+  failure?: string;
   surfaces: string[];
   skipped: string[];
   /** Per-surface diagnostics (PRF-003); omitted when there are none. */
@@ -78,6 +86,8 @@ export interface WarningInfo {
   stage: string;
   code: string;
   message: string;
+  /** Class in the installer error taxonomy (INS-006), if it has one. */
+  failure?: string;
 }
 
 export interface CoreSnapshot {
@@ -103,47 +113,253 @@ export type DaemonStatus =
     }
   | { state: "unreachable"; problem: Problem };
 
+/** One installed release (`theme-list`). */
+export interface InstalledTheme {
+  id: string;
+  version: string;
+  digest: string;
+  origin: string;
+  source_kind: string;
+  source_locator: string;
+  size: number;
+  /** Unix time in seconds. */
+  installed_at: number;
+  /** The default theme that comes with Glint. */
+  bundled: boolean;
+  /** Kept: it cannot be removed. Omitted when false. */
+  pinned?: boolean;
+  /** The profiles that use it. Omitted when there are none. */
+  profiles?: string[];
+}
+
+export interface ActiveInfo {
+  profile_id: string;
+  digest: string;
+  revision: number;
+}
+
+export interface ThemeList {
+  packages: InstalledTheme[];
+  active: ActiveInfo | null;
+}
+
+/** One permission a theme declares; `reason` is Glint's own text for it. */
+export interface PermissionInfo {
+  id: string;
+  role: "required" | "optional";
+  access: string;
+  sensitivity: string;
+  os_setting: boolean;
+  reason: string;
+  granted: boolean;
+}
+
+/** What this system does not offer of the declared permissions. */
+export interface CapabilityNotice {
+  id: string;
+  role: "required" | "optional";
+  status: "blocking" | "disabled" | "limited" | "fallback";
+  reason: string;
+}
+
+/** What a package is and asks for (`theme-review`). */
+export interface ThemeReview {
+  id: string;
+  version: string;
+  name: string;
+  description?: string;
+  publisher: { name: string; email?: string; url?: string };
+  license: string;
+  digest: string;
+  size: number;
+  origin: string;
+  source_kind: string;
+  source_locator: string;
+  signing: string;
+  platforms: string[];
+  host: string;
+  permissions: PermissionInfo[];
+  capability_notices?: CapabilityNotice[];
+  profile_id: string;
+  installed: boolean;
+}
+
+export interface ImportReply {
+  package: InstalledTheme;
+  already_installed: boolean;
+}
+
+export interface ActivationReply {
+  package: InstalledTheme;
+  active: ActiveInfo;
+  warnings?: string[];
+}
+
+export interface RemoveReply {
+  id: string;
+  version: string;
+  digest: string;
+  /** Profiles that no longer use it. */
+  moved_profiles?: string[];
+  warnings?: string[];
+}
+
+export interface ExportReply {
+  id: string;
+  version: string;
+  path: string;
+}
+
+/** A file the user handed over. Its path stays with the native side. */
+export interface Offer {
+  id: number;
+  name: string;
+}
+
+export type FileEvent = { kind: "over" } | { kind: "left" } | { kind: "offered"; files: Offer[] };
+
+export type Result<T> = { ok: true; value: T } | { ok: false; problem: Problem };
+
 export type PingResult = { state: "connected"; round_trip_ms: number } | { state: "unreachable"; problem: Problem };
 
 /** What the UI needs from the native side; tests pass a fake. */
 export interface Bridge {
   status(): Promise<DaemonStatus>;
   ping(): Promise<PingResult>;
+  /**
+   * Hear of files dropped on the window or opened with it, from the ones that
+   * waited on. One listener at a time; returns how to stop.
+   */
+  watchFiles(onEvent: (event: FileEvent) => void): () => void;
+  /** Hand over a file chosen in the page's own dialog. */
+  offerFile(name: string, content: Uint8Array): Promise<Result<Offer>>;
+  /** The user does not want this file; its copy is deleted. */
+  forgetFile(offer: number): Promise<Result<null>>;
+  themes(): Promise<Result<ThemeList>>;
+  review(target: { offer: number } | { digest: string }): Promise<Result<ThemeReview>>;
+  /** Install a file on offer, only if it still has the reviewed digest. */
+  importTheme(offer: number, digest: string): Promise<Result<ImportReply>>;
+  activateTheme(digest: string): Promise<Result<ActivationReply>>;
+  pinTheme(digest: string, pinned: boolean): Promise<Result<InstalledTheme>>;
+  /** `fallback`: also when profiles use it; they get the default theme. */
+  removeTheme(digest: string, fallback: boolean): Promise<Result<RemoveReply>>;
+  /** Write it to the downloads folder. */
+  exportTheme(digest: string): Promise<Result<ExportReply>>;
 }
+
+/** Every command this page calls; the capability file allows exactly these. */
+export const COMMANDS = [
+  "daemon_status",
+  "daemon_ping",
+  "watch_files",
+  "offer_file",
+  "forget_file",
+  "theme_list",
+  "theme_review",
+  "theme_import",
+  "theme_use",
+  "theme_pin",
+  "theme_remove",
+  "theme_export",
+] as const;
+
+export type Command = (typeof COMMANDS)[number];
 
 /** Code used when the page is not running inside the manager window. */
 export const BRIDGE_UNAVAILABLE = "GLINT_DESKTOP_BRIDGE_UNAVAILABLE";
 
-export type Invoke = (command: string) => Promise<unknown>;
+/** Code used when the window's allow-list refused a command. */
+export const COMMAND_REFUSED = "GLINT_DESKTOP_COMMAND_REFUSED";
 
-function bridgeProblem(error: unknown): Problem {
+/** The request header that names an offered file (FILE_NAME_HEADER in host.rs). */
+export const FILE_NAME_HEADER = "glint-file-name";
+
+export type Invoke = (
+  command: Command,
+  args?: Record<string, unknown> | Uint8Array,
+  options?: { headers: Record<string, string> },
+) => Promise<unknown>;
+
+/** Makes the native channel that `watch_files` sends events to. */
+export type OpenChannel = (onEvent: (event: FileEvent) => void) => unknown;
+
+function isProblem(error: unknown): error is Problem {
+  return typeof error === "object" && error !== null && "code" in error && "category" in error;
+}
+
+/**
+ * What a rejected call means. A command that ran and failed rejects with a
+ * `Problem`; the window's allow-list refuses with a text ("... not allowed
+ * ..."); anything else means there is no native side.
+ */
+export function problemOf(command: string, error: unknown): Problem {
+  if (isProblem(error)) return error;
+  const text = String(error);
+  const refused = /\bnot allowed\b/.test(text);
+  if (refused) console.error(`glint-desktop: ${COMMAND_REFUSED}: refused the command ${command}`);
   return {
-    code: BRIDGE_UNAVAILABLE,
-    category: "unavailable",
-    message: `the manager's native bridge did not answer: ${String(error)}`,
+    code: refused ? COMMAND_REFUSED : BRIDGE_UNAVAILABLE,
+    category: refused ? "permission-denied" : "unavailable",
+    message: refused
+      ? `the manager window may not call ${command}`
+      : `the manager's native bridge did not answer: ${text}`,
   };
 }
 
 /**
- * The bridge over the two allow-listed Tauri commands. A rejected call (the
- * page opened outside the manager window, or a command refused by the
- * capability) becomes an `unreachable` answer, never a fake success.
+ * The bridge over the allow-listed Tauri commands. A rejected call becomes an
+ * `unreachable` answer or a `Problem`, never a fake success.
  */
-export function commandBridge(invoke: Invoke): Bridge {
+export function commandBridge(invoke: Invoke, openChannel: OpenChannel): Bridge {
+  async function call<T>(
+    command: Command,
+    args?: Parameters<Invoke>[1],
+    options?: Parameters<Invoke>[2],
+  ): Promise<Result<T>> {
+    try {
+      return { ok: true, value: (await invoke(command, args, options)) as T };
+    } catch (error) {
+      return { ok: false, problem: problemOf(command, error) };
+    }
+  }
+
+  async function read<T>(command: Command): Promise<T | { state: "unreachable"; problem: Problem }> {
+    const answer = await call<T>(command);
+    return answer.ok ? answer.value : { state: "unreachable", problem: answer.problem };
+  }
+
+  let listener: ((event: FileEvent) => void) | null = null;
+  let watching = false;
+  const missed: FileEvent[] = [];
+
   return {
-    async status() {
-      try {
-        return (await invoke("daemon_status")) as DaemonStatus;
-      } catch (error) {
-        return { state: "unreachable", problem: bridgeProblem(error) };
+    status: () => read<DaemonStatus>("daemon_status"),
+    ping: () => read<PingResult>("daemon_ping"),
+    watchFiles(onEvent) {
+      listener = onEvent;
+      for (const event of missed.splice(0)) onEvent(event);
+      if (!watching) {
+        watching = true;
+        const events = openChannel((event) => {
+          if (listener) listener(event);
+          else missed.push(event);
+        });
+        void call("watch_files", { events });
       }
+      return () => {
+        if (listener === onEvent) listener = null;
+      };
     },
-    async ping() {
-      try {
-        return (await invoke("daemon_ping")) as PingResult;
-      } catch (error) {
-        return { state: "unreachable", problem: bridgeProblem(error) };
-      }
-    },
+    offerFile: (name, content) =>
+      // A header carries plain letters only; the name is a label, not a path.
+      call("offer_file", content, { headers: { [FILE_NAME_HEADER]: name.replace(/[^\x20-\x7e]/g, "-") } }),
+    forgetFile: (offer) => call("forget_file", { offer }),
+    themes: () => call("theme_list"),
+    review: (target) => call("theme_review", { ...target }),
+    importTheme: (offer, digest) => call("theme_import", { offer, digest }),
+    activateTheme: (digest) => call("theme_use", { digest }),
+    pinTheme: (digest, pinned) => call("theme_pin", { digest, pinned }),
+    removeTheme: (digest, fallback) => call("theme_remove", { digest, fallback }),
+    exportTheme: (digest) => call("theme_export", { digest }),
   };
 }

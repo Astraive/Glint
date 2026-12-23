@@ -54,7 +54,7 @@ pub fn package_origin(origin: &SourceOrigin) -> Result<PackageOrigin, InstallErr
 }
 
 /// The stable name of a signing status recorded in provenance.
-pub(crate) fn signing_name(status: SigningStatus) -> &'static str {
+pub fn signing_name(status: SigningStatus) -> &'static str {
     match status {
         SigningStatus::Unsigned => "unsigned",
         _ => "unknown",

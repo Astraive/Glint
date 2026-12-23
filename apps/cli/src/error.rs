@@ -5,12 +5,16 @@
 //! documented in `docs/cli/reference.md`: they are only ever added, never
 //! renumbered or reused for a different meaning.
 
+use glint_installer::InstallerFailure;
 use serde_json::{Map, Value};
 
 /// Exit code of a successful command.
 pub const EXIT_OK: u8 = 0;
 
-/// Failure classes, each with its own exit code.
+/// Failure classes, each with its own exit code. Those from
+/// `auth-required` on are classes of the installer error taxonomy
+/// ([`InstallerFailure`], INS-006), which also uses `not-found`,
+/// `invalid-package`, `unsupported` and `permission-denied`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
     /// A failure that fits no other class (I/O error, internal error).
@@ -21,7 +25,7 @@ pub enum ErrorKind {
     /// The command or operation is recognised but not implemented or not
     /// supported here. Never reported as success.
     Unsupported,
-    /// A theme package or manifest failed validation.
+    /// A theme package failed validation.
     InvalidPackage,
     /// The operating system refused access.
     PermissionDenied,
@@ -31,6 +35,38 @@ pub enum ErrorKind {
     NotFound,
     /// An operation did not finish in time.
     Timeout,
+    /// A remote source needs a sign-in.
+    AuthRequired,
+    /// A download did not complete.
+    DownloadFailed,
+    /// Content does not match its digest.
+    HashMismatch,
+    /// `glint.json` is missing or invalid.
+    InvalidManifest,
+    /// A theme requires a capability this system does not offer now.
+    MissingCapability,
+    /// The change conflicts with an installed release or its use.
+    DependencyConflict,
+    /// The disk is full.
+    FilesystemFull,
+    /// The theme's surfaces did not start.
+    RendererStartFailed,
+    /// A native preference could not be changed.
+    NativeApplyFailed,
+    /// Native preferences may still carry a value that was to be undone.
+    RollbackIncomplete,
+}
+
+impl From<InstallerFailure> for ErrorKind {
+    /// The kind with the failure's exit code.
+    fn from(failure: InstallerFailure) -> Self {
+        let code = failure.exit_code();
+        ErrorKind::ALL
+            .iter()
+            .copied()
+            .find(|kind| kind.exit_code() == code)
+            .unwrap_or(ErrorKind::Failure)
+    }
 }
 
 impl ErrorKind {
@@ -44,6 +80,16 @@ impl ErrorKind {
         ErrorKind::DaemonUnavailable,
         ErrorKind::NotFound,
         ErrorKind::Timeout,
+        ErrorKind::AuthRequired,
+        ErrorKind::DownloadFailed,
+        ErrorKind::HashMismatch,
+        ErrorKind::InvalidManifest,
+        ErrorKind::MissingCapability,
+        ErrorKind::DependencyConflict,
+        ErrorKind::FilesystemFull,
+        ErrorKind::RendererStartFailed,
+        ErrorKind::NativeApplyFailed,
+        ErrorKind::RollbackIncomplete,
     ];
 
     /// The process exit code for this kind.
@@ -57,6 +103,16 @@ impl ErrorKind {
             ErrorKind::DaemonUnavailable => 6,
             ErrorKind::NotFound => 7,
             ErrorKind::Timeout => 8,
+            ErrorKind::AuthRequired => 9,
+            ErrorKind::DownloadFailed => 10,
+            ErrorKind::HashMismatch => 11,
+            ErrorKind::InvalidManifest => 12,
+            ErrorKind::MissingCapability => 13,
+            ErrorKind::DependencyConflict => 14,
+            ErrorKind::FilesystemFull => 15,
+            ErrorKind::RendererStartFailed => 16,
+            ErrorKind::NativeApplyFailed => 17,
+            ErrorKind::RollbackIncomplete => 18,
         }
     }
 
@@ -71,6 +127,16 @@ impl ErrorKind {
             ErrorKind::DaemonUnavailable => "daemon-unavailable",
             ErrorKind::NotFound => "not-found",
             ErrorKind::Timeout => "timeout",
+            ErrorKind::AuthRequired => "auth-required",
+            ErrorKind::DownloadFailed => "download-failed",
+            ErrorKind::HashMismatch => "hash-mismatch",
+            ErrorKind::InvalidManifest => "invalid-manifest",
+            ErrorKind::MissingCapability => "missing-capability",
+            ErrorKind::DependencyConflict => "dependency-conflict",
+            ErrorKind::FilesystemFull => "filesystem-full",
+            ErrorKind::RendererStartFailed => "renderer-start-failed",
+            ErrorKind::NativeApplyFailed => "native-apply-failed",
+            ErrorKind::RollbackIncomplete => "rollback-incomplete",
         }
     }
 }
@@ -135,6 +201,17 @@ impl CliError {
         self
     }
 
+    /// Classify by the installer error taxonomy (INS-006): its kind and exit
+    /// code, `details.taxonomy` and `details.hint`. `None` changes nothing.
+    pub fn with_failure(mut self, failure: Option<InstallerFailure>) -> Self {
+        let Some(failure) = failure else {
+            return self;
+        };
+        self.kind = failure.into();
+        self.with_detail("taxonomy", failure.as_str())
+            .with_detail("hint", failure.hint())
+    }
+
     /// The process exit code.
     pub fn exit_code(&self) -> u8 {
         self.kind.exit_code()
@@ -143,12 +220,14 @@ impl CliError {
 
 #[cfg(test)]
 mod tests {
-    use super::{EXIT_OK, ErrorKind};
+    use glint_installer::InstallerFailure;
+
+    use super::{CliError, EXIT_OK, ErrorKind};
 
     #[test]
     fn exit_codes_are_distinct_nonzero_and_stable() {
         let codes: Vec<u8> = ErrorKind::ALL.iter().map(|k| k.exit_code()).collect();
-        assert_eq!(codes, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(codes, (1..=18).collect::<Vec<u8>>());
         assert!(!codes.contains(&EXIT_OK));
     }
 
@@ -166,7 +245,32 @@ mod tests {
                 "daemon-unavailable",
                 "not-found",
                 "timeout",
+                "auth-required",
+                "download-failed",
+                "hash-mismatch",
+                "invalid-manifest",
+                "missing-capability",
+                "dependency-conflict",
+                "filesystem-full",
+                "renderer-start-failed",
+                "native-apply-failed",
+                "rollback-incomplete",
             ]
         );
+    }
+
+    #[test]
+    fn every_installer_failure_sets_its_own_kind_and_a_hint() {
+        for failure in InstallerFailure::ALL {
+            let error =
+                CliError::new(ErrorKind::Failure, "GLINT_TEST", "x").with_failure(Some(*failure));
+            assert_eq!(error.exit_code(), failure.exit_code(), "{failure}");
+            assert_ne!(error.kind, ErrorKind::Failure, "{failure}");
+            assert_eq!(error.details["taxonomy"], failure.as_str());
+            assert_eq!(error.details["hint"], failure.hint());
+        }
+        let plain = CliError::usage("x").with_failure(None);
+        assert_eq!(plain.kind, ErrorKind::Usage);
+        assert!(plain.details.is_empty());
     }
 }

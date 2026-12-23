@@ -5,18 +5,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { App } from "../src/App.tsx";
-import type { Bridge, DaemonStatus } from "../src/ipc.ts";
+import type { DaemonStatus } from "../src/ipc.ts";
 import { AREAS } from "../src/pages.ts";
+import { fakeBridge } from "./fake-bridge.ts";
 
 const down: DaemonStatus = {
   state: "unreachable",
   problem: { code: "GLINT_IPC_UNAVAILABLE", category: "unavailable", message: "no endpoint record" },
 };
 
-const bridge: Bridge = {
+const bridge = fakeBridge({
   status: async () => down,
   ping: async () => ({ state: "unreachable", problem: down.problem }),
-};
+});
 
 describe("App", () => {
   it("renders navigation for every manager area", () => {

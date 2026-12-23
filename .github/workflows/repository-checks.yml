@@ -135,6 +135,13 @@ jobs:
       - name: Run workspace tests
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --workspace --locked
+      # MGR-002, MGR-004, MGR-012: the binaries the tests just built, run
+      # together: a real core and the manager's real WebView2 window, driven by
+      # keyboard, mouse and a dropped file. Prints what it sees.
+      - name: Use the manager in its real window
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
+        timeout-minutes: 10
+        run: node apps/desktop/e2e/window.mjs target/debug
 
       # SEC-002: these tests need a second OS account, so `cargo test` ignores
       # them. Hosted runners allow `sudo` (Unix) and new local accounts

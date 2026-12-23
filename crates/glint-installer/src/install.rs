@@ -4,8 +4,8 @@
 //!
 //! ```text
 //! <data>/store/<sha256>/          one immutable entry per release
-//!     source.glint                the validated archive (read-only)
-//!     root/                       the extracted, immutable tree
+//!     source.glint                the validated archive
+//!     root/                       the extracted tree
 //!     install.record              metadata for rebuilding the index
 //! <data>/staging/<pkg-...>/       private staging (same volume as store)
 //! <data>/trash/<sha256>-<n>/      removed entries awaiting deletion
@@ -15,26 +15,29 @@
 //!
 //! 1. Refuse candidates not staged under [`Installer::staging_root`] and
 //!    provenance that does not describe the candidate.
-//! 2. If the digest is installed, return it (idempotent re-install); the
-//!    new staging copy is discarded.
+//! 2. If the digest is installed, check its store entry. An intact one is
+//!    returned as it is (idempotent re-install) and the new staging copy is
+//!    discarded; a damaged or missing one is replaced by the staging copy.
 //! 3. Write `install.record` into the staging directory.
 //! 4. Commit a journal row (`install`, digest, staging name).
 //! 5. Rename the staging directory to `store/<sha256>` (one atomic rename on
-//!    one volume; the entry appears complete or not at all).
+//!    one volume; the entry appears complete or not at all) and seal the
+//!    entry, so nothing in it can be added, changed or removed.
 //! 6. In one transaction: insert the package row, delete the journal row
 //!    and, only if requested, activate it. Commit.
 //!
 //! A crash before step 6 commits leaves the previous state: the journal row
 //! survives and [`Installer::recover_pending`] removes the moved entry and
-//! the staging directory. Removal mirrors this with a rename into the trash.
+//! the staging directory. Removal mirrors this: the entry is unsealed and
+//! renamed into the trash.
 
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 
-use glint_package::{PackageCandidate, remove_package_dir};
+use glint_package::{PackageCandidate, remove_package_dir, seal_entry, unseal_entry};
 use glint_sources::SourceOrigin;
 use glint_storage::rusqlite::{OptionalExtension, Row, TransactionBehavior, params};
-use glint_storage::{ActiveTheme, GlintPaths, Storage, activate_in, unix_now};
+use glint_storage::{ActiveTheme, GlintPaths, Storage, StorageError, activate_in, unix_now};
 
 use crate::error::InstallError;
 use crate::fault::{FaultInjector, FaultPoint};
@@ -84,6 +87,8 @@ pub struct InstalledPackage {
     pub signing: String,
     /// Unix time the source was read.
     pub retrieved_at: i64,
+    /// The user asked to keep this release (INS-009); it cannot be removed.
+    pub pinned: bool,
 }
 
 /// Options for [`Installer::install_with`].
@@ -125,8 +130,8 @@ impl std::fmt::Debug for Installer {
 }
 
 impl Installer {
-    /// Open the state database (migrating and recovering it), take the
-    /// installer lock and run [`recover_pending`](Self::recover_pending).
+    /// Take the installer lock, open the state database (migrating and
+    /// recovering it) and run [`recover_pending`](Self::recover_pending).
     /// The startup report is kept in
     /// [`startup_recovery`](Self::startup_recovery).
     ///
@@ -135,7 +140,29 @@ impl Installer {
     /// [`ErrorCode::Busy`](crate::ErrorCode::Busy) when another installer
     /// holds the lock, storage errors, or recovery I/O errors.
     pub fn open(paths: &GlintPaths) -> Result<Self, InstallError> {
-        let storage = Storage::open(paths)?;
+        Self::open_with(paths, Storage::open)
+    }
+
+    /// [`open`](Self::open) for safe mode, which works whatever state the
+    /// database is in: one that a newer Glint wrote or that cannot be migrated
+    /// is kept beside a fresh one instead of being an error
+    /// ([`Storage::open_or_set_aside`]). `storage().recovery()` says where.
+    /// The installed packages are indexed again from the store.
+    ///
+    /// # Errors
+    ///
+    /// As [`open`](Self::open), for causes a fresh database does not solve.
+    pub fn open_for_safe_mode(paths: &GlintPaths) -> Result<Self, InstallError> {
+        Self::open_with(paths, Storage::open_or_set_aside)
+    }
+
+    fn open_with(
+        paths: &GlintPaths,
+        open_storage: fn(&GlintPaths) -> Result<Storage, StorageError>,
+    ) -> Result<Self, InstallError> {
+        // The lock first: nobody else may be using the database while it is
+        // migrated, recovered or replaced.
+        paths.ensure_dirs()?;
         let lock_path = paths.installer_lock_file();
         let lock = File::options()
             .read(true)
@@ -156,7 +183,7 @@ impl Installer {
             }
         }
         let mut installer = Self {
-            storage,
+            storage: open_storage(paths)?,
             paths: paths.clone(),
             _lock: lock,
             faults: None,
@@ -222,7 +249,9 @@ impl Installer {
 
     /// Move a validated candidate into the content-addressed store and
     /// record it, transactionally. Installing an already installed digest
-    /// returns the existing package (activating it if requested).
+    /// returns the existing package (activating it if requested) after
+    /// repairing its store entry if that was damaged or missing; its record
+    /// and everything that refers to it are kept.
     ///
     /// # Errors
     ///
@@ -232,10 +261,22 @@ impl Installer {
     /// storage errors. On every error the previous state is kept.
     pub fn install_with(
         &mut self,
-        mut candidate: PackageCandidate,
+        candidate: PackageCandidate,
         origin: SourceOrigin,
         options: &InstallOptions,
     ) -> Result<InstalledPackage, InstallError> {
+        self.install_or_repair(candidate, origin, options)
+            .map(|(package, _)| package)
+    }
+
+    /// [`install_with`](Self::install_with), and whether the store was left
+    /// as it was because the release was installed and intact.
+    pub(crate) fn install_or_repair(
+        &mut self,
+        mut candidate: PackageCandidate,
+        origin: SourceOrigin,
+        options: &InstallOptions,
+    ) -> Result<(InstalledPackage, bool), InstallError> {
         let digest = candidate.sha256_hex();
         let staging_dir = candidate.staging_dir().to_path_buf();
         self.check_candidate(&candidate, &origin, &staging_dir)?;
@@ -244,12 +285,23 @@ impl Installer {
         let identity = self.check_identity(&candidate, &origin)?;
 
         if let Some(existing) = self.package(&digest)? {
-            // `candidate` drops here and removes its staging copy.
-            drop(candidate);
+            let intact = match self.verify(&digest) {
+                Ok(()) => true,
+                Err(error @ InstallError::Storage(_)) => return Err(error),
+                // Damaged, or not even readable: the candidate has the same
+                // bytes and replaces it.
+                Err(_) => false,
+            };
+            if intact {
+                // Removes the staging copy.
+                drop(candidate);
+            } else {
+                self.repair(candidate, &existing)?;
+            }
             if let Some(profile) = &options.activate_profile {
                 self.activate(profile, &digest)?;
             }
-            return Ok(existing);
+            return Ok((existing, intact));
         }
         let store_entry = self.paths.store_dir().join(&digest);
         if fs::symlink_metadata(&store_entry).is_ok() {
@@ -295,15 +347,7 @@ impl Installer {
         let txn = self.journal_insert("install", &digest, Some(&staging_name), None)?;
         self.fault(FaultPoint::InstallAfterJournal)?;
 
-        if let Err(source) = fs::rename(&staging_dir, &store_entry) {
-            let _ = remove_package_dir(&staging_dir);
-            self.journal_delete(txn)?;
-            return Err(InstallError::Io {
-                context: "move package into store",
-                path: store_entry,
-                source,
-            });
-        }
+        self.place_in_store(&staging_dir, &store_entry, txn)?;
         self.fault(FaultPoint::InstallAfterMove)?;
 
         {
@@ -332,7 +376,63 @@ impl Installer {
             let _ = self.mirror_activation(documents.profile_id());
         }
         self.fault(FaultPoint::InstallAfterCommit)?;
-        Ok(self.installed_from(&record))
+        Ok((self.installed_from(&record), false))
+    }
+
+    /// Replace the damaged or missing store entry of an installed release
+    /// with a candidate of the same digest. The index row, and with it every
+    /// profile, pin and grant, is untouched. A crash leaves the entry damaged
+    /// or missing, and installing again repairs it.
+    fn repair(
+        &mut self,
+        mut candidate: PackageCandidate,
+        installed: &InstalledPackage,
+    ) -> Result<(), InstallError> {
+        let staging_dir = candidate.staging_dir().to_path_buf();
+        StoreRecord::from(installed).write_new(&staging_dir)?;
+        candidate.keep_staging();
+        drop(candidate);
+        let staging_name = dir_name(&staging_dir)?;
+        let txn = self.journal_insert("install", &installed.digest, Some(&staging_name), None)?;
+        self.fault(FaultPoint::InstallAfterJournal)?;
+
+        let store_entry = self.paths.store_dir().join(&installed.digest);
+        if let Err(source) = remove_package_dir(&store_entry) {
+            let _ = remove_package_dir(&staging_dir);
+            self.journal_delete(txn)?;
+            return Err(InstallError::Io {
+                context: "remove damaged store entry",
+                path: store_entry,
+                source,
+            });
+        }
+        self.place_in_store(&staging_dir, &store_entry, txn)?;
+        self.fault(FaultPoint::InstallAfterMove)?;
+        self.journal_delete(txn)
+    }
+
+    /// Rename a staging directory to its store entry and seal it. On failure
+    /// neither is left behind and the journal row `txn` is closed.
+    fn place_in_store(
+        &self,
+        staging_dir: &Path,
+        store_entry: &Path,
+        txn: i64,
+    ) -> Result<(), InstallError> {
+        let (context, leftover, source) = match fs::rename(staging_dir, store_entry) {
+            Ok(()) => match seal_entry(store_entry) {
+                Ok(()) => return Ok(()),
+                Err(source) => ("seal store entry", store_entry, source),
+            },
+            Err(source) => ("move package into store", staging_dir, source),
+        };
+        let _ = remove_package_dir(leftover);
+        self.journal_delete(txn)?;
+        Err(InstallError::Io {
+            context,
+            path: store_entry.to_path_buf(),
+            source,
+        })
     }
 
     /// Remove an installed release by digest.
@@ -341,18 +441,19 @@ impl Installer {
     ///
     /// [`ErrorCode::NotInstalled`](crate::ErrorCode::NotInstalled),
     /// [`ErrorCode::InUse`](crate::ErrorCode::InUse) while the active profile
-    /// or any profile (base theme or install lock) references it, I/O and
-    /// storage errors. On every error the package stays installed.
+    /// or any profile (base theme or install lock) references it,
+    /// [`ErrorCode::Pinned`](crate::ErrorCode::Pinned) while the user keeps
+    /// it, I/O and storage errors. On every error the package stays
+    /// installed.
     pub fn remove(&mut self, digest: &str) -> Result<(), InstallError> {
-        if self.package(digest)?.is_none() {
-            return Err(InstallError::NotInstalled(digest.to_owned()));
-        }
-        let mut profiles = self.referencing_profiles(digest)?;
-        if let Some(pending) = self.pending_apply()?
-            && pending.target_digest == digest
-            && !profiles.contains(&pending.target_profile_id)
+        let package = self
+            .package(digest)?
+            .ok_or_else(|| InstallError::NotInstalled(digest.to_owned()))?;
+        let mut profiles = self.profiles_using(digest)?;
+        if let Some(profile) = self.pending_profile(digest)?
+            && !profiles.contains(&profile)
         {
-            profiles.push(pending.target_profile_id);
+            profiles.push(profile);
         }
         if !profiles.is_empty() {
             return Err(InstallError::InUse {
@@ -360,16 +461,22 @@ impl Installer {
                 profiles,
             });
         }
+        if package.pinned {
+            return Err(InstallError::Pinned(digest.to_owned()));
+        }
         let store_entry = self.paths.store_dir().join(digest);
         let trash_name = unique_name(&self.paths.trash_dir(), digest);
         let trash_entry = self.paths.trash_dir().join(&trash_name);
         let txn = self.journal_insert("remove", digest, None, Some(&trash_name))?;
         self.fault(FaultPoint::RemoveAfterJournal)?;
 
+        // The rename reports an entry that is missing or still sealed.
+        let _ = unseal_entry(&store_entry);
         match fs::rename(&store_entry, &trash_entry) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(source) => {
+                let _ = seal_entry(&store_entry);
                 self.journal_delete(txn)?;
                 return Err(InstallError::Io {
                     context: "move package to trash",
@@ -401,6 +508,37 @@ impl Installer {
         // Committed; a failure here only leaves trash for the next recovery.
         let _ = remove_package_dir(&trash_entry);
         Ok(())
+    }
+
+    /// The profile an unfinished apply was giving `digest` to.
+    pub(crate) fn pending_profile(&self, digest: &str) -> Result<Option<String>, InstallError> {
+        Ok(self
+            .pending_apply()?
+            .filter(|pending| pending.target_digest == digest)
+            .map(|pending| pending.target_profile_id))
+    }
+
+    /// Keep an installed release (`true`) or stop keeping it (INS-009). A
+    /// pinned release cannot be removed, whether or not a profile uses it.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::NotInstalled`](crate::ErrorCode::NotInstalled) or storage
+    /// errors.
+    pub fn set_pinned(
+        &mut self,
+        digest: &str,
+        pinned: bool,
+    ) -> Result<InstalledPackage, InstallError> {
+        self.storage
+            .connection()
+            .execute(
+                "UPDATE packages SET pinned = ?2 WHERE digest = ?1",
+                params![digest, pinned],
+            )
+            .map_err(InstallError::db("pin package"))?;
+        self.package(digest)?
+            .ok_or_else(|| InstallError::NotInstalled(digest.to_owned()))
     }
 
     /// One installed package by digest.
@@ -531,8 +669,12 @@ impl Installer {
     }
 
     /// Profiles that reference `digest` as base theme or through an install
-    /// lock, sorted.
-    fn referencing_profiles(&self, digest: &str) -> Result<Vec<String>, InstallError> {
+    /// lock, sorted. The release cannot be removed while there is one.
+    ///
+    /// # Errors
+    ///
+    /// Storage errors.
+    pub fn profiles_using(&self, digest: &str) -> Result<Vec<String>, InstallError> {
         let conn = self.storage.connection();
         let mut stmt = conn
             .prepare(
@@ -638,6 +780,7 @@ impl Installer {
             local_path: record.local_path.clone(),
             signing: record.signing.clone(),
             retrieved_at: record.retrieved_at,
+            pinned: false,
         }
     }
 
@@ -658,12 +801,16 @@ impl Installer {
             signing: row.get(12)?,
             retrieved_at: row.get(13)?,
         };
-        Ok(self.installed_from(&record))
+        Ok(InstalledPackage {
+            pinned: row.get(14)?,
+            ..self.installed_from(&record)
+        })
     }
 }
 
 const PACKAGE_COLUMNS: &str = "digest, kind, package_id, version, archive_size, source_kind, \
-     source_locator, installed_at, origin, registry, git_commit, local_path, signing, retrieved_at";
+     source_locator, installed_at, origin, registry, git_commit, local_path, signing, retrieved_at, \
+     pinned";
 
 pub(crate) fn insert_package(
     conn: &glint_storage::rusqlite::Connection,

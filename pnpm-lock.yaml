@@ -17,6 +17,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@glint/types':
+        specifier: workspace:*
+        version: link:../../packages/types
       '@tauri-apps/api':
         specifier: 2.13.0
         version: 2.13.0

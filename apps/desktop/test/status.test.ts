@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BRIDGE_UNAVAILABLE, commandBridge, type DaemonStatus, type ProblemCategory } from "../src/ipc.ts";
-import { describeStatus } from "../src/status.ts";
+import { INSTALLER_FAILURES } from "@glint/types/installer-failures";
+import { describeStatus, failureText } from "../src/status.ts";
 
 const connected: DaemonStatus = {
   state: "connected",
@@ -78,6 +79,36 @@ describe("describeStatus", () => {
     expect(view.rows).toContainEqual({ label: "Active theme", value: "not selected yet" });
   });
 
+  it("says what an installer failure means and what to do about it", () => {
+    const failed = structuredClone(connected);
+    if (failed.state !== "connected" || !failed.snapshot.theme) throw new Error("fixture");
+    failed.snapshot.theme.fallback_reason = "integrity-failed";
+    failed.snapshot.theme.failure = "hash-mismatch";
+    failed.snapshot.warnings.push(
+      {
+        stage: "open-state",
+        code: "GLINT_CORE_WARN_PENDING_APPLY",
+        message: "a change was interrupted",
+        failure: "rollback-incomplete",
+      },
+      { stage: "open-state", code: "GLINT_CORE_WARN_NEW", message: "x", failure: "from-a-newer-core" },
+    );
+    const view = describeStatus(failed);
+    const { message, hint } = INSTALLER_FAILURES["hash-mismatch"];
+    expect(view.rows).toContainEqual({ label: "What to do", value: `${message} ${hint}` });
+    expect(view.warnings[0]?.message).toContain("a change was interrupted. ");
+    expect(view.warnings[0]?.message).toContain(INSTALLER_FAILURES["rollback-incomplete"].hint);
+    expect(view.warnings[1]?.message).toBe("x");
+  });
+
+  it("has its own text for every class of the taxonomy", () => {
+    const classes = Object.keys(INSTALLER_FAILURES);
+    expect(classes).toHaveLength(14);
+    expect(new Set(classes.map(failureText)).size).toBe(14);
+    expect(failureText("toString")).toBeUndefined();
+    expect(failureText(undefined)).toBeUndefined();
+  });
+
   it("keeps every failure category distinct and shows no state for it", () => {
     const headlines = new Set<string>();
     for (const category of ["unavailable", "permission-denied", "timeout", "unsupported", "failure"] as const) {
@@ -91,13 +122,15 @@ describe("describeStatus", () => {
   });
 });
 
+const noChannel = () => null;
+
 describe("commandBridge", () => {
-  it("calls only the two allow-listed commands", async () => {
+  it("reads the core's state through its commands", async () => {
     const calls: string[] = [];
     const bridge = commandBridge(async (command) => {
       calls.push(command);
       return command === "daemon_status" ? connected : { state: "connected", round_trip_ms: 3 };
-    });
+    }, noChannel);
     expect(await bridge.status()).toEqual(connected);
     expect(await bridge.ping()).toEqual({ state: "connected", round_trip_ms: 3 });
     expect(calls).toEqual(["daemon_status", "daemon_ping"]);
@@ -106,7 +139,7 @@ describe("commandBridge", () => {
   it("turns a rejected command into an honest unreachable answer", async () => {
     const bridge = commandBridge(async () => {
       throw new Error("not inside Tauri");
-    });
+    }, noChannel);
     const status = await bridge.status();
     expect(status.state).toBe("unreachable");
     if (status.state === "unreachable") {

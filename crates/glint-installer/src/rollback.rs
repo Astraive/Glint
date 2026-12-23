@@ -222,6 +222,12 @@ pub struct SettingRef {
     pub setting: String,
 }
 
+impl fmt::Display for SettingRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.adapter, self.setting)
+    }
+}
+
 /// Why a setting could not be restored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -236,6 +242,18 @@ pub enum UnrestoredReason {
     RestoreFailed(NativeError),
 }
 
+impl UnrestoredReason {
+    /// A short stable name.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            UnrestoredReason::CannotRestore => "cannot-restore",
+            UnrestoredReason::NoSnapshot => "no-snapshot",
+            UnrestoredReason::AdapterMissing => "adapter-missing",
+            UnrestoredReason::RestoreFailed(_) => "restore-failed",
+        }
+    }
+}
+
 /// A setting left changed after rollback.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unrestored {
@@ -243,6 +261,12 @@ pub struct Unrestored {
     pub setting: SettingRef,
     /// Why.
     pub reason: UnrestoredReason,
+}
+
+impl fmt::Display for Unrestored {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ({})", self.setting, self.reason.as_str())
+    }
 }
 
 /// What a rollback did.
@@ -261,6 +285,23 @@ impl RollbackReport {
     /// True when every touched setting was restored.
     pub fn is_complete(&self) -> bool {
         self.not_restored.is_empty()
+    }
+
+    /// One phrase for a person, naming every setting left changed.
+    pub fn summary(&self) -> String {
+        if self.is_complete() {
+            return format!("{} setting(s) restored", self.restored.len());
+        }
+        let names: Vec<String> = self
+            .not_restored
+            .iter()
+            .map(Unrestored::to_string)
+            .collect();
+        format!(
+            "{} setting(s) restored, not restored: {}",
+            self.restored.len(),
+            names.join(", ")
+        )
     }
 }
 
@@ -397,6 +438,12 @@ pub enum ApplyError {
         /// What the rollback did.
         rollback: Box<RollbackReport>,
     },
+    /// An interrupted apply was rolled back, but some native settings could
+    /// not be restored. The journal is gone.
+    RecoveryIncomplete {
+        /// What the rollback did.
+        rollback: Box<RollbackReport>,
+    },
     /// Glint's own state could not be written after native changes had
     /// started, and they could not all be taken back. The previous theme
     /// stays active.
@@ -424,6 +471,7 @@ impl ApplyError {
             ApplyError::SnapshotFailed { .. } => ApplyErrorCode::SnapshotFailed,
             ApplyError::RendererStartFailed { .. } => ApplyErrorCode::RendererStartFailed,
             ApplyError::NativeApplyFailed { .. } => ApplyErrorCode::NativeApplyFailed,
+            ApplyError::RecoveryIncomplete { .. } => ApplyErrorCode::RollbackIncomplete,
             ApplyError::CommitFailed { .. } => ApplyErrorCode::RollbackIncomplete,
         }
     }
@@ -451,7 +499,8 @@ impl ApplyError {
     pub fn rollback(&self) -> Option<&RollbackReport> {
         match self {
             ApplyError::RendererStartFailed { rollback, .. }
-            | ApplyError::NativeApplyFailed { rollback, .. } => Some(rollback.as_ref()),
+            | ApplyError::NativeApplyFailed { rollback, .. }
+            | ApplyError::RecoveryIncomplete { rollback } => Some(rollback.as_ref()),
             ApplyError::CommitFailed { rollback, .. } => rollback.as_deref(),
             _ => None,
         }
@@ -486,7 +535,7 @@ impl fmt::Display for ApplyError {
         match self {
             ApplyError::Install(error) => write!(f, "{error}"),
             ApplyError::RecoveryRequired => {
-                f.write_str("an interrupted apply must be recovered first")
+                f.write_str("an interrupted change must be rolled back first; run `glint recover`")
             }
             ApplyError::UnknownAdapter(id) => write!(f, "no native adapter {id:?}"),
             ApplyError::IrreversibleNotApproved(settings) => write!(
@@ -494,41 +543,34 @@ impl fmt::Display for ApplyError {
                 "{} change(s) cannot be undone and were not approved",
                 settings.len()
             ),
-            ApplyError::SnapshotFailed { setting, error } => write!(
-                f,
-                "snapshot of {}/{} failed: {error}",
-                setting.adapter, setting.setting
-            ),
+            ApplyError::SnapshotFailed { setting, error } => {
+                write!(f, "snapshot of {setting} failed: {error}")
+            }
             ApplyError::RendererStartFailed { message, rollback } => write!(
                 f,
-                "surfaces failed to start ({message}); {} setting(s) not restored",
-                rollback.not_restored.len()
+                "surfaces failed to start ({message}); {}",
+                rollback.summary()
             ),
             ApplyError::NativeApplyFailed {
                 setting,
                 error,
                 rollback,
-            } => write!(
+            } => write!(f, "{setting} failed: {error}; {}", rollback.summary()),
+            ApplyError::RecoveryIncomplete { rollback } => write!(
                 f,
-                "{}/{} failed: {error}; {} setting(s) not restored",
-                setting.adapter,
-                setting.setting,
-                rollback.not_restored.len()
+                "the interrupted change was rolled back as far as possible; {}",
+                rollback.summary()
             ),
             ApplyError::CommitFailed {
                 error,
                 rollback: Some(rollback),
-            } => write!(
-                f,
-                "{error}; {} setting(s) not restored",
-                rollback.not_restored.len()
-            ),
+            } => write!(f, "{error}; {}", rollback.summary()),
             ApplyError::CommitFailed {
                 error,
                 rollback: None,
             } => write!(
                 f,
-                "{error}; the change could not be rolled back yet and is still journalled, restart Glint to roll it back"
+                "{error}; the change could not be rolled back yet and is still journalled; run `glint recover`"
             ),
         }
     }

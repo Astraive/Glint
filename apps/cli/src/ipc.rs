@@ -24,6 +24,7 @@
 use std::time::Duration;
 
 use glint_core::{InstanceProbe, probe_instance};
+use glint_installer::InstallerFailure;
 use glint_ipc::{
     Client, ClientOptions, Endpoint, ErrorCode as IpcCode, GlintRequest, IpcError,
     OperationErrorKind, OperationFailure, ResponseBody,
@@ -167,7 +168,13 @@ pub fn operation_error(failure: &OperationFailure, message: &str) -> CliError {
     for (key, value) in &failure.details {
         cli = cli.with_detail(key, value.clone());
     }
-    cli
+    // A class that only a newer core knows leaves the kind above.
+    let failure = failure
+        .details
+        .get("taxonomy")
+        .and_then(Value::as_str)
+        .and_then(InstallerFailure::from_name);
+    cli.with_failure(failure)
 }
 
 /// Map an IPC error to the CLI's exit code classes: a failed operation
@@ -256,5 +263,27 @@ mod tests {
             assert_eq!(cli.details["installCode"], "GLINT_INSTALL_X");
             assert_eq!(cli.details["ipcCode"], "GLINT_IPC_OPERATION_FAILED");
         }
+    }
+
+    #[test]
+    fn a_classified_operation_failure_sets_kind_and_hint() {
+        let failed = |taxonomy: &str| {
+            ipc_error(&IpcError::operation_failed(
+                OperationFailure::new("GLINT_INSTALL_X", OperationErrorKind::Failure)
+                    .with_detail("taxonomy", taxonomy),
+                "failed",
+            ))
+        };
+        let full = failed("filesystem-full");
+        assert_eq!(full.kind, ErrorKind::FilesystemFull);
+        assert!(
+            full.details["hint"]
+                .as_str()
+                .unwrap()
+                .contains("disk space")
+        );
+        let unknown = failed("from-a-newer-core");
+        assert_eq!(unknown.kind, ErrorKind::Failure);
+        assert!(!unknown.details.contains_key("hint"));
     }
 }

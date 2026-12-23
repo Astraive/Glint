@@ -10,6 +10,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/native-host-spikes.yml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'crates/glint-linux/**'
       - 'spikes/linux-layer-shell/**'
       - 'spikes/macos-overlay/**'
       - 'spikes/windows-appbar/**'
