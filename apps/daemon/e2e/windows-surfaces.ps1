@@ -377,7 +377,7 @@ $form.Add_Shown({ $form.Activate() })
 
     Step 'The page of the panel crashes'
     Check 'ended the pages' ((Stop-Pages) -gt 0)
-    Wait-For 'the core noticed' { (Log) -match 'renderer' } | Out-Null
+    Wait-For 'the core noticed' { (Log) -match 'its page stopped' } | Out-Null
     Start-Sleep 2
     Wait-Page { Panel } 'panel-after-crash'
     Check 'the core goes on' (-not $core.Process.HasExited)
