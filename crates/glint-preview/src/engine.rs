@@ -161,7 +161,7 @@ impl Preview {
 
     /// Pretend to be on another platform. Every surface is loaded again.
     pub fn set_platform(&self, platform: &'static PlatformProfile) {
-        self.engine.ask(|engine| engine.set_platform(platform));
+        self.engine.ask(move |engine| engine.set_platform(platform));
     }
 
     /// Everything the stage shows, for another view of it.
