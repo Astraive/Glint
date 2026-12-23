@@ -81,6 +81,8 @@ mod signal;
 
 use std::sync::Arc;
 
+use glint_installer::NativeAdapter;
+
 pub use error::{CoreError, ErrorCode};
 pub use glint_daemon::{
     ActivationTarget, ApplyRequest, ApplyTarget, Daemon, DaemonService, DesiredState,
@@ -115,8 +117,21 @@ pub fn platform_runtime(
     adapter: Arc<dyn PlatformAdapter>,
     options: RuntimeOptions,
 ) -> Runtime<Daemon, Shell<HeadlessBackend>> {
+    native_runtime(adapter, Vec::new(), options)
+}
+
+/// Like [`platform_runtime`], and with the `preferences` of the desktop that an
+/// apply may change once the user approved it. What an interrupted apply had
+/// changed is put back at the start.
+pub fn native_runtime(
+    adapter: Arc<dyn PlatformAdapter>,
+    preferences: Vec<Box<dyn NativeAdapter>>,
+    options: RuntimeOptions,
+) -> Runtime<Daemon, Shell<HeadlessBackend>> {
     Runtime::new(
-        Daemon::new(adapter),
+        preferences
+            .into_iter()
+            .fold(Daemon::new(adapter), Daemon::with_native_adapter),
         Shell::new(HeadlessBackend::new()),
         options,
     )
