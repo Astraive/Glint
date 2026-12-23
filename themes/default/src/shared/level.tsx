@@ -1,6 +1,7 @@
 import { useGlint } from "@glint/sdk/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Dial } from "./dial.tsx";
+import { Sign, type State } from "./signs.tsx";
 import "./level.css";
 
 /** How long a level stays, as the catalog of surfaces has it. */
@@ -24,7 +25,12 @@ export function LevelDisplay({
   readonly level: Level;
   readonly label: string;
   /** `null` while the system does not offer the reading. */
-  readonly reading: { readonly percent: number; readonly text: ReactNode } | null;
+  readonly reading: {
+    readonly percent: number;
+    readonly text: ReactNode;
+    /** Set when `text` names a state and no level. */
+    readonly state?: State;
+  } | null;
 }) {
   const glint = useGlint();
   // Counts the changes, so that each one starts the time again.
@@ -63,7 +69,16 @@ export function LevelDisplay({
     <main className="osd" aria-label={label}>
       {shown && reading && (
         <div className="osd-plate">
-          <Dial percent={reading.percent}>{reading.text}</Dial>
+          <Dial percent={reading.percent}>
+            {reading.state ? (
+              <span className="osd-state" data-state={reading.state}>
+                <Sign state={reading.state} />
+                {reading.text}
+              </span>
+            ) : (
+              reading.text
+            )}
+          </Dial>
           <span>{label}</span>
         </div>
       )}

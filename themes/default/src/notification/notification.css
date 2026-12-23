@@ -29,23 +29,3 @@
   background: var(--state-fill);
   color: var(--state-on-fill);
 }
-
-[data-state="success"] {
-  --state-fill: var(--glint-status-success-fill);
-  --state-on-fill: var(--glint-status-success-on-fill);
-}
-
-[data-state="warning"] {
-  --state-fill: var(--glint-status-warning-fill);
-  --state-on-fill: var(--glint-status-warning-on-fill);
-}
-
-[data-state="danger"] {
-  --state-fill: var(--glint-status-danger-fill);
-  --state-on-fill: var(--glint-status-danger-on-fill);
-}
-
-[data-state="info"] {
-  --state-fill: var(--glint-status-info-fill);
-  --state-on-fill: var(--glint-status-info-on-fill);
-}

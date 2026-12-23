@@ -234,7 +234,7 @@ pub const TOKEN_REGISTRY: &[TokenSpec] = &[
     spec(
         "status.info.fill",
         TokenKind::Color,
-        "Background of a badge or button that says that something to know.",
+        "Background of a badge or button that says that there is something to know.",
     ),
     spec(
         "status.info.on-fill",
@@ -244,7 +244,7 @@ pub const TOKEN_REGISTRY: &[TokenSpec] = &[
     spec(
         "status.info.text",
         TokenKind::Color,
-        "Text and icons on a surface that say that something to know.",
+        "Text and icons on a surface that say that there is something to know.",
     ),
     spec(
         "font.family.base",

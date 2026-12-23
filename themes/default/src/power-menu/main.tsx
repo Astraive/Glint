@@ -1,6 +1,6 @@
 import type { CapabilityId, GlintClient } from "@glint/sdk";
 import { useCapabilities, useGlint } from "@glint/sdk/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Dialog } from "../shared/dialog.tsx";
 import { show } from "../shared/page.tsx";
 import { Sign } from "../shared/signs.tsx";
@@ -43,9 +43,11 @@ const ACTIONS: readonly Action[] = [
 /** Nothing happens before this is answered with the button that names the action. */
 function Question({
   action,
+  warningId,
   onCancel,
 }: {
   readonly action: Action;
+  readonly warningId: string;
   readonly onCancel: () => void;
 }) {
   const glint = useGlint();
@@ -63,7 +65,7 @@ function Question({
   return (
     <>
       <h1 className="question">{action.question}</h1>
-      <p className="warning">
+      <p className="warning" id={warningId}>
         <Sign state="warning" />
         {action.warning}
       </p>
@@ -97,6 +99,7 @@ function PowerMenu() {
   const menu = useRef<HTMLDivElement>(null);
   const last = useRef<Action | null>(null);
   const count = actions.length;
+  const warningId = useId();
   useEffect(() => {
     if (asked) {
       last.current = asked;
@@ -107,9 +110,17 @@ function PowerMenu() {
     if (count > 0) (back ?? buttons[0])?.focus();
   }, [asked, count]);
   return (
-    <Dialog id="power-menu" label="Power" className="power">
+    // The question and its warning are the dialog's name and description, or somebody
+    // who hears the page would be told of "Cancel" alone.
+    <Dialog
+      key={asked?.title}
+      id="power-menu"
+      label={asked?.question ?? "Power"}
+      describedBy={asked ? warningId : undefined}
+      className="power"
+    >
       {asked ? (
-        <Question action={asked} onCancel={() => setChosen(null)} />
+        <Question action={asked} warningId={warningId} onCancel={() => setChosen(null)} />
       ) : (
         <>
           <h1 className="question">Power</h1>

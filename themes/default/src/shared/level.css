@@ -14,3 +14,9 @@
   background: var(--glint-surface-overlay);
   animation: arrive var(--glint-motion-duration-normal) var(--glint-motion-easing-emphasized);
 }
+
+.osd-state {
+  display: grid;
+  justify-items: center;
+  color: var(--state-text);
+}

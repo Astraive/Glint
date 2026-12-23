@@ -137,11 +137,11 @@ export interface ColorTokens {
   "status.danger.on-fill"?: string;
   /** Text and icons on a surface that say that something failed or cannot be undone. */
   "status.danger.text"?: string;
-  /** Background of a badge or button that says that something to know. */
+  /** Background of a badge or button that says that there is something to know. */
   "status.info.fill"?: string;
   /** Text and icons drawn on status.info.fill. */
   "status.info.on-fill"?: string;
-  /** Text and icons on a surface that say that something to know. */
+  /** Text and icons on a surface that say that there is something to know. */
   "status.info.text"?: string;
 }
 

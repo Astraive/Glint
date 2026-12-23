@@ -1,5 +1,6 @@
 // THM-003 and THM-007: messages, level displays and the calendar.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { audit, everything, focused, host, manifest, names, open, settle } from "./host.mjs";
 
@@ -60,6 +61,15 @@ test("a message needs what the user allowed", async () => {
   await page.close();
 });
 
+/** Says that a level was changed in Glint. */
+const tell = (mock, level) =>
+  mock.bridge.request({
+    version: 1,
+    requestId: "test",
+    method: "theme.channel.publish",
+    params: { channel: "level", value: level },
+  });
+
 test("status-tokens: a state has its colors, its own sign and a word", async () => {
   const values = {
     "status.warning.fill": "#112233",
@@ -99,19 +109,50 @@ test("status-tokens: a state has its colors, its own sign and a word", async () 
   await page.close();
 });
 
+test("status-tokens: a muted volume has the colors, the sign and the word of a state", async () => {
+  const { colorSchemes } = JSON.parse(readFileSync(new URL("../theme/tokens.json", import.meta.url), "utf8"));
+  const show = async (scheme, values) => {
+    const readings = [{ topic: "audio", percent: 55, muted: true }];
+    const mock = host({ readings, tokens: { scheme, values } });
+    const page = await open("volume-osd", mock, {
+      media: [{ name: "prefers-color-scheme", value: scheme }],
+    });
+    await settle(page);
+    await tell(mock, "volume");
+    await page.until("document.body.innerText.includes('Muted')");
+    const seen = await page.evaluate(`(() => {
+      const state = document.querySelector(".osd-state");
+      const { color } = getComputedStyle(state);
+      const { stroke } = getComputedStyle(state.querySelector("svg"));
+      return { color, stroke, sign: state.querySelector("svg").innerHTML };
+    })()`);
+    await settle(page, 250);
+    await audit(page, `${scheme} muted`);
+    assert.deepEqual(page.problems, []);
+    await page.close();
+    return seen;
+  };
+  const rgb = (hex) =>
+    `rgb(${[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(", ")})`;
+  // The theme's own colors: silver on graphite and graphite on silver, without a hue.
+  for (const scheme of ["dark", "light"]) {
+    const own = colorSchemes[scheme]["status.info.text"];
+    const { color, stroke, sign } = await show(scheme, {});
+    assert.equal(color, rgb(own), scheme);
+    assert.equal(stroke, color, "the sign has the same color");
+    assert.ok(sign.includes("<rect"), "the sign of a note");
+    const parts = color.match(/\d+/g).map(Number);
+    assert.ok(Math.max(...parts) - Math.min(...parts) <= 12, `${color} is neutral`);
+  }
+  // And what a user's profile puts in their place.
+  assert.equal((await show("dark", { "status.info.text": "#aabbcc" })).color, "rgb(170, 187, 204)");
+});
+
 for (const [level, reading, write, louder] of [
   ["volume", { topic: "audio", percent: 55, muted: false }, "system.audio.read", "Volume"],
   ["brightness", { topic: "brightness", percent: 55 }, "system.brightness.read", "Brightness"],
 ]) {
   const id = `${level}-osd`;
-  const tell = (mock) =>
-    mock.bridge.request({
-      version: 1,
-      requestId: "test",
-      method: "theme.channel.publish",
-      params: { channel: "level", value: level },
-    });
-
   test(`${id}: shows a change made in Glint, once, and only then`, async () => {
     const mock = host();
     const page = await open(id, mock);
@@ -122,7 +163,7 @@ for (const [level, reading, write, louder] of [
     assert.equal((await page.text()).trim(), "");
     assert.equal(mock.shown.size, 0);
 
-    await tell(mock);
+    await tell(mock, level);
     await page.until("document.body.innerText.includes('55 %')");
     assert.ok((await page.text()).includes(louder));
     assert.ok(mock.shown.has(id));
@@ -141,7 +182,7 @@ for (const [level, reading, write, louder] of [
       const mock = host({ capabilities: { ...everything, [write]: state } });
       const page = await open(id, mock);
       await settle(page);
-      await tell(mock);
+      await tell(mock, level);
       await settle(page, 300);
       assert.equal((await page.text()).trim(), "", state);
       assert.equal(mock.shown.size, 0, state);

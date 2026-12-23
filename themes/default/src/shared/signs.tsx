@@ -2,6 +2,7 @@
 // a color (ADR 0022); the word beside it says the same.
 
 import type { ReactNode } from "react";
+import "./signs.css";
 
 export type State = "success" | "warning" | "danger" | "info";
 
