@@ -54,7 +54,8 @@ tempfile = "3.27.0"
 zune-jpeg = { version = "0.5.19", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-# Real packages behind the fixture server.
+# A core over a real store, and real packages behind the fixture server.
+glint-core = { path = "../../../crates/glint-core" }
 glint-package = { path = "../../../crates/glint-package" }
 # The fixture server of `glint-sources`.
 rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }

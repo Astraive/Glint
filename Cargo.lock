@@ -1332,6 +1332,7 @@ dependencies = [
 name = "glint-desktop"
 version = "0.0.0"
 dependencies = [
+ "glint-core",
  "glint-diagnostics",
  "glint-installer",
  "glint-ipc",
