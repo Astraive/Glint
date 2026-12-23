@@ -6,7 +6,7 @@
 mod support;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 
 use glint_installer::{ErrorCode, Installer};
 use glint_package::{
@@ -51,7 +51,7 @@ fn personalise(home: &Home) {
     fs::write(&path, text).unwrap();
 }
 
-fn files(package: &PathBuf) -> Vec<String> {
+fn files(package: &Path) -> Vec<String> {
     archive_files(package, &PackageLimits::default())
         .unwrap()
         .into_iter()
