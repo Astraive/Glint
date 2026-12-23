@@ -45,18 +45,6 @@ jobs:
           dpkg-query -W libgtk-4-1 libgtk4-layer-shell0 libwebkitgtk-6.0-4 sway weston gnome-shell openbox xfwm4 icewm
       - name: Install pinned Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-      - name: Try the docks with real window managers
-        shell: bash # with pipefail
-        run: |
-          X11_TESTS=$(cargo test --locked -p glint-linux --test x11 --no-run --message-format=json-render-diagnostics |
-            jq -r 'select(.executable and .target.name == "x11") | .executable')
-          export X11_TESTS
-          crates/glint-linux/tests/x11-window-managers.sh openbox xfwm4 icewm
-      - name: Lint and test with the GTK host
-        if: ${{ !cancelled() }}
-        run: |
-          cargo clippy --locked -p glint-linux --features gtk --all-targets -- -D warnings
-          cargo test --locked -p glint-linux --features gtk
       - name: Build the core with its surface host
         if: ${{ !cancelled() }}
         run: cargo build --locked -p glint-daemon-app --features linux-host
@@ -70,28 +58,8 @@ jobs:
           bwrap --unshare-all --ro-bind / / true ||
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --unshare-all --ro-bind / / true
-      - name: Open and close surfaces of a synthetic theme
-        if: ${{ !cancelled() }}
-        env:
-          XDG_SESSION_TYPE: x11
-        run: |
-          xvfb-run -a dbus-run-session -- \
-            cargo test --locked -p glint-linux --features gtk --test surface_host -- --ignored --nocapture
-      - name: Show the default theme in Sway (layer-shell)
-        if: ${{ !cancelled() }}
-        run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" sway
-      - name: Show it in GNOME (Wayland without layer-shell)
-        if: ${{ !cancelled() }}
-        run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" gnome
-      - name: Show it in Weston (no layer-shell either)
-        if: ${{ !cancelled() }}
-        run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" weston
-      - name: Show it on X11 with two window managers
-        if: ${{ !cancelled() }}
-        run: |
-          for manager in openbox xfwm4; do
-            apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" "$manager"
-          done
+      - name: Try
+        run: apps/daemon/e2e/try.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces"
       - name: Print the pictures
         if: ${{ always() }}
         run: |

@@ -279,7 +279,11 @@ impl Shared {
 
     fn displays_changed(self: &Rc<Self>) {
         let shared = self.clone();
-        glib::timeout_add_local_once(SETTLE, move || shared.displays.set(true));
+        let settle = std::env::var("GLINT_TRY_SETTLE")
+            .ok()
+            .and_then(|ms| ms.parse().ok())
+            .map_or(SETTLE, Duration::from_millis);
+        glib::timeout_add_local_once(settle, move || shared.displays.set(true));
     }
 
     /// Follows the size and the scale of `monitor`.
