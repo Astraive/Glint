@@ -45,16 +45,17 @@ pub fn native_adapters(
     adapters
 }
 
-/// What those adapters can do now, by capability.
-pub(crate) fn availability(
+/// Whether the wallpaper can be set now.
+pub(crate) fn wallpaper_state(
     session: &SessionDiscovery,
     environment: &Environment,
-) -> Vec<(&'static str, Availability)> {
-    let state = |result: Result<(), NativeError>| match result {
-        Ok(()) => Availability::Supported,
-        Err(error) => unavailable(&capability_error(&error)),
-    };
-    let theme = if session.desktop == DesktopEnvironment::KdePlasma {
+) -> Availability {
+    state(LinuxWallpaper::of(session, environment).probe())
+}
+
+/// Whether the desktop's appearance can be changed now.
+pub(crate) fn theme_state(session: &SessionDiscovery, environment: &Environment) -> Availability {
+    state(if session.desktop == DesktopEnvironment::KdePlasma {
         PlasmaAdapter::new(environment).probe()
     } else if uses_gtk_settings(session) {
         GtkAdapter::new(environment).probe()
@@ -62,14 +63,14 @@ pub(crate) fn availability(
         Err(unsupported_session(
             "this desktop has no appearance setting that Glint knows",
         ))
-    };
-    vec![
-        (
-            "native.wallpaper.set",
-            state(LinuxWallpaper::of(session, environment).probe()),
-        ),
-        ("native.system-theme.apply", state(theme)),
-    ]
+    })
+}
+
+fn state(probed: Result<(), NativeError>) -> Availability {
+    match probed {
+        Ok(()) => Availability::Supported,
+        Err(error) => unavailable(&capability_error(&error)),
+    }
 }
 
 /// GNOME keeps these settings, and GTK applications in the small compositors
