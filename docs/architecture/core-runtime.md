@@ -51,10 +51,11 @@ across the contract (`GLINT_DAEMON_*`, `GLINT_SHELL_*`, and the wrapped
    the database, so the warning says that nothing is pinned any more.
 4. `resolve-config`: bundled defaults plus the user `config.toml`. A
    rejected user config is a warning and the defaults apply.
-5. `discover-capabilities`: through the daemon's `CapabilityAdapter`. Until
-   the native adapters exist the headless adapter advertises nothing, so
-   nothing is claimed that the host cannot provide. A failed discovery is a
-   warning and every capability is unusable (fail closed).
+5. `discover-capabilities`: through the `CapabilityAdapter` that
+   `glint-daemon` selected for this session ([below](#platform-adapter-cap-007)).
+   No adapter has a provider yet, so nothing is usable and every surface is
+   skipped with its reason. A failed discovery is a warning and every
+   capability is unusable (fail closed).
 6. `select-theme`: the active profile through its lock (COR-005, COR-011).
    Every release it names is verified against its content address and passed
    through the capability gate (`evaluate_manifest`) before the shell hears
@@ -285,6 +286,33 @@ installer), `apps/daemon/tests/ipc.rs` (the real binary: requests, a
 subscription snapshot followed by ordered shutdown deltas, reconnect, an
 unknown request refused, the second launch) and
 `apps/cli/tests/ipc_client.rs` (the CLI against the real binary).
+
+## Platform adapter (CAP-007)
+
+`glint_platform::PlatformRegistry` holds one factory per adapter crate.
+`select(&PlatformSession)` returns the `Arc<dyn PlatformAdapter>` of the first
+that takes the session, which is the operating system plus nine desktop
+environment variables.
+
+| Session | Adapter | What it can say today |
+|---|---|---|
+| Windows | `windows` | asks Windows for nine families (WIN-001) |
+| Linux | `linux-hyprland`, `-sway`, `-niri`, `-kde`, `-gnome`, `-x11`, `-wayland` or `linux` | which window mechanisms the desktop lacks; GNOME and X11 have no layer shell |
+| macOS | `macos` | that its providers are missing |
+| anything else | `unsupported` | that Glint has no adapter there, for every capability |
+
+The variables identify a desktop; they do not prove that something works. A
+capability without a provider is never reported usable.
+
+While it serves, the core asks the adapter again every 15 s
+(`CAPABILITY_REFRESH`), on the thread that runs operations. A change selects the
+theme again, closes or opens the surfaces it affects and publishes a
+`capabilities` delta, and a `theme` delta when the selection changed. The
+adapters have no change events yet, so a pulled monitor can take up to 15 s to be
+noticed. The manager and `glint doctor` show each state in words.
+
+`cargo test -p glint-tests --test platform_capabilities` runs the session matrix,
+a monitor that is unplugged and a permission that is denied, on mocks.
 
 ## Trust trade-off of the combined process
 

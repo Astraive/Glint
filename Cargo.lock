@@ -1133,7 +1133,10 @@ version = "0.0.0"
 dependencies = [
  "glint-core",
  "glint-ipc",
+ "glint-linux",
+ "glint-macos",
  "glint-storage",
+ "glint-windows",
  "tempfile",
 ]
 
@@ -1346,10 +1349,13 @@ name = "glint-tests"
 version = "0.0.0"
 dependencies = [
  "glint-core",
+ "glint-linux",
+ "glint-macos",
  "glint-package",
  "glint-platform",
  "glint-schema",
  "glint-storage",
+ "glint-windows",
  "serde_json",
  "tempfile",
 ]

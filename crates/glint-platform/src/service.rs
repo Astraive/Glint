@@ -44,6 +44,16 @@ pub trait CapabilityAdapter {
     fn discover(&self) -> Result<Vec<Capability>, CapabilityError>;
 }
 
+impl<T: CapabilityAdapter + ?Sized> CapabilityAdapter for std::sync::Arc<T> {
+    fn name(&self) -> &str {
+        (**self).name()
+    }
+
+    fn discover(&self) -> Result<Vec<Capability>, CapabilityError> {
+        (**self).discover()
+    }
+}
+
 /// How a [`CapabilityChange`] affected the adapter's list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

@@ -55,6 +55,17 @@ pub trait DaemonService {
     /// [`resolve_config`](Self::resolve_config).
     fn discover_capabilities(&mut self) -> Result<CapabilityReport, DaemonError>;
 
+    /// Ask the adapter again while serving. Returns the new report when the
+    /// availability of anything changed, `None` when all is as before. A
+    /// service without live capabilities keeps the default.
+    ///
+    /// # Errors
+    ///
+    /// [`DaemonError::InvalidState`] before discovery.
+    fn refresh_capabilities(&mut self) -> Result<Option<CapabilityReport>, DaemonError> {
+        Ok(None)
+    }
+
     /// Load the active profile and its lock, verify every release it names
     /// against its content address, and resolve what each surface presents.
     /// Whatever cannot be used falls back per surface to the base theme and
@@ -218,7 +229,8 @@ pub struct ConfigReport {
     pub settings: AppConfig,
 }
 
-/// What [`DaemonService::discover_capabilities`] found.
+/// What [`DaemonService::discover_capabilities`] or
+/// [`refresh_capabilities`](DaemonService::refresh_capabilities) found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CapabilityReport {

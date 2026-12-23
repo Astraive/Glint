@@ -2,7 +2,7 @@
 //! the lifecycle state and shuts both down cleanly.
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use glint_daemon::{
     ApplyRequest, ApplyTarget, CapabilityReport, ConfigReport, DaemonService, DesiredState,
@@ -28,6 +28,11 @@ use crate::signal::ShutdownSignal;
 /// operation is queued.
 const SERVE_POLL: Duration = Duration::from_millis(25);
 
+/// How often a serving core asks the capability adapter again (CAP-007). The
+/// adapters have no change events yet, so this bounds how long a lost device
+/// or permission can still look usable.
+pub const CAPABILITY_REFRESH: Duration = Duration::from_secs(15);
+
 /// How the runtime finds its paths.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -35,6 +40,8 @@ pub struct RuntimeOptions {
     /// Explicit paths; `None` resolves them from `GLINT_HOME` or the OS
     /// ([`GlintPaths::resolve`]).
     pub paths: Option<GlintPaths>,
+    /// Time between two capability refreshes ([`CAPABILITY_REFRESH`]).
+    pub capability_refresh: Duration,
 }
 
 impl Default for RuntimeOptions {
@@ -46,12 +53,18 @@ impl Default for RuntimeOptions {
 impl RuntimeOptions {
     /// Resolve paths from `GLINT_HOME` or the OS.
     pub fn resolve() -> Self {
-        Self { paths: None }
+        Self {
+            paths: None,
+            capability_refresh: CAPABILITY_REFRESH,
+        }
     }
 
     /// Use these paths (tests, portable runs).
     pub fn with_paths(paths: GlintPaths) -> Self {
-        Self { paths: Some(paths) }
+        Self {
+            paths: Some(paths),
+            ..Self::resolve()
+        }
     }
 }
 
@@ -644,9 +657,14 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 self.state
             )));
         }
+        let mut refreshed = Instant::now();
         let reason = loop {
             if let Some(reason) = signal.reason() {
                 break reason;
+            }
+            if refreshed.elapsed() >= self.options.capability_refresh {
+                self.refresh_capabilities();
+                refreshed = Instant::now();
             }
             if let Some(job) = inbox.next(SERVE_POLL) {
                 let result = self.perform(job.operation);
@@ -659,6 +677,39 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             "the core is shutting down; nothing was changed",
         ));
         self.shutdown(reason)
+    }
+
+    /// Ask the capability adapter again (CAP-007). When something changed, the
+    /// theme is selected again on the new map, the shell re-presents it if it
+    /// differs, and [`LifecycleEvent::CapabilitiesChanged`] carries both.
+    /// Returns whether something changed. [`run_serving`](Self::run_serving)
+    /// calls it regularly.
+    pub fn refresh_capabilities(&mut self) -> bool {
+        if self.state != LifecycleState::Ready {
+            return false;
+        }
+        let Ok(Some(report)) = self.daemon.refresh_capabilities() else {
+            return false;
+        };
+        if let Some(error) = &report.adapter_error {
+            self.warn(
+                BootStage::DiscoverCapabilities,
+                warnings::CAPABILITIES_UNAVAILABLE,
+                format!("{}: {}", error.code().as_str(), error.message()),
+            );
+        }
+        if let Some(ready) = self.ready.as_mut() {
+            ready.capabilities = report.clone();
+        }
+        let theme = self.reselect_theme().map(Box::new);
+        // Only the last one is kept: a flapping device must not fill memory.
+        self.events
+            .retain(|event| !matches!(event, LifecycleEvent::CapabilitiesChanged { .. }));
+        self.emit(LifecycleEvent::CapabilitiesChanged {
+            report: Box::new(report),
+            theme,
+        });
+        true
     }
 
     /// Perform one theme operation on the daemon (CLI-006). After an
