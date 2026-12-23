@@ -12,8 +12,10 @@ use std::fmt;
 use std::path::PathBuf;
 
 use glint_installer::{InstallerFailure, RecoveryReport, RollbackReport, SurfaceHost};
-use glint_platform::{ActivationRefusal, ActivationReport, CapabilityError, CapabilityId};
-use glint_schema::{ConfigDiagnostic, ConfigErrorCode};
+use glint_platform::{
+    ActivationRefusal, ActivationReport, Capability, CapabilityError, CapabilityId,
+};
+use glint_schema::{AppConfig, ConfigDiagnostic, ConfigErrorCode};
 use glint_storage::{ActiveTheme, GlintPaths};
 use glint_surfaces::SurfaceDefinition;
 
@@ -212,6 +214,8 @@ pub struct ConfigReport {
     pub diagnostics: Vec<ConfigDiagnostic>,
     /// `shell.use_default_fallback`.
     pub use_default_fallback: bool,
+    /// The settings in effect.
+    pub settings: AppConfig,
 }
 
 /// What [`DaemonService::discover_capabilities`] found.
@@ -226,6 +230,8 @@ pub struct CapabilityReport {
     pub advertised: usize,
     /// Of those, the ones usable now.
     pub usable: usize,
+    /// What it advertises.
+    pub capabilities: Vec<Capability>,
     /// The discovery error, if discovery failed (nothing is usable then).
     pub adapter_error: Option<CapabilityError>,
 }

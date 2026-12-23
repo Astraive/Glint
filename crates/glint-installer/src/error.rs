@@ -70,6 +70,10 @@ pub enum ErrorCode {
     /// The profile document is invalid: it would not read back, names one
     /// theme at two versions, or its ID cannot name a directory.
     ProfileInvalid,
+    /// No profile has this ID.
+    ProfileNotFound,
+    /// A profile with this ID exists already; it is never replaced.
+    ProfileExists,
 }
 
 impl ErrorCode {
@@ -96,6 +100,8 @@ impl ErrorCode {
         ErrorCode::ReservedId,
         ErrorCode::Ambiguous,
         ErrorCode::ProfileInvalid,
+        ErrorCode::ProfileNotFound,
+        ErrorCode::ProfileExists,
     ];
 
     /// The stable string form, e.g. `GLINT_INSTALL_IN_USE`.
@@ -122,6 +128,8 @@ impl ErrorCode {
             ErrorCode::ReservedId => "GLINT_INSTALL_RESERVED_ID",
             ErrorCode::Ambiguous => "GLINT_INSTALL_AMBIGUOUS",
             ErrorCode::ProfileInvalid => "GLINT_INSTALL_PROFILE_INVALID",
+            ErrorCode::ProfileNotFound => "GLINT_INSTALL_PROFILE_NOT_FOUND",
+            ErrorCode::ProfileExists => "GLINT_INSTALL_PROFILE_EXISTS",
         }
     }
 }
@@ -211,6 +219,10 @@ pub enum InstallError {
     },
     /// The profile document cannot be used.
     ProfileInvalid(String),
+    /// No profile has this ID.
+    ProfileNotFound(String),
+    /// A profile with this ID exists already.
+    ProfileExists(String),
     /// Removing a release failed after the profiles that used it had moved
     /// away from it. The release stays installed; the profiles stay moved.
     /// Its code and category are those of `source`.
@@ -249,6 +261,8 @@ impl InstallError {
             InstallError::ReservedId(_) => ErrorCode::ReservedId,
             InstallError::Ambiguous { .. } => ErrorCode::Ambiguous,
             InstallError::ProfileInvalid(_) => ErrorCode::ProfileInvalid,
+            InstallError::ProfileNotFound(_) => ErrorCode::ProfileNotFound,
+            InstallError::ProfileExists(_) => ErrorCode::ProfileExists,
             InstallError::NotRemoved { source, .. } => source.code(),
         }
     }
@@ -437,6 +451,11 @@ impl fmt::Display for InstallError {
                 candidates.join(", ")
             ),
             InstallError::ProfileInvalid(detail) => write!(f, "invalid profile: {detail}"),
+            InstallError::ProfileNotFound(id) => write!(f, "there is no profile {id}"),
+            InstallError::ProfileExists(id) => write!(
+                f,
+                "profile {id} exists already and was not changed; choose another name"
+            ),
             InstallError::NotRemoved { .. } => Ok(()), // written above
         }
     }

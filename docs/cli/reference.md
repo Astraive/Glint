@@ -53,8 +53,10 @@ success. `details.plannedIn` names the owning ticket.
 | `glint theme build [PATH]` | not implemented | CRT-002 |
 | `glint theme validate [PATH]` | implemented (package checks only) | CRT-003 extends it |
 | `glint theme pack [PATH]` | not implemented | CRT-004 |
-| `glint profile list` | not implemented | not scheduled |
-| `glint profile use ID` | not implemented | not scheduled |
+| `glint profile list` | implemented | - |
+| `glint profile create [--theme THEME] ID` | implemented | - |
+| `glint profile set-surface [--clear] ID SURFACE [THEME]` | implemented | - |
+| `glint profile use ID` | implemented | - |
 | `glint registry list` | not implemented | CLI-005 |
 | `glint registry add NAME URL` | not implemented | CLI-005 |
 | `glint registry sync` | not implemented | CLI-005 |
@@ -123,7 +125,7 @@ Every result reports where it ran: `data.route` (`daemon` or `offline`) on
 success, `error.details.route` on failure.
 
 The IPC requests are `theme-list`, `theme-import`, `theme-use`,
-`theme-remove`, `theme-export`, `safe-mode` and `recover-apply`. Paths are made absolute
+`theme-remove`, `theme-export`, `safe-mode`, `recover-apply` and the `profile-*` requests. Paths are made absolute
 against the CLI's working directory before they are sent (the core's working
 directory differs). `theme export` without `-o` asks the core to write a
 temporary file in the working directory and renames it to
@@ -180,6 +182,14 @@ theme is a no-op.
 | `glint theme use ID` | Makes the release the base theme of the active profile, or of the `default` profile when none is active or safe mode is on | `themeActivation` |
 | `glint safe-mode` | Activates the bundled default theme in the separate `safe-mode` profile; other profiles keep their themes. Always works: a database that a newer Glint wrote or that cannot be migrated is kept, unchanged, next to a new one, and `databaseReplaced` (`reason`, `keptAs`) and the text output say where. They also name package entries that this version cannot read, which are moved next to the old database (`keptEntries`), and the settings that an interrupted change in the old database may have touched (`interruptedChange`). A cause that can go away (a full disk, a read-only or busy file) is an error instead | `themeActivation` |
 | `glint recover` | Undoes a theme change that a crash interrupted (INS-005): restores the native settings it had changed and lets themes be changed again. `recovered: false` when there is nothing to undo. If a setting cannot be restored, the command names it in `details.notRestored` (`adapter`, `setting`, `reason`) and exits 18; the interrupted change is over then too. A running core offers this in a `GLINT_CORE_WARN_PENDING_APPLY` warning and `glint doctor` in its `recovery` check. No native adapter exists yet, so no change can reach a native setting today | `applyRecovery` |
+
+| `glint profile list` | Every profile with its base theme, the surfaces that come from another theme, and the exact releases it is locked to | `profileList` |
+| `glint profile create ID` | Creates a profile with `THEME` (or the bundled default theme) as its base theme and locks it. It does not become active. A profile that exists is never replaced (`GLINT_INSTALL_PROFILE_EXISTS`, exit 2) | `profileChange` |
+| `glint profile set-surface ID SURFACE THEME` | Takes that one surface from `THEME`, which must have it, and locks the profile again; everything else in it stays. `--clear` in place of `THEME` gives the surface back to the base theme. The active profile changes in one step with what is shown, or not at all. A `profile.json` you edited is kept beside the new one, and `warnings` says where | `profileChange` |
+| `glint profile use ID` | Activates the profile, locked to what is installed now. An unknown one is `GLINT_INSTALL_PROFILE_NOT_FOUND` (exit 7) | `themeActivation` |
+
+A theme update never changes a profile: it stays locked to the version it
+names until `set-surface` or `theme use` names another one.
 
 Every shape also has `route` (`daemon` or `offline`).
 `themePackage` (in `themeImport`, `themeList` and `themeActivation`) has

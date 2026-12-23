@@ -21,7 +21,7 @@ const bridge = fakeBridge({
 
 describe("App", () => {
   it("renders navigation for every manager area", () => {
-    const html = renderToStaticMarkup(<App bridge={bridge} />);
+    const html = renderToStaticMarkup(<App bridge={bridge} firstRun={false} />);
     for (const title of ["Home", "Discover", "Installed", "Customize", "Preview", "Integrations", "Developer", "Settings"]) {
       expect(html).toContain(`>${title}</button>`);
     }
@@ -31,7 +31,7 @@ describe("App", () => {
   });
 
   it("shows daemon unavailable with its code and no core values", () => {
-    const html = renderToStaticMarkup(<App bridge={bridge} initialStatus={down} />);
+    const html = renderToStaticMarkup(<App bridge={bridge} initialStatus={down} firstRun={false} />);
     expect(html).toContain("Daemon unavailable");
     expect(html).toContain("GLINT_IPC_UNAVAILABLE");
     expect(html).not.toContain("Core running");

@@ -16,6 +16,15 @@
     "allow-theme-use",
     "allow-theme-pin",
     "allow-theme-remove",
-    "allow-theme-export"
+    "allow-theme-export",
+    "allow-safe-mode",
+    "allow-recover-apply",
+    "allow-profile-list",
+    "allow-profile-create",
+    "allow-profile-set-surface",
+    "allow-profile-use",
+    "allow-core-stop",
+    "allow-system-report",
+    "allow-save-report"
   ]
 }
