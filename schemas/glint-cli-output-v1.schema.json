@@ -504,7 +504,7 @@
         }
       },
       "themeImport": {
-        "description": "`glint theme import PATH`.",
+        "description": "`glint theme import PATH` and `glint theme install SOURCE`.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -2404,6 +2404,338 @@
                 }
               }
             ]
+          }
+        }
+      },
+      "registryList": {
+        "description": "`glint registry list` (CLI-005).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "registries"
+        ],
+        "properties": {
+          "registries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "url",
+                "branch",
+                "path",
+                "default",
+                "index"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "branch": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "default": {
+                  "type": "boolean"
+                },
+                "index": {
+                  "description": "The cached index; null when it was never downloaded.",
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name",
+                        "themes",
+                        "syncedAt"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "themes": {
+                          "type": "integer"
+                        },
+                        "syncedAt": {
+                          "description": "When the server last sent or confirmed the index, in seconds since 1970.",
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "registryAdd": {
+        "description": "`glint registry add NAME URL` (CLI-005).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "url",
+          "branch",
+          "path",
+          "index"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "index": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "themes",
+              "syncedAt"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "themes": {
+                "type": "integer"
+              },
+              "syncedAt": {
+                "description": "When the server last sent or confirmed the index, in seconds since 1970.",
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "registrySync": {
+        "description": "`glint registry sync [NAME]` (CLI-005). When a registry fails, the command does, and `error.details.registries` has this list with `state: failed`, `code` and `message` for it.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "registries"
+        ],
+        "properties": {
+          "registries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "state",
+                "themes"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "state": {
+                  "enum": [
+                    "updated",
+                    "unchanged"
+                  ]
+                },
+                "themes": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "themeBrowse": {
+        "description": "`glint theme browse` and `glint theme search QUERY` (CLI-005).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query",
+          "registries",
+          "problems",
+          "themes"
+        ],
+        "properties": {
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "registries": {
+            "description": "The registries that could be listed.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "state",
+                "syncedAt"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "state": {
+                  "description": "`updated`: downloaded now. `unchanged`: the server confirmed the cached index. `cached`: nobody was asked. `stale`: the cached index, because it could not be refreshed.",
+                  "enum": [
+                    "updated",
+                    "unchanged",
+                    "cached",
+                    "stale"
+                  ]
+                },
+                "syncedAt": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "problems": {
+            "description": "Why a registry is missing or stale.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "registry",
+                "code",
+                "message"
+              ],
+              "properties": {
+                "registry": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "code": {
+                  "type": "string",
+                  "pattern": "^GLINT_[A-Z0-9_]+$"
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "themes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "registry",
+                "id",
+                "name",
+                "version",
+                "platforms",
+                "forThisSystem",
+                "integrity"
+              ],
+              "properties": {
+                "registry": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "platforms": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "windows",
+                      "linux",
+                      "macos"
+                    ]
+                  }
+                },
+                "forThisSystem": {
+                  "type": "boolean"
+                },
+                "integrity": {
+                  "description": "`sha256:` and the digest of the archive.",
+                  "type": "string",
+                  "minLength": 71
+                }
+              }
+            }
+          }
+        }
+      },
+      "themePreview": {
+        "description": "`glint theme browse --preview THEME` (CLI-005).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "registry",
+          "id",
+          "version",
+          "path"
+        ],
+        "properties": {
+          "registry": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "description": "The preview image, in Glint's cache.",
+            "type": "string",
+            "minLength": 1
           }
         }
       }
