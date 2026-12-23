@@ -99,4 +99,9 @@ jobs:
       - name: Check npm dependency licenses
         run: pnpm licenses:check
       - name: Check third-party inventory for drift
-        run: pnpm licenses:inventory:check || { pnpm licenses:inventory; echo "inventory.gz.base64: $(gzip -9c docs/legal/third-party-inventory.md | base64 -w0)"; exit 1; }
+        run: |
+          pnpm licenses:inventory:check || {
+            pnpm licenses:inventory
+            echo "inventory.gz.base64: $(gzip -9c docs/legal/third-party-inventory.md | base64 -w0)"
+            exit 1
+          }

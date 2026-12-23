@@ -278,14 +278,15 @@ pub(super) fn elements(report: &mut Report<'_>, dialect: Dialect) {
                     );
                 }
             }
-            "button" | "a" if !is_named(text, &tags, index) => {
-                if name == "button" || tag.get("href").is_some() {
-                    report.warn(
-                        "GLINT_A11Y_LABEL",
-                        at,
-                        format!("this <{name}> has no text; say what it does in `aria-label`"),
-                    );
-                }
+            "button" | "a"
+                if (name == "button" || tag.get("href").is_some())
+                    && !is_named(text, &tags, index) =>
+            {
+                report.warn(
+                    "GLINT_A11Y_LABEL",
+                    at,
+                    format!("this <{name}> has no text; say what it does in `aria-label`"),
+                );
             }
             _ => {}
         }
