@@ -126,6 +126,8 @@ impl PanicSwitch {
 
 /// Where a surface host reports renderers that died (RND-004), from any thread.
 /// The runtime restarts the surface or enters safe mode, between two operations.
+/// A report names the surface, not its renderer: a native host (WIN-004) must not
+/// report a renderer again after its surface was opened anew.
 #[derive(Debug, Clone, Default)]
 pub struct CrashReports {
     surfaces: Arc<Mutex<Vec<String>>>,
