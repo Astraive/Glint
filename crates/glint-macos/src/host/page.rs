@@ -90,7 +90,7 @@ define_class!(
             let Some(response) = NSHTTPURLResponse::initWithURL_statusCode_HTTPVersion_headerFields(
                 NSHTTPURLResponse::alloc(),
                 &url,
-                answer.status.into(),
+                isize::try_from(answer.status).unwrap_or(500),
                 Some(ns_string!("HTTP/1.1")),
                 Some(&headers),
             ) else {
