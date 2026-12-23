@@ -12,6 +12,7 @@ mod default_theme;
 mod error;
 mod ipc;
 mod output;
+mod scaffold;
 
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
