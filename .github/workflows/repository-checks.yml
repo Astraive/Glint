@@ -336,8 +336,6 @@ jobs:
       # THM-002, A11Y-002: in Chrome, which the hosted image has.
       - name: Test the default theme in a browser
         run: pnpm --filter @glint/theme-default test
-        env:
-          GLINT_PICTURES: "1"
 
   manager-ui:
     name: Manager UI (TypeScript)
