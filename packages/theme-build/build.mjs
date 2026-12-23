@@ -24,14 +24,16 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { lintBaseline } from "@glint/theme-schema/baseline";
 import { build } from "vite";
+import { validateThemeManifestWithSurfaces } from "./manifest.mjs";
 
 const TOKENS_CSS = "virtual:glint/tokens.css";
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i;
 
 export class BuildError extends Error {
-  constructor(code, message) {
+  constructor(code, message, pointer) {
     super(message);
     this.code = code;
+    this.pointer = pointer;
   }
 }
 
@@ -196,6 +198,12 @@ export async function buildTheme(folder, out) {
   // Vite compares real paths, and a temporary folder is often behind a link.
   const theme = realpathSync(resolve(folder));
   const { text: manifestText, value: manifest } = readJson(join(theme, "glint.json"), "glint.json");
+  // What the host would refuse is refused here, before anything is written.
+  const checked = validateThemeManifestWithSurfaces(manifestText);
+  if (!checked.ok) {
+    const { code, message, pointer } = checked.error;
+    throw new BuildError(code, `glint.json: ${message}`, pointer);
+  }
   const { surfaces, kept } = planSurfaces(theme, manifest);
   const target = out ?? join(theme, "dist");
   const root = join(theme, "src");
@@ -350,7 +358,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     console.log(JSON.stringify(report));
   } catch (error) {
     const code = error instanceof BuildError ? error.code : "GLINT_BUILD_FAILED";
-    console.log(JSON.stringify({ error: { code, message: String(error.message ?? error) } }));
+    console.log(JSON.stringify({ error: { code, pointer: error.pointer, message: String(error.message ?? error) } }));
     process.exitCode = 1;
   }
 }
