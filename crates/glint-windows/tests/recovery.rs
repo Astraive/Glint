@@ -114,3 +114,20 @@ fn the_shortcut_turns_safe_mode_on_while_a_window_hangs() {
     println!("{recovered:?}");
     assert!(recovered.is_some(), "{events:#?}");
 }
+#[test]
+fn diag_hotkeys() {
+    let t0 = std::time::Instant::now();
+    let mut held = Vec::new();
+    for (c, l) in [(PANIC_SHORTCUT, 'G'), (RECOVERY_SHORTCUT, 'R')] {
+        held.push(GlobalShortcut::register(c, move || println!("{:?} got {l}", t0.elapsed())).unwrap());
+    }
+    for hang in [false, true] {
+        if hang { hanging_window(); }
+        println!("{:?} hang {hang}", t0.elapsed());
+        for l in [b'G', b'R', b'R', b'G', b'G', b'R'] {
+            println!("{:?} press {}", t0.elapsed(), l as char);
+            support::press(l);
+            thread::sleep(Duration::from_millis(1500));
+        }
+    }
+}

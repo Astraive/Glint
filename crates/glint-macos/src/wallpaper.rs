@@ -44,7 +44,8 @@ fn screens() -> Result<Vec<(String, Retained<NSScreen>)>, NativeError> {
         .ok_or_else(|| failure("macOS shows wallpapers from the main thread only"))?;
     let key = NSString::from_str("NSScreenNumber");
     Ok(NSScreen::screens(main)
-        .iter()
+        .to_vec()
+        .into_iter()
         .filter_map(|screen| {
             let number = screen.deviceDescription().objectForKey(&key)?;
             let number = number.downcast::<NSNumber>().ok()?;
