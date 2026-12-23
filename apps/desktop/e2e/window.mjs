@@ -593,7 +593,7 @@ async function main() {
   await page.waitWords(doctorSays("database"));
   const settings = await page.words();
   console.log(settings);
-  for (const text of ["Glint has no telemetry", "a placeholder: it has no real address yet", "every 1 day", versions.glint]) {
+  for (const text of ["Glint has no telemetry", "https://github.com/Astraive/glint-library.git", "every 1 day", versions.glint]) {
     assert.ok(settings.includes(text), `the settings say "${text}"`);
   }
   assert.ok(await page.run(`[...document.querySelectorAll(".page:not([hidden]) button")].find((e) => e.innerText === "Undo interrupted change").matches(":disabled")`), "there is nothing to undo");
