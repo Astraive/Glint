@@ -1,0 +1,43 @@
+name: Scratch evidence
+on:
+  push:
+    branches: [claude/scratch-small-quality-evidence]
+permissions:
+  contents: read
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - name: Environment
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,BuildNumber,OSArchitecture,TotalVisibleMemorySize
+          Get-CimInstance Win32_Processor | Format-List Name,NumberOfLogicalProcessors
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Format-List DisplayVersion,EditionID,InstallationType,UBR
+          "LongPathsEnabled=" + (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem').LongPathsEnabled
+          git --version; python --version; rustc -vV; cargo --version; git rev-parse HEAD
+      - name: Long paths
+        run: cargo test --locked -p glint-storage --test long_paths
+      - name: Doctor
+        if: success() || failure()
+        run: cargo test --locked -p glint-cli --test doctor -- too_long
+      - name: Store
+        if: success() || failure()
+        run: cargo test --locked -p glint-installer --test transaction -- longer_than_max_path
+      - name: Registry benchmark
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          cargo test --locked -p spike-registry-perf
+          cargo build --locked -p spike-registry-perf
+          cargo run --locked -q -p spike-registry-perf -- --entries 1000,10000 --repeats 3 --scratch-parent $env:RUNNER_TEMP > receipt.json
+          python -c "import json,hashlib,pathlib; d=json.loads(pathlib.Path('receipt.json').read_text(encoding='utf-8-sig')); print('RECEIPT', json.dumps(d,separators=(',',':')))"
