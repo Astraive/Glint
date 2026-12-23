@@ -334,12 +334,18 @@ try {
     Wait-Page { Popup } 'popup'
     $popup = Popup
     Check 'it has the keyboard' ([Desk]::GetForegroundWindow() -eq $popup.Handle) $popup.Title
+    $strip = [Area] $popup.Area
+    $strip.Top = $strip.Bottom - 8 * ($strip.Right - $strip.Left) / 360
+    $mark = Look $strip 'mark'
+    Check "Glint's mark is under the page" ($mark.Most -eq '141518') "#$($mark.Most)"
     [Desk]::Key(0x1b)
     Wait-For 'it is closed' { -not (Popup) } 10 | Out-Null
     $middle = [Desk]::At(($popup.Area.Left + $popup.Area.Right) / 2, ($popup.Area.Top + $popup.Area.Bottom) / 2)
     Check 'a click there reaches what is behind it' ($middle -ne $popup.Handle)
 
-    Step 'A full-screen application'
+    Step 'A full-screen application, while the control center is open'
+    [Desk]::Click($panel.Area.Right - 24, ($panel.Area.Top + $panel.Area.Bottom) / 2)
+    Wait-For 'the control center is open' { Popup } | Out-Null
     $game = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', @'
 Add-Type -AssemblyName System.Windows.Forms
 $form = [Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'Manual'; TopMost = $true; Text = 'Glint test: full screen'; BackColor = 'Navy' }
@@ -353,6 +359,8 @@ $form.Add_Shown({ $form.Activate() })
         $top = [Desk]::Windows() | Where-Object Title -EQ 'Glint test: full screen'
         $top -and [Desk]::At($x, $y) -eq $top.Handle
     } | Out-Null
+    Check 'and has the keyboard' ([Desk]::GetForegroundWindow() -eq ([Desk]::Windows() | Where-Object Title -EQ 'Glint test: full screen').Handle)
+    Wait-For 'the control center is closed' { -not (Popup) } 10 | Out-Null
     Stop-Process -Id $game.Id -Force
     Wait-For 'the panel is in front again' { [Desk]::At($x, $y) -eq (Panel).Handle } | Out-Null
 
