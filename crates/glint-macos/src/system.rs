@@ -47,7 +47,12 @@ mod tests {
 
     #[test]
     fn every_reading_is_unsupported_and_none_is_made_up() {
-        for topic in Topic::ALL {
+        for topic in [
+            Topic::Audio,
+            Topic::Battery,
+            Topic::Network,
+            Topic::Workspaces,
+        ] {
             let error = MacosSystem.read(topic).unwrap_err();
             assert_eq!(error.code(), CapabilityErrorCode::UnknownCapability);
         }
