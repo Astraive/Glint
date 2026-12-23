@@ -56,13 +56,24 @@ spikes, which show the default theme through this policy.
 | Attempt | WebView2 | WebKitGTK | WKWebView |
 |---|---|---|---|
 | Inline script, `eval` | CSP | CSP | CSP |
-| Remote script, image, `fetch`, WebSocket | CSP, then the host answers 403 | CSP, then content rules | CSP, then content rules |
+| Remote script, image, `fetch` | CSP, then the host answers 403 | CSP, then content rules [1] | CSP, then content rules [1] |
+| Beacon | CSP, then the host answers 403 | not tried | not tried |
+| WebSocket | **CSP only** [2] | CSP, then content rules [1] | CSP, then content rules [1] |
 | Form, frame | CSP, then the navigation event | CSP, then the navigation event | CSP, then the navigation event |
 | Navigation to `https:`, `mailto:`, another package | navigation event | navigation event | navigation event |
 | Navigation to `data:` | the engine itself | navigation event | navigation event |
 | Navigation to `file:` | the engine itself | the engine itself | the engine itself |
 | `window.open` | new-window event | the engine itself | the engine itself |
 | Refusal logged | all of the above | all but `file:` and `window.open` | all but `file:` and `window.open` |
+
+The second layers were measured with the CSP out of the way: on WebView2 by
+leaving out the header, on both WebKits by the spikes' own page without a policy.
+
+1. Remote image and WebSocket also failed in the WebKit spikes with neither CSP
+   nor content rules, for another reason. For these two the content rules are set
+   but not shown to be what stops them.
+2. Without the CSP, a WebSocket to a listener on the same machine connected.
+   WebView2 raised no `WebResourceRequested` and no other event for it.
 
 WebView2 reports what it refuses by itself only through the DevTools protocol
 (`Log.entryAdded`), which works with DevTools switched off.
@@ -74,15 +85,17 @@ These differences are what RND-008 has to weigh:
 
 1. **`eval` and inline scripts have one layer.** Only the CSP stops them. If an
    engine bug ignores the header, nothing else does.
-2. **Neither WebKit lets the host answer every request.** Their second layer is a
+2. **A WebSocket on WebView2 has one layer.** The host is never asked, so only
+   `connect-src 'none'` keeps a theme from sending data that way.
+3. **Neither WebKit lets the host answer every request.** Their second layer is a
    content rule list, enforced by the engine it is meant to back up.
-3. **Both WebKits refuse `file:` and `window.open` silently.** Nothing leaks, but
+4. **Both WebKits refuse `file:` and `window.open` silently.** Nothing leaks, but
    an attempt cannot be shown to the user or counted against a theme.
-4. **WebKitGTK does not say whether a navigation is for a frame.** The host would
+5. **WebKitGTK does not say whether a navigation is for a frame.** The host would
    allow the theme's own page in a frame; the CSP refuses it.
-5. **CSP reports come from the page.** The host script runs before theme code, but
+6. **CSP reports come from the page.** The host script runs before theme code, but
    a theme can post fake reports. They are diagnostics and decide nothing.
-6. **WebKitGTK's sandbox depends on the distribution** (bubblewrap and user
+7. **WebKitGTK's sandbox depends on the distribution** (bubblewrap and user
    namespaces). It worked on the hosted Ubuntu as configured.
 
 Outside the CSP altogether, and owned by RND-009: WebRTC, DNS prefetch and
@@ -95,7 +108,8 @@ like any other navigation.
 2. Answer its requests with `RendererPolicy::respond`, and send **all** headers it
    returns. WebKitGTK ignores style sheets without an explicit `Content-Type`.
 3. Ask `RendererPolicy::check` in every navigation, frame and new-window event,
-   and cancel on an error. On WebView2, answer every other request too.
+   and cancel on an error. On WebView2, answer every `WebResourceRequested` too,
+   but do not count on it for WebSockets: never send a page without the CSP.
 4. On both WebKits, add a content rule list that blocks all but `glint://`.
 5. Inject `VIOLATION_REPORTER` at document start and pass the page's messages to
    `observe_message` first.
