@@ -16,7 +16,7 @@ on:
       - 'themes/default/**'
   workflow_dispatch:
   push:
-    branches: [claude/linux-host-scratch]
+    branches: [claude/macos-host-scratch]
 
 permissions:
   contents: read
@@ -26,65 +26,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  linux:
-    name: Linux surface host (hosted, virtual sessions)
-    runs-on: ubuntu-latest
+  macos:
+    name: macOS surface host (hosted, virtual Mac)
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install GTK, layer-shell, WebKitGTK, compositors and window managers
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends libgtk-4-dev libgtk4-layer-shell-dev \
-            libwebkitgtk-6.0-dev bubblewrap xdg-dbus-proxy dbus fonts-dejavu-core jq \
-            sway foot grim weston xvfb x11-utils xterm xdotool imagemagick openbox xfwm4 icewm
-          dpkg-query -W libgtk-4-1 libgtk4-layer-shell0 libwebkitgtk-6.0-4 sway weston openbox xfwm4 icewm
       - name: Install pinned Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-      - name: Try the docks with real window managers
-        shell: bash # with pipefail
+      - name: Lint and test the host
         run: |
-          X11_TESTS=$(cargo test --locked -p glint-linux --test x11 --no-run --message-format=json-render-diagnostics |
-            jq -r 'select(.executable and .target.name == "x11") | .executable')
-          export X11_TESTS
-          crates/glint-linux/tests/x11-window-managers.sh openbox xfwm4 icewm
-      - name: Lint and test with the GTK host
-        if: ${{ !cancelled() }}
-        run: |
-          cargo clippy --locked -p glint-linux --features gtk --all-targets -- -D warnings
-          cargo test --locked -p glint-linux --features gtk
+          cargo clippy --locked -p glint-macos -p glint-daemon-app --all-targets -- -D warnings
+          cargo test --locked -p glint-macos
       - name: Build the core with its surface host
         if: ${{ !cancelled() }}
-        run: cargo build --locked -p glint-daemon-app --features linux-host
-      # WebKitGTK 6 always runs its web process in a bubblewrap sandbox, which
-      # needs user namespaces. Ubuntu's AppArmor restricts them; the sandbox
-      # stays on and the restriction is lifted on this disposable runner only if
-      # bubblewrap cannot start.
-      - name: Check that the WebKitGTK sandbox can start
-        run: |
-          bwrap --unshare-all --ro-bind / / true ||
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          bwrap --unshare-all --ro-bind / / true
-      - name: Show the default theme in Sway (layer-shell)
-        run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" sway
-      - name: Show it in Weston (Wayland without layer-shell)
+        run: cargo build --locked -p glint-daemon-app
+      - name: Show the default theme in the runner's login session
         if: ${{ !cancelled() }}
-        run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" weston
-      - name: Show it on X11 with two window managers
-        if: ${{ !cancelled() }}
-        run: |
-          for manager in openbox xfwm4; do
-            apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" "$manager"
-          done
+        run: apps/daemon/e2e/macos-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces"
       - name: Print the pictures
         if: ${{ !cancelled() }}
         run: |
-          for picture in "$RUNNER_TEMP"/surfaces/*.png; do
-            [ -f "$picture" ] || continue
-            echo "--- $(basename "$picture")"
-            convert "$picture" -resize 1280x -colors 64 png8:- | base64 -w 0
+          cd "$RUNNER_TEMP/surfaces"
+          for picture in macos-panel macos-launcher; do
+            [ -f "$picture.png" ] || continue
+            sips -Z 1024 "$picture.png" --out small.png > /dev/null
+            echo "--- $picture.png"
+            base64 -i small.png | tr -d '\n'
             echo
           done
