@@ -20,6 +20,7 @@ use glint_ipc::{
     ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
     ThemeReviewReply,
 };
+use glint_preview::{CapabilityFixture, PlatformProfile, Preview, PreviewError, ThemeRuntime};
 use glint_storage::{GlintPaths, StorageError};
 use serde::Serialize;
 use serde_json::Value;
@@ -200,6 +201,12 @@ pub struct Monitor {
     pub scale: f64,
     /// It is the primary one.
     pub primary: bool,
+}
+
+impl From<PreviewError> for Problem {
+    fn from(error: PreviewError) -> Self {
+        Self::own(error.code(), error.to_string())
+    }
 }
 
 /// Where a report was saved.
@@ -400,6 +407,47 @@ impl Bridge {
     /// Why the core did not answer or refused.
     pub fn safe_mode(&self) -> Result<ThemeActivationReply, Problem> {
         self.activate(GlintRequest::SafeMode)
+    }
+
+    /// `theme-revert`: the theme that was active before, in its profile.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer, or that there is nothing to go back to.
+    pub fn revert(&self) -> Result<ThemeActivationReply, Problem> {
+        self.activate(GlintRequest::ThemeRevert)
+    }
+
+    /// Show one or two installed releases, by digest, on a simulated desktop of
+    /// `platform` (MGR-003). The core only says where they came from: the files
+    /// are read from the store and checked, and nothing there is changed.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer, or why a release cannot be shown.
+    pub fn preview(&self, themes: &[String], platform: &str) -> Result<Preview, Problem> {
+        if !(1..=2).contains(&themes.len()) {
+            return Err(Problem::bridge_failed("preview one theme or two"));
+        }
+        let fixture = CapabilityFixture {
+            platform: PlatformProfile::find(platform)?,
+            ..CapabilityFixture::default()
+        };
+        let installed = self.themes()?.packages;
+        let releases = themes
+            .iter()
+            .map(|digest| {
+                installed
+                    .iter()
+                    .find(|package| package.digest == *digest)
+                    .map(|package| (package.digest.as_str(), package.origin.as_str()))
+                    .ok_or_else(|| {
+                        Problem::own("GLINT_INSTALL_NOT_INSTALLED", "the theme is not installed")
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let paths = self.paths.as_ref().map_err(Clone::clone)?;
+        Ok(ThemeRuntime::new(paths.clone()).preview(&releases, fixture)?)
     }
 
     /// `recover-apply`: undo a change that was interrupted.

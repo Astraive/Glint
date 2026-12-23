@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 
 use glint_installer::Installer;
 use glint_preview::{CapabilityFixture, PlatformProfile, ThemeRuntime};
-use glint_schema::PackageOrigin;
 use glint_sources::{LocalSource, PackageSource, ThemeSource};
 use glint_storage::GlintPaths;
 use serde_json::json;
@@ -136,7 +135,7 @@ fn a_preview_of_an_installed_theme_leaves_glints_own_files_alone() {
     // The installer is open elsewhere, as in a running core.
     let running = Installer::open(&paths).unwrap();
     let preview = runtime
-        .preview(&[(&digest, PackageOrigin::local())], everything_works())
+        .preview(&[(&digest, "local")], everything_works())
         .unwrap();
     assert_eq!(preview.state()["desktops"][0]["title"], "Fixture 1.0.0");
     drop(preview);
@@ -156,7 +155,7 @@ fn a_preview_of_an_installed_theme_leaves_glints_own_files_alone() {
     for wrong in ["../../etc", unknown.as_str()] {
         assert!(
             runtime
-                .preview(&[(wrong, PackageOrigin::local())], everything_works())
+                .preview(&[(wrong, "local")], everything_works())
                 .is_err()
         );
     }

@@ -32,10 +32,11 @@ mod theme;
 
 pub use engine::{Actions, CapabilityFixture, Preview};
 pub use error::PreviewError;
+/// How a Windows webview that shows a preview is started.
+pub use glint_renderer::WEBVIEW2_ARGUMENTS;
 pub use profile::{Monitor, PROFILES, PlatformProfile};
 pub use theme::Theme;
 
-use glint_schema::PackageOrigin;
 use glint_storage::GlintPaths;
 
 /// Said wherever a preview is shown.
@@ -55,9 +56,9 @@ impl ThemeRuntime {
         Self { paths }
     }
 
-    /// Show an installed release, by its digest and origin, as it looks with
-    /// `fixture`; with a second one, both side by side. Every file is checked
-    /// against the digest first.
+    /// Show an installed release, by its digest and origin as the core lists
+    /// them, as it looks with `fixture`; with a second one, both side by side.
+    /// Every file is checked against the digest first.
     ///
     /// # Errors
     ///
@@ -65,12 +66,17 @@ impl ThemeRuntime {
     /// opened.
     pub fn preview(
         &self,
-        releases: &[(&str, PackageOrigin)],
+        releases: &[(&str, &str)],
         fixture: CapabilityFixture,
     ) -> Result<Preview, PreviewError> {
         let themes = releases
             .iter()
-            .map(|(digest, origin)| Theme::installed(&self.paths, digest, origin.clone()))
+            .map(|(digest, origin)| {
+                let origin = origin
+                    .parse()
+                    .map_err(|error| PreviewError::Content(format!("{error}")))?;
+                Theme::installed(&self.paths, digest, origin)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         Preview::start(themes, fixture)
     }
