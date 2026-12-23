@@ -16,6 +16,7 @@
 
 mod adapter;
 mod capabilities;
+mod credentials;
 #[cfg(target_os = "linux")]
 mod dbus;
 #[cfg(target_os = "linux")]
@@ -32,6 +33,7 @@ pub mod wayland;
 
 pub use adapter::{SessionAdapter, native_adapters, platform_adapter};
 pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};
+pub use credentials::git_credentials;
 #[cfg(target_os = "linux")]
 pub use environment::Environment;
 pub use session::{

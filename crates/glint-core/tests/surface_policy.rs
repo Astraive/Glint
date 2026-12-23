@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use glint_core::{
     ApplyRequest, ApplyTarget, CoreIpc, Daemon, DesktopContext, FullscreenApp, HeadlessBackend,
-    OperationError, RuntimeOptions, ShutdownReason, ShutdownSignal, ThemeOperation,
+    LifecycleEvent, OperationError, RuntimeOptions, ShutdownReason, ShutdownSignal, ThemeOperation,
     operation_channel, warnings,
 };
 use glint_daemon::{ErrorCode, TASKBAR_SETTING};
@@ -181,6 +181,16 @@ fn recovery_brings_the_default_theme_back() {
             .iter()
             .any(|(code, _)| *code == warnings::RECOVERY_FAILED)
     );
+    // They were off in the second round only.
+    assert_eq!(switched(runtime.events()), [false, true]);
+}
+
+/// How the emergency switch went, as the daemon's slideshows hear of it.
+fn switched(events: &[LifecycleEvent]) -> Vec<bool> {
+    events
+        .iter()
+        .filter_map(LifecycleEvent::surfaces_switched)
+        .collect()
 }
 
 /// The way out after a hostile theme was closed with the shortcut: every change
@@ -244,6 +254,8 @@ fn the_theme_can_be_left_while_the_emergency_switch_is_on() {
     assert_eq!(other.unwrap(), [""; 0]);
     assert_eq!(safe.unwrap(), [""; 0]);
     assert!(opened, "only the default theme's panel is back");
+    // Neither the other theme nor safe mode switched Glint on again.
+    assert_eq!(switched(runtime.events()), [false, true]);
 }
 
 fn hide_taskbar(adapter: &str) -> ApplyRequest {

@@ -380,6 +380,7 @@ fn theme_operations_run_on_the_daemons_installer() {
         .theme_operation(ThemeOperation::Import {
             path: dir.clone(),
             reviewed: None,
+            origin: None,
         })
         .unwrap()
     else {
@@ -392,6 +393,7 @@ fn theme_operations_run_on_the_daemons_installer() {
         .theme_operation(ThemeOperation::Import {
             path: "relative/theme".into(),
             reviewed: None,
+            origin: None,
         })
         .unwrap_err();
     assert_eq!(relative.code(), ErrorCode::InvalidRequest);
@@ -468,6 +470,51 @@ fn theme_operations_run_on_the_daemons_installer() {
     assert_eq!(stopped.code(), ErrorCode::InvalidState);
 }
 
+/// A client downloads, the core installs (SRC-005, REG-001): the archive gets
+/// the origin the client names, and has to be the one whose digest it checked.
+#[test]
+fn a_downloaded_archive_is_installed_with_its_origin() {
+    use glint_daemon::{RemoteOrigin, ThemeOperation, ThemeOutcome};
+
+    let home = Home::new();
+    let mut daemon = booted(&home);
+    let dir = home.tmp.path().join("src-dev.example.remote");
+    write_theme(&dir, "dev.example.remote", false);
+    let archive = home.tmp.path().join("download.glint");
+    let packed = glint_package::pack_directory(&dir, &archive).unwrap();
+    let import = |digest: String, url: &str| ThemeOperation::Import {
+        path: archive.clone(),
+        reviewed: Some(digest),
+        origin: Some(RemoteOrigin::Registry {
+            name: "friends".into(),
+            url: url.into(),
+        }),
+    };
+    let library = "https://github.com/me/themes.git";
+
+    let other = daemon
+        .theme_operation(import("0".repeat(64), library))
+        .unwrap_err();
+    assert_eq!(other.code(), ErrorCode::OperationFailed);
+    daemon
+        .theme_operation(import(packed.sha256_hex(), "file:///themes"))
+        .expect_err("an origin is an https address");
+
+    let ThemeOutcome::Imported { imported, .. } = daemon
+        .theme_operation(import(packed.sha256_hex(), library))
+        .unwrap()
+    else {
+        panic!("import outcome");
+    };
+    assert_eq!(imported.package.origin, format!("registry:{library}"));
+    assert_eq!(imported.package.source_kind, "registry");
+    assert_eq!(imported.package.source_locator, library);
+    assert!(
+        !imported.already_installed,
+        "the refusals installed nothing"
+    );
+}
+
 #[test]
 fn use_on_a_permission_gated_host_keeps_the_previous_profile_and_revision() {
     use glint_daemon::ThemeOperation;
@@ -488,6 +535,7 @@ fn use_on_a_permission_gated_host_keeps_the_previous_profile_and_revision() {
         .theme_operation(ThemeOperation::Import {
             path: dir,
             reviewed: None,
+            origin: None,
         })
         .unwrap()
     else {
@@ -534,6 +582,7 @@ fn theme_use_allows_required_capabilities_the_daemon_discovered() {
         .theme_operation(ThemeOperation::Import {
             path: dir,
             reviewed: None,
+            origin: None,
         })
         .unwrap();
     let ThemeOutcome::Activated {

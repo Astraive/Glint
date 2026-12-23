@@ -19,8 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glint_daemon::{
-    ActivationTarget, CapabilityReport, DaemonError, ReviewTarget, ThemeOperation, ThemeOrigin,
-    ThemeOutcome, ThemeReview, ThemeSelection, UserConfig,
+    ActivationTarget, CapabilityReport, DaemonError, RemoteOrigin, ReviewTarget, ThemeOperation,
+    ThemeOrigin, ThemeOutcome, ThemeReview, ThemeSelection, UserConfig,
 };
 use glint_installer::{
     Activated, InstallError, InstalledPackage, Installer, InstallerFailure, RollbackReport,
@@ -29,8 +29,8 @@ use glint_installer::{
 use glint_ipc::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
     CapabilityState, CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest,
-    GrantInfo, Hub, IpcError, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo,
-    PermissionInfo, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
+    GrantInfo, Hub, ImportOrigin, IpcError, LockedTheme, OperationErrorKind, OperationFailure,
+    PackageInfo, PermissionInfo, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
     ProfileExportArchive, ProfileExportReply, ProfileExportTheme, ProfileInfo, ProfileListReply,
     ProfileTheme, Publisher, ResponseBody, ServerHandle, ServerOptions, SettingsSummary,
     SourceSummary, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
@@ -476,9 +476,28 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
         GlintRequest::ThemeImport {
             path: value,
             reviewed,
+            origin,
         } => ThemeOperation::Import {
             path: path(value, "the package path")?,
             reviewed: reviewed.clone(),
+            origin: origin.as_ref().map(|origin| match origin {
+                ImportOrigin::ArtifactUrl { url } => RemoteOrigin::Artifact { url: url.clone() },
+                ImportOrigin::Registry { name, url } => RemoteOrigin::Registry {
+                    name: name.clone(),
+                    url: url.clone(),
+                },
+                ImportOrigin::Git {
+                    url,
+                    reference,
+                    subpath,
+                    commit,
+                } => RemoteOrigin::Git {
+                    url: url.clone(),
+                    reference: reference.clone(),
+                    subpath: subpath.clone(),
+                    commit: commit.clone(),
+                },
+            }),
         },
         GlintRequest::ThemeReview(target) => ThemeOperation::Review(match target {
             glint_ipc::ReviewTarget::Path(value) => {
@@ -586,6 +605,7 @@ fn package_info(package: &InstalledPackage) -> PackageInfo {
         package.installed_at,
         glint_installer::is_bundled(package),
     )
+    .with_commit(package.git_commit.clone())
     .with_use(package.pinned, Vec::new())
 }
 

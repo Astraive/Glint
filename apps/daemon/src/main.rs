@@ -49,9 +49,9 @@ use std::process::ExitCode;
 
 use glint_core::{
     CoreError, CoreIpc, ErrorCode, GlintPaths, HANDOFF_WAIT, HandoffError, LaunchIntent,
-    LifecycleEvent, ManagerProgram, PlatformRegistry, PlatformSession, RuntimeOptions,
+    ManagerProgram, PlatformRegistry, PlatformSession, RuntimeOptions,
     ShutdownReason, ShutdownSignal, describe, hand_over, native_runtime, operation_channel,
-    probe_ipc, warnings,
+    probe_ipc,
 };
 use glint_system::wallpaper::SlideshowControl;
 use glint_windows::{GlobalShortcut, PANIC_SHORTCUT, RECOVERY_SHORTCUT};
@@ -203,15 +203,10 @@ fn run(args: &Args) -> Option<ExitCode> {
             say(event);
             observer.observe(event);
             // With its surfaces off, Glint leaves the wallpaper alone as well.
-            match event {
-                LifecycleEvent::Warning { code, .. } if *code == warnings::SURFACES_DISABLED => {
-                    switched.iter().for_each(SlideshowControl::pause);
-                }
-                LifecycleEvent::OperationCompleted {
-                    operation: "surfaces-enable" | "safe-mode",
-                    ..
-                } => switched.iter().for_each(SlideshowControl::resume),
-                _ => {}
+            match event.surfaces_switched() {
+                Some(false) => switched.iter().for_each(SlideshowControl::pause),
+                Some(true) => switched.iter().for_each(SlideshowControl::resume),
+                None => {}
             }
         });
     let surfaces = runtime.panic_switch();
