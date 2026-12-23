@@ -37,7 +37,8 @@ the lock records origin and digest.
 | `baseTheme` | no | `{ "id", "version" }`; absent means only the built-in default safe theme applies |
 | `surfaces` | no | Surface ID (manifest surface rules, including `custom:<id>`) to `{ "theme", "version" }` |
 | `wallpaper` | no | Exactly one of `{ "path" }` (private user file) or `{ "asset" }` (named asset of the base theme) |
-| `monitors` | no | Monitor key, then surface ID, then a placement object. The placement shape is the surface/layout engine's (SRF) and is kept as raw JSON; it is the only open object |
+| `layout` | no | Surface ID to a placement object (PRF-001): where the user puts that surface on every monitor. Same shape as under `monitors`, without `visible` |
+| `monitors` | no | Monitor key, then surface ID, then a placement object. The placement shape is the surface/layout engine's (SRF) and is kept as raw JSON; with `layout`'s it is the only open object |
 | `tokenOverrides` | no | Token name (dot-separated segments starting with a letter) to a string or number |
 
 Decisions where the plan is silent:
@@ -116,8 +117,8 @@ that won (`Layer`: `default`, `base-theme`, `surface-override`, `user`,
 | 1 | Default | The bundled default theme (`official.default`): tokens, its surfaces, its `wallpaper` asset |
 | 2 | Base theme | Its tokens (the whole palette, registry-complete), its surfaces and its `wallpaper` asset |
 | 3 | Surface override | Only the named surface's definition, from the named release. Never its tokens, wallpaper or other surfaces |
-| 4 | User | `tokenOverrides` (validated with `glint_schema::validate_token_value` against the closed registry) and the `wallpaper` choice |
-| 5 | Monitor | Per monitor and surface: `visible` (boolean) and placement keys laid over the theme's own `placement`, then validated by `glint-surfaces` with the theme's `behavior` |
+| 4 | User | `layout` (placement keys laid over the surface's own `placement`, validated by `glint-surfaces`), `tokenOverrides` (validated with `glint_schema::validate_token_value` against the closed registry) and the `wallpaper` choice |
+| 5 | Monitor | Per monitor and surface: `visible` (boolean) and placement keys laid over the theme's own `placement` and the user's `layout`, then validated by `glint-surfaces` with the theme's `behavior` |
 | 6 | Host restriction | Reduced motion (`motion.duration.*` = `0ms`), contrast safety and capability enforcement. Always wins |
 
 Rules where the plan is silent:
@@ -139,6 +140,10 @@ Rules where the plan is silent:
   otherwise the source's default (dark when defined), reported as
   `GLINT_RESOLVE_SCHEME_UNAVAILABLE`. A colour override applies to the
   resolved scheme.
+- **Layout.** `layout` moves or resizes a surface wherever it comes from; it
+  cannot show one the host blocks or add one no theme provides. The result is
+  what the shell is given to present. `placementLayer: "user"` in the plan
+  marks it.
 - **Contrast safety.** After user overrides, every `CONTRAST_REQUIREMENTS`
   pair is re-checked; overrides in a failing (or translucent) pair are
   reverted to the theme value with `GLINT_RESOLVE_TOKEN_LOW_CONTRAST` until
@@ -150,7 +155,8 @@ Rules where the plan is silent:
 - **Wallpaper.** User file, then the chosen base-theme asset, then the base
   theme's `wallpaper` asset, then the default theme's.
 - **Determinism.** Every map is ordered; diagnostics come in a fixed order
-  (base theme, surfaces, tokens, wallpaper, monitors, host restrictions).
+  (base theme, surfaces with their layout, tokens, wallpaper, monitors, host
+  restrictions).
   `ResolvedPlan::to_json` is the stable JSON shape used by the golden
   fixtures in `crates/glint-profiles/tests/fixtures/`.
 
@@ -173,6 +179,8 @@ default theme itself is at fault) and the surface concerned.
 | `GLINT_RESOLVE_TOKEN_BRAND_NAME` | warning | Override uses a brand constant as a name |
 | `GLINT_RESOLVE_TOKEN_INVALID_VALUE` | warning | Override value does not match the token grammar |
 | `GLINT_RESOLVE_TOKEN_LOW_CONTRAST` | warning | Override reverted to keep a contrast requirement |
+| `GLINT_RESOLVE_LAYOUT_SURFACE_UNKNOWN` | warning | Layout for a surface not in the plan |
+| `GLINT_RESOLVE_LAYOUT_INVALID` | warning | The layout gives an invalid placement; the theme's own applies |
 | `GLINT_RESOLVE_MONITOR_SURFACE_UNKNOWN` | warning | Monitor override for a surface not in the plan |
 | `GLINT_RESOLVE_MONITOR_OVERRIDE_INVALID` | warning | Malformed `visible` or an invalid resulting placement |
 | `GLINT_RESOLVE_WALLPAPER_ASSET_MISSING` | warning | The chosen asset is not in the base theme |
@@ -191,8 +199,9 @@ and layouts are not in the v1 profile.
 
 `glint profile create` and `set-surface`, and the manager's Customize page,
 write these documents (PRF-004, `crates/glint-daemon/src/profiles.rs`). They
-change the base theme and the per-surface `surfaces` entries only; token
-overrides, the wallpaper and monitors in a profile are kept as they are.
+change the base theme and the per-surface `surfaces` entries only; the layout,
+token overrides, the wallpaper and monitors in a profile are kept as they
+are.
 
 ## Locking and fallback
 
