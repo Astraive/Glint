@@ -21,7 +21,7 @@ ADRs are the additive change log for decisions about Glint. The planning archive
 | [0013](0013-version-streams-and-pre-release-labels.md) | Independent version streams and pre-release labels | Accepted | 2026-12-10 |
 | [0014](0014-profile-scoped-package-consent.md) | Explicit package consent per profile and verified release | Accepted | 2026-12-10 |
 | [0015](0015-ferox-desktop-bundle-boundary.md) | Optional Ferox desktop bundle boundary | Accepted | 2026-12-18 |
-| [0016](0016-scoped-theme-settings-and-context.md) | Scoped theme settings and read-only render context | Proposed | 2026-12-17 |
+| [0016](0016-scoped-theme-settings-and-context.md) | Scoped theme settings, tokens, channels and render context | Proposed | 2026-12-17 |
 | [0017](0017-renderer-and-host-backends.md) | Renderer and host backends per operating system | Proposed | 2026-12-22 |
 | [0019](0019-registry-index-and-prebuilt-artifact.md) | Discover from a registry index, install one prebuilt artifact | Accepted | 2026-12-23 |
 | [0020](0020-package-and-registry-signing.md) | Package and registry signing, trust words and revocation | Proposed | 2026-12-23 |

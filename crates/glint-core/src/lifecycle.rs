@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use glint_daemon::{CapabilityReport, ThemeSelection};
+
 /// One step of the boot sequence, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
@@ -204,6 +206,13 @@ pub enum LifecycleEvent {
         /// A one-line summary (not stable).
         summary: String,
     },
+    /// The host's capabilities changed while the core was serving (CAP-007).
+    CapabilitiesChanged {
+        /// What the adapter reports now.
+        report: Box<CapabilityReport>,
+        /// The newly selected theme, when the change altered the selection.
+        theme: Option<Box<ThemeSelection>>,
+    },
 }
 
 impl fmt::Display for LifecycleEvent {
@@ -224,6 +233,17 @@ impl fmt::Display for LifecycleEvent {
             }
             LifecycleEvent::OperationCompleted { operation, summary } => {
                 write!(f, "operation {operation}: {summary}")
+            }
+            LifecycleEvent::CapabilitiesChanged { report, theme } => {
+                write!(
+                    f,
+                    "capabilities adapter {}: {} advertised, {} usable",
+                    report.adapter, report.advertised, report.usable
+                )?;
+                match theme {
+                    Some(theme) => write!(f, "; presenting {}", theme.theme_id),
+                    None => Ok(()),
+                }
             }
         }
     }
@@ -273,6 +293,8 @@ pub mod warnings {
     /// After a theme operation (CLI-006) the theme could not be selected
     /// again; the previously selected theme stays presented.
     pub const RESELECT_FAILED: &str = "GLINT_CORE_WARN_RESELECT_FAILED";
+    /// The user switched all surfaces off with the emergency shortcut.
+    pub const SURFACES_DISABLED: &str = "GLINT_CORE_WARN_SURFACES_DISABLED";
     /// The surface backend failed to open a surface.
     pub const SURFACE_FAILED: &str = "GLINT_CORE_WARN_SURFACE_FAILED";
 }

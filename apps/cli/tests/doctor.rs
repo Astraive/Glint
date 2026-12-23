@@ -248,6 +248,7 @@ fn doctor_does_not_export_an_unrecognized_desktop_hint() {
         .env("XDG_CURRENT_DESKTOP", hint)
         .env("XDG_SESSION_TYPE", "wayland")
         .env("WAYLAND_DISPLAY", display)
+        .env("XDG_RUNTIME_DIR", env.work())
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(OK));
@@ -262,7 +263,13 @@ fn doctor_does_not_export_an_unrecognized_desktop_hint() {
     for report in [&envelope["data"], &bundle_json["report"]] {
         assert_eq!(report["system"]["compositor"], Value::Null);
         assert_eq!(report["system"]["wayland"], "detected");
-        assert_eq!(report["protocols"]["wayland"], "not-checked");
+        // Nothing listens there; the name of the socket is not repeated.
+        assert_eq!(report["protocols"]["wayland"], "failed");
+        assert_eq!(report["protocols"]["waylandError"], "temporary-unavailable");
+        assert_eq!(
+            report["protocols"]["waylandProtocols"],
+            serde_json::json!([])
+        );
     }
     for output in [&stdout, &bundle] {
         assert!(!output.contains(hint));
@@ -527,6 +534,58 @@ fn doctor_reports_a_database_path_that_is_too_long() {
     assert!(!home.exists(), "diagnostics never create state");
 }
 
+/// INS-010: a healthy database beyond Windows' 260 characters is read like
+/// any other one.
+#[test]
+fn doctor_reads_a_database_at_a_long_path() {
+    let env = Env::new();
+    let mut home = env.home();
+    while home.as_os_str().len() <= 260 {
+        home.push("d".repeat(60));
+    }
+    let paths = glint_storage::GlintPaths::under_root(&home).unwrap();
+    drop(glint_storage::Storage::open(&paths).unwrap());
+    let output = env
+        .command(&["doctor", "--json"])
+        .env("GLINT_HOME", &home)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(OK));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_redacted(&env, &stdout);
+    let body: Value = serde_json::from_str(&stdout).unwrap();
+    let data = &body["data"];
+    let database = &data["storage"]["database"];
+    assert_eq!(database["readable"], true, "{database}");
+    assert_eq!(database["quickCheck"], "ok");
+    let check = data["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["id"] == "database")
+        .unwrap();
+    assert_eq!(check["status"], "ok", "{check}");
+}
+
+/// SQLite gets the canonical path, so its errors can name the place behind a
+/// link. That place is replaced like the configured one.
+#[cfg(unix)]
+#[test]
+fn the_place_behind_a_link_is_redacted_too() {
+    let tmp = tempfile::tempdir().unwrap();
+    let real = tmp.path().join("private-share");
+    fs::create_dir(&real).unwrap();
+    let link = tmp.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let paths = glint_storage::GlintPaths::under_root(link.join("glint")).unwrap();
+    drop(glint_storage::Storage::open(&paths).unwrap());
+    let opened = paths.sqlite_file().unwrap();
+    assert!(opened.to_string_lossy().contains("private-share"));
+    let redactor = glint_diagnostics::Redactor::for_user(Some(&paths));
+    let shown = redactor.text(&format!("unable to open {}", opened.display()));
+    assert_eq!(shown, "unable to open <glint-data>/glint.sqlite3");
+}
+
 #[test]
 fn doctor_and_status_read_a_running_core_over_ipc() {
     let env = Env::new();
@@ -547,22 +606,40 @@ fn doctor_and_status_read_a_running_core_over_ipc() {
     let presented = &status["data"]["theme"]["presented"];
     assert_eq!(presented["themeId"], "official.default");
     assert_eq!(presented["profile"], "safe-mode");
-    // The documented resolution fields, per surface (PRF-003). The headless
-    // host cannot show the panel and says so.
-    let panel = &presented["resolution"][0];
-    assert_eq!(panel["surface"], "panel");
-    assert_eq!(panel["source"], "official.default@0.1.0");
+    // The documented resolution fields, per surface (PRF-003). No surface
+    // host is wired, so this system cannot show the panel and says so.
+    let panel = presented["resolution"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|report| report["surface"] == "panel")
+        .unwrap();
+    assert_eq!(panel["source"], "official.default@0.2.0");
     assert_eq!(panel["override"], Value::Null);
-    assert_eq!(panel["host"], "headless");
+    let host = panel["host"].as_str().unwrap();
+    assert!(host.starts_with(std::env::consts::OS), "{host}");
     assert_eq!(panel["capability"], "unknown-capability");
-    assert_eq!(panel["permissions"], serde_json::json!([]));
+    // The default theme asks like any other, and nobody has said yes here.
+    let permissions = panel["permissions"].as_array().unwrap();
+    assert!(
+        permissions
+            .iter()
+            .all(|permission| permission["granted"] == false)
+    );
+    assert!(
+        permissions
+            .iter()
+            .any(|permission| permission["id"] == "system.audio.read")
+    );
     assert_eq!(panel["fallback"], Value::Null);
     assert_eq!(status["data"]["packages"]["installed"], 1);
 
     let text = env.run(&["status"]);
     let text = String::from_utf8(text.stdout).unwrap();
     assert!(
-        text.contains("  panel: source official.default@0.1.0; override none; host headless; "),
+        text.contains(&format!(
+            "  panel: source official.default@0.2.0; override none; host {host}; "
+        )),
         "{text}"
     );
 
@@ -573,7 +650,7 @@ fn doctor_and_status_read_a_running_core_over_ipc() {
         data["theme"]["presented"]["resolution"],
         presented["resolution"]
     );
-    assert_eq!(data["capabilities"]["adapter"], "headless");
+    assert_eq!(data["capabilities"]["adapter"], host);
     assert!(
         data["versions"]["core"]
             .as_str()
@@ -585,4 +662,65 @@ fn doctor_and_status_read_a_running_core_over_ipc() {
 
     let (code, out) = daemon.stop();
     assert_eq!(code, Some(0), "{out}");
+}
+
+struct NoControl;
+
+impl glint_ipc::Control for NoControl {
+    fn shutdown(&self) -> Result<bool, glint_ipc::IpcError> {
+        Ok(false)
+    }
+}
+
+/// Providers are named, not only counted. The core here is a fixture: the
+/// shipped one has no native adapter yet, so it names none.
+#[test]
+fn doctor_names_every_provider_the_core_reports() {
+    use glint_ipc::{CapabilityState, CapabilitySummary, CoreSnapshot, Hub, ServerOptions};
+
+    let env = Env::new();
+    let paths = glint_storage::GlintPaths::under_root(env.home()).unwrap();
+    paths.ensure_dirs().unwrap();
+    let mut capabilities = CapabilitySummary::new("windows", 1, 3, 1, None);
+    capabilities.states = [
+        ("system.audio.read", "supported"),
+        ("system.audio.write", "permission-required"),
+        // Neither the name nor the state is one a Glint core has.
+        ("system.fixture-secret", "supported"),
+        ("surface.panel", "fixture-secret"),
+    ]
+    .map(|(id, state)| CapabilityState {
+        id: id.into(),
+        state: state.into(),
+    })
+    .to_vec();
+    let mut snapshot = CoreSnapshot::new(1);
+    snapshot.capabilities = Some(capabilities);
+    let server = glint_ipc::serve(
+        &paths,
+        std::sync::Arc::new(Hub::new(snapshot)),
+        std::sync::Arc::new(NoControl),
+        ServerOptions::default(),
+    )
+    .unwrap();
+
+    let (doctor, stdout) = env.json(&["doctor"], OK, Some("doctor"));
+    assert_eq!(
+        doctor["data"]["capabilities"]["providers"],
+        serde_json::json!([
+            { "id": "system.audio.read", "state": "supported" },
+            { "id": "system.audio.write", "state": "permission-required" },
+            { "id": "surface.panel", "state": "<redacted>" },
+        ])
+    );
+    assert!(!stdout.contains("fixture-secret"));
+    let text = String::from_utf8(env.run(&["doctor"]).stdout).unwrap();
+    assert!(
+        text.contains(
+            "providers: system.audio.read (supported), system.audio.write (permission-required), \
+             surface.panel (<redacted>)"
+        ),
+        "{text}"
+    );
+    server.stop();
 }

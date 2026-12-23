@@ -32,6 +32,14 @@ pub enum ErrorCode {
     /// The local IPC endpoint could not be served (COR-003); see
     /// [`CoreError::source_code`] for the `GLINT_IPC_*` code.
     IpcFailed,
+    /// A launch argument is not an intent Glint accepts (COR-012).
+    IntentRejected,
+    /// A second launch found no running core to hand its intent to.
+    HandoffNoCore,
+    /// The running core did not answer a second launch in time.
+    HandoffUnreachable,
+    /// The core was asked to open a manager it does not have.
+    ManagerUnavailable,
 }
 
 impl ErrorCode {
@@ -44,6 +52,10 @@ impl ErrorCode {
         ErrorCode::AlreadyRunning,
         ErrorCode::InstanceLockFailed,
         ErrorCode::IpcFailed,
+        ErrorCode::IntentRejected,
+        ErrorCode::HandoffNoCore,
+        ErrorCode::HandoffUnreachable,
+        ErrorCode::ManagerUnavailable,
     ];
 
     /// The stable string form, e.g. `GLINT_CORE_PATHS_UNAVAILABLE`.
@@ -56,6 +68,10 @@ impl ErrorCode {
             ErrorCode::AlreadyRunning => "GLINT_CORE_ALREADY_RUNNING",
             ErrorCode::InstanceLockFailed => "GLINT_CORE_INSTANCE_LOCK_FAILED",
             ErrorCode::IpcFailed => "GLINT_CORE_IPC_FAILED",
+            ErrorCode::IntentRejected => "GLINT_CORE_INTENT_REJECTED",
+            ErrorCode::HandoffNoCore => "GLINT_CORE_HANDOFF_NO_CORE",
+            ErrorCode::HandoffUnreachable => "GLINT_CORE_HANDOFF_UNREACHABLE",
+            ErrorCode::ManagerUnavailable => "GLINT_CORE_MANAGER_UNAVAILABLE",
         }
     }
 }

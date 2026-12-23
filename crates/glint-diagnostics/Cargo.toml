@@ -1,0 +1,22 @@
+[package]
+name = "glint-diagnostics"
+description = "Glint's read-only diagnostics, redacted by default, for the CLI and the manager."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The single-instance probe and the closed vocabulary of stages and warnings.
+glint-core = { path = "../glint-core" }
+glint-ipc = { path = "../glint-ipc" }
+# Validate wire diagnostics against the adapter's canonical code vocabulary.
+glint-platform = { path = "../glint-platform" }
+glint-schema = { path = "../glint-schema" }
+glint-storage = { path = "../glint-storage" }
+serde_json = "1"
+
+[lints]
+workspace = true

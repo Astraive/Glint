@@ -27,9 +27,12 @@ path = "src/main.rs"
 custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
+# The same redacted report as `glint doctor` (MGR-009, MGR-011).
+glint-diagnostics = { path = "../../../crates/glint-diagnostics" }
 glint-ipc = { path = "../../../crates/glint-ipc" }
 glint-storage = { path = "../../../crates/glint-storage" }
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 # Holds a file chosen in the page's own dialog until it is imported (MGR-002).
 tempfile = "3.27.0"
 
@@ -38,9 +41,6 @@ tauri = { version = "2.12.7", default-features = false, features = ["wry"] }
 
 [target.'cfg(windows)'.build-dependencies]
 tauri-build = { version = "2.7.6", default-features = false }
-
-[dev-dependencies]
-serde_json = "1.0.154"
 
 # MGR-012: the mock window that the allow-list tests call the commands from.
 [target.'cfg(windows)'.dev-dependencies]

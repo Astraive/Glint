@@ -152,15 +152,9 @@ fn staging_failures_have_a_class() {
 
 #[test]
 fn every_package_verdict_has_a_class() {
-    // Failures of Glint's own staging or of a pack destination say nothing
-    // about the package.
-    let not_verdicts = [
-        PackageCode::Io,
-        PackageCode::StagingRootInvalid,
-        PackageCode::StagingConflict,
-        PackageCode::PackDestinationInvalid,
-    ];
-    let error = PackageError::StagingRootInvalid("x".into());
+    // A failed write or a bad pack destination says nothing about the package.
+    let not_verdicts = [PackageCode::Io, PackageCode::PackDestinationInvalid];
+    let error = PackageError::PackDestinationInvalid("x".into());
     assert_eq!(InstallerFailure::of_package(&error), None);
     for (error, class) in [
         (
@@ -183,6 +177,33 @@ fn every_package_verdict_has_a_class() {
         (
             PackageError::MissingReferencedFile("x".into()),
             InstallerFailure::InvalidArchive,
+        ),
+        // Staging (PKG-007): a planted link or file, and a path that is too
+        // long for this data directory.
+        (
+            PackageError::StagingRootInvalid("x".into()),
+            InstallerFailure::PermissionDenied,
+        ),
+        (
+            PackageError::StagingConflict("x".into()),
+            InstallerFailure::PermissionDenied,
+        ),
+        (
+            PackageError::PathTooLong {
+                root: "x".into(),
+                name: "y".into(),
+                length: 600,
+                limit: 520,
+            },
+            InstallerFailure::UnsupportedPlatform,
+        ),
+        (
+            PackageError::HashMismatch { name: "x".into() },
+            InstallerFailure::HashMismatch,
+        ),
+        (
+            PackageError::FileSetMismatch { detail: "x".into() },
+            InstallerFailure::HashMismatch,
         ),
     ] {
         assert!(!not_verdicts.contains(&error.code()));
@@ -258,6 +279,7 @@ fn installer_codes_without_a_class_are_listed() {
         ErrorCode::IdentityConflict,
         ErrorCode::ReservedId,
         ErrorCode::FilesystemFull,
+        ErrorCode::PathTooLong,
     ];
     let without_class = [
         // Classified by their cause: a full disk, a refused access.
@@ -273,7 +295,13 @@ fn installer_codes_without_a_class_are_listed() {
         ErrorCode::CandidateOutsideStaging,
         ErrorCode::OriginMismatch,
         ErrorCode::InvalidOrigin,
+        ErrorCode::EmbedRefused,
         ErrorCode::ProfileInvalid,
+        // Name the profile differently.
+        ErrorCode::ProfileNotFound,
+        ErrorCode::ProfileExists,
+        // Nothing to go back to.
+        ErrorCode::NoPreviousTheme,
         // Something else put a file into the store.
         ErrorCode::StoreConflict,
         // Tests only.

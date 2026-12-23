@@ -17,9 +17,9 @@
 //!    plus the user `config.toml`; a rejected user config is reported and
 //!    the defaults are used.
 //! 3. [`discover_capabilities`](DaemonService::discover_capabilities):
-//!    through a `glint_platform::CapabilityAdapter`. Until the native
-//!    adapters exist, [`Daemon::headless`] uses an adapter that advertises
-//!    nothing.
+//!    through a `glint_platform::CapabilityAdapter`, which the app selects
+//!    for the session (CAP-007); [`refresh_capabilities`](DaemonService::refresh_capabilities)
+//!    asks it again while serving.
 //! 4. [`select_theme`](DaemonService::select_theme): the active profile
 //!    through its lock, integrity checks, the capability gate and the
 //!    composition resolver (`glint-profiles`), or the bundled default theme
@@ -53,16 +53,18 @@ mod apply;
 mod daemon;
 mod error;
 mod operations;
+mod profiles;
 mod resolution;
 mod service;
 
-pub use apply::{ApplyRequest, ApplyTarget, DesiredState, NativePreference};
+pub use apply::{ApplyRequest, ApplyTarget, DesiredState, NativePreference, TASKBAR_SETTING};
 pub use daemon::{BUNDLED_DEFAULT_MANIFEST, Daemon, HEADLESS_ADAPTER};
 pub use error::{DaemonError, ErrorCode};
 pub use operations::{
     ActivationTarget, BUNDLED_DEFAULT_THEME, ReviewTarget, ThemeOperation, ThemeOutcome,
     ThemeReview, recover_apply,
 };
+pub use profiles::offline_operation;
 pub use resolution::{LockChange, LockMigration, ProfileResolution, ProfileWarning};
 pub use service::{
     CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FallbackReason, FlushReport,

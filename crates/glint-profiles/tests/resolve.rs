@@ -340,6 +340,90 @@ fn token_overrides_are_validated_against_the_registry() {
     );
 }
 
+#[test]
+fn the_users_layout_is_laid_over_the_theme_and_under_the_monitors() {
+    let p = profile(with_base(json!({
+        "surfaces": { "dock": { "theme": "dev.example.glassdock", "version": "1.1.0" } },
+        "layout": { "panel": { "anchor": "bottom" }, "dock": {} },
+        "monitors": { "primary": { "panel": { "height": 40 } }, "secondary": { "panel": {} } },
+    })));
+    let plan = resolve(&p, &all_themes(), &default_theme(), &plain());
+    assert!(plan.diagnostics.is_empty(), "{:#?}", plan.diagnostics);
+
+    let panel = &plan.surfaces["panel"];
+    // The theme still supplies the surface; the user decides where it is.
+    assert_eq!(panel.layer, Layer::BaseTheme);
+    assert_eq!(panel.placement_layer, Layer::User);
+    assert_eq!(panel.definition.placement.anchor, Some(Anchor::Bottom));
+    assert_eq!(panel.definition.placement.height, Some(36));
+    // A monitor changes its own keys and keeps the user's.
+    let primary = &panel.monitors["primary"];
+    assert_eq!(primary.layer, Layer::Monitor);
+    assert_eq!(primary.placement.anchor, Some(Anchor::Bottom));
+    assert_eq!(primary.placement.height, Some(40));
+    assert_eq!(panel.monitors["secondary"].layer, Layer::User);
+    // An empty layout decides nothing.
+    let dock = &plan.surfaces["dock"];
+    assert_eq!(dock.placement_layer, Layer::SurfaceOverride);
+
+    let shown = plan.to_json();
+    assert_eq!(shown["surfaces"]["panel"]["placementLayer"], "user");
+    assert_eq!(shown["surfaces"]["dock"].get("placementLayer"), None);
+    assert_eq!(
+        shown,
+        resolve(&p, &all_themes(), &default_theme(), &plain()).to_json()
+    );
+}
+
+#[test]
+fn a_layout_that_cannot_work_is_ignored_with_a_pointer() {
+    let p = profile(with_base(json!({
+        "layout": {
+            "panel": { "height": 50000 },
+            "dock": { "visible": false },
+            "launcher": { "anchor": "top" },
+        },
+        "monitors": { "primary": { "panel": { "anchor": "bottom" } } },
+    })));
+    let plan = resolve(&p, &all_themes(), &default_theme(), &plain());
+    assert_eq!(
+        codes(&plan),
+        [
+            (
+                ResolveCode::LayoutInvalid,
+                "/layout/dock/visible".to_owned()
+            ),
+            (
+                ResolveCode::LayoutInvalid,
+                "/layout/panel/height".to_owned()
+            ),
+            (
+                ResolveCode::LayoutSurfaceUnknown,
+                "/layout/launcher".to_owned()
+            ),
+        ]
+    );
+    let panel = &plan.surfaces["panel"];
+    assert_eq!(panel.placement_layer, Layer::BaseTheme);
+    assert_eq!(panel.definition.placement.height, Some(36));
+    // The refused layout does not spoil the monitor's own override.
+    assert_eq!(panel.monitors["primary"].placement.height, Some(36));
+}
+
+/// Capability enforcement wins over the user's layout too.
+#[test]
+fn a_layout_cannot_show_what_the_host_blocks() {
+    let p = profile(with_base(
+        json!({ "layout": { "panel": { "anchor": "bottom" } } }),
+    ));
+    let host = HostEnvironment::new().with_unusable_capability("surface.panel");
+    let plan = resolve(&p, &all_themes(), &default_theme(), &host);
+    assert!(matches!(
+        plan.surfaces["panel"].status,
+        SurfaceStatus::Blocked { .. }
+    ));
+}
+
 // ----------------------------------------------------------------- layer 5
 
 #[test]
@@ -511,6 +595,50 @@ fn assert_contrast(plan: &ResolvedPlan) {
             req.background
         );
     }
+}
+
+/// The default theme gives every desktop a launcher, but keeps its own widgets to
+/// itself, and what the host cannot show of it is not missing from another theme.
+#[test]
+fn the_default_theme_fills_in_quietly_and_without_its_widgets() {
+    let default = theme(
+        "official.default",
+        "0.2.0",
+        json!({
+            "panel": { "entry": "panel.html" },
+            "launcher": { "entry": "launcher.html" },
+            "control-center": { "entry": "center.html" },
+            "custom:official.default.clock": {
+                "entry": "clock.html",
+                "placement": { "kind": "desktop" },
+                "behavior": { "focus": "none" }
+            },
+        }),
+        json!({}),
+        Some(tokens(&default_tokens_doc())),
+    );
+    let host = HostEnvironment::new().with_unusable_capability("surface.control-center");
+    let other = resolve(
+        &profile(with_base(json!({}))),
+        &all_themes(),
+        &default,
+        &host,
+    );
+    assert!(other.diagnostics.is_empty(), "{:#?}", other.diagnostics);
+    assert_eq!(
+        other.surfaces.keys().collect::<Vec<_>>(),
+        ["control-center", "dock", "launcher", "panel"]
+    );
+    assert_eq!(other.surfaces["launcher"].layer, Layer::Default);
+    assert!(matches!(
+        other.surfaces["control-center"].status,
+        SurfaceStatus::Blocked { .. }
+    ));
+
+    let own = profile(json!({ "schemaVersion": 1, "id": "default", "name": "Default" }));
+    let own = resolve(&own, &all_themes(), &default, &host);
+    assert!(own.surfaces.contains_key("custom:official.default.clock"));
+    assert_eq!(codes(&own), [(ResolveCode::SurfaceBlocked, String::new())]);
 }
 
 #[test]

@@ -1,40 +1,21 @@
+import { STANDARD_SURFACE_KINDS, SURFACE_LIMITS, type SurfaceKind } from "@glint/types";
+import { decodeAvailability, isCapabilityId, subscribeCapabilities } from "./capabilities.ts";
 import {
-  CAPABILITY_AVAILABILITY_STATES,
-  CAPABILITY_IDS,
-  CAPABILITY_UNAVAILABLE_KINDS,
-  STANDARD_SURFACE_KINDS,
-  SURFACE_LIMITS,
-} from "@glint/types";
-import {
+  type AudioChange,
   BRIDGE_VERSION,
   type Bridge,
   type BridgeOperation,
   type BridgeRequest,
-  type CapabilityAvailability,
   type ClientOptions,
+  type EventReading,
   type GlintClient,
   type Result,
 } from "./types.ts";
-import { decodeResponse, failed, isRecord, nextRequestId } from "./protocol.ts";
-import { decodeSnapshot, normalizeTopics, openSubscription } from "./events.ts";
+import { acknowledged, decodeResponse, failed, nextRequestId } from "./protocol.ts";
+import { decodeReading, decodeSnapshot, normalizeTopics, subscribeEvents } from "./events.ts";
 import { createThemeClient } from "./theme.ts";
 
-const capabilityIds = new Set<string>(CAPABILITY_IDS);
 const standardSurfaces = new Set<string>(STANDARD_SURFACE_KINDS);
-function decodeAvailability(value: unknown): Result<CapabilityAvailability> {
-  if (isRecord(value)) {
-    const state = CAPABILITY_AVAILABILITY_STATES.find((tag) => tag === value.state);
-    if (state !== undefined) return { ok: true, value: { state } };
-    if (value.state === "unavailable" && isRecord(value.reason)) {
-      const { kind, detail } = value.reason;
-      const known = CAPABILITY_UNAVAILABLE_KINDS.find((tag) => tag === kind);
-      if (known !== undefined && typeof detail === "string" && detail.trim() !== "") {
-        return { ok: true, value: { state: value.state, reason: { kind: known, detail } } };
-      }
-    }
-  }
-  return failed("failure", "Malformed capability availability.");
-}
 
 function validSurface(id: string): boolean {
   if (standardSurfaces.has(id)) return true;
@@ -43,6 +24,25 @@ function validSurface(id: string): boolean {
   return (
     segments.length >= 2 && segments.every((segment) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(segment))
   );
+}
+
+function validAudioChange({ percent, muted }: AudioChange): boolean {
+  return (
+    (percent !== undefined || muted !== undefined) &&
+    (percent === undefined || (Number.isInteger(percent) && percent >= 0 && percent <= 100)) &&
+    (muted === undefined || typeof muted === "boolean")
+  );
+}
+
+/** A write answers with the reading it led to, never with the request. */
+function decodeResult<Topic extends "audio" | "workspaces">(
+  topic: Topic,
+  raw: unknown,
+): Result<Extract<EventReading, { topic: Topic }>> {
+  const reading = decodeReading(raw, [topic]);
+  return reading?.topic === topic
+    ? { ok: true, value: reading as Extract<EventReading, { topic: Topic }> }
+    : failed("failure", "The host did not report the value after the change.");
 }
 
 /** Create a client over a host-supplied transport. Never retries a failed action. */
@@ -78,8 +78,13 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
     }
   }
 
+  const surface = (method: "surfaces.toggle" | "surfaces.close") => (id: SurfaceKind) =>
+    typeof id === "string" && validSurface(id)
+      ? request({ method, params: { id } }, acknowledged)
+      : Promise.resolve(failed("unsupported", "Invalid surface ID."));
+
   return {
-    theme: createThemeClient(request),
+    theme: createThemeClient(bridge, request, timeoutMs),
     events: {
       snapshot: (requested) => {
         const topics = normalizeTopics(requested);
@@ -89,23 +94,42 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
             )
           : Promise.resolve(topics);
       },
-      subscribe: (topics, listener) => openSubscription(bridge, topics, listener, timeoutMs),
+      subscribe: (topics, listener) => subscribeEvents(bridge, topics, listener, timeoutMs),
     },
     capabilities: {
       get: (id) =>
-        capabilityIds.has(id)
+        isCapabilityId(id)
           ? request({ method: "capabilities.get", params: { id } }, decodeAvailability)
           : Promise.resolve(failed("unsupported", "Unknown capability ID.")),
+      subscribe: (ids, listener) => subscribeCapabilities(bridge, ids, listener, timeoutMs),
     },
-    surfaces: {
-      toggle: (id) =>
-        typeof id === "string" && validSurface(id)
-          ? request<void>({ method: "surfaces.toggle", params: { id } }, (value) =>
-              value === null
-                ? { ok: true, value: undefined }
-                : failed("failure", "Malformed surface toggle reply."),
-            )
-          : Promise.resolve(failed("unsupported", "Invalid surface ID.")),
+    surfaces: { toggle: surface("surfaces.toggle"), close: surface("surfaces.close") },
+    system: {
+      audio: {
+        set: (change) =>
+          validAudioChange(change)
+            ? request(
+                {
+                  method: "system.audio.set",
+                  params: {
+                    ...(change.percent === undefined ? {} : { percent: change.percent }),
+                    ...(change.muted === undefined ? {} : { muted: change.muted }),
+                  },
+                },
+                (raw) => decodeResult("audio", raw),
+              )
+            : Promise.resolve(failed("unsupported", "Supply a volume of 0–100 or a mute state.")),
+      },
+    },
+    desktop: {
+      workspaces: {
+        switchTo: (index) =>
+          Number.isInteger(index) && index >= 1 && index <= 0xffff_ffff
+            ? request({ method: "desktop.workspaces.switch", params: { index } }, (raw) =>
+                decodeResult("workspaces", raw),
+              )
+            : Promise.resolve(failed("unsupported", "Workspaces are counted from 1.")),
+      },
     },
   };
 }

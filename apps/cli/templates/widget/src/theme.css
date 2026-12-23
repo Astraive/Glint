@@ -1,0 +1,33 @@
+@import "virtual:glint/tokens.css";
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  color: var(--glint-text-primary);
+  font-family: var(--glint-font-family-base);
+}
+
+.clock {
+  box-sizing: border-box;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  height: 100%;
+  border: var(--glint-border-width) solid var(--glint-border-default);
+  border-radius: var(--glint-radius-lg);
+  background: var(--glint-surface-default);
+}
+
+.clock time {
+  font-size: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--glint-text-muted);
+}

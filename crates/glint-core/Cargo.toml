@@ -19,7 +19,12 @@ glint-daemon = { path = "../glint-daemon" }
 # `is_bundled` for the wire replies, serde_json for error details.
 glint-installer = { path = "../glint-installer" }
 glint-ipc = { path = "../glint-ipc" }
+# The package errors behind a refused import, for error details; tests damage
+# store entries, which are sealed, and remove what they installed.
+glint-package = { path = "../glint-package" }
 glint-shell = { path = "../glint-shell" }
+# The strict parser for a package that a launch wants opened (COR-012).
+glint-sources = { path = "../glint-sources" }
 glint-storage = { path = "../glint-storage" }
 serde_json = "1.0.154"
 
@@ -29,8 +34,6 @@ glint-profiles = { path = "../glint-profiles" }
 glint-schema = { path = "../glint-schema" }
 
 [dev-dependencies]
-# Tests damage store entries, which are sealed, and remove what they installed.
-glint-package = { path = "../glint-package" }
 tempfile = "3.27.0"
 
 [lints]

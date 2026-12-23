@@ -37,7 +37,8 @@ the lock records origin and digest.
 | `baseTheme` | no | `{ "id", "version" }`; absent means only the built-in default safe theme applies |
 | `surfaces` | no | Surface ID (manifest surface rules, including `custom:<id>`) to `{ "theme", "version" }` |
 | `wallpaper` | no | Exactly one of `{ "path" }` (private user file) or `{ "asset" }` (named asset of the base theme) |
-| `monitors` | no | Monitor key, then surface ID, then a placement object. The placement shape is the surface/layout engine's (SRF) and is kept as raw JSON; it is the only open object |
+| `layout` | no | Surface ID to a placement object (PRF-001): where the user puts that surface on every monitor. Same shape as under `monitors`, without `visible` |
+| `monitors` | no | Monitor key, then surface ID, then a placement object. The placement shape is the surface/layout engine's (SRF) and is kept as raw JSON; with `layout`'s it is the only open object |
 | `tokenOverrides` | no | Token name (dot-separated segments starting with a letter) to a string or number |
 
 Decisions where the plan is silent:
@@ -62,6 +63,10 @@ Decisions where the plan is silent:
 
 An exporter copies an explicitly selected asset itself; nothing is exported
 by default.
+
+Glint ignores a `layout`, `monitors` or `tokenOverrides` value it does not know
+in the user's own file. An export leaves it out too (`portable_profile` in
+`glint-package`), because such a value could be anything, a path included.
 
 ## `profile.lock`
 
@@ -116,8 +121,8 @@ that won (`Layer`: `default`, `base-theme`, `surface-override`, `user`,
 | 1 | Default | The bundled default theme (`official.default`): tokens, its surfaces, its `wallpaper` asset |
 | 2 | Base theme | Its tokens (the whole palette, registry-complete), its surfaces and its `wallpaper` asset |
 | 3 | Surface override | Only the named surface's definition, from the named release. Never its tokens, wallpaper or other surfaces |
-| 4 | User | `tokenOverrides` (validated with `glint_schema::validate_token_value` against the closed registry) and the `wallpaper` choice |
-| 5 | Monitor | Per monitor and surface: `visible` (boolean) and placement keys laid over the theme's own `placement`, then validated by `glint-surfaces` with the theme's `behavior` |
+| 4 | User | `layout` (placement keys laid over the surface's own `placement`, validated by `glint-surfaces`), `tokenOverrides` (validated with `glint_schema::validate_token_value` against the closed registry) and the `wallpaper` choice |
+| 5 | Monitor | Per monitor and surface: `visible` (boolean) and placement keys laid over the theme's own `placement` and the user's `layout`, then validated by `glint-surfaces` with the theme's `behavior` |
 | 6 | Host restriction | Reduced motion (`motion.duration.*` = `0ms`), contrast safety and capability enforcement. Always wins |
 
 Rules where the plan is silent:
@@ -126,7 +131,9 @@ Rules where the plan is silent:
   theme's and the profile's `surfaces` keys. For each, the highest usable
   layer wins: an override theme that is unavailable, does not declare the
   surface or declares an invalid one is reported and the base theme, then the
-  default theme, applies.
+  default theme, applies. The default theme's own widgets (`custom:` surfaces)
+  are only there while it is the theme in use, and a surface that it would fill
+  in but that the system cannot show is not reported as missing.
 - **No import.** A surface's entrypoint is always a path inside the release
   that declares it. Naming a theme in an override never pulls code, tokens,
   assets or other surfaces from it; this is not a cascade over native apps.
@@ -139,6 +146,10 @@ Rules where the plan is silent:
   otherwise the source's default (dark when defined), reported as
   `GLINT_RESOLVE_SCHEME_UNAVAILABLE`. A colour override applies to the
   resolved scheme.
+- **Layout.** `layout` moves or resizes a surface wherever it comes from; it
+  cannot show one the host blocks or add one no theme provides. The result is
+  what the shell is given to present. `placementLayer: "user"` in the plan
+  marks it.
 - **Contrast safety.** After user overrides, every `CONTRAST_REQUIREMENTS`
   pair is re-checked; overrides in a failing (or translucent) pair are
   reverted to the theme value with `GLINT_RESOLVE_TOKEN_LOW_CONTRAST` until
@@ -150,7 +161,8 @@ Rules where the plan is silent:
 - **Wallpaper.** User file, then the chosen base-theme asset, then the base
   theme's `wallpaper` asset, then the default theme's.
 - **Determinism.** Every map is ordered; diagnostics come in a fixed order
-  (base theme, surfaces, tokens, wallpaper, monitors, host restrictions).
+  (base theme, surfaces with their layout, tokens, wallpaper, monitors, host
+  restrictions).
   `ResolvedPlan::to_json` is the stable JSON shape used by the golden
   fixtures in `crates/glint-profiles/tests/fixtures/`.
 
@@ -173,6 +185,8 @@ default theme itself is at fault) and the surface concerned.
 | `GLINT_RESOLVE_TOKEN_BRAND_NAME` | warning | Override uses a brand constant as a name |
 | `GLINT_RESOLVE_TOKEN_INVALID_VALUE` | warning | Override value does not match the token grammar |
 | `GLINT_RESOLVE_TOKEN_LOW_CONTRAST` | warning | Override reverted to keep a contrast requirement |
+| `GLINT_RESOLVE_LAYOUT_SURFACE_UNKNOWN` | warning | Layout for a surface not in the plan |
+| `GLINT_RESOLVE_LAYOUT_INVALID` | warning | The layout gives an invalid placement; the theme's own applies |
 | `GLINT_RESOLVE_MONITOR_SURFACE_UNKNOWN` | warning | Monitor override for a surface not in the plan |
 | `GLINT_RESOLVE_MONITOR_OVERRIDE_INVALID` | warning | Malformed `visible` or an invalid resulting placement |
 | `GLINT_RESOLVE_WALLPAPER_ASSET_MISSING` | warning | The chosen asset is not in the base theme |
@@ -188,6 +202,12 @@ covered: safe areas, real monitor discovery and unknown monitor keys are the
 surface host's (SRF-003); the resolved tokens, wallpaper and per-monitor
 overrides are computed but no renderer consumes them yet; widget instances
 and layouts are not in the v1 profile.
+
+`glint profile create` and `set-surface`, and the manager's Customize page,
+write these documents (PRF-004, `crates/glint-daemon/src/profiles.rs`). They
+change the base theme and the per-surface `surfaces` entries only; the layout,
+token overrides, the wallpaper and monitors in a profile are kept as they
+are.
 
 ## Locking and fallback
 
@@ -301,6 +321,35 @@ snapshot's `theme.resolution`, in `glint status` and in
 | `capability` | State of the capability the surface requires: `supported`, `read-only`, `experimental`, `permission-required` or the code that makes it unusable, such as `unknown-capability` when the host does not advertise it |
 | `permissions` | The other capabilities the supplying release declares, each `{ id, granted }` for exactly that release in this profile |
 | `fallback` | `{ from, reason, to }` when the surface does not come from the release asked for, or `null`; `to` is `null` when it is not shown |
+
+## Profile packages
+
+`glint profile export` writes a profile for somebody else (PRF-006) as a
+`.glint` archive with `kind: "profile"`. *Proposed* v1 format; writer and reader:
+[`glint-package` `profile.rs`](../../crates/glint-package/src/profile.rs).
+
+| File | Content |
+|---|---|
+| `glint.json` | `schemaVersion: 1`, `kind: "profile"`, and the profile's `id` and `name`; no other field |
+| `profile.json` | The profile without its [local-only values and values Glint does not know](#local-only-values-and-export); a package that has one is refused |
+| `profile.lock` | The exact release of every theme the profile uses |
+| `themes/<sha256>.glint` | Only for an embedded theme: the archive of that release, byte for byte, so its author, license and notices stay with it |
+
+No other file is allowed, and an embedded theme must be a release of the lock
+with the digest its name says.
+
+- **Themes are referenced by default.** The lock names them; a theme imported
+  from a file has the origin `local`, without its path.
+- **Embedding needs the user's yes to exactly the themes it copies**, and a
+  license that lets anyone pass them on
+  ([license policy](../legal/license-policy.md#themes-inside-profile-packages)).
+  Otherwise the export is refused and nothing is written.
+- The bundled default theme is part of Glint and is never embedded.
+
+The archive is held to the archive rules of the theme reader and read back
+before it is moved into place. It is not a theme: `glint theme import` refuses
+it as `GLINT_MANIFEST_WRONG_KIND`. Importing a profile package is not part of
+PRF-006 and does not exist yet.
 
 ## Error codes
 

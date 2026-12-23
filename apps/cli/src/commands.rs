@@ -1,18 +1,21 @@
 //! Command handlers. Each is thin wiring onto the library crates.
 
+mod chooser;
+mod creator;
 mod doctor;
+mod permissions;
+mod profile;
 mod theme;
 
 use std::fs;
-use std::io;
+use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 use glint_installer::InstallerFailure;
-use glint_package::default_staging_root;
+use glint_package::{PackageError, default_staging_root};
 use glint_schema::Platform;
 use glint_sources::{
-    LocalSource, PackageSource, ParseOptions, SourceError, SourceUrlErrorCode, ThemeSource,
-    parse_theme_source_with,
+    ParseOptions, SourceError, SourceUrlErrorCode, ThemeSource, parse_theme_source_with,
 };
 use serde_json::{Value, json};
 
@@ -37,18 +40,53 @@ pub fn execute(action: Action, json: bool, terminal: Terminal) -> Result<Success
 }
 
 fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Success, CliError> {
+    let mut success = dispatch(invocation, json, terminal)?;
+    // `data.route` says it in JSON; a person is told too (CLI-006).
+    if success.data["route"] == "offline" {
+        success
+            .text
+            .push_str("\n  No Glint core is running: this used the store directly.");
+    }
+    Ok(success)
+}
+
+fn dispatch(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Success, CliError> {
     let command = invocation.command;
     match command.path {
         ["version"] => Ok(version()),
         ["theme", "validate"] => {
             let path = invocation.args.first().map_or(".", String::as_str);
-            theme_validate(path)
+            creator::validate(path, invocation.flag("strict"))
         }
+        ["theme", "create"] => creator::create(&invocation.args[0], invocation.option("template")),
+        ["theme", "build"] => creator::build(invocation.args.first().map_or(".", String::as_str)),
+        ["theme", "pack"] => creator::pack(
+            invocation.args.first().map_or(".", String::as_str),
+            invocation.option("output"),
+        ),
         ["theme", "import"] => theme::import(&invocation.args[0]),
         ["theme", "list"] => theme::list(),
         ["theme", "export"] => theme::export(&invocation.args[0], invocation.option("output")),
         ["theme", "remove"] => theme::remove(&invocation.args[0], invocation.flag("fallback")),
         ["theme", "use"] => theme::use_theme(&invocation.args[0]),
+        ["theme", "info"] => permissions::info(&invocation.args[0]),
+        ["theme", "revert"] => profile::revert(),
+        ["permissions", "list"] => permissions::list(),
+        ["permissions", "revoke"] => permissions::revoke(
+            &invocation.args[0],
+            &invocation.args[1],
+            invocation.option("profile"),
+        ),
+        ["profile", "list"] => profile::list(),
+        ["profile", "create"] => profile::create(&invocation.args[0], invocation.option("theme")),
+        ["profile", "set-surface"] => profile::set_surface(
+            &invocation.args[0],
+            &invocation.args[1],
+            invocation.args.get(2).map(String::as_str),
+            invocation.flag("clear"),
+        ),
+        ["profile", "use"] => profile::use_profile(&invocation.args[0]),
+        ["profile", "export"] => profile::export(invocation, json, terminal),
         ["safe-mode"] => theme::safe_mode(),
         ["recover"] => theme::recover(),
         ["doctor"] => doctor::doctor(invocation, json, terminal),
@@ -61,6 +99,7 @@ fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Succes
             "`theme` needs a subcommand: the interactive chooser runs only on a terminal \
              and never with --json; see `glint theme --help`",
         )),
+        ["theme"] => chooser::choose(invocation.flag("lines")),
         _ => Err(not_implemented(command)),
     }
 }
@@ -132,9 +171,11 @@ fn help(topic: &[String]) -> Success {
         }
         (None, _) => {
             text.push_str(
-                "usage: glint [--json] <command> [args]\n       glint --version | --help\n\n\
+                "usage: glint [--json] [--require-core] <command> [args]\n       glint --version | --help\n\n\
                  Commands and flags are proposed until documented as stable.\n\
-                 `--json` prints one JSON document on stdout (schema version 1).\n\n",
+                 `--json` prints one JSON document on stdout (schema version 1).\n\
+                 `--require-core` fails (exit 6) instead of using the store directly when no \
+                 Glint core runs.\n\n",
             );
             push_command_list(&mut text, &selected);
             text.push_str("\nExit codes:\n  0  ok\n");
@@ -266,69 +307,33 @@ fn local_source(input: &str) -> Result<ThemeSource, CliError> {
     })
 }
 
-/// `glint theme validate [PATH]`: stage a theme directory or `.glint`
-/// archive through the same `glint-sources` / `glint-package` pipeline the
-/// installer uses, then discard the staging copy.
-fn theme_validate(input: &str) -> Result<Success, CliError> {
-    let source = local_source(input)?;
-    let staging_root = default_staging_root();
-    fs::create_dir_all(&staging_root).map_err(|error| {
-        io_error(&error, "create the staging directory")
-            .with_detail("path", staging_root.display().to_string())
-    })?;
-    let staged = LocalSource::new()
-        .stage(&source, &staging_root)
-        .map_err(|error| source_error(&error))?;
-
-    let manifest = &staged.candidate.manifest;
-    let origin = &staged.origin;
-    let platforms: Vec<&str> = manifest
-        .compatibility
-        .platforms
-        .iter()
-        .map(|p| platform_name(*p))
-        .collect();
-    let surfaces: Vec<&str> = manifest.surfaces.keys().map(String::as_str).collect();
-    let data = json!({
-        "valid": true,
-        "source": {
-            "kind": origin.kind.as_str(),
-            "path": origin.locator,
-        },
-        "package": {
-            "id": manifest.id,
-            "name": manifest.name,
-            "version": manifest.version.to_string(),
-            "license": manifest.license,
-            "glint": manifest.compatibility.glint.to_string(),
-            "platforms": platforms,
-            "surfaces": surfaces,
-            "requiredCapabilities": manifest.required_capabilities,
-            "optionalCapabilities": manifest.optional_capabilities,
-        },
-        "archive": {
-            "sha256": origin.archive_sha256_hex(),
-            "size": staged.candidate.archive_size,
-            "files": staged.candidate.files.len(),
-            "totalUncompressed": staged.candidate.total_uncompressed,
-        },
-        "checked": ["archive-structure", "manifest-schema", "capability-ids", "surface-definitions", "referenced-files", "design-tokens", "surface-entrypoints", "executable-content", "remote-references", "active-content"],
-        "notChecked": ["host-version-compatibility", "surface-build-output", "forbidden-apis"],
-    });
-    let text = format!(
-        "valid: {} {} ({})\n  source   {} {}\n  sha256   {}\n  files    {} ({} bytes uncompressed)\n\
-         Checked package structure, manifest and design tokens only; host compatibility and build output \
-         checks are planned in CRT-003.",
-        manifest.id,
-        manifest.version,
-        manifest.name,
-        origin.kind.as_str(),
-        origin.locator,
-        origin.archive_sha256_hex(),
-        staged.candidate.files.len(),
-        staged.candidate.total_uncompressed,
-    );
-    Ok(Success { data, text })
+/// Ask `question` on the terminal; only a yes counts. `--json` and a call
+/// without a terminal cannot ask, so there `needs_yes` says what `--yes` would
+/// confirm.
+fn confirm(
+    question: &str,
+    needs_yes: &str,
+    json: bool,
+    terminal: Terminal,
+) -> Result<bool, CliError> {
+    if json || !terminal.interactive {
+        return Err(CliError::new(
+            ErrorKind::Usage,
+            codes::CONFIRMATION_REQUIRED,
+            format!(
+                "{needs_yes}; confirm with `--yes` (required with --json or without a terminal)"
+            ),
+        ));
+    }
+    let mut stderr = io::stderr();
+    let _ = write!(stderr, "{question} [y/N] ");
+    let _ = stderr.flush();
+    let mut answer = String::new();
+    io::stdin()
+        .lock()
+        .read_line(&mut answer)
+        .map_err(|error| io_error(&error, "read the confirmation"))?;
+    Ok(matches!(answer.trim(), "y" | "Y" | "yes" | "YES" | "Yes"))
 }
 
 fn io_error(error: &io::Error, what: &str) -> CliError {
@@ -358,6 +363,9 @@ pub fn source_error(error: &SourceError) -> CliError {
             code = surface.code().as_str().to_owned();
             cli_error_details.push(("surfaceCode", Value::from(code.clone())));
             cli_error_details.push(("pointer", Value::from(surface.pointer())));
+        }
+        if let PackageError::InvalidIntegrity(integrity) = package {
+            cli_error_details.push(("pointer", Value::from(integrity.pointer())));
         }
         if let [first, ..] = package.token_errors() {
             code = first.code().as_str().to_owned();
@@ -392,10 +400,9 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
 
-    use glint_package::PackageError;
     use glint_sources::{SourceError, SourceKind};
 
-    use super::{Terminal, execute, local_source, source_error};
+    use super::{PackageError, Terminal, execute, local_source, source_error};
     use crate::cli::{Action, parse};
     use crate::error::{ErrorKind, codes};
 
@@ -527,15 +534,9 @@ mod tests {
             (error.kind, error.code.as_str()),
             (ErrorKind::Usage, codes::MISSING_SUBCOMMAND)
         );
+        // `tests/theme_chooser.rs` runs it on one.
         let error = exec("theme --json", true).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Usage);
-        // On a terminal the chooser is recognised but not built yet.
-        let error = exec("theme", true).unwrap_err();
-        assert_eq!(
-            (error.kind, error.code.as_str()),
-            (ErrorKind::Unsupported, codes::NOT_IMPLEMENTED)
-        );
-        assert_eq!(error.details["plannedIn"], serde_json::Value::Null);
     }
 
     #[test]

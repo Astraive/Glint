@@ -85,8 +85,8 @@ impl Daemon {
 
     /// A daemon whose adapter advertises no capability at all
     /// ([`HEADLESS_ADAPTER`]). It claims nothing it cannot provide, so every
-    /// surface is skipped and the desktop is never touched; used in CI and
-    /// until the native adapters exist.
+    /// surface is skipped and the desktop is never touched. For tests; the app
+    /// selects a native adapter (CAP-007).
     pub fn headless() -> Self {
         Self::new(MockAdapter::new(HEADLESS_ADAPTER))
     }
@@ -120,6 +120,24 @@ impl Daemon {
     /// The current capability snapshot.
     pub fn capability_snapshot(&self) -> &CapabilitySnapshot {
         self.capabilities.snapshot()
+    }
+
+    fn ask_adapter(&mut self) -> CapabilityReport {
+        // A failed discovery is recorded in the snapshot, which then reports
+        // every capability unusable (fail closed); it is not a boot failure.
+        let adapter_error = self.capabilities.refresh().err();
+        let snapshot = self.capabilities.snapshot();
+        CapabilityReport {
+            adapter: snapshot.adapter().to_owned(),
+            generation: snapshot.generation(),
+            advertised: snapshot.iter().count(),
+            usable: snapshot
+                .iter()
+                .filter(|capability| capability.availability.is_usable())
+                .count(),
+            capabilities: snapshot.iter().cloned().collect(),
+            adapter_error,
+        }
     }
 
     fn require(&self, step: &'static str, at_least: DaemonStatus) -> Result<(), DaemonError> {
@@ -174,7 +192,7 @@ pub(crate) fn read_bounded(path: &Path, limit: usize) -> io::Result<String> {
 
 /// An installer error while serving is the operation's failure, not the
 /// state's.
-fn as_operation(error: DaemonError) -> DaemonError {
+pub(crate) fn as_operation(error: DaemonError) -> DaemonError {
     match error {
         DaemonError::State(error) => DaemonError::Operation(error),
         other => other,
@@ -284,6 +302,7 @@ impl DaemonService for Daemon {
             user_config,
             diagnostics: resolved.diagnostics,
             use_default_fallback: resolved.config.shell.use_default_fallback,
+            settings: resolved.config.clone(),
         };
         self.config = Some(resolved.config);
         self.status = DaemonStatus::Configured;
@@ -292,22 +311,16 @@ impl DaemonService for Daemon {
 
     fn discover_capabilities(&mut self) -> Result<CapabilityReport, DaemonError> {
         self.require("discover_capabilities", DaemonStatus::Configured)?;
-        // A failed discovery is recorded in the snapshot, which then reports
-        // every capability unusable (fail closed); it is not a boot failure.
-        let adapter_error = self.capabilities.refresh().err();
-        let snapshot = self.capabilities.snapshot();
-        let report = CapabilityReport {
-            adapter: snapshot.adapter().to_owned(),
-            generation: snapshot.generation(),
-            advertised: snapshot.iter().count(),
-            usable: snapshot
-                .iter()
-                .filter(|capability| capability.availability.is_usable())
-                .count(),
-            adapter_error,
-        };
+        let report = self.ask_adapter();
         self.status = DaemonStatus::CapabilitiesKnown;
         Ok(report)
+    }
+
+    fn refresh_capabilities(&mut self) -> Result<Option<CapabilityReport>, DaemonError> {
+        self.require("refresh_capabilities", DaemonStatus::CapabilitiesKnown)?;
+        let before = self.capabilities.snapshot().generation();
+        let report = self.ask_adapter();
+        Ok((report.generation != before).then_some(report))
     }
 
     fn select_theme(&mut self) -> Result<ThemeSelection, DaemonError> {

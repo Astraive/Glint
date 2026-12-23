@@ -78,6 +78,12 @@ refuses an index whose sequence is lower than the last one it accepted. An
 expired index can still be browsed, shown with its age, but new installs from it
 are not `verified`. Installed packages keep working offline.
 
+The accepted sequences and the accepted revocation list belong to the key that
+signed them. When a Glint release replaces a leaked key, both start again under
+the new key. Otherwise whoever had the leaked key could sign a huge sequence, or
+revoke every release, and Glint would refuse the real index for ever. A planned
+change through the next key keeps them.
+
 ### Revocation
 
 - A registry publishes `revocations.json`, signed with the same key and with its own
@@ -89,7 +95,8 @@ are not `verified`. Installed packages keep working offline.
   installed one is flagged with the reason; it is never deleted, and an active
   theme is switched off only when the user says so.
 - With no network the last accepted list applies, shown with its age.
-- Entries are never removed. Glint refuses a list that lost one it has accepted.
+- Entries are never removed. Glint refuses a list that lost one it has accepted
+  under the same key.
 
 Delivery and storage are [SEC-008](https://github.com/Astraive/Glint/issues/240).
 

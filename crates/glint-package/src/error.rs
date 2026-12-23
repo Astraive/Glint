@@ -4,8 +4,10 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use glint_schema::{ManifestError, TokenError};
+use glint_schema::{IntegrityError, ManifestError, TokenError};
 use glint_surfaces::SurfaceError;
+
+use crate::integrity::INTEGRITY_NAME;
 
 /// Stable, machine-readable package error codes.
 ///
@@ -102,6 +104,19 @@ pub enum ErrorCode {
     /// [`PackageError::token_errors`] for the `GLINT_TOKENS_*` codes and JSON
     /// Pointers.
     InvalidTokens,
+    /// `package-integrity.json` is not a valid integrity list.
+    InvalidIntegrity,
+    /// A file's content does not match its digest in
+    /// `package-integrity.json`.
+    HashMismatch,
+    /// `package-integrity.json` counts or names other files than the package
+    /// has.
+    FileSetMismatch,
+    /// A file's full path in staging or in the store would be longer than
+    /// [`MAX_PACKAGE_PATH_LEN`](crate::MAX_PACKAGE_PATH_LEN).
+    PathTooLong,
+    /// Not a valid profile package.
+    InvalidProfile,
 }
 
 impl ErrorCode {
@@ -142,6 +157,11 @@ impl ErrorCode {
         ErrorCode::InvalidSurface,
         ErrorCode::ActiveContent,
         ErrorCode::InvalidTokens,
+        ErrorCode::InvalidIntegrity,
+        ErrorCode::HashMismatch,
+        ErrorCode::FileSetMismatch,
+        ErrorCode::PathTooLong,
+        ErrorCode::InvalidProfile,
     ];
 
     /// The stable string form, e.g. `GLINT_PACKAGE_UNSAFE_PATH`.
@@ -182,6 +202,11 @@ impl ErrorCode {
             ErrorCode::InvalidSurface => "GLINT_PACKAGE_INVALID_SURFACE",
             ErrorCode::ActiveContent => "GLINT_PACKAGE_ACTIVE_CONTENT",
             ErrorCode::InvalidTokens => "GLINT_PACKAGE_INVALID_TOKENS",
+            ErrorCode::InvalidIntegrity => "GLINT_PACKAGE_INVALID_INTEGRITY",
+            ErrorCode::HashMismatch => "GLINT_PACKAGE_HASH_MISMATCH",
+            ErrorCode::FileSetMismatch => "GLINT_PACKAGE_FILE_SET_MISMATCH",
+            ErrorCode::PathTooLong => "GLINT_PACKAGE_PATH_TOO_LONG",
+            ErrorCode::InvalidProfile => "GLINT_PACKAGE_INVALID_PROFILE",
         }
     }
 }
@@ -407,6 +432,31 @@ pub enum PackageError {
         /// document order; never empty.
         problems: Vec<TokenError>,
     },
+    /// The integrity list cannot be read.
+    InvalidIntegrity(IntegrityError),
+    /// A file is not the one the integrity list names.
+    HashMismatch {
+        /// The changed file.
+        name: String,
+    },
+    /// The integrity list and the package have different files.
+    FileSetMismatch {
+        /// The first difference.
+        detail: String,
+    },
+    /// A profile package breaks its format.
+    InvalidProfile(String),
+    /// A file does not fit below Glint's own directory.
+    PathTooLong {
+        /// The directory the package's files go to.
+        root: PathBuf,
+        /// The file.
+        name: String,
+        /// The length of its full path in bytes.
+        length: usize,
+        /// The configured limit.
+        limit: usize,
+    },
 }
 
 impl PackageError {
@@ -448,6 +498,11 @@ impl PackageError {
             PackageError::InvalidSurface(_) => ErrorCode::InvalidSurface,
             PackageError::ActiveContent { .. } => ErrorCode::ActiveContent,
             PackageError::InvalidTokens { .. } => ErrorCode::InvalidTokens,
+            PackageError::InvalidIntegrity(_) => ErrorCode::InvalidIntegrity,
+            PackageError::HashMismatch { .. } => ErrorCode::HashMismatch,
+            PackageError::FileSetMismatch { .. } => ErrorCode::FileSetMismatch,
+            PackageError::PathTooLong { .. } => ErrorCode::PathTooLong,
+            PackageError::InvalidProfile(_) => ErrorCode::InvalidProfile,
         }
     }
 
@@ -596,6 +651,28 @@ impl fmt::Display for PackageError {
                 }
                 Ok(())
             }
+            PackageError::InvalidIntegrity(error) => {
+                write!(f, "invalid {INTEGRITY_NAME}: {error}")
+            }
+            PackageError::HashMismatch { name } => {
+                write!(f, "{name:?} does not match its SHA-256 in {INTEGRITY_NAME}")
+            }
+            PackageError::FileSetMismatch { detail } => {
+                write!(f, "{INTEGRITY_NAME} does not fit the package: {detail}")
+            }
+            PackageError::InvalidProfile(detail) => {
+                write!(f, "invalid profile package: {detail}")
+            }
+            PackageError::PathTooLong {
+                root,
+                name,
+                length,
+                limit,
+            } => write!(
+                f,
+                "{name:?} in {} would have a path of {length} bytes; the limit is {limit}",
+                root.display()
+            ),
         }
     }
 }
@@ -606,6 +683,7 @@ impl std::error::Error for PackageError {
             PackageError::Io { source, .. } => Some(source),
             PackageError::InvalidManifest(error) => Some(error),
             PackageError::InvalidSurface(error) => Some(error),
+            PackageError::InvalidIntegrity(error) => Some(error),
             PackageError::InvalidTokens { problems, .. } => problems
                 .first()
                 .map(|error| error as &(dyn std::error::Error + 'static)),

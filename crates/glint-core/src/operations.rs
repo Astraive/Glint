@@ -19,7 +19,7 @@ use glint_daemon::{DaemonError, ThemeOperation, ThemeOutcome, ThemeSelection};
 use crate::error::CoreError;
 
 /// What a performed operation did, and what changed because of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct OperationReport {
     /// The daemon's result.
