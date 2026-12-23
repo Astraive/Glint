@@ -39,8 +39,18 @@ person on real hardware ([test matrix](../docs/quality/test-matrix.md)).
   entry, undoes a change that was cut short and brings the wallpapers from
   before a slideshow back. The Windows uninstaller runs it. On Linux and macOS
   each user does so before the package or the app goes. Themes, profiles and
-  settings stay; delete Glint's data directories
-  to remove them too.
+  settings stay. Installed themes are protected against changes, so to delete
+  them as well, take that off first:
+
+  ```powershell
+  icacls "$env:LOCALAPPDATA\Glint\data\store" /remove:d '*S-1-1-0' /T /Q
+  Remove-Item -Recurse "$env:LOCALAPPDATA\Glint", "$env:APPDATA\Glint"
+  ```
+
+  ```sh
+  chmod -R u+w ~/.local/share/glint
+  rm -rf ~/.local/share/glint ~/.config/glint ~/.cache/glint
+  ```
 - **What is inside.** Each build brings the licence texts of its dependencies
   (`THIRD-PARTY.txt`) and a CycloneDX SBOM (`glint.cdx.json`), both from
   [`bill_of_materials.py`](../scripts/release/bill_of_materials.py).
