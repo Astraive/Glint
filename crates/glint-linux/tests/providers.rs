@@ -173,6 +173,16 @@ fn an_absent_service_is_unavailable_and_an_absent_device_is_another_thing() {
     }
     assert_eq!(
         system.volume().unwrap_err().message(),
+        "no PulseAudio or PipeWire server answers"
+    );
+    // A server, but not the tool that talks to it.
+    let untooled = LinuxSystem::new(&Environment {
+        audio_socket: Some("/dev/null".into()),
+        tools: Some("/nonexistent".into()),
+        ..Environment::default()
+    });
+    assert_eq!(
+        untooled.volume().unwrap_err().message(),
         "pactl is not installed"
     );
     assert_eq!(
@@ -338,6 +348,7 @@ fn a_real_pulseaudio_reports_sets_and_loses_its_device() {
             .unwrap(),
     );
     let environment = Environment {
+        audio_socket: Some(socket.clone()),
         variables: vec![
             ("PULSE_SERVER".into(), format!("unix:{}", socket.display())),
             ("HOME".into(), home),

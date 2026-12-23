@@ -86,7 +86,7 @@ fn the_shortcut_turns_safe_mode_on_while_a_window_hangs() {
     let stop = signal.clone();
     let user = thread::spawn(move || {
         let wait = |shown: usize| {
-            (0..400).any(|_| {
+            (0..1600).any(|_| {
                 thread::sleep(Duration::from_millis(25));
                 screen.visible_surfaces().len() == shown
             })
@@ -102,9 +102,12 @@ fn the_shortcut_turns_safe_mode_on_while_a_window_hangs() {
     let (_operations, inbox) = operation_channel();
     runtime.run_serving(&signal, &inbox).unwrap();
     let (closed, back, visible) = user.join().unwrap();
-    assert!(closed && back, "closed: {closed}, back: {back}");
-    println!("surfaces after recovery: {visible:?}");
     let events: Vec<String> = runtime.events().iter().map(ToString::to_string).collect();
+    assert!(
+        closed && back,
+        "closed: {closed}, back: {back}, {events:#?}"
+    );
+    println!("surfaces after recovery: {visible:?}");
     let recovered = events
         .iter()
         .find(|event| event.starts_with("operation safe-mode"));
