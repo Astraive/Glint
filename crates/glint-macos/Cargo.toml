@@ -12,8 +12,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+glint-events = { path = "../glint-events" }
+# The apply journal's port for the desktop's preferences (INS-005).
+glint-installer = { path = "../glint-installer" }
 glint-platform = { path = "../glint-platform" }
+glint-system = { path = "../glint-system" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
@@ -22,14 +27,33 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
     "NSApplication",
     "NSButton",
     "NSControl",
+    "NSGraphics",
     "NSResponder",
+    "NSScreen",
     "NSStatusBar",
     "NSStatusBarButton",
     "NSStatusItem",
     "NSView",
+    "NSWorkspace",
     "objc2-core-foundation",
 ] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSDate",
+    "NSDictionary",
+    "NSError",
+    "NSObject",
+    "NSRunLoop",
+    "NSString",
+    "NSURL",
+    "NSValue",
+] }
 
 [dev-dependencies]
-serde_json = "1"
+tempfile = "3.27.0"
+
+# AppKit wants the main thread, which the test harness does not give a test.
+[[test]]
+name = "wallpaper"
+harness = false
