@@ -26,6 +26,7 @@ import { useCoreStatus } from "./live.ts";
 import { AREAS, type Area } from "./pages.ts";
 import { Rows } from "./parts.tsx";
 import { colorScheme, motion, welcome } from "./preferences.ts";
+import { PreviewPage } from "./preview/PreviewPage.tsx";
 import { SettingsPage } from "./settings/SettingsPage.tsx";
 import { describeStatus, type StatusView, type Tone } from "./status.ts";
 import { WelcomePage } from "./welcome/WelcomePage.tsx";
@@ -265,6 +266,8 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
                 <InstalledPage model={installed} />
               ) : entry.id === "customize" ? (
                 <CustomizePage bridge={bridge} />
+              ) : entry.id === "preview" ? (
+                <PreviewPage bridge={bridge} />
               ) : entry.id === "integrations" ? (
                 <IntegrationsPage bridge={bridge} />
               ) : entry.id === "settings" ? (

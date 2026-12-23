@@ -15,8 +15,8 @@ export const AREAS: readonly Area[] = [
   { id: "discover", title: "Discover", summary: "Official and custom registries, filters and previews.", owner: "MGR-005" },
   { id: "installed", title: "Installed", summary: "Installed themes, origins, versions, pin, remove and export.", owner: null },
   { id: "customize", title: "Customize", summary: "Profiles that mix themes per surface.", owner: null },
-  { id: "preview", title: "Preview", summary: "Simulated safe desktop with capability emulation.", owner: "MGR-003" },
+  { id: "preview", title: "Preview", summary: "Simulated safe desktop with capability emulation.", owner: null },
   { id: "integrations", title: "Integrations", summary: "OS-specific features, permissions and adapter diagnostics.", owner: null },
-  { id: "developer", title: "Developer", summary: "Active local theme, reload and manifest diagnostics.", owner: "CRT-005" },
+  { id: "developer", title: "Developer", summary: "Reload and manifest checks for a theme you are making. Until then, glint theme dev does it in a terminal.", owner: "MGR-EPIC" },
   { id: "settings", title: "Settings", summary: "Startup, privacy, sources, cache, recovery and debug.", owner: null },
 ];

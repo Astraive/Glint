@@ -296,6 +296,35 @@ export interface SystemReport {
   monitors: Monitor[] | null;
 }
 
+/** A theme on the simulated desktop of a preview. */
+export interface PreviewDesktop {
+  title: string;
+  /** It stopped working too often, and the default theme is in its place. */
+  safeMode: boolean;
+  frames: { surface: string; shown: boolean }[];
+  disabled: { surface: string; reason: string }[];
+  warnings: string[];
+}
+
+/** What the open preview shows (`Preview::state` in glint-preview). */
+export interface PreviewState {
+  /** That this is no proof of anything on a real system. */
+  disclaimer: string;
+  platform: string;
+  platforms: { id: string; name: string }[];
+  desktops: PreviewDesktop[];
+  refused: { what: string; reason: string; count: number }[];
+  notes: string[];
+}
+
+/** A rectangle of this page in physical pixels. */
+export interface Place {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** A file the user handed over. Its path stays with the native side. */
 export interface Offer {
   id: number;
@@ -331,6 +360,8 @@ export interface Bridge {
   removeTheme(digest: string, fallback: boolean): Promise<Result<RemoveReply>>;
   /** Write it to the downloads folder. */
   exportTheme(digest: string): Promise<Result<ExportReply>>;
+  /** The theme that was in use before. */
+  revertTheme(): Promise<Result<ActivationReply>>;
   /** The default theme in a profile of its own. */
   safeMode(): Promise<Result<ActivationReply>>;
   /** Undo a theme change that was interrupted. */
@@ -347,6 +378,16 @@ export interface Bridge {
   systemReport(): Promise<Result<SystemReport>>;
   /** Write the redacted report to the downloads folder. */
   saveReport(): Promise<Result<{ path: string }>>;
+  /** One or two installed themes, by digest, on a simulated desktop in a window of its own. */
+  openPreview(themes: string[], platform: string): Promise<Result<PreviewState>>;
+  /** Null when no preview is open. */
+  previewState(): Promise<Result<PreviewState | null>>;
+  togglePreview(surface: string): Promise<Result<null>>;
+  /** Where that window belongs on this page, or null for out of sight. */
+  placePreview(place: Place | null): Promise<Result<null>>;
+  /** Give it the keyboard. */
+  focusPreview(): Promise<Result<null>>;
+  closePreview(): Promise<Result<null>>;
 }
 
 /** Every command this page calls; the capability file allows exactly these. */
@@ -363,6 +404,7 @@ export const COMMANDS = [
   "theme_pin",
   "theme_remove",
   "theme_export",
+  "theme_revert",
   "safe_mode",
   "recover_apply",
   "profile_list",
@@ -372,6 +414,12 @@ export const COMMANDS = [
   "core_stop",
   "system_report",
   "save_report",
+  "preview_open",
+  "preview_state",
+  "preview_toggle",
+  "preview_place",
+  "preview_focus",
+  "preview_close",
 ] as const;
 
 export type Command = (typeof COMMANDS)[number];
@@ -472,6 +520,7 @@ export function commandBridge(invoke: Invoke, openChannel: OpenChannel): Bridge 
     pinTheme: (digest, pinned) => call("theme_pin", { digest, pinned }),
     removeTheme: (digest, fallback) => call("theme_remove", { digest, fallback }),
     exportTheme: (digest) => call("theme_export", { digest }),
+    revertTheme: () => call("theme_revert"),
     safeMode: () => call("safe_mode"),
     recover: () => call("recover_apply"),
     profiles: () => call("profile_list"),
@@ -481,5 +530,11 @@ export function commandBridge(invoke: Invoke, openChannel: OpenChannel): Bridge 
     stopCore: () => call("core_stop"),
     systemReport: () => call("system_report"),
     saveReport: () => call("save_report"),
+    openPreview: (themes, platform) => call("preview_open", { themes, platform }),
+    previewState: () => call("preview_state"),
+    togglePreview: (surface) => call("preview_toggle", { surface }),
+    placePreview: (place) => call("preview_place", { place }),
+    focusPreview: () => call("preview_focus"),
+    closePreview: () => call("preview_close"),
   };
 }

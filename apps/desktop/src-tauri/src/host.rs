@@ -31,6 +31,7 @@ use crate::bridge::{
 };
 use crate::files::{FileEvent, Offer, Offers};
 use crate::navigation::{Refused, RefusedAction, check_navigation};
+use crate::preview_window::{self, Shown};
 
 /// The request header that names the file `offer_file` brings.
 pub const FILE_NAME_HEADER: &str = "glint-file-name";
@@ -108,7 +109,7 @@ impl FilesInner {
 }
 
 /// Run `work` with the bridge on a blocking worker.
-async fn blocking<R: Runtime, T: Send + 'static>(
+pub(crate) async fn blocking<R: Runtime, T: Send + 'static>(
     app: &AppHandle<R>,
     work: impl FnOnce(&Bridge) -> T + Send + 'static,
 ) -> Result<T, Problem> {
@@ -239,6 +240,12 @@ async fn theme_export<R: Runtime>(
     blocking(&app, move |bridge| bridge.export(digest, &folder)).await?
 }
 
+/// Activate the theme that was active before.
+#[tauri::command]
+async fn theme_revert<R: Runtime>(app: AppHandle<R>) -> Result<ThemeActivationReply, Problem> {
+    blocking(&app, Bridge::revert).await?
+}
+
 /// Activate the bundled default theme in the safe-mode profile.
 #[tauri::command]
 async fn safe_mode<R: Runtime>(app: AppHandle<R>) -> Result<ThemeActivationReply, Problem> {
@@ -348,6 +355,7 @@ pub fn configure<R: Runtime>(
     builder
         .manage(bridge)
         .manage(Files::new(first))
+        .manage(Shown::default())
         .invoke_handler(tauri::generate_handler![
             daemon_status,
             daemon_ping,
@@ -361,6 +369,7 @@ pub fn configure<R: Runtime>(
             theme_pin,
             theme_remove,
             theme_export,
+            theme_revert,
             safe_mode,
             recover_apply,
             profile_list,
@@ -370,6 +379,12 @@ pub fn configure<R: Runtime>(
             core_stop,
             system_report,
             save_report,
+            preview_window::preview_open,
+            preview_window::preview_state,
+            preview_window::preview_toggle,
+            preview_window::preview_place,
+            preview_window::preview_focus,
+            preview_window::preview_close,
         ])
 }
 
@@ -392,7 +407,7 @@ fn may_navigate(url: &Url) -> bool {
 
 /// No page gets a second window, and none can hand an address to the system
 /// browser: the manager has no command for it.
-fn refuse_window<R: Runtime>(url: &Url) -> NewWindowResponse<R> {
+pub(crate) fn refuse_window<R: Runtime>(url: &Url) -> NewWindowResponse<R> {
     log(&Refused::new(
         RefusedAction::NewWindow,
         url.scheme(),
@@ -402,29 +417,43 @@ fn refuse_window<R: Runtime>(url: &Url) -> NewWindowResponse<R> {
     NewWindowResponse::Deny
 }
 
-fn log(refused: &Refused) {
+pub(crate) fn log(refused: &Refused) {
     eprintln!("glint-desktop: {refused}");
 }
 
-/// Let `e2e/window.mjs` look into the page: a debug build listens on the
-/// WebView2 debugging port named in `GLINT_DESKTOP_DEBUG_PORT`. Release builds
-/// do not have this.
-#[cfg(debug_assertions)]
-fn with_debug_port<'a, R: Runtime, M: Manager<R>>(
+/// The features wry turns off when it is given no arguments of its own.
+const WEBVIEW2_FEATURES: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+/// Start the browser of `builder` with `arguments`, in `folder`: one folder is
+/// for one set of arguments. For `e2e/window.mjs`, a debug build listens on the
+/// WebView2 debugging port named in `GLINT_DESKTOP_DEBUG_PORT`, plus `offset`,
+/// and uses a temporary folder. Release builds do not have this.
+pub(crate) fn with_browser<'a, R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
+    offset: u16,
+    arguments: &str,
+    folder: Option<PathBuf>,
 ) -> WebviewWindowBuilder<'a, R, M> {
+    #[cfg(debug_assertions)]
     let port = std::env::var("GLINT_DESKTOP_DEBUG_PORT")
         .ok()
-        .and_then(|port| port.parse::<u16>().ok());
-    match port {
-        // The features are the ones wry turns off when it is given no
-        // arguments. Other arguments need another data directory.
-        Some(port) => builder
-            .additional_browser_args(&format!(
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-                 --remote-debugging-port={port} --remote-allow-origins=*"
-            ))
-            .data_directory(std::env::temp_dir().join(format!("glint-desktop-debug-{port}"))),
+        .and_then(|port| port.parse::<u16>().ok())
+        .map(|port| port + offset);
+    #[cfg(not(debug_assertions))]
+    let (port, _) = (None::<u16>, offset);
+    let (arguments, folder) = match port {
+        Some(port) => (
+            format!("{arguments} --remote-debugging-port={port} --remote-allow-origins=*"),
+            Some(std::env::temp_dir().join(format!("glint-desktop-debug-{port}"))),
+        ),
+        None => (arguments.to_owned(), folder),
+    };
+    if arguments.is_empty() {
+        return builder;
+    }
+    let builder = builder.additional_browser_args(&format!("{WEBVIEW2_FEATURES} {arguments}"));
+    match folder {
+        Some(folder) => builder.data_directory(folder),
         None => builder,
     }
 }
@@ -436,9 +465,7 @@ fn with_debug_port<'a, R: Runtime, M: Manager<R>>(
 /// Tauri's, when the window cannot be created.
 pub fn open_window<R: Runtime, M: Manager<R>>(app: &M) -> tauri::Result<WebviewWindow<R>> {
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()));
-    #[cfg(debug_assertions)]
-    let builder = with_debug_port(builder);
-    let window = builder
+    let window = with_browser(builder, 0, "", None)
         .title("Glint")
         .inner_size(1100.0, 720.0)
         .min_inner_size(720.0, 480.0)
@@ -446,10 +473,14 @@ pub fn open_window<R: Runtime, M: Manager<R>>(app: &M) -> tauri::Result<WebviewW
         .on_new_window(|url, _| refuse_window(&url))
         .build()?;
     let handle = window.app_handle().clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::DragDrop(event) = event {
-            handle.state::<Files>().on_drag(event);
-        }
+    window.on_window_event(move |event| match event {
+        WindowEvent::DragDrop(event) => handle.state::<Files>().on_drag(event),
+        WindowEvent::Moved(_)
+        | WindowEvent::Resized(_)
+        | WindowEvent::ScaleFactorChanged { .. } => preview_window::follow(&handle),
+        // The app ends with its last window.
+        WindowEvent::CloseRequested { .. } => preview_window::close(&handle),
+        _ => {}
     });
     Ok(window)
 }

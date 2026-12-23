@@ -164,6 +164,20 @@ impl Preview {
         self.engine.ask(move |engine| engine.set_platform(platform));
     }
 
+    /// Show a surface of every theme, or hide it if it is there.
+    pub fn toggle(&self, surface: String) {
+        self.engine.ask(move |engine| {
+            let shown = engine
+                .desktops
+                .iter()
+                .flat_map(|desktop| &desktop.frames)
+                .any(|frame| frame.surface == surface && frame.shown);
+            for desktop in 0..engine.desktops.len() {
+                engine.show(desktop, &surface, Some(!shown));
+            }
+        });
+    }
+
     /// Everything the stage shows, for another view of it.
     pub fn state(&self) -> Value {
         self.engine.ask(|engine| engine.state()).unwrap_or_default()
