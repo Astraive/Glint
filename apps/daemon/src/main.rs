@@ -49,9 +49,8 @@ use std::process::ExitCode;
 
 use glint_core::{
     CoreError, CoreIpc, ErrorCode, GlintPaths, HANDOFF_WAIT, HandoffError, LaunchIntent,
-    ManagerProgram, PlatformRegistry, PlatformSession, RuntimeOptions,
-    ShutdownReason, ShutdownSignal, describe, hand_over, native_runtime, operation_channel,
-    probe_ipc,
+    ManagerProgram, PlatformRegistry, PlatformSession, RuntimeOptions, ShutdownReason,
+    ShutdownSignal, describe, hand_over, native_runtime, operation_channel, probe_ipc,
 };
 use glint_system::wallpaper::SlideshowControl;
 use glint_windows::{GlobalShortcut, PANIC_SHORTCUT, RECOVERY_SHORTCUT};
