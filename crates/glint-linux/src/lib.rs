@@ -2,7 +2,8 @@
 //!
 //! Session discovery and the Sway/Niri workspace providers interpret supplied
 //! observations without I/O. The read-only Hyprland client requires an
-//! explicitly selected endpoint. None are wired to an app or capability grant.
+//! explicitly selected endpoint. None are wired to an app or capability grant,
+//! except that `glint doctor` prints what [`wayland::registry_globals`] sees.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -12,6 +13,7 @@ mod session;
 
 pub mod compositors;
 pub mod hyprland;
+pub mod wayland;
 
 pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};
 pub use session::{
