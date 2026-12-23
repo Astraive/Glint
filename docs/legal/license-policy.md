@@ -48,6 +48,8 @@ The rule applies to anything that is bundled into a Glint release or linked into
 
 An `OR` expression passes when at least one alternative is on the allow-list. Glint then relies on that permissive alternative. Today one crate declares `MIT OR Apache-2.0 OR LGPL-2.1-or-later`; Glint uses it under MIT or Apache-2.0, never under the LGPL option. An `AND` expression needs every part allowed.
 
+`webpki-root-certs` (CDLA-Permissive-2.0) is in the inventory without being allowed: `rustls-platform-verifier` names it for WebAssembly, which Glint does not build for, and `cargo deny` checks the targets Glint has ([ADR 0018](../adr/0018-ureq-and-rustls-for-https.md)).
+
 ### Exceptions
 
 Adding an exception (a `[[licenses.exceptions]]` entry in `deny.toml`, or a change to the npm allow-list) needs a comment naming the package, the license, why it is acceptable and who approved it, and an update to this page in the same change.

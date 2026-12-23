@@ -30,6 +30,7 @@ fn an_activated_theme_is_recorded_at_the_right_time_and_survives_a_restart() {
         .perform(ThemeOperation::Import {
             path: installable_theme(),
             reviewed: None,
+            origin: None,
         })
         .unwrap();
     let ThemeOutcome::Imported { imported, .. } = imported.outcome else {

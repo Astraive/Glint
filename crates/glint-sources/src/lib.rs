@@ -18,8 +18,13 @@
 //! as a package (`GLINT_PACKAGE_MISSING_REFERENCED_FILE`), never "fixed" by
 //! running `npm`, a `package.json` script or anything else.
 //!
-//! Registry, Git and artifact URL backends are deferred to M4; staging those
-//! kinds returns [`SourceErrorCode::Unsupported`], never a fake success.
+//! [`ArtifactSource`] downloads a direct `https` link to a `.glint` with the
+//! bounded [`http`] client and checks its SHA-256 before it is unpacked
+//! (SRC-005). `glint-registry` uses both for the entries of a registry, which
+//! [`stage_download`] then stages.
+//!
+//! The Git backend is SRC-003; staging a kind that a resolver does not have
+//! returns [`SourceErrorCode::Unsupported`], never a fake success.
 //!
 //! # Source strings
 //!
@@ -52,7 +57,9 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod artifact;
 mod error;
+pub mod http;
 mod local;
 pub mod url;
 
@@ -60,6 +67,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+pub use artifact::{ArtifactSource, Download, RemoteOrigin, stage_download};
 pub use error::{SourceError, SourceErrorCode};
 pub use glint_package::PackageCandidate;
 pub use local::LocalSource;
