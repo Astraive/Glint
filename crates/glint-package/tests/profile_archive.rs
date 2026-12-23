@@ -95,6 +95,15 @@ fn only_a_profile_with_its_lock_and_its_own_themes_is_accepted() {
             C::InvalidProfile,
         ),
         (
+            "a value no surface can have",
+            with(
+                1,
+                "\"baseTheme\"",
+                "\"layout\": { \"panel\": { \"note\": \"/home/me\" } }, \"baseTheme\"",
+            ),
+            C::InvalidProfile,
+        ),
+        (
             "an unlocked theme",
             with(1, "1.0.0", "2.0.0"),
             C::InvalidProfile,

@@ -14,7 +14,7 @@ thin: it parses arguments, calls the library crates and renders results.
 | Flag | Meaning |
 |---|---|
 | `--json` | Print exactly one JSON document on stdout (see [JSON output](#json-output)); stderr stays empty. Accepted anywhere before `--`. |
-| `--require-core` | Fail with exit 6 instead of working on the store directly when no Glint core runs (see [Routing through the core](#routing-through-the-core-cli-006)). Accepted anywhere before `--`. |
+| `--require-core` | Fail with exit 6 instead of working on the store directly when no Glint core runs (see [Routing through the core](#routing-through-the-core-cli-006)). It has no effect on a command that never works on the store without a core or needs none: `doctor`, `status`, `version` and `theme validate`. Accepted anywhere before `--`. |
 | `-h`, `--help` | Help for the whole tree, a group (`glint theme --help`) or one command. `glint help [COMMAND...]` is the same. |
 | `-V`, `--version` | Print the version. Same as `glint version`. |
 | `--` | Everything after it is a positional argument, so paths may start with `-`. |
@@ -140,7 +140,8 @@ A core that starts between the decision and the offline installer opening
 is also exit 6 (`GLINT_CLI_DAEMON_UNAVAILABLE`, `details.installCode:
 GLINT_INSTALL_BUSY`), so a CLI never reports the lock as a plain failure.
 Every result reports where it ran: `data.route` (`daemon` or `offline`) on
-success, `error.details.route` on failure.
+success, `error.details.route` on failure. A failure before a route was taken,
+like the one of `--require-core`, has no `route`.
 
 The IPC requests are `theme-list`, `theme-import`, `theme-use`,
 `theme-remove`, `theme-export`, `profile-export`, `theme-review`, `theme-revert`, `safe-mode`,
@@ -210,7 +211,7 @@ theme is a no-op.
 | `glint profile create ID` | Creates a profile with `THEME` (or the bundled default theme) as its base theme and locks it. It does not become active. A profile that exists is never replaced (`GLINT_INSTALL_PROFILE_EXISTS`, exit 2) | `profileChange` |
 | `glint profile set-surface ID SURFACE THEME` | Takes that one surface from `THEME`, which must have it, and locks the profile again; everything else in it stays. `--clear` in place of `THEME` gives the surface back to the base theme. The active profile changes in one step with what is shown, or not at all. A `profile.json` you edited is kept beside the new one, and `warnings` says where | `profileChange` |
 | `glint profile use ID` | Activates the profile, locked to what is installed now. An unknown one is `GLINT_INSTALL_PROFILE_NOT_FOUND` (exit 7) | `themeActivation` |
-| `glint profile export ID` | Writes the profile to a [profile package](../architecture/profile-format.md#profile-packages) (default `./<id>.profile.glint`; PRF-006). Values that are only valid on this computer are left out and listed in `removed`. Its themes are named, not copied. `--embed-themes` copies them, after a yes on the terminal or `--yes`, which JSON output needs (`GLINT_CLI_CONFIRMATION_REQUIRED`, exit 2, lists them with their licenses). A theme whose license does not let anyone pass it on is refused as `GLINT_INSTALL_EMBED_REFUSED` (exit 2) and nothing is written | `profileExport` |
+| `glint profile export ID` | Writes the profile to a [profile package](../architecture/profile-format.md#profile-packages) (default `./<id>.profile.glint`; PRF-006). Values that are only valid on this computer, or that Glint does not know, are left out and listed in `removed`. Its themes are named, not copied. `--embed-themes` copies them, after a yes on the terminal or `--yes`, which JSON output needs (`GLINT_CLI_CONFIRMATION_REQUIRED`, exit 2, lists them with their licenses). A theme whose license does not let anyone pass it on is refused as `GLINT_INSTALL_EMBED_REFUSED` (exit 2) and nothing is written | `profileExport` |
 
 A theme update never changes a profile: it stays locked to the version it
 names until `set-surface` or `theme use` names another one.
@@ -376,7 +377,7 @@ same error for the same package, offline and through a running core.
 | 3 | `unsupported` | Recognised but not implemented or not supported here, or a theme file whose path would be too long in Glint's data directory |
 | 4 | `invalid-package` | A theme package failed validation |
 | 5 | `permission-denied` | The operating system refused access, or Glint's staging directory is not one only Glint made |
-| 6 | `daemon-unavailable` | A Glint core runs (or is shutting down) but cannot be asked: not serving IPC yet, busy, incompatible; nothing was changed |
+| 6 | `daemon-unavailable` | A Glint core runs (or is shutting down) but cannot be asked: not serving IPC yet, busy, incompatible; or none runs and `--require-core` was given. Nothing was changed |
 | 7 | `not-found` | A named file, directory, theme or profile does not exist |
 | 8 | `timeout` | The core did not answer in time (`GLINT_IPC_TIMEOUT`) |
 | 9 | `auth-required` | The theme's source needs a sign-in |

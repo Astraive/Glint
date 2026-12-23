@@ -146,6 +146,26 @@ pub struct SurfacePlacement {
     pub margin: u32,
 }
 
+/// Whether some surface can have `value` under the `placement` key `key`: a
+/// key of [`PLACEMENT_FIELDS`] with one of its words or a number in its
+/// range. Such a value can say nothing but a placement, so a profile that
+/// leaves the computer may keep it.
+pub fn is_placement_value(key: &str, value: &Value) -> bool {
+    let word = |known: fn(&str) -> bool| value.as_str().is_some_and(known);
+    let number = |min: u64, max: u32| {
+        value
+            .as_u64()
+            .is_some_and(|n| (min..=u64::from(max)).contains(&n))
+    };
+    match key {
+        "kind" => word(|text| PlacementKind::from_name(text).is_some()),
+        "anchor" => word(|text| Anchor::from_name(text).is_some()),
+        "monitor" => word(|text| MonitorTarget::from_name(text).is_some()),
+        "margin" => number(0, MAX_MARGIN_PX),
+        _ => PLACEMENT_FIELDS.contains(&key) && number(1, MAX_LOGICAL_PX),
+    }
+}
+
 /// Parses `placement` (absent means "all defaults") for a surface of `kind`.
 /// `pointer` is the pointer of the `placement` member itself.
 pub(crate) fn parse(

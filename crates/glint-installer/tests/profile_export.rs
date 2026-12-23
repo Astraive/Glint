@@ -120,6 +120,66 @@ fn private_values_stay_out_and_themes_are_only_named_by_default() {
     );
 }
 
+/// Glint ignores a layout or token value it does not know in the user's own
+/// file. It may say anything, so it does not leave the computer.
+#[test]
+fn values_glint_does_not_know_stay_out() {
+    let home = Home::new();
+    let mut installer = home.open();
+    let digest = install(&home, &mut installer, "dev.example.midnight", "MIT");
+    installer.create_profile(PROFILE, &digest).unwrap();
+    let path = home.paths.profile_dir(PROFILE).join("profile.json");
+    let text = fs::read_to_string(&path).unwrap().replacen(
+        "{\n",
+        r##"{
+  "layout": {
+    "panel": { "height": 44, "note": "C:\\Users\\somebody", "anchor": "C:\\somebody", "a/b~": 1 }
+  },
+  "monitors": {
+    "primary": {
+      "dock": { "visible": false, "margin": { "from": "/home/somebody" }, "width": 99999 },
+      "panel": { "visible": "/home/somebody" }
+    }
+  },
+  "tokenOverrides": {
+    "font.family.base": "/home/somebody/font.ttf",
+    "background.default": "#101114",
+    "somebody.own": "#101114"
+  },
+"##,
+        1,
+    );
+    parse_profile(&text).unwrap();
+    fs::write(&path, text).unwrap();
+
+    let out = home.sources.join("work.profile.glint");
+    let export = installer.export_profile(PROFILE, &[], Some(&out)).unwrap();
+    let mut removed = export.removed;
+    removed.sort();
+    assert_eq!(
+        removed,
+        [
+            "/layout/panel/anchor",
+            "/layout/panel/a~1b~0",
+            "/layout/panel/note",
+            "/monitors/primary/dock/margin",
+            "/monitors/primary/dock/width",
+            "/monitors/primary/panel/visible",
+            "/tokenOverrides/somebody.own",
+            "/tokenOverrides/font.family.base",
+        ]
+    );
+    let profile = read_profile_archive(&out, &PackageLimits::default())
+        .unwrap()
+        .profile;
+    assert_eq!(profile.layout["panel"].len(), 1);
+    assert_eq!(profile.layout["panel"]["height"], 44);
+    assert_eq!(profile.monitors["primary"]["dock"].len(), 1);
+    assert_eq!(profile.token_overrides.len(), 1);
+    assert!(!profile.to_json_string().contains("somebody"));
+    assert!(fs::read_to_string(&path).unwrap().contains("somebody"));
+}
+
 #[test]
 fn a_theme_is_embedded_only_when_it_is_named_and_its_license_allows_it() {
     let home = Home::new();
