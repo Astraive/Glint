@@ -15,14 +15,16 @@
 //! Everything that is only valid here
 //! ([`Profile::local_only_refs`](glint_schema::Profile::local_only_refs)): the path
 //! of the user's own wallpaper file and settings for monitors by their
-//! hardware name. The origin of a locally imported theme is only `local`. The
+//! hardware name. So does every layout, monitor and token value Glint does not
+//! know ([`portable_profile`]): nobody has checked what it says. The origin of
+//! a locally imported theme is only `local`. The
 //! provenance records with source paths, the state database and its grants are
 //! never read into the package.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use glint_package::{PackageLimits, pack_profile};
+use glint_package::{PackageLimits, pack_profile, portable_profile};
 use glint_schema::{
     MAX_MANIFEST_BYTES, PackageRelease, ProfileLock, is_redistributable, parse_theme_manifest,
     verify_profile_lock,
@@ -106,13 +108,7 @@ impl Installer {
             .into_iter()
             .find(|stored| stored.profile.id == profile_id)
             .ok_or_else(|| InstallError::ProfileNotFound(profile_id.to_owned()))?;
-        let removed = stored
-            .profile
-            .local_only_refs()
-            .into_iter()
-            .map(|local| local.pointer)
-            .collect();
-        let profile = stored.profile.without_local_only();
+        let (profile, removed) = portable_profile(&stored.profile);
         let lock = ProfileLock::new(profile_id, stored.locked)
             .map_err(|error| InstallError::ProfileInvalid(error.to_string()))?;
         if let Some(problem) = verify_profile_lock(&profile, &lock).first() {

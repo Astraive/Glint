@@ -6,7 +6,7 @@
 //! | File | Content |
 //! |---|---|
 //! | `glint.json` | `kind: "profile"`, the profile's ID and name |
-//! | `profile.json` | the profile, without anything local-only |
+//! | `profile.json` | the profile, with nothing but what [`portable_profile`] keeps |
 //! | `profile.lock` | the exact release of every theme it uses |
 //! | `themes/<sha256>.glint` | an embedded theme: the archive that release is, byte for byte |
 //!
@@ -19,9 +19,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use glint_schema::{
-    Profile, ProfileLock, ProfilePackage, Sha256Digest, parse_profile, parse_profile_lock,
-    parse_profile_package, verify_profile_lock,
+    Profile, ProfileLock, ProfilePackage, Sha256Digest, TokenValue, parse_profile,
+    parse_profile_lock, parse_profile_package, validate_token_value, verify_profile_lock,
 };
+use glint_surfaces::is_placement_value;
+use serde_json::{Map, Value};
 
 use crate::error::PackageError;
 use crate::limits::PackageLimits;
@@ -52,14 +54,60 @@ fn theme_entry(digest: &Sha256Digest) -> String {
     )
 }
 
+/// `profile` as it may be given to somebody else, and the JSON Pointers of the
+/// values left out of it: everything local-only
+/// ([`Profile::local_only_refs`]), and every layout, monitor and token value
+/// that Glint does not know. Glint ignores the latter in the user's own file,
+/// so nobody misses them, and they could say anything, a path included.
+pub fn portable_profile(profile: &Profile) -> (Profile, Vec<String>) {
+    let mut removed: Vec<String> = profile
+        .local_only_refs()
+        .into_iter()
+        .map(|local| local.pointer)
+        .collect();
+    let mut portable = profile.without_local_only();
+    let mut keep_known = |object: &mut Map<String, Value>, at: String, on_monitor: bool| {
+        object.retain(|key, value| {
+            let known = is_placement_value(key, value)
+                || (on_monitor && key == "visible" && value.is_boolean());
+            if !known {
+                let key = key.replace('~', "~0").replace('/', "~1");
+                removed.push(format!("{at}/{key}"));
+            }
+            known
+        });
+    };
+    for (surface, placement) in &mut portable.layout {
+        keep_known(placement, format!("/layout/{surface}"), false);
+    }
+    for (monitor, surfaces) in &mut portable.monitors {
+        for (surface, placement) in surfaces {
+            keep_known(placement, format!("/monitors/{monitor}/{surface}"), true);
+        }
+    }
+    portable.token_overrides.retain(|name, value| {
+        let json = match value {
+            TokenValue::String(text) => Value::String(text.clone()),
+            TokenValue::Number(number) => Value::Number(number.clone()),
+            _ => Value::Null,
+        };
+        let known = validate_token_value(name, &json, "").is_ok();
+        if !known {
+            removed.push(format!("/tokenOverrides/{name}"));
+        }
+        known
+    });
+    (portable, removed)
+}
+
 /// Write `profile` and its `lock` to the profile package `dest`, with the
 /// archives `embed` of releases in the lock. The result is read back before it
 /// is moved into place.
 ///
 /// # Errors
 ///
-/// Those of [`read_profile_archive`]: a profile with something local-only in
-/// it, a lock that does not fit, an archive that is not the release it is
+/// Those of [`read_profile_archive`]: a profile that is not a
+/// [`portable_profile`], a lock that does not fit, an archive that is not the release it is
 /// said to be. Size limits and I/O errors. On an error `dest` is untouched.
 pub fn pack_profile(
     profile: &Profile,
@@ -97,7 +145,7 @@ pub fn pack_profile(
 /// # Errors
 ///
 /// [`PackageError::InvalidProfile`] when it is not a profile package, or has a
-/// local-only value, another file or a theme that is not the one it is named
+/// value [`portable_profile`] leaves out, another file or a theme that is not the one it is named
 /// after; the archive errors of the theme reader.
 pub fn read_profile_archive(
     path: &Path,
@@ -126,10 +174,9 @@ pub fn read_profile_archive(
             "{MANIFEST_NAME} and {PROFILE_NAME} describe different profiles"
         )));
     }
-    if let Some(local) = profile.local_only_refs().first() {
+    if let Some(pointer) = portable_profile(&profile).1.first() {
         return Err(invalid(format!(
-            "{PROFILE_NAME} has a value that is only valid on one computer at {}",
-            local.pointer
+            "{PROFILE_NAME} has a value that no exported profile may have at {pointer}"
         )));
     }
     if let Some(problem) = verify_profile_lock(&profile, &lock).first() {

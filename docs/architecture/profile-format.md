@@ -64,6 +64,10 @@ Decisions where the plan is silent:
 An exporter copies an explicitly selected asset itself; nothing is exported
 by default.
 
+Glint ignores a `layout`, `monitors` or `tokenOverrides` value it does not know
+in the user's own file. An export leaves it out too (`portable_profile` in
+`glint-package`), because such a value could be anything, a path included.
+
 ## `profile.lock`
 
 ```json
@@ -325,7 +329,7 @@ snapshot's `theme.resolution`, in `glint status` and in
 | File | Content |
 |---|---|
 | `glint.json` | `schemaVersion: 1`, `kind: "profile"`, and the profile's `id` and `name`; no other field |
-| `profile.json` | The profile without its [local-only values](#local-only-values-and-export) |
+| `profile.json` | The profile without its [local-only values and values Glint does not know](#local-only-values-and-export); a package that has one is refused |
 | `profile.lock` | The exact release of every theme the profile uses |
 | `themes/<sha256>.glint` | Only for an embedded theme: the archive of that release, byte for byte, so its author, license and notices stay with it |
 
