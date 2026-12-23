@@ -481,6 +481,7 @@ impl Desktop {
                 Level::Above => atoms._NET_WM_STATE_ABOVE,
             };
             self.tell(window, state, [ADD, atoms._NET_WM_STATE_STICKY, level, 1])?;
+            self.tell(window, atoms._NET_WM_DESKTOP, [EVERY_WORKSPACE, 1, 0, 0])?;
             let area = ConfigureWindowAux::new()
                 .x(area.x)
                 .y(area.y)

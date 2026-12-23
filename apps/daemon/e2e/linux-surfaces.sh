@@ -38,16 +38,16 @@ check() { # check <what> <actual> <expected>
     failures=$((failures + 1))
   fi
 }
-wait_for() { # wait_for <what> <command...>: up to 60 s
+wait_for() { # wait_for <what> <command...>: up to 30 s
   local what=$1 start=$SECONDS
   shift
-  while [ $((SECONDS - start)) -lt 60 ]; do
+  while [ $((SECONDS - start)) -lt 30 ]; do
     if "$@" > /dev/null 2>&1; then echo "  ok   $what"; return 0; fi
     sleep 0.1
   done
-  echo "  FAIL not within 60 s: $what"
+  echo "  FAIL not within 30 s: $what"
   failures=$((failures + 1))
-  tail -25 "$log" 2>/dev/null || true
+  tail -12 "$log" 2>/dev/null | cut -c1-200 || true
 }
 is() { [ "$("${@:2}")" = "$1" ]; } # is <expected> <command...>
 said() { grep -q -- "$1" "$log"; }
@@ -149,6 +149,7 @@ case $session in
     check "the window kept the keyboard" "$(focused)" window-one
     grep -E 'warning|error|surface' "$log" | sed 's/^/       /' || true
 
+    swaymsg -r -t get_outputs | jq -c '.[] | [.name, .layer_shell_surfaces]' # TODO scratch
     section "a full-screen window"
     swaymsg -q 'fullscreen enable'; sleep 1
     picture "$out/sway-fullscreen.png"

@@ -81,6 +81,23 @@ impl Client {
         self.connection.map_window(window).unwrap().check().unwrap();
     }
 
+    fn workspace(&self, window: u32) -> Option<u32> {
+        let property = self
+            .connection
+            .intern_atom(false, b"_NET_WM_DESKTOP")
+            .unwrap()
+            .reply()
+            .unwrap()
+            .atom;
+        self.connection
+            .get_property(false, window, property, AtomEnum::CARDINAL, 0, 1)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .value32()?
+            .next()
+    }
+
     fn position(&self, window: u32) -> (i32, i32) {
         let own = self
             .connection
@@ -150,6 +167,9 @@ fn a_dock_keeps_its_edge_free() {
     };
     eventually("the work area starts below the dock", || {
         desktop.work_area().unwrap() == Some(free)
+    });
+    eventually("it is on every workspace", || {
+        client.workspace(dock) == Some(u32::MAX)
     });
     // It is no window that somebody would switch to.
     let listed = desktop.windows().unwrap();
