@@ -132,13 +132,6 @@ jobs:
         if: steps.workspace.outputs.present == 'true'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Includes glint-surfaces surface_manifest (same SRF-006 corpus as theme-schema).
-      # Once, to record it: REG-003 and REG-004. Removed in the next commit.
-      - name: Measure registry search and classify public repositories
-        if: steps.workspace.outputs.present == 'true'
-        run: |
-          cargo bench --locked -p glint-registry --bench search
-          cargo test --locked -p glint-registry --test classify -- --ignored --nocapture
-
       - name: Run workspace tests
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --workspace --locked
