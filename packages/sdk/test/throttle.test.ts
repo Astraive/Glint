@@ -9,7 +9,10 @@ import { WRITE_INTERVAL_MS } from "../src/writes.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function open(tamper?: (value: Record<string, unknown>) => Record<string, unknown>) {
+function open(
+  tamper?: (value: Record<string, unknown>) => Record<string, unknown>,
+  now: () => number = () => performance.now(),
+) {
   const mock = createMockHost({
     capabilities: { "system.audio.read": "supported", "system.audio.write": "supported" },
     readings: [{ topic: "audio", percent: 10, muted: false }],
@@ -21,7 +24,7 @@ function open(tamper?: (value: Record<string, unknown>) => Record<string, unknow
       mock.bridge.subscribe?.(request, deliver) ?? Promise.reject(new Error("no ports")),
     async request(request) {
       if (request.method === "system.audio.set") {
-        writes.push({ at: performance.now(), change: request.params });
+        writes.push({ at: now(), change: request.params });
         await held;
       }
       const reply = (await mock.bridge.request(request)) as Record<string, unknown>;
@@ -57,27 +60,33 @@ function open(tamper?: (value: Record<string, unknown>) => Record<string, unknow
   };
 }
 
-test("a burst becomes a few writes, one at a time, and the last value arrives", async () => {
-  const { store, stop, writes, mock } = open();
-  await sleep(5);
-  const started = performance.now();
+test("a burst becomes a few writes, one at a time, and the last value arrives", async (t) => {
+  // The test's own clock, so that a busy computer changes nothing.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let clock = 0;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const pass = async (ms: number) => {
+    await settle();
+    for (let step = 0; step < ms; step++) {
+      clock += 1;
+      t.mock.timers.tick(1);
+      await settle();
+    }
+  };
+  const { store, stop, writes, mock } = open(undefined, () => clock);
+  await pass(5);
   const answers: Promise<Result<unknown>>[] = [];
   for (let step = 1; step <= 100; step++) {
-    answers.push(store.write({ percent: step % 101 }));
-    if (step % 10 === 0) await sleep(10);
+    answers.push(store.write({ percent: step }));
+    if (step % 10 === 0) await pass(10);
   }
+  await pass(WRITE_INTERVAL_MS);
   const results = await Promise.all(answers);
-  const elapsed = performance.now() - started;
-  assert.ok(writes.length >= 2, "the slider is followed while it moves");
-  assert.ok(
-    writes.length <= Math.floor(elapsed / WRITE_INTERVAL_MS) + 1,
-    `${writes.length} writes in ${elapsed} ms`,
+  // The first at once, then one per interval while the slider moves, then the last.
+  assert.deepEqual(
+    writes.map(({ at }) => at),
+    [5, 55, 105],
   );
-  for (const [index, { at }] of writes.entries()) {
-    const previous = writes[index - 1];
-    // Timers may fire a moment early.
-    if (previous) assert.ok(at - previous.at >= WRITE_INTERVAL_MS - 2);
-  }
   assert.deepEqual(writes.at(-1)?.change, { percent: 100 });
   assert.ok(results.every((result) => result.ok));
   const last = store.getSnapshot();
