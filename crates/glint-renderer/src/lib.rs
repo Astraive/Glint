@@ -33,7 +33,7 @@ mod origin;
 mod policy;
 mod supervisor;
 
-pub use lockdown::{RESPONSE_HEADERS, WEBRTC_REMOVER, WEBVIEW2_ARGUMENTS};
+pub use lockdown::{RESPONSE_HEADERS, WEBRTC_REMOVER, webview2_arguments};
 pub use origin::{AssetOrigin, AssetResponse, OriginError, SCHEME};
 pub use policy::{
     CONTENT_SECURITY_POLICY, Refusal, RefusalLog, RefusalReason, RendererPolicy, RequestKind,

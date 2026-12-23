@@ -32,8 +32,6 @@ mod theme;
 
 pub use engine::{Actions, CapabilityFixture, Preview};
 pub use error::PreviewError;
-/// How a Windows webview that shows a preview is started.
-pub use glint_renderer::WEBVIEW2_ARGUMENTS;
 pub use profile::{Monitor, PROFILES, PlatformProfile};
 pub use theme::Theme;
 
@@ -43,6 +41,11 @@ use glint_storage::GlintPaths;
 pub const DISCLAIMER: &str = "This is a simulation. Windows, data and capabilities are made up, \
 and every permission the theme asks for counts as given. It does not certify that the theme works \
 on a real system.";
+
+/// Arguments for a WebView2 that shows a preview: it reaches this computer only.
+pub fn webview2_arguments() -> String {
+    glint_renderer::webview2_arguments(&["127.0.0.1", "*.localhost"])
+}
 
 /// Previews of installed themes, without the core and without changing the store.
 #[derive(Debug, Clone)]

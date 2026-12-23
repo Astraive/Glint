@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use glint_preview::{Preview, WEBVIEW2_ARGUMENTS};
+use glint_preview::{Preview, webview2_arguments};
 use serde::Deserialize;
 use serde_json::Value;
 use tauri::{
@@ -205,7 +205,7 @@ fn show<R: Runtime>(app: &AppHandle<R>, stage: Url) -> tauri::Result<()> {
             }
         })
         .on_new_window(|url, _| refuse_window(&url));
-    let window = with_browser(builder, 1, WEBVIEW2_ARGUMENTS, Some(folder)).build()?;
+    let window = with_browser(builder, 1, &webview2_arguments(), Some(folder)).build()?;
     window.on_window_event(move |event| {
         // It ends with the page that shows it, not by itself.
         if let WindowEvent::CloseRequested { api, .. } = event {
