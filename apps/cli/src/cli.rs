@@ -122,6 +122,16 @@ const OUTPUT: Opt = Opt {
     short: Some('o'),
     value: "PATH",
 };
+const PLATFORM: Opt = Opt {
+    long: "platform",
+    short: None,
+    value: "PLATFORM",
+};
+const MONITORS: Opt = Opt {
+    long: "monitors",
+    short: None,
+    value: "MONITORS",
+};
 
 /// `--include-sensitive` and its confirmation `--yes` (CLI-003).
 const SENSITIVE_FLAGS: &[Flag] = &[
@@ -296,11 +306,27 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["theme", "dev"],
-        summary: "Run the theme preview server",
+        summary: "Preview a theme folder and load what changes again",
         args: &[OPTIONAL_PATH],
-        options: &[],
+        options: &[PLATFORM, MONITORS],
         flags: &[],
-        status: Status::Planned(Some("CRT-005")),
+        status: Status::Implemented,
+    },
+    Command {
+        path: &["theme", "preview"],
+        summary: "Show a theme on a simulated desktop of any platform",
+        args: &[OPTIONAL_PATH],
+        options: &[
+            PLATFORM,
+            MONITORS,
+            Opt {
+                long: "compare",
+                short: None,
+                value: "PATH",
+            },
+        ],
+        flags: &[],
+        status: Status::Implemented,
     },
     Command {
         path: &["theme", "build"],

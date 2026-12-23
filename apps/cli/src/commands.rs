@@ -4,6 +4,7 @@ mod chooser;
 mod creator;
 mod doctor;
 mod permissions;
+mod preview;
 mod profile;
 mod theme;
 
@@ -64,6 +65,8 @@ fn dispatch(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<S
             invocation.args.first().map_or(".", String::as_str),
             invocation.option("output"),
         ),
+        ["theme", "preview"] => preview::preview(invocation, json),
+        ["theme", "dev"] => preview::dev(invocation, json),
         ["theme", "import"] => theme::import(&invocation.args[0]),
         ["theme", "list"] => theme::list(),
         ["theme", "export"] => theme::export(&invocation.args[0], invocation.option("output")),
