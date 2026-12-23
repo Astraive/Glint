@@ -45,7 +45,9 @@ success. `details.plannedIn` names the owning ticket.
 | `glint theme import PATH` | implemented | - |
 | `glint theme use ID` | implemented (`ID` may be `default`) | - |
 | `glint theme list` | implemented | - |
-| `glint theme update --check [THEME]` | implemented; without `--check` it is not | the update itself: INS-008 |
+| `glint theme update --check [THEME]` | implemented | - |
+| `glint theme update [--yes] [--allow PERMISSION[,PERMISSION]] THEME` | implemented | - |
+| `glint theme update --undo THEME` | implemented | - |
 | `glint theme export [-o PATH] ID` | implemented | - |
 | `glint theme remove ID [--fallback]` | implemented | - |
 | `glint theme revert` | implemented | - |
@@ -115,7 +117,9 @@ proxy is not supported: the commands then fail (`GLINT_SOURCE_PROXY_UNUSABLE` or
 | `glint theme browse`, `glint theme search QUERY` | The newest version of every listed theme, or those whose name or ID has every word of `QUERY`. A registry that cannot be reached is listed from the cache and named in `problems`; with nothing to list the command fails | `themeBrowse` |
 | `glint theme browse --preview THEME` | Downloads the preview image of `REGISTRY/ID`, unless it is cached, and prints where it is | `themePreview` |
 | `glint theme install SOURCE` | Downloads the theme that `REGISTRY/ID[@VERSION]`, an `https` link to a `.glint` or a Git repository (`URL.git`, optionally `#ref` or `#ref:directory`) names, checks its SHA-256 before unpacking (the registry's, or `--sha256` for a link; from Git the commit is pinned and recorded) and installs it like `glint theme import`, with its origin. A link's query, for example a token, is used for the download and never stored or shown. It is not activated | `themeImport` |
-| `glint theme update --check [THEME]` | Asks the source of every installed theme, or of one, and nobody else, whether it has a newer version, and names the permissions that version adds or drops. Installs and changes nothing; the version is installed with `glint theme install`. When a source cannot be asked the others still are, and the command fails with `details.themes` | `themeUpdateCheck` |
+| `glint theme update --check [THEME]` | Asks the source of every installed theme, or of one, and nobody else, whether it has a newer version, and names the permissions that version adds or drops. Of a theme with several versions it looks at the newest one that a profile uses. Installs and changes nothing. When a source cannot be asked the others still are, and the command fails with `details.themes` | `themeUpdateCheck` |
+| `glint theme update THEME` | Downloads the newer version, shows [what it changes](#updating-a-theme-ins-008) and makes the change after a yes | `themeUpdate` |
+| `glint theme update --undo THEME` | Goes back to the version that the last update replaced | `themeUpdate` |
 
 `ID` may be the last part of a package ID when only one package of the registry
 ends with it: `official/mono` for `official.mono`.
@@ -123,6 +127,42 @@ ends with it: `official/mono` for `official.mono`.
 Without a network the error is `GLINT_REGISTRY_OFFLINE` or
 `GLINT_SOURCE_OFFLINE`, exit 10. Installed themes and every other command keep
 working.
+
+### Updating a theme (INS-008)
+
+Nothing is updated on its own: `theme.auto_update` is off, and no code reads it
+yet. `glint theme update THEME` asks only the source the theme came from
+([ADR 0006](../adr/0006-package-identity-and-origin-collisions.md)): the index
+of its registry, its link, or its Git repository, whose commit is compared with
+the pinned one. A branch that moved without a higher version is no update
+(`state: changed`). A theme from a file has no source:
+`GLINT_CLI_NO_UPDATE_SOURCE`, exit 7.
+
+The newer version is downloaded, staged and read like any package, and compared
+with the installed one. Before anything changes the command says:
+
+- which permissions are new, or are required now, which ones you allowed before
+  and it still asks for, and which ones it no longer needs;
+- what this computer lacks of what it asks for;
+- for every profile that uses the theme, each surface before and after
+  (PRF-007). A surface that the new version no longer has comes from the
+  profile's base theme or the default theme then, and is `replaced`.
+
+On a terminal it then asks. With `--json` or without a terminal it needs `--yes`
+(`GLINT_CLI_CONFIRMATION_REQUIRED`, exit 2), and every new permission needs its
+own `--allow` (`GLINT_DAEMON_PERMISSION_NOT_APPROVED`, exit 5, with
+`details.permissions`). Both errors have the comparison in `details.update`.
+
+After the yes the new version is installed beside the old one, whose files never
+change. It gets the approved permissions: a new one in every profile that uses
+the theme, one that was allowed before only where it was allowed. Those profiles
+are locked to it in one transaction, together with what the running core shows.
+If a step fails or is interrupted, every profile still has the old version.
+
+The old version stays installed. `--undo` puts it back in every profile that has
+the newer one, with the permissions it had; the newer one stays installed too. It
+works until one of the two is removed (`GLINT_DAEMON_NO_EARLIER_RELEASE`,
+exit 7).
 
 ### Theme state commands (CLI-002, CLI-006)
 
@@ -174,7 +214,7 @@ success, `error.details.route` on failure. A failure before a route was taken,
 like the one of `--require-core`, has no `route`.
 
 The IPC requests are `theme-list`, `theme-import`, `theme-use`,
-`theme-remove`, `theme-export`, `profile-export`, `theme-review`, `theme-revert`, `safe-mode`,
+`theme-remove`, `theme-export`, `profile-export`, `theme-review`, `theme-revert`, `theme-update`, `safe-mode`,
 `recover-apply` and the `profile-*` and `permission-*` requests. Paths are made absolute
 against the CLI's working directory before they are sent (the core's working
 directory differs). `theme export` without `-o` asks the core to write a
@@ -232,7 +272,7 @@ theme is a no-op.
 | `glint theme use ID` | Makes the release the base theme of the active profile, or of the `default` profile when none is active or safe mode is on | `themeActivation` |
 | `glint theme info ID` | What an installed theme is and asks for, as the manager shows it before a theme is used: publisher (not verified), origin, version, signing, systems, surfaces, and every permission with its reason and whether it is granted in the profile a theme change applies to | `themeInfo` |
 | `glint theme revert` | Goes back to the theme that was active before, in the profile it was active in; that profile's surfaces stay as they are now. A second `revert` comes back. Also leaves safe mode. `GLINT_INSTALL_NO_PREVIOUS_THEME` (exit 7) when there is none, `GLINT_INSTALL_NOT_INSTALLED` (exit 7) when it was removed since; nothing changes then | `themeActivation` |
-| `glint permissions list` | Every permission granted to an installed release, by profile. Nothing in this version asks for consent yet, so the list is empty unless a test recorded some | `permissionGrants` |
+| `glint permissions list` | Every permission granted to an installed release, by profile. Only `glint theme update` asks for consent in this version | `permissionGrants` |
 | `glint permissions revoke THEME PERMISSION` | Takes that permission back from the release in `PROFILE` (default: the profile a theme change applies to). It counts at once, also in the running core; the theme and every other permission stay. `revoked: false` when it was not granted | `permissionRevoke` |
 | `glint safe-mode` | Activates the bundled default theme in the separate `safe-mode` profile; other profiles keep their themes. Always works: a database that a newer Glint wrote or that cannot be migrated is kept, unchanged, next to a new one, and `databaseReplaced` (`reason`, `keptAs`) and the text output say where. They also name package entries that this version cannot read, which are moved next to the old database (`keptEntries`), and the settings that an interrupted change in the old database may have touched (`interruptedChange`). A cause that can go away (a full disk, a read-only or busy file) is an error instead | `themeActivation` |
 | `glint recover` | Undoes a theme change that a crash interrupted (INS-005): restores the native settings it had changed and lets themes be changed again. `recovered: false` when there is nothing to undo. If a setting cannot be restored, the command names it in `details.notRestored` (`adapter`, `setting`, `reason`) and exits 18; the interrupted change is over then too. A running core offers this in a `GLINT_CORE_WARN_PENDING_APPLY` warning and `glint doctor` in its `recovery` check. No native adapter exists yet, so no change can reach a native setting today | `applyRecovery` |
@@ -243,8 +283,9 @@ theme is a no-op.
 | `glint profile use ID` | Activates the profile, locked to what is installed now. An unknown one is `GLINT_INSTALL_PROFILE_NOT_FOUND` (exit 7) | `themeActivation` |
 | `glint profile export ID` | Writes the profile to a [profile package](../architecture/profile-format.md#profile-packages) (default `./<id>.profile.glint`; PRF-006). Values that are only valid on this computer, or that Glint does not know, are left out and listed in `removed`. Its themes are named, not copied. `--embed-themes` copies them, after a yes on the terminal or `--yes`, which JSON output needs (`GLINT_CLI_CONFIRMATION_REQUIRED`, exit 2, lists them with their licenses). A theme whose license does not let anyone pass it on is refused as `GLINT_INSTALL_EMBED_REFUSED` (exit 2) and nothing is written | `profileExport` |
 
-A theme update never changes a profile: it stays locked to the version it
-names until `set-surface` or `theme use` names another one.
+A newer version of a theme never changes a profile by being installed: the
+profile stays locked to the version it names until `theme update`, `set-surface`
+or `theme use` names another one, also when the theme's source no longer has it.
 
 Every shape also has `route` (`daemon` or `offline`).
 `themePackage` (in `themeImport`, `themeList` and `themeActivation`) has
@@ -586,7 +627,8 @@ Keys may appear in any order. Match on `exitCode`, `error.kind` and
 
 CLI-level codes: `GLINT_CLI_USAGE`, `GLINT_CLI_UNKNOWN_COMMAND`,
 `GLINT_CLI_MISSING_SUBCOMMAND`, `GLINT_CLI_NOT_IMPLEMENTED`, `GLINT_CLI_IO`,
-`GLINT_CLI_DAEMON_UNAVAILABLE`, `GLINT_CLI_CONFIRMATION_REQUIRED`. Errors from the core keep their
+`GLINT_CLI_DAEMON_UNAVAILABLE`, `GLINT_CLI_CONFIRMATION_REQUIRED`,
+`GLINT_CLI_NO_UPDATE_SOURCE`. Errors from the core keep their
 `GLINT_IPC_*` code (`details.ipcCode`, `details.ipcCategory`).
 
 The schema also defines the documented per-command `data` shapes under

@@ -80,6 +80,28 @@ pub fn import(input: &str) -> Result<Success, CliError> {
     install(path, None)
 }
 
+/// The wire form of where a package was downloaded.
+pub(super) fn import_origin(origin: &RemoteOrigin) -> ImportOrigin {
+    match origin {
+        RemoteOrigin::Artifact { url } => ImportOrigin::ArtifactUrl { url: url.clone() },
+        RemoteOrigin::Registry { name, url } => ImportOrigin::Registry {
+            name: name.clone(),
+            url: url.clone(),
+        },
+        RemoteOrigin::Git {
+            url,
+            reference,
+            subpath,
+            commit,
+        } => ImportOrigin::Git {
+            url: url.clone(),
+            reference: reference.clone(),
+            subpath: subpath.clone(),
+            commit: commit.clone(),
+        },
+    }
+}
+
 /// Install the archive or directory at `path`, or the archive that was
 /// `downloaded` to it, without activating it.
 pub(super) fn install(
@@ -95,26 +117,7 @@ pub(super) fn install(
                 path: absolute(path)?.to_string_lossy().into_owned(),
                 // The core installs the bytes whose digest was checked here.
                 reviewed: downloaded.map(|(download, _)| download.sha256().to_owned()),
-                origin: downloaded.map(|(_, origin)| match origin {
-                    RemoteOrigin::Artifact { url } => {
-                        ImportOrigin::ArtifactUrl { url: url.clone() }
-                    }
-                    RemoteOrigin::Registry { name, url } => ImportOrigin::Registry {
-                        name: name.clone(),
-                        url: url.clone(),
-                    },
-                    RemoteOrigin::Git {
-                        url,
-                        reference,
-                        subpath,
-                        commit,
-                    } => ImportOrigin::Git {
-                        url: url.clone(),
-                        reference: reference.clone(),
-                        subpath: subpath.clone(),
-                        commit: commit.clone(),
-                    },
-                }),
+                origin: downloaded.map(|(_, origin)| import_origin(origin)),
             };
             match ipc::request(&mut client, request)? {
                 ResponseBody::ThemeImported(reply) => *reply,
@@ -186,14 +189,18 @@ pub fn installed() -> Result<(ThemeListReply, &'static str), CliError> {
             let installer = open(&paths)?;
             let packages = installer
                 .installed()
+                .map_err(|error| install_error(&error))?
+                .iter()
+                .map(|package| {
+                    let profiles = installer.profiles_using(&package.digest)?;
+                    Ok(package_info(package).with_use(package.pinned, profiles))
+                })
+                .collect::<Result<Vec<_>, InstallError>>()
                 .map_err(|error| install_error(&error))?;
             let active = installer
                 .active_theme()
                 .map_err(|error| install_error(&error))?;
-            ThemeListReply::new(
-                packages.iter().map(package_info).collect(),
-                active.as_ref().map(active_info),
-            )
+            ThemeListReply::new(packages, active.as_ref().map(active_info))
         }
     };
     Ok((reply, route_name))

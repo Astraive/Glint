@@ -9,6 +9,7 @@
 //! ends in the bundled default theme with a reason.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use glint_installer::{
     InstallError, InstalledPackage, Installer, ProfileState, StoredProfile, store_digest,
@@ -18,8 +19,9 @@ use glint_platform::{
     CapabilitySnapshot, evaluate_manifest, registry,
 };
 use glint_profiles::{
-    Diagnostic, HostEnvironment, HostFacts, LockedThemes, SurfaceReport, SurfaceStatus, ThemeInput,
-    ThemeLookup, ThemeProvider, ThemeSet, Unavailable, check_lock, generate_lock, inspect, resolve,
+    Diagnostic, HostEnvironment, HostFacts, LockedThemes, ResolvedPlan, SurfaceReport,
+    SurfaceStatus, ThemeInput, ThemeLookup, ThemeProvider, ThemeSet, Unavailable, check_lock,
+    generate_lock, inspect, resolve,
 };
 use glint_schema::{
     MAX_TOKENS_BYTES, PackageKey, PackageKind, PackageOrigin, PackageRelease, Profile, ProfileLock,
@@ -189,6 +191,31 @@ fn bundled_default(
     )
 }
 
+/// A package that is staged but not installed, to resolve a profile with it.
+pub(crate) struct Staged {
+    pub(crate) release: PackageRelease,
+    /// Its extracted tree.
+    pub(crate) root: PathBuf,
+}
+
+/// Resolve a profile through `lock` only to look at the plan (PRF-007). Nothing
+/// is presented and nothing changes. `staged` counts as installed.
+pub(crate) fn look(
+    installer: &Installer,
+    snapshot: &CapabilitySnapshot,
+    profile: &Profile,
+    lock: &ProfileLock,
+    staged: Option<&Staged>,
+) -> Result<ResolvedPlan, DaemonError> {
+    let themes = Themes::load(installer, snapshot, profile, staged)?;
+    Ok(resolve(
+        profile,
+        &LockedThemes::new(lock, &themes.set),
+        &default_input()?,
+        &environment(snapshot),
+    ))
+}
+
 /// Resolve `candidate` through its lock.
 pub(crate) fn select(
     installer: &Installer,
@@ -197,7 +224,7 @@ pub(crate) fn select(
 ) -> Result<Resolved, DaemonError> {
     let ProfileState { profile, lock, .. } = &candidate.state;
     let default_theme = default_input()?;
-    let themes = Themes::load(installer, snapshot, profile)?;
+    let themes = Themes::load(installer, snapshot, profile, None)?;
     let locked = LockedThemes::new(lock, &themes.set);
     let plan = resolve(profile, &locked, &default_theme, &environment(snapshot));
 
@@ -261,7 +288,7 @@ pub(crate) fn view(
 ) -> Result<ProfileView, DaemonError> {
     let ProfileState { profile, lock, .. } = state;
     let default_theme = default_input()?;
-    let themes = Themes::load(installer, snapshot, &profile)?;
+    let themes = Themes::load(installer, snapshot, &profile, None)?;
     let locked = LockedThemes::new(&lock, &themes.set);
     let plan = resolve(&profile, &locked, &default_theme, &environment(snapshot));
     let facts = Facts::of(installer, snapshot, &profile, &plan)?;
@@ -590,6 +617,7 @@ impl Themes {
         installer: &Installer,
         snapshot: &CapabilitySnapshot,
         profile: &Profile,
+        staged: Option<&Staged>,
     ) -> Result<Self, DaemonError> {
         let mut themes = Self::default();
         let installed = installer.installed()?;
@@ -598,37 +626,49 @@ impl Themes {
             if !seen.insert(label(theme)) {
                 continue;
             }
-            let Some((package, release)) = installed.iter().find_map(|package| {
-                package
-                    .release()
-                    .filter(|release| release.key == theme.key && release.version == theme.version)
-                    .map(|release| (package, release))
-            }) else {
+            let named = |release: &PackageRelease| {
+                release.key == theme.key && release.version == theme.version
+            };
+            if let Some(staged) = staged.filter(|staged| named(&staged.release)) {
+                // The reader accepted it a moment ago.
+                themes.add(
+                    snapshot,
+                    profile,
+                    theme,
+                    &staged.root,
+                    staged.release.clone(),
+                );
+                continue;
+            }
+            let Some((package, release)) = installed
+                .iter()
+                .find_map(|package| Some((package, package.release().filter(named)?)))
+            else {
                 continue; // the resolver reports it as missing
             };
-            themes.add(installer, snapshot, profile, theme, package, release);
+            if let Err(error) = installer.verify(&package.digest) {
+                themes.corrupt(theme, unverified(package.digest.clone(), error));
+                continue;
+            }
+            themes.add(snapshot, profile, theme, &package.path, release);
         }
         Ok(themes)
     }
 
+    /// Take the verified release in the directory `root`.
     fn add(
         &mut self,
-        installer: &Installer,
         snapshot: &CapabilitySnapshot,
         profile: &Profile,
         theme: &ThemeRef,
-        package: &InstalledPackage,
+        root: &Path,
         release: PackageRelease,
     ) {
-        let digest = package.digest.clone();
-        if let Err(error) = installer.verify(&digest) {
-            self.corrupt(theme, unverified(digest, error));
-            return;
-        }
-        let loaded = read_manifest(&package.path.join("glint.json"))
+        let digest = store_digest(&release.digest).to_owned();
+        let loaded = read_manifest(&root.join("glint.json"))
             .map_err(|error| error.to_string())
             .and_then(|manifest| {
-                let tokens = self.tokens(theme, package, &manifest);
+                let tokens = self.tokens(theme, root, &manifest);
                 ThemeInput::new(release, manifest, tokens).map_err(|error| error.to_string())
             });
         let input = match loaded {
@@ -692,13 +732,13 @@ impl Themes {
     fn tokens(
         &mut self,
         theme: &ThemeRef,
-        package: &InstalledPackage,
+        root: &Path,
         manifest: &ThemeManifest,
     ) -> Option<TokenFile> {
         let file = manifest.tokens.as_ref()?;
         let path = file
             .split('/')
-            .fold(package.path.clone(), |path, part| path.join(part));
+            .fold(root.to_path_buf(), |path, part| path.join(part));
         let parsed = read_bounded(&path, MAX_TOKENS_BYTES)
             .map_err(|error| error.to_string())
             .and_then(|text| parse_tokens(&text).map_err(|error| error.to_string()));

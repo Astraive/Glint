@@ -56,7 +56,7 @@ address for a file, so a registry there is `GLINT_REGISTRY_HOST_UNSUPPORTED`.
 |---|---|---|
 | `registry.json` | see below | 16 MiB, 60 s |
 | a preview (PNG, JPEG or WebP) | when that one is asked for (`glint theme browse --preview`), and again once its copy is older than `registry.cache_ttl` | 8 MiB, 60 s |
-| a theme's `.glint` | `glint theme install`, and `glint theme update --check` when the index has a newer version | the package limit, 15 min |
+| a theme's `.glint` | `glint theme install`, and `glint theme update` when the index has a newer version | the package limit, 15 min |
 
 A request carries the address, `User-Agent: glint/<version>` and the `ETag` of
 the cached index. It never says which themes are installed.

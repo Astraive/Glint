@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use glint_daemon::{
     ApplyRequest, ApplyTarget, CapabilityReport, ConfigReport, DaemonService, DesiredState,
     FlushReport, LockChange, StateReport, ThemeOperation, ThemeOrigin, ThemeOutcome,
-    ThemeSelection, UserConfig,
+    ThemeSelection, UpdateRequest, UserConfig,
 };
 use glint_installer::{SAFE_MODE_PROFILE, StoredProfile, SurfaceHost};
 use glint_profiles::{ResolveCode, Severity};
@@ -941,6 +941,25 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 let request = ApplyRequest::new(ApplyTarget::Previous);
                 return self.run_apply(name, request, &mut |_| false);
             }
+            // An approved update that the active profile takes part in. What
+            // was approved is checked again when it is planned.
+            ThemeOperation::Update(ref request) if request.approval.is_some() => {
+                let look = ThemeOperation::Update(UpdateRequest {
+                    approval: None,
+                    ..request.clone()
+                });
+                let shown = match self.daemon.theme_operation(look) {
+                    Ok(ThemeOutcome::Updated(review)) => {
+                        review.profiles.iter().any(|profile| profile.active)
+                    }
+                    Ok(_) => false,
+                    Err(error) => return Err(OperationError::Daemon(error)),
+                };
+                if shown {
+                    let request = ApplyRequest::new(ApplyTarget::Update(request.clone()));
+                    return self.run_apply(name, request, &mut |_| false);
+                }
+            }
             // The active profile is what the shell shows.
             ThemeOperation::ProfileSetSurface {
                 profile,
@@ -1094,14 +1113,17 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             self.select_presented(Some(report))
         });
         let outcome = result.map_err(OperationError::Daemon)?;
-        if let ThemeOutcome::Activated { activated, .. } = &outcome {
-            for warning in &activated.warnings {
-                self.warn(
-                    BootStage::SelectTheme,
-                    warnings::ACTIVATION_FILES,
-                    warning.clone(),
-                );
-            }
+        let files: &[String] = match &outcome {
+            ThemeOutcome::Activated { activated, .. } => &activated.warnings,
+            ThemeOutcome::Updated(review) => &review.warnings,
+            _ => &[],
+        };
+        for warning in files {
+            self.warn(
+                BootStage::SelectTheme,
+                warnings::ACTIVATION_FILES,
+                warning.clone(),
+            );
         }
         Ok(self.operation_report(name, outcome, theme))
     }

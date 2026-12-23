@@ -337,6 +337,11 @@ fn every_request_type_is_listed_and_round_trips() {
             destination: None,
         },
         GlintRequest::ThemeRevert,
+        GlintRequest::ThemeUpdate {
+            theme: "dev.example.midnight".into(),
+            package: None,
+            approval: None,
+        },
         GlintRequest::PermissionList,
         GlintRequest::PermissionRevoke {
             theme: "dev.example.midnight".into(),
@@ -453,6 +458,32 @@ fn the_origin_of_an_import_is_optional() {
         serde_json::from_value::<GlintRequest>(wire).unwrap(),
         request
     );
+}
+
+/// INS-008: without an approval the request only looks, and says so to whoever
+/// asks whether it changes something.
+#[test]
+fn an_update_changes_something_only_with_an_approval() {
+    let look = serde_json::json!({
+        "type": "theme-update",
+        "payload": {
+            "theme": "dev.example.midnight",
+            "package": {
+                "path": "/fixtures/midnight.glint",
+                "origin": { "kind": "artifact-url", "url": "https://example.org/midnight.glint" }
+            }
+        }
+    });
+    let request: GlintRequest = serde_json::from_value(look.clone()).unwrap();
+    assert!(!request.changes_state());
+    assert_eq!(serde_json::to_value(&request).unwrap(), look);
+
+    let mut approved = look;
+    approved["payload"]["approval"] =
+        serde_json::json!({ "digest": "ab", "permissions": ["system.audio.write"] });
+    let request: GlintRequest = serde_json::from_value(approved.clone()).unwrap();
+    assert!(request.changes_state());
+    assert_eq!(serde_json::to_value(&request).unwrap(), approved);
 }
 
 /// The taxonomy class (INS-006) is optional too: older cores omit it, and it

@@ -125,7 +125,9 @@ until the user has granted the capability to the release (SEC-003):
 A surface without its grant is left out with `permission-denied`, and the rest of
 the theme works. Glint's bundled default theme needs no grant.
 
-This is an in-process host API, **not** a live renderer/SDK, updater, CLI
+A theme update (INS-008) asks for consent with it: the approval names each
+permission of the new release, and the core records exactly those. Otherwise this
+is an in-process host API, **not** a live renderer/SDK, CLI
 or manager connection. Their separate implementation must bind caller,
 profile and method, ask for actual consent and consult the engine at dispatch.
 Host availability and native authorization are separate checks.

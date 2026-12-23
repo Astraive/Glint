@@ -148,6 +148,17 @@ jobs:
         if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
         timeout-minutes: 10
         run: node apps/cli/tests/browser/preview.mjs target/debug
+      # QA-004: in a network namespace that has nothing but itself, with every
+      # network call of `glint` traced, and the installed theme in a browser.
+      - name: Take a theme around without a network (Linux)
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends strace
+          cargo test --locked -p glint-cli --test offline_roundtrip --no-run
+          sudo -E unshare --net -- sh -c 'ip link set lo up && exec "$@"' sh \
+            setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            env "PATH=$PATH" "HOME=$HOME" \
+            cargo test --locked --offline -p glint-cli --test offline_roundtrip -- --include-ignored --nocapture
       # MGR-002, MGR-004, MGR-012: the binaries the tests just built, run
       # together: a real core and the manager's real WebView2 window, driven by
       # keyboard, mouse and a dropped file. Prints what it sees.

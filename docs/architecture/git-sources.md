@@ -19,7 +19,7 @@ When a tag and a branch have the same name the tag is meant, as in Git;
 
 The name is resolved to a commit first, and the commit is what is read and
 recorded (`commit` in `glint theme list --json`). When the branch moves later, the
-installed theme stays as it is. `glint theme update --check` compares the commits
+installed theme stays as it is. `glint theme update` compares the commits
 and says whether there is a newer version and which permissions it adds; it
 installs nothing.
 
