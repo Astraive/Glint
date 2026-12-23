@@ -48,9 +48,9 @@ describe("settings defaults", () => {
       "running (process 4242)",
       "when you sign in",
       "Glint does not start by itself yet.",
-      "The one Glint would ask first, branch main, a placeholder: it has no real address yet",
+      "The one Glint asks first, branch main",
       "by itself, every 1 day",
-      "reads no source yet",
+      "Only the command line reads these sources so far",
       "empty",
       "schema 7, quick_check ok",
       "no interrupted install, removal or apply",
@@ -66,7 +66,7 @@ describe("settings defaults", () => {
     expect(html).toContain("not running");
     expect(html).toContain("Not known: daemon unavailable.");
     expect(html).not.toContain("when you sign in");
-    expect(html).not.toContain("glint-library.invalid");
+    expect(html).not.toContain("Astraive/glint-library");
     for (const text of ["Stop Glint", "Safe mode", "Undo interrupted change"]) expect(button(html, text)).toContain("disabled");
   });
 
