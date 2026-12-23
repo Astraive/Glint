@@ -20,7 +20,8 @@ use glint_storage::GlintPaths;
 use crate::error::CoreError;
 use crate::instance::InstanceLock;
 use crate::lifecycle::{
-    BootStage, LifecycleEvent, LifecycleState, ShutdownReason, ShutdownStage, warnings,
+    BootStage, LifecycleEvent, LifecycleState, SURFACES_ENABLE, ShutdownReason, ShutdownStage,
+    warnings,
 };
 use crate::operations::{OperationError, OperationInbox, OperationReport};
 use crate::signal::{PanicSwitch, ShutdownSignal};
@@ -730,7 +731,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             Ok(report) => {
                 self.warn_surfaces(&report.failed);
                 self.emit(LifecycleEvent::OperationCompleted {
-                    operation: "surfaces-enable",
+                    operation: SURFACES_ENABLE,
                     summary: format!("{} surface(s) open again", report.opened.len()),
                 });
                 if let Some(ready) = self.ready.as_mut() {
@@ -749,10 +750,18 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
     /// emergency switch keeps closed are allowed again, so that the default
     /// theme comes back.
     pub fn recover(&mut self) {
-        if self.shell.status() == ShellStatus::Disabled {
+        let were_off = self.shell.status() == ShellStatus::Disabled;
+        if were_off {
             self.shell.resume();
         }
-        if let Err(error) = self.perform(ThemeOperation::SafeMode) {
+        let result = self.perform(ThemeOperation::SafeMode);
+        if were_off && result.is_ok() {
+            self.emit(LifecycleEvent::OperationCompleted {
+                operation: SURFACES_ENABLE,
+                summary: format!("{} surface(s) open again", self.shell.open_surfaces().len()),
+            });
+        }
+        if let Err(error) = result {
             self.warn(
                 BootStage::SelectTheme,
                 warnings::RECOVERY_FAILED,

@@ -215,6 +215,29 @@ pub enum LifecycleEvent {
     },
 }
 
+/// The operation that ends [`warnings::SURFACES_DISABLED`].
+pub(crate) const SURFACES_ENABLE: &str = "surfaces-enable";
+
+impl LifecycleEvent {
+    /// Whether the user's emergency switch just closed all surfaces
+    /// (`Some(false)`) or let them open again (`Some(true)`). What else Glint
+    /// does on the desktop follows it. Safe mode alone is neither: it leaves
+    /// them closed.
+    pub fn surfaces_switched(&self) -> Option<bool> {
+        match self {
+            LifecycleEvent::Warning { code, .. } if *code == warnings::SURFACES_DISABLED => {
+                Some(false)
+            }
+            LifecycleEvent::OperationCompleted { operation, .. }
+                if *operation == SURFACES_ENABLE =>
+            {
+                Some(true)
+            }
+            _ => None,
+        }
+    }
+}
+
 impl fmt::Display for LifecycleEvent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
