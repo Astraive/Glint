@@ -2,6 +2,7 @@
 
 pub mod daemon;
 pub mod home;
+pub mod pages;
 pub mod project;
 #[path = "../../../../crates/glint-package/tests/support/remove_packages.rs"]
 pub mod remove_packages;
