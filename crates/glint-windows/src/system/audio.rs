@@ -152,21 +152,14 @@ pub(super) fn watch(changed: Changed) -> std::result::Result<Watch, CapabilityEr
         .name("glint-audio-watch".to_owned())
         .spawn(move || {
             with_com(|| {
-                let sink: IMMNotificationClient = DeviceSink(sender.clone()).into();
-                let devices = devices().and_then(|devices| {
-                    // SAFETY: both interfaces are valid, and the registration
-                    // ends below, before either is released.
-                    unsafe { devices.RegisterEndpointNotificationCallback(&sink) }?;
-                    Ok(devices)
-                });
-                let devices = match devices {
+                let devices = match Devices::listen(&sender) {
                     Ok(devices) => devices,
                     Err(error) => {
                         let _ = ready.send(Err(audio_error(&error)));
                         return;
                     }
                 };
-                let mut bound = bind(&devices, &sender);
+                let mut bound = Bound::listen(&devices.devices, &sender);
                 let _ = ready.send(Ok(()));
                 'watch: while let Ok(event) = news.recv() {
                     // A turned knob gives many of them.
@@ -179,14 +172,11 @@ pub(super) fn watch(changed: Changed) -> std::result::Result<Watch, CapabilityEr
                         }
                     }
                     if device {
-                        release(bound);
-                        bound = bind(&devices, &sender);
+                        drop(bound.take());
+                        bound = Bound::listen(&devices.devices, &sender);
                     }
                     changed();
                 }
-                release(bound);
-                // SAFETY: registered above.
-                let _ = unsafe { devices.UnregisterEndpointNotificationCallback(&sink) };
             });
         })
         .map_err(|error| failure(CapabilityErrorCode::AdapterFailure, error.to_string()))?;
@@ -200,24 +190,57 @@ pub(super) fn watch(changed: Changed) -> std::result::Result<Watch, CapabilityEr
     Ok(Box::new(watch))
 }
 
-type Bound = Option<(IAudioEndpointVolume, IAudioEndpointVolumeCallback)>;
-
-/// Listens to the default output of the moment. Without one the device sink
-/// tells when there is.
-fn bind(devices: &IMMDeviceEnumerator, events: &Sender<Event>) -> Bound {
-    let endpoint = endpoint(devices).ok()?;
-    let sink: IAudioEndpointVolumeCallback = VolumeSink(events.clone()).into();
-    // SAFETY: both interfaces are valid and `release` ends the registration
-    // before they are released.
-    unsafe { endpoint.RegisterControlChangeNotify(&sink) }.ok()?;
-    Some((endpoint, sink))
+/// Tells of new and lost devices until it is dropped, also by a panic.
+struct Devices {
+    devices: IMMDeviceEnumerator,
+    sink: IMMNotificationClient,
 }
 
-fn release(bound: Bound) {
-    if let Some((endpoint, sink)) = bound {
-        // SAFETY: registered by `bind`. It fails when the device is gone, and
+impl Devices {
+    fn listen(events: &Sender<Event>) -> Result<Self> {
+        let devices = devices()?;
+        let sink: IMMNotificationClient = DeviceSink(events.clone()).into();
+        // SAFETY: both interfaces are valid, and `drop` ends the registration
+        // before either is released.
+        unsafe { devices.RegisterEndpointNotificationCallback(&sink) }?;
+        Ok(Self { devices, sink })
+    }
+}
+
+impl Drop for Devices {
+    fn drop(&mut self) {
+        // SAFETY: registered by `listen`.
+        let _ = unsafe {
+            self.devices
+                .UnregisterEndpointNotificationCallback(&self.sink)
+        };
+    }
+}
+
+/// Listens to one output until it is dropped, also by a panic.
+struct Bound {
+    endpoint: IAudioEndpointVolume,
+    sink: IAudioEndpointVolumeCallback,
+}
+
+impl Bound {
+    /// The default output of the moment. Without one [`Devices`] tells when
+    /// there is.
+    fn listen(devices: &IMMDeviceEnumerator, events: &Sender<Event>) -> Option<Self> {
+        let endpoint = endpoint(devices).ok()?;
+        let sink: IAudioEndpointVolumeCallback = VolumeSink(events.clone()).into();
+        // SAFETY: both interfaces are valid, and `drop` ends the registration
+        // before they are released.
+        unsafe { endpoint.RegisterControlChangeNotify(&sink) }.ok()?;
+        Some(Self { endpoint, sink })
+    }
+}
+
+impl Drop for Bound {
+    fn drop(&mut self) {
+        // SAFETY: registered by `listen`. It fails when the device is gone, and
         // the registration with it.
-        let _ = unsafe { endpoint.UnregisterControlChangeNotify(&sink) };
+        let _ = unsafe { self.endpoint.UnregisterControlChangeNotify(&self.sink) };
     }
 }
 
