@@ -185,7 +185,12 @@ impl Bridge {
     /// # Errors
     ///
     /// Why there is none.
-    pub fn preview(&self, registry: &str, id: &str, version: &str) -> Result<Vec<u8>, Problem> {
+    pub fn registry_image(
+        &self,
+        registry: &str,
+        id: &str,
+        version: &str,
+    ) -> Result<Vec<u8>, Problem> {
         let registries = self.registries()?;
         let (configured, entry) = registries.listed(registry, id, version)?;
         let path = registries

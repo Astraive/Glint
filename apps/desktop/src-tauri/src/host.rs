@@ -346,7 +346,10 @@ async fn discover_preview<R: Runtime>(
     id: String,
     version: String,
 ) -> Result<Response, Problem> {
-    let image = blocking(&app, move |bridge| bridge.preview(&registry, &id, &version)).await??;
+    let image = blocking(&app, move |bridge| {
+        bridge.registry_image(&registry, &id, &version)
+    })
+    .await??;
     Ok(Response::new(image))
 }
 
