@@ -151,7 +151,7 @@ impl SystemBackend for MacosSystem {
         match topic {
             Topic::Audio => audio::volume().map(SystemEvent::Volume),
             Topic::Battery => self.battery().map(SystemEvent::Battery),
-            Topic::Clock | Topic::Network | Topic::Workspaces => Err(no_provider(topic)),
+            _ => Err(no_provider(topic)),
         }
     }
 
@@ -159,7 +159,7 @@ impl SystemBackend for MacosSystem {
         match topic {
             Topic::Audio => audio::watch(changed),
             Topic::Battery => watch_power(changed),
-            Topic::Clock | Topic::Network | Topic::Workspaces => Err(no_provider(topic)),
+            _ => Err(no_provider(topic)),
         }
     }
 }
