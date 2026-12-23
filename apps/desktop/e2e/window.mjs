@@ -352,7 +352,7 @@ async function main() {
     GLINT_DESKTOP_DEBUG_PORT: String(PORT),
   };
   const core = start("glint-daemon", [], { env });
-  await until("the core", () => core.log.includes("ready"));
+  await until("the core", () => core.log.includes("ipc listening"));
   assert.equal(glint(home, "theme", "list").route, "daemon");
   const installed = () => glint(home, "theme", "list").packages.map((entry) => `${entry.id}@${entry.version}`);
 
@@ -696,7 +696,7 @@ async function main() {
   await again.open("Customize");
   await again.waitWords("Daemon unavailable");
   const next = start("glint-daemon", [], { env });
-  await until("the next core", () => next.log.includes("ready"));
+  await until("the next core", () => next.log.includes("ipc listening"));
   await again.press("Check again");
   await again.waitWords("Everything from official.default");
 
