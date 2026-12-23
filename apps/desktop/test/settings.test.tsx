@@ -47,7 +47,7 @@ describe("settings defaults", () => {
     for (const text of [
       "running (process 4242)",
       "when you sign in",
-      "Glint does not start by itself yet.",
+      "The installed Glint follows this.",
       "The one Glint asks first, branch main",
       "by itself, every 1 day",
       "Only the command line reads these sources so far",
