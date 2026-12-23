@@ -129,6 +129,22 @@ fn a_link_becomes_a_staged_package_like_any_other() {
     }
 }
 
+/// SRC-005: a signed or counted link is downloaded as it is, and recorded
+/// without what is only good for this one download.
+#[test]
+fn a_query_belongs_to_the_download_not_to_the_origin() {
+    let fixture = Fixture::new();
+    fixture.internet.serve(
+        &format!("{ADDRESS}?download=1&token=hunter2"),
+        Reply::body(fixture.archive.clone()),
+    );
+    let link = format!("{URL}?download=1&token=hunter2");
+    let staged = fixture
+        .stage_from(&link, Some(&fixture.sha256), PackageLimits::default())
+        .unwrap();
+    assert_eq!(staged.origin.locator, URL);
+}
+
 #[test]
 fn a_wrong_digest_is_refused_before_anything_is_unpacked() {
     let fixture = Fixture::new();

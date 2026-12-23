@@ -233,6 +233,7 @@ impl InstallerFailure {
             }
             SourceErrorCode::AuthRequired => Some(InstallerFailure::AuthRequired),
             SourceErrorCode::AddressRefused
+            | SourceErrorCode::ProxyUnusable
             | SourceErrorCode::Offline
             | SourceErrorCode::Timeout
             | SourceErrorCode::TooLarge

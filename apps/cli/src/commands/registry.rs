@@ -351,7 +351,7 @@ pub fn install(input: &str, sha256: Option<&str>) -> Result<Success, CliError> {
     match source {
         ThemeSource::ArtifactUrl { url, .. } => {
             let download = download(&paths, &url, sha256)?;
-            let origin = RemoteOrigin::Artifact { url };
+            let origin = RemoteOrigin::of_link(&url);
             theme::install(download.path(), Some((&download, &origin)))
         }
         ThemeSource::Registry {
@@ -556,9 +556,12 @@ fn registry_error(error: &RegistryError) -> CliError {
         _ => ErrorKind::Failure,
     };
     let failure = match error.code() {
-        C::Offline | C::Timeout | C::TooLarge | C::DownloadFailed | C::AddressRefused => {
-            Some(InstallerFailure::DownloadFailed)
-        }
+        C::Offline
+        | C::Timeout
+        | C::TooLarge
+        | C::DownloadFailed
+        | C::AddressRefused
+        | C::ProxyUnusable => Some(InstallerFailure::DownloadFailed),
         C::AuthRequired => Some(InstallerFailure::AuthRequired),
         _ => None,
     };

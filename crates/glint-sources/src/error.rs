@@ -38,6 +38,8 @@ pub enum SourceErrorCode {
     /// The address of a remote source, or one it redirects to, is not a public
     /// `https` address.
     AddressRefused,
+    /// The environment names a proxy that Glint cannot use; nothing was sent.
+    ProxyUnusable,
     /// The server of a remote source could not be reached.
     Offline,
     /// The server of a remote source did not answer in time.
@@ -66,6 +68,7 @@ impl SourceErrorCode {
         SourceErrorCode::StagingRootInvalid,
         SourceErrorCode::Io,
         SourceErrorCode::AddressRefused,
+        SourceErrorCode::ProxyUnusable,
         SourceErrorCode::Offline,
         SourceErrorCode::Timeout,
         SourceErrorCode::RemoteNotFound,
@@ -87,6 +90,7 @@ impl SourceErrorCode {
             SourceErrorCode::StagingRootInvalid => "GLINT_SOURCE_STAGING_ROOT_INVALID",
             SourceErrorCode::Io => "GLINT_SOURCE_IO",
             SourceErrorCode::AddressRefused => "GLINT_SOURCE_ADDRESS_REFUSED",
+            SourceErrorCode::ProxyUnusable => "GLINT_SOURCE_PROXY_UNUSABLE",
             SourceErrorCode::Offline => "GLINT_SOURCE_OFFLINE",
             SourceErrorCode::Timeout => "GLINT_SOURCE_TIMEOUT",
             SourceErrorCode::RemoteNotFound => "GLINT_SOURCE_REMOTE_NOT_FOUND",
@@ -162,6 +166,7 @@ impl SourceError {
             SourceError::Io { .. } => SourceErrorCode::Io,
             SourceError::Download(error) => match error.kind() {
                 HttpErrorKind::Refused => SourceErrorCode::AddressRefused,
+                HttpErrorKind::Proxy => SourceErrorCode::ProxyUnusable,
                 HttpErrorKind::Offline => SourceErrorCode::Offline,
                 HttpErrorKind::Timeout => SourceErrorCode::Timeout,
                 HttpErrorKind::NotFound => SourceErrorCode::RemoteNotFound,

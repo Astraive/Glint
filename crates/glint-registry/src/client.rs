@@ -11,6 +11,7 @@ use glint_schema::{
 use glint_sources::http::{Answer, HttpClient};
 use glint_storage::GlintPaths;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::config::{RegistryConfig, replace_file};
 use crate::error::{RegistryError, RegistryErrorCode};
@@ -20,6 +21,7 @@ use crate::repository::{FILE_TIMEOUT, Repository};
 pub const PREVIEW_MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 const CACHE_VERSION: u64 = 1;
+const PREVIEW_EXTENSIONS: [&str; 3] = ["png", "jpg", "webp"];
 
 /// Where a [`Listing`] comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -202,7 +204,8 @@ impl RegistryClient {
     }
 
     /// The preview image of `entry`, as a file in the cache. Downloaded the
-    /// first time only; listing and searching never do.
+    /// first time and once its copy is older than `registry.cache_ttl`; listing
+    /// and searching never do.
     ///
     /// # Errors
     ///
@@ -214,24 +217,55 @@ impl RegistryClient {
         registry: &Registry,
         entry: &RegistryEntry,
     ) -> Result<PathBuf, RegistryError> {
-        let digest = entry.integrity.as_str().trim_start_matches("sha256:");
+        let url = Repository::from(registry).file_url(&entry.preview)?;
+        // Another release or another address is another file.
+        let key = Sha256::digest(format!("{} {url}", entry.integrity.as_str()));
+        let key: String = key.iter().map(|byte| format!("{byte:02x}")).collect();
         let file = |extension| {
             self.cache
                 .join(name)
                 .join("previews")
-                .join(format!("{digest}.{extension}"))
+                .join(format!("{key}.{extension}"))
         };
-        if let Some(cached) = ["png", "jpg", "webp"]
+        let cached = PREVIEW_EXTENSIONS
             .map(file)
             .into_iter()
-            .find(|path| path.is_file())
+            .find(|path| path.is_file());
+        if let Some(cached) = &cached
+            && self.is_current(cached)
         {
-            return Ok(cached);
+            return Ok(cached.clone());
         }
-        let url = Repository::from(registry).file_url(&entry.preview)?;
+        match self.download_preview(name, &url, entry, file) {
+            Ok(path) => {
+                // The picture was replaced by one of another kind.
+                if let Some(old) = cached.filter(|old| *old != path) {
+                    let _ = fs::remove_file(old);
+                }
+                Ok(path)
+            }
+            // An old picture is better than none.
+            Err(error) => cached.ok_or(error),
+        }
+    }
+
+    /// Whether the cached file `path` is younger than `registry.cache_ttl`.
+    fn is_current(&self, path: &Path) -> bool {
+        fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|stored| stored.elapsed().is_ok_and(|age| age < self.ttl))
+    }
+
+    fn download_preview(
+        &self,
+        name: &str,
+        url: &str,
+        entry: &RegistryEntry,
+        file: impl Fn(&'static str) -> PathBuf,
+    ) -> Result<PathBuf, RegistryError> {
         let missing =
             |detail: String| RegistryError::new(RegistryErrorCode::InvalidPreview, detail);
-        let bytes = match self.http.get(&url, None, FILE_TIMEOUT) {
+        let bytes = match self.http.get(url, None, FILE_TIMEOUT) {
             Ok(Answer::Content(content)) => content.read(PREVIEW_MAX_BYTES)?,
             Ok(Answer::NotModified) => unreachable!("the request had no ETag"),
             Err(error) => {

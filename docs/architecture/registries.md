@@ -42,7 +42,9 @@ there reads two public repositories over the network, neither of them the
 official registry. It passed on Ubuntu and Windows runners in the
 [same run](https://github.com/Astraive/Glint/actions/runs/51279415917) on 2026-12-23:
 `octocat/Hello-World` at `7fd1a60` is neither, and `Astraive/Glint` at `1b6cb4e`,
-directory `themes/default`, is the theme `official.default` 0.1.0.
+directory `themes/default`, is the theme `official.default` 0.1.0. That run is red
+as a whole: after both steps used here, an unrelated test of the CLI's exit codes
+failed, which a later commit fixed.
 
 ## What is downloaded
 
@@ -54,7 +56,7 @@ have no common address for a file, so they are
 | File | When | At most |
 |---|---|---|
 | `registry.json` | see below | 16 MiB, 60 s |
-| a preview (PNG, JPEG or WebP) | when that one is asked for (`glint theme browse --preview`) | 8 MiB, 60 s |
+| a preview (PNG, JPEG or WebP) | when that one is asked for (`glint theme browse --preview`), and again once its copy is older than `registry.cache_ttl` | 8 MiB, 60 s |
 | a theme's `.glint` | `glint theme install` | the package limit, 15 min |
 
 A request carries the address, `User-Agent: glint/<version>` and the `ETag` of

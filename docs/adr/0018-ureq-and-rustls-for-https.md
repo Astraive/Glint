@@ -32,8 +32,11 @@ B6.10). Glint's Rust code is synchronous threads without an async runtime.
    resolver returned, so a second lookup cannot change it. The resolver trait is
    in `ureq`'s `unversioned` module, which may change in a minor version: that is
    why the pin is exact.
-4. **Proxies.** `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` are honoured. Behind a
-   proxy the proxy looks names up.
+4. **Proxies.** Glint reads the environment itself: the first of `HTTPS_PROXY`,
+   `ALL_PROXY` and `HTTP_PROXY` that is set names an HTTP proxy for everything
+   but the hosts in `NO_PROXY`. Behind a proxy the proxy looks names up. A SOCKS
+   proxy, or a value Glint does not understand, makes every request fail:
+   `ureq` would connect directly, past the proxy the user asked for.
 
 ## Consequences
 
