@@ -90,13 +90,13 @@ button:hover:not(:disabled) {
   color: var(--glint-text-on-accent);
 }
 
+[aria-current="true"]:disabled {
+  color: var(--glint-text-on-accent);
+}
+
 [aria-current="true"]:hover:not(:disabled),
 [aria-pressed="true"]:hover:not(:disabled) {
   background: var(--metal);
-}
-
-[aria-current="true"]:disabled {
-  color: var(--glint-text-on-accent);
 }
 
 h1,
