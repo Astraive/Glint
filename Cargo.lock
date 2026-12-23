@@ -1422,6 +1422,7 @@ dependencies = [
  "glint-installer",
  "glint-platform",
  "glint-renderer",
+ "glint-schema",
  "glint-surfaces",
  "glint-system",
  "gtk4",

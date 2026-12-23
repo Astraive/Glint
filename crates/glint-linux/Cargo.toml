@@ -25,6 +25,7 @@ glint-events = { path = "../glint-events" }
 glint-installer = { path = "../glint-installer" }
 glint-platform = { path = "../glint-platform" }
 glint-renderer = { path = "../glint-renderer" }
+glint-schema = { path = "../glint-schema" }
 glint-surfaces = { path = "../glint-surfaces" }
 glint-system = { path = "../glint-system" }
 serde = { version = "1", features = ["derive"] }
