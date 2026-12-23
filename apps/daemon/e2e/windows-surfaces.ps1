@@ -358,8 +358,10 @@ $form.Add_Shown({ $form.Activate() })
     } | Out-Null
     Check 'and has the keyboard' ([Desk]::GetForegroundWindow() -eq ([Desk]::Windows() | Where-Object Title -EQ 'Glint test: full screen').Handle)
     Wait-For 'the control center is closed' { -not (Popup) } 10 | Out-Null
+    Wait-For 'the panel is hidden' { -not (Panel) } 10 | Out-Null
     Stop-Process -Id $game.Id -Force
-    Wait-For 'the panel is in front again' { [Desk]::At($x, $y) -eq (Panel).Handle } | Out-Null
+    Wait-For 'the panel is in front again' { $now = Panel; $now -and [Desk]::At($x, $y) -eq $now.Handle } | Out-Null
+    Wait-For 'it has its edge again' { "$([Desk]::WorkArea())" -eq $held } | Out-Null
 
     Step 'Explorer restarts'
     $old = [Desk]::Windows() | Where-Object Class -EQ 'Shell_TrayWnd'
