@@ -103,6 +103,26 @@ fn surfaces_leave_a_full_screen_application_alone_and_come_back() {
 }
 
 #[test]
+fn a_surface_that_does_not_hide_on_a_locked_session_is_tried_again() {
+    let backend = HeadlessBackend::new();
+    let mut shell = Shell::new(backend.clone());
+    shell
+        .present(request(vec![window("panel"), window("dock")]))
+        .unwrap();
+    let hung = BackendError::new(BackendErrorKind::Timeout, "hung");
+    backend.fail_hide("dock", Some(hung));
+    let locked = || DesktopContext {
+        locked: true,
+        fullscreen: None,
+    };
+    assert_eq!(shell.desktop_changed(locked())[0].id, "dock");
+    assert_eq!(backend.visible_surfaces(), ["dock"]);
+    backend.fail_hide("dock", None);
+    assert!(shell.desktop_changed(locked()).is_empty());
+    assert!(backend.visible_surfaces().is_empty());
+}
+
+#[test]
 fn a_discarded_stage_does_not_uncover_a_full_screen_application() {
     let backend = HeadlessBackend::new();
     let mut shell = Shell::new(backend.clone());
@@ -132,7 +152,17 @@ fn the_emergency_switch_closes_everything_until_it_is_released() {
     assert_eq!(backend.open_surfaces(), ["dock"]);
 
     assert!(shell.present(request(vec![window("panel")])).is_err());
-    assert!(shell.stage(request(vec![window("panel")]), true).is_err());
+    // Another theme can be chosen meanwhile, but nothing of it opens.
+    let staged = shell.stage(request(vec![window("other")]), false).unwrap();
+    assert!(staged.opened.is_empty() && staged.failed.is_empty());
+    assert_eq!(backend.open_surfaces(), ["dock"]);
+    // It also tries again to close the surface that hung.
+    assert_eq!(shell.promote().failed[0].id, "dock");
+    assert_eq!(shell.status(), ShellStatus::Disabled);
+    shell.stage(request(vec![window("other")]), false).unwrap();
+    assert!(shell.discard().is_empty());
+    assert_eq!(shell.status(), ShellStatus::Disabled);
+    assert_eq!(backend.open_surfaces(), ["dock"]);
 
     shell.resume();
     assert_eq!(shell.status(), ShellStatus::Idle);

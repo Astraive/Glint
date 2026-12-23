@@ -2,7 +2,7 @@
 use glint_surfaces::{
     DesktopContext, FullscreenApp, FullscreenPolicy, HeadlessBackend, PlacementKind,
     ReservationDecision, ReservationDeferral, ReservationObservation, SurfaceBackend,
-    SurfaceDefinition, plan_reservation,
+    SurfaceDefinition, SurfaceLayer, plan_reservation,
 };
 use serde_json::json;
 
@@ -21,7 +21,9 @@ fn edge(id: &str, reserve: bool) -> SurfaceDefinition {
 #[test]
 fn conflict_offers_overlay_without_mutating_an_existing_surface() {
     let mut backend = HeadlessBackend::new();
-    backend.create(&edge("panel", true)).unwrap();
+    backend
+        .create(&edge("panel", true), SurfaceLayer::WithWindows)
+        .unwrap();
     backend.show("panel").unwrap();
     let requested = edge("custom:example.clock", true);
     let original = requested.clone();

@@ -90,7 +90,8 @@ impl ShutdownSignal {
 
 /// The user's emergency switch (SRF-005). A shortcut presses it from any thread;
 /// the runtime closes every surface at the first press and opens them again at
-/// the next.
+/// the next. It acts between two operations, so one that is running is finished
+/// first.
 #[derive(Debug, Clone, Default)]
 pub struct PanicSwitch {
     pressed: Arc<AtomicBool>,
@@ -103,8 +104,8 @@ impl PanicSwitch {
 
     /// The shortcut was pressed.
     pub fn press(&self) {
-        // Two presses before the runtime looks cancel each other out.
-        self.pressed.fetch_xor(true, Ordering::SeqCst);
+        // Pressing again before the runtime could act asks for the same thing.
+        self.pressed.store(true, Ordering::SeqCst);
     }
 
     pub(crate) fn take(&self) -> bool {

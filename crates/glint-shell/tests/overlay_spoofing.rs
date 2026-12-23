@@ -8,7 +8,7 @@ use glint_shell::{
     BackendError, BackendErrorKind, BackendSurface, DesktopContext, HeadlessBackend,
     PresentRequest, Shell, ShellService, SurfaceBackend, SurfaceGrants,
 };
-use glint_surfaces::{CATALOG, PlacementKind, SurfaceDefinition};
+use glint_surfaces::{CATALOG, PlacementKind, SurfaceDefinition, SurfaceLayer};
 use serde_json::{Value, json};
 
 const FAKE: &str = "custom:dev.example.update";
@@ -90,12 +90,55 @@ fn a_full_screen_prompt_without_a_grant_is_denied() {
 fn only_what_goes_beyond_a_window_needs_consent() {
     let above = surface(json!({ "kind": "overlay", "width": 300 }), "none");
     assert!(attempt(&above, None).is_some());
+    // A popup is above other windows as well, and takes typed text after a click.
+    let popup = surface(
+        json!({ "kind": "popup", "anchor": "center", "width": 16384, "height": 16384 }),
+        "on-demand",
+    );
+    let error = attempt(&popup, None).unwrap();
+    assert_eq!(error.kind, BackendErrorKind::PermissionDenied);
+    assert!(error.to_string().contains("host.transparent-overlay"));
     let keyboard = surface(json!({ "kind": "floating", "width": 300 }), "exclusive");
     assert!(attempt(&keyboard, None).is_some());
     for focus in ["none", "non-activating", "on-demand"] {
         let window = surface(json!({ "kind": "floating", "width": 300 }), focus);
         assert_eq!(attempt(&window, None), None, "{focus}");
     }
+}
+
+/// The host learns how high it may keep each surface: an edge or floating one
+/// stays among ordinary windows unless the user allowed more.
+#[test]
+fn only_consent_puts_a_surface_above_other_windows() {
+    let above = SurfaceGrants {
+        above_windows: true,
+        keyboard: false,
+    };
+    let layer = |placement: Value, grants: Option<SurfaceGrants>| {
+        let backend = HeadlessBackend::new();
+        Shell::new(backend.clone())
+            .present(request(surface(placement, "none"), grants))
+            .unwrap();
+        backend.layer(FAKE)
+    };
+    let edge = json!({ "kind": "edge", "anchor": "top", "height": 40 });
+    let floating = json!({ "kind": "floating", "width": 16384, "height": 16384 });
+    for window in [edge, floating] {
+        assert_eq!(layer(window.clone(), None), Some(SurfaceLayer::WithWindows));
+        assert_eq!(layer(window, Some(above)), Some(SurfaceLayer::AboveWindows));
+    }
+    for overlay in ["overlay", "popup"] {
+        let overlay = json!({ "kind": overlay, "width": 300 });
+        assert_eq!(layer(overlay.clone(), None), None);
+        assert_eq!(
+            layer(overlay, Some(above)),
+            Some(SurfaceLayer::AboveWindows)
+        );
+    }
+    assert_eq!(
+        layer(json!({ "kind": "desktop" }), Some(above)),
+        Some(SurfaceLayer::BelowWindows)
+    );
 }
 
 #[test]
@@ -122,8 +165,12 @@ impl SurfaceBackend for Unmarked {
     fn supports_placement(&self, kind: PlacementKind) -> bool {
         self.0.supports_placement(kind)
     }
-    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
-        self.0.create(definition)
+    fn create(
+        &mut self,
+        definition: &SurfaceDefinition,
+        layer: SurfaceLayer,
+    ) -> Result<(), BackendError> {
+        self.0.create(definition, layer)
     }
     fn show(&mut self, id: &str) -> Result<BackendSurface, BackendError> {
         self.0.show(id)
@@ -147,7 +194,16 @@ fn a_host_that_does_not_mark_its_surfaces_shows_none_over_the_desktop() {
 
     let window = surface(json!({ "kind": "floating", "width": 300 }), "on-demand");
     let mut shell = Shell::new(Unmarked(HeadlessBackend::new()));
-    assert_eq!(shell.present(request(window, None)).unwrap().opened, [FAKE]);
+    // Allowed to stay above, but without the mark it is an ordinary window.
+    let above = Some(SurfaceGrants::ALL);
+    assert_eq!(
+        shell.present(request(window, above)).unwrap().opened,
+        [FAKE]
+    );
+    assert_eq!(
+        shell.backend().0.layer(FAKE),
+        Some(SurfaceLayer::WithWindows)
+    );
 }
 
 #[test]

@@ -159,7 +159,7 @@ pub use placement::{
 };
 pub use policy::{
     ABOVE_WINDOWS_CAPABILITY, DesktopContext, FullscreenApp, FullscreenPolicy, MAX_COVERED,
-    MAX_SURFACES, PolicyRefusal, SurfaceGrants, check_surface,
+    MAX_SURFACES, PolicyRefusal, SurfaceGrants, SurfaceLayer, check_surface,
 };
 pub use typegen::{TYPESCRIPT_PATH, typescript_module};
 
