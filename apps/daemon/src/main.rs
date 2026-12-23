@@ -223,6 +223,8 @@ fn follow_startup_setting(session: &PlatformSession, ready: &ReadyReport) {
             }
             Err(error) => say(format_args!("error no path to start at sign-in: {error}")),
         },
+        // A newer setting that this version does not know.
+        _ => {}
     }
 }
 
