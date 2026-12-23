@@ -131,6 +131,24 @@ impl ThemeListReply {
     }
 }
 
+/// Where a package that the client downloaded came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum ImportOrigin {
+    /// A direct link.
+    ArtifactUrl {
+        /// The `https` URL.
+        url: String,
+    },
+    /// An entry of a registry.
+    Registry {
+        /// The registry's name on this computer.
+        name: String,
+        /// The registry's `https` URL.
+        url: String,
+    },
+}
+
 /// The answer to `theme-import`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
