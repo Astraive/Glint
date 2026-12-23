@@ -38,7 +38,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends libgtk-4-dev libgtk4-layer-shell-dev \
             libwebkitgtk-6.0-dev bubblewrap xdg-dbus-proxy dbus fonts-dejavu-core jq \
-            sway foot grim weston xvfb x11-utils xterm imagemagick openbox xfwm4 icewm
+            sway foot grim weston xvfb x11-utils xterm xdotool imagemagick openbox xfwm4 icewm
           dpkg-query -W libgtk-4-1 libgtk4-layer-shell0 libwebkitgtk-6.0-4 sway weston openbox xfwm4 icewm
       - name: Install pinned Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
@@ -54,3 +54,35 @@ jobs:
         run: |
           cargo clippy --locked -p glint-linux --features gtk --all-targets -- -D warnings
           cargo test --locked -p glint-linux --features gtk
+      - name: Build the core with its surface host
+        if: ${{ !cancelled() }}
+        run: cargo build --locked -p glint-daemon-app --features linux-host
+      # WebKitGTK 6 always runs its web process in a bubblewrap sandbox, which
+      # needs user namespaces. Ubuntu's AppArmor restricts them; the sandbox
+      # stays on and the restriction is lifted on this disposable runner only if
+      # bubblewrap cannot start.
+      - name: Check that the WebKitGTK sandbox can start
+        run: |
+          bwrap --unshare-all --ro-bind / / true ||
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / true
+      - name: Show the default theme in Sway (layer-shell)
+        run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" sway
+      - name: Show it in Weston (Wayland without layer-shell)
+        if: ${{ !cancelled() }}
+        run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" weston
+      - name: Show it on X11 with two window managers
+        if: ${{ !cancelled() }}
+        run: |
+          for manager in openbox xfwm4; do
+            apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" "$manager"
+          done
+      - name: Print the pictures
+        if: ${{ !cancelled() }}
+        run: |
+          for picture in "$RUNNER_TEMP"/surfaces/*.png; do
+            [ -f "$picture" ] || continue
+            echo "--- $(basename "$picture")"
+            convert "$picture" -resize 1280x -colors 64 png8:- | base64 -w 0
+            echo
+          done
