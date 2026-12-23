@@ -266,6 +266,22 @@ async function hostile(browser) {
   assert.equal(replayed.error.kind, "permission-denied");
   assert.equal(await denials(), 2);
 
+  step("a page without a frame of its own has no bridge and no WebRTC");
+  await launcher.evaluate(`setTimeout(() => { location.href = "/launcher.html"; }, 0)`);
+  await launcher.until(`location.search === "" && document.readyState === "complete"`);
+  assert.deepEqual(await launcher.evaluate(`[typeof RTCPeerConnection, typeof glintHost]`), ["undefined", "undefined"]);
+  // Back to where it was, for what comes next.
+  await launcher.evaluate(`setTimeout(() => { location.href = ${JSON.stringify(launcher.url)}; }, 0)`);
+  await launcher.until(`location.search !== "" && document.readyState === "complete"`);
+
+  step("a theme that says F6 by itself does not move the person");
+  await stage.evaluate(`document.querySelector("#simulate").focus()`);
+  for (const frame of [panel, launcher]) {
+    await frame.evaluate(`for (let i = 0; i < 1000; i += 1) parent.postMessage({ key: "F6" }, "*")`);
+  }
+  await sleep(500);
+  assert.equal(await stage.evaluate("document.activeElement.id"), "simulate");
+
   step("a flood costs only the page that sends it");
   await launcher.evaluate(`for (let i = 0; i < 20000; i += 1) glintHost.post('{"version":1,"requestId":"f' + i + '","method":"theme.tokens.get","params":{}}')`);
   await waitFor("the flood in the log", async () => (await preview.state()).refused.some(({ reason, what, count }) => reason === "too-many" && what === "requests" && count > 1000));

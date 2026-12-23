@@ -544,21 +544,25 @@ impl Engine {
             .find(|theme| theme.host() == release_host(host))
     }
 
-    /// Answers a request on a theme's origin. `frame` is the frame whose page
-    /// asks for its script, if it is that.
+    /// Answers a request on a theme's origin. `frame` is the frame that its
+    /// address names.
     pub(crate) fn asset(&mut self, host: &str, path: &str, frame: Option<u64>) -> Asset {
         if path == SCRIPT_PATH {
-            let script = frame.and_then(|frame| self.open_document(host, frame));
-            return script.map_or(Asset::Refused, Asset::Script);
+            if let Some(script) = frame.and_then(|frame| self.open_document(host, frame)) {
+                return Asset::Script(script);
+            }
+            // A page of the theme that is not the one of a frame, because the
+            // theme went there. It gets no bridge, and no WebRTC either.
+            return match self.theme_of(host) {
+                Some(_) => Asset::Script(WEBRTC_REMOVER.to_owned()),
+                None => Asset::Refused,
+            };
         }
         let Some(theme) = self.theme_of(host) else {
             return Asset::Refused;
         };
         let mut answer = theme.respond(path);
-        if let Some(frame) = frame
-            && answer.status == 200
-            && answer.content_type.starts_with("text/html")
-        {
+        if answer.status == 200 && answer.content_type.starts_with("text/html") {
             answer.body = with_script(&answer.body, frame);
         }
         Asset::File(answer)
@@ -704,11 +708,21 @@ impl Engine {
             return;
         };
         let desktop = &mut self.desktops[at];
-        let surface = desktop.frames[index].surface.clone();
-        if let Some(page) = desktop.frames[index].page.take() {
-            self.bridge.close(page);
+        // A surface on several monitors has a frame on each. They share one
+        // process, so its death is reported for each of them. The first report
+        // closes them all, and the others say nothing new.
+        if desktop.frames[index].closed {
+            return;
         }
-        desktop.frames[index].closed = true;
+        let surface = desktop.frames[index].surface.clone();
+        for frame in &mut desktop.frames {
+            if frame.surface == surface {
+                frame.closed = true;
+                if let Some(page) = frame.page.take() {
+                    self.bridge.close(page);
+                }
+            }
+        }
         let action = desktop.supervisor.on_crash(&surface, now);
         let count = desktop.supervisor.crashes(&surface);
         let consequence = match action {
@@ -890,8 +904,11 @@ pub(crate) enum Asset {
 }
 
 /// The page with the host's script before everything else.
-fn with_script(page: &[u8], frame: u64) -> Vec<u8> {
-    let script = format!("<script src=\"/{SCRIPT_PATH}?frame={frame}\"></script>");
+/// Every page of a theme starts with a script of Glint's: the one of its frame,
+/// or without a frame the one that only takes WebRTC away.
+fn with_script(page: &[u8], frame: Option<u64>) -> Vec<u8> {
+    let query = frame.map_or_else(String::new, |frame| format!("?frame={frame}"));
+    let script = format!("<script src=\"/{SCRIPT_PATH}{query}\"></script>");
     // After the doctype, or the page would be shown in quirks mode.
     let start = page.iter().take_while(|b| b.is_ascii_whitespace()).count();
     let has_doctype = page[start..]
@@ -915,7 +932,7 @@ mod tests {
 
     #[test]
     fn the_script_comes_first_but_after_the_doctype() {
-        let page = |text: &str| String::from_utf8(with_script(text.as_bytes(), 7)).unwrap();
+        let page = |text: &str| String::from_utf8(with_script(text.as_bytes(), Some(7))).unwrap();
         let script = "<script src=\"/.glint/frame.js?frame=7\"></script>";
         assert_eq!(
             page("\n<!DOCTYPE html><html>"),

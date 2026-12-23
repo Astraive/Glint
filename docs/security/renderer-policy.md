@@ -103,8 +103,9 @@ These differences are what RND-008 has to weigh:
 8. **The channels below are measured on WebView2 only.** Neither WebKit has a
    switch for WebRTC, prefetch or preconnect in this policy yet, and none was tried.
 9. **A preview in somebody's own browser** (`glint theme dev`) has the CSP, the
-   headers and the host script, but not the engine arguments. A page that finds
-   WebRTC again in a frame could use it there. Glint's own window has all of them.
+   headers and, in every HTML page, the host script, but not the engine arguments.
+   A page that finds WebRTC again, in an empty frame or in an SVG document of its
+   own, could use it there. Glint's own window has all of them.
 
 ## Ways out that are no `fetch`
 
