@@ -66,8 +66,25 @@ pub fn doctor(
 ) -> Result<Success, CliError> {
     let sensitive = include_sensitive(invocation, json, terminal)?;
     let resolved = GlintPaths::resolve();
-    let findings =
-        glint_diagnostics::doctor(resolved.as_ref(), ipc::client_options(false), sensitive);
+    // Read once and only to connect: neither value is ever printed.
+    let wayland = glint_linux::wayland::registry_globals(
+        std::env::var_os("WAYLAND_DISPLAY").as_deref(),
+        std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
+    )
+    .map(|globals| {
+        globals.map(|globals| {
+            globals
+                .into_iter()
+                .map(|global| (global.interface, global.version))
+                .collect()
+        })
+    });
+    let findings = glint_diagnostics::doctor(
+        resolved.as_ref(),
+        ipc::client_options(false),
+        wayland.as_ref(),
+        sensitive,
+    );
     write_bundle(invocation, findings, sensitive)
 }
 
