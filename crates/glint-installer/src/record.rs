@@ -10,6 +10,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::error::InstallError;
+use crate::install::InstalledPackage;
 
 /// File name of the record inside a store entry.
 pub(crate) const RECORD_NAME: &str = "install.record";
@@ -33,6 +34,27 @@ pub(crate) struct StoreRecord {
     pub local_path: Option<String>,
     pub signing: String,
     pub retrieved_at: i64,
+}
+
+impl From<&InstalledPackage> for StoreRecord {
+    fn from(package: &InstalledPackage) -> Self {
+        Self {
+            digest: package.digest.clone(),
+            kind: package.kind.clone(),
+            package_id: package.id.clone(),
+            version: package.version.clone(),
+            archive_size: package.archive_size,
+            source_kind: package.source_kind.clone(),
+            source_locator: package.source_locator.clone(),
+            installed_at: package.installed_at,
+            origin: package.origin.clone(),
+            registry: package.registry.clone(),
+            git_commit: package.git_commit.clone(),
+            local_path: package.local_path.clone(),
+            signing: package.signing.clone(),
+            retrieved_at: package.retrieved_at,
+        }
+    }
 }
 
 impl StoreRecord {

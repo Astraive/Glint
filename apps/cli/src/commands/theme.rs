@@ -1,5 +1,6 @@
-//! `glint theme import/list/export/remove/use` and `glint safe-mode`
-//! (CLI-002, CLI-006). Glint-state only: no native OS setting is touched.
+//! `glint theme import/list/export/remove/use`, `glint safe-mode` and
+//! `glint recover` (CLI-002, CLI-006, INS-005). Glint-state only: no native
+//! OS setting is touched here.
 //!
 //! Each command first decides its route ([`crate::ipc::route`]): with a
 //! core running it sends the typed IPC operation and the core runs it on
@@ -14,17 +15,18 @@ use std::path::{Path, PathBuf};
 
 use glint_core::ActivationTarget;
 use glint_installer::{
-    ErrorCode as InstallCode, InstallError, InstalledPackage, Installer, is_bundled,
+    ErrorCode as InstallCode, InstallError, InstalledPackage, Installer, InstallerFailure, Removed,
+    is_bundled,
 };
 use glint_ipc::{
     ActiveInfo, CapabilityNotice, GlintRequest, PackageInfo, ResponseBody, ThemeActivationReply,
     ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
 };
-use glint_sources::{LocalSource, PackageSource, ThemeSource};
-use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths, StorageError};
+use glint_sources::{LocalSource, PackageSource};
+use glint_storage::{ActiveTheme, DatabaseRecovery, ErrorCategory, GlintPaths, StorageError};
 use serde_json::{Value, json};
 
-use super::source_error;
+use super::{local_source, source_error};
 use crate::default_theme::DEFAULT_THEME;
 use crate::error::{CliError, ErrorKind, codes};
 use crate::ipc::{self, Route};
@@ -40,7 +42,14 @@ pub fn paths() -> Result<GlintPaths, CliError> {
 /// started after routing holds the lock: that is exit 6, never a silent
 /// retry.
 fn open(paths: &GlintPaths) -> Result<Installer, CliError> {
-    Installer::open(paths).map_err(|error| {
+    open_with(paths, Installer::open)
+}
+
+fn open_with(
+    paths: &GlintPaths,
+    open: fn(&GlintPaths) -> Result<Installer, InstallError>,
+) -> Result<Installer, CliError> {
+    open(paths).map_err(|error| {
         if error.code() == InstallCode::Busy && ipc::core_running(paths) {
             ipc::core_unreachable("it started while this command was running")
                 .with_detail("installCode", InstallCode::Busy.as_str())
@@ -65,7 +74,9 @@ fn absolute(path: &Path) -> Result<PathBuf, CliError> {
 /// `glint theme import PATH`: stage a `.glint` (or a theme directory) through
 /// the strict reader and install it without activating. A rejected package
 /// changes nothing, so the active theme is kept.
-pub fn import(path: &Path) -> Result<Success, CliError> {
+pub fn import(input: &str) -> Result<Success, CliError> {
+    let source = local_source(input)?;
+    let path = source.local_path().unwrap_or(Path::new(input));
     let paths = paths()?;
     let route = ipc::route(&paths, true)?;
     let route_name = route.name();
@@ -73,6 +84,7 @@ pub fn import(path: &Path) -> Result<Success, CliError> {
         Route::Daemon(mut client) => {
             let request = GlintRequest::ThemeImport {
                 path: absolute(path)?.to_string_lossy().into_owned(),
+                reviewed: None,
             };
             match ipc::request(&mut client, request)? {
                 ResponseBody::ThemeImported(reply) => *reply,
@@ -81,15 +93,6 @@ pub fn import(path: &Path) -> Result<Success, CliError> {
         }
         Route::Offline => {
             let mut installer = open(&paths)?;
-            let source = if path.is_dir() {
-                ThemeSource::LocalDirectory {
-                    path: path.to_path_buf(),
-                }
-            } else {
-                ThemeSource::LocalArchive {
-                    path: path.to_path_buf(),
-                }
-            };
             let staged = LocalSource::new()
                 .stage(&source, &installer.staging_root())
                 .map_err(|error| source_error(&error).with_detail("route", "offline"))?;
@@ -196,8 +199,8 @@ pub fn list() -> Result<Success, CliError> {
     })
 }
 
-/// `glint theme export [-o PATH] ID`: write an installed release back to a
-/// `.glint` without local data (default `./<id>-<version>.glint`).
+/// `glint theme export [-o PATH] ID`: write an installed release's archive
+/// without local data (default `./<id>-<version>.glint`).
 pub fn export(query: &str, output: Option<&str>) -> Result<Success, CliError> {
     let paths = paths()?;
     let route = ipc::route(&paths, true)?;
@@ -219,7 +222,7 @@ pub fn export(query: &str, output: Option<&str>) -> Result<Success, CliError> {
             let reply = ThemeExportReply::new(
                 exported.id,
                 exported.version,
-                exported.installed_digest,
+                exported.digest.clone(),
                 exported.path.display().to_string(),
                 exported.digest,
                 exported.size,
@@ -228,13 +231,8 @@ pub fn export(query: &str, output: Option<&str>) -> Result<Success, CliError> {
             (reply, dest)
         }
     };
-    let note = if reply.is_canonical() {
-        "byte-identical to the installed archive"
-    } else {
-        "canonical form of a non-Glint archive: same files, new digest"
-    };
     let text = format!(
-        "exported: {} {} -> {}\n  sha256   {}\n  {note}; no local paths, provenance or profile data included.",
+        "exported: {} {} -> {}\n  sha256   {}\n  byte-identical to the installed archive; no local paths, provenance or profile data included.",
         reply.id,
         reply.version,
         dest.display(),
@@ -299,8 +297,9 @@ fn export_via_core(
 }
 
 /// `glint theme remove ID`: remove an installed release that no profile
-/// uses.
-pub fn remove(query: &str) -> Result<Success, CliError> {
+/// uses. With `--fallback` also one that is used: its profiles get the bundled
+/// default theme first (INS-009).
+pub fn remove(query: &str, fallback: bool) -> Result<Success, CliError> {
     let paths = paths()?;
     let route = ipc::route(&paths, true)?;
     let route_name = route.name();
@@ -308,6 +307,7 @@ pub fn remove(query: &str) -> Result<Success, CliError> {
         Route::Daemon(mut client) => {
             let request = GlintRequest::ThemeRemove {
                 theme: query.to_owned(),
+                fallback,
             };
             match ipc::request(&mut client, request)? {
                 ResponseBody::ThemeRemoved(reply) => reply,
@@ -319,26 +319,45 @@ pub fn remove(query: &str) -> Result<Success, CliError> {
             let package = installer
                 .find(query)
                 .map_err(|error| install_error(&error))?;
-            installer
-                .remove(&package.digest)
-                .map_err(|error| install_error(&error))?;
+            let removed = if fallback {
+                installer.remove_with_fallback(&package.digest, &DEFAULT_THEME)
+            } else {
+                installer
+                    .remove(&package.digest)
+                    .map(|()| Removed::unused(package))
+            }
+            .map_err(|error| install_error(&error))?;
+            let package = removed.package;
             ThemeRemoveReply::new(package.id, package.version, package.digest)
+                .with_fallback(removed.moved_profiles, removed.warnings)
         }
     };
-    Ok(Success {
-        text: format!(
-            "removed: {} {} ({})",
-            removed.id, removed.version, removed.digest
-        ),
-        data: json!({
-            "removed": {
-                "id": removed.id,
-                "version": removed.version,
-                "digest": removed.digest,
-            },
-            "route": route_name,
-        }),
-    })
+    let mut text = format!(
+        "removed: {} {} ({})",
+        removed.id, removed.version, removed.digest
+    );
+    let mut data = json!({
+        "removed": {
+            "id": removed.id,
+            "version": removed.version,
+            "digest": removed.digest,
+        },
+        "route": route_name,
+    });
+    if !removed.moved_profiles.is_empty() {
+        text.push_str(&format!(
+            "\n  no longer used by: {} (the default theme, or the profile's own, takes its place)",
+            removed.moved_profiles.join(", ")
+        ));
+        data["movedProfiles"] = json!(removed.moved_profiles);
+    }
+    for warning in &removed.warnings {
+        text.push_str(&format!("\n  warning: {warning}"));
+    }
+    if !removed.warnings.is_empty() {
+        data["warnings"] = json!(removed.warnings);
+    }
+    Ok(Success { text, data })
 }
 
 /// `glint theme use ID|default`: activate an installed release (the bundled
@@ -363,7 +382,9 @@ pub fn use_theme(query: &str) -> Result<Success, CliError> {
 }
 
 /// `glint safe-mode`: activate the bundled default theme in the safe-mode
-/// profile, installing or repairing it from the embedded archive.
+/// profile, installing or repairing it from the embedded archive. Works
+/// whatever state the database is in: an unusable one is kept beside a fresh
+/// one, and the result says where.
 pub fn safe_mode() -> Result<Success, CliError> {
     let paths = paths()?;
     let route = ipc::route(&paths, true)?;
@@ -373,11 +394,95 @@ pub fn safe_mode() -> Result<Success, CliError> {
             activation_reply(ipc::request(&mut client, GlintRequest::SafeMode)?)?
         }
         Route::Offline => {
-            let mut installer = open(&paths)?;
-            offline_activation(&mut installer, ActivationTarget::SafeMode)?
+            let mut installer = open_with(&paths, Installer::open_for_safe_mode)?;
+            let reply = offline_activation(&mut installer, ActivationTarget::SafeMode)?;
+            let mut success = activation(&reply, route_name);
+            if let Some(recovery) = installer.storage().recovery() {
+                let kept = &installer.startup_recovery().set_aside;
+                report_replaced_database(&mut success, recovery, kept);
+            }
+            return Ok(success);
         }
     };
     Ok(activation(&reply, route_name))
+}
+
+/// Say that the state database was replaced, where the old one is, and what
+/// did not come along: `kept` holds the package entries this build cannot read.
+fn report_replaced_database(success: &mut Success, recovery: &DatabaseRecovery, kept: &[PathBuf]) {
+    let kept_as = recovery.quarantined.display().to_string();
+    let mut text = format!(
+        "\n  The state database could not be used ({}).\n  It was kept as {kept_as} and a new one was started; \
+         installed themes are still there.",
+        recovery.reason,
+    );
+    let mut data = json!({
+        "reason": recovery.reason,
+        "keptAs": kept_as,
+    });
+    if !kept.is_empty() {
+        let kept: Vec<String> = kept.iter().map(|p| p.display().to_string()).collect();
+        text.push_str(&format!(
+            "\n  Except for what this version cannot read, which was moved, not deleted: {}",
+            kept.join(", "),
+        ));
+        data["keptEntries"] = json!(kept);
+    }
+    if let Some(settings) = &recovery.interrupted_apply {
+        let settings_text = if settings.is_empty() {
+            "it had changed no native setting".to_owned()
+        } else {
+            format!("it may have changed {}", settings.join(", "))
+        };
+        text.push_str(&format!(
+            "\n  A change was interrupted before this, and `glint recover` cannot undo it any more: {settings_text}.",
+        ));
+        data["interruptedChange"] = json!(settings);
+    }
+    success.text.push_str(&text);
+    success.data["databaseReplaced"] = data;
+}
+
+/// `glint recover`: accept the recovery offered for a change that was
+/// interrupted (INS-005). Restores the native preferences it had changed as
+/// far as possible; what could not be restored is a `rollback-incomplete`
+/// error that names it. The active theme is the one from before the change.
+pub fn recover() -> Result<Success, CliError> {
+    let paths = paths()?;
+    let route = ipc::route(&paths, true)?;
+    let route_name = route.name();
+    let reply = match route {
+        Route::Daemon(mut client) => match ipc::request(&mut client, GlintRequest::RecoverApply)? {
+            ResponseBody::ApplyRecovered(reply) => reply,
+            other => return Err(ipc::unexpected(&other)),
+        },
+        Route::Offline => {
+            let mut installer = open(&paths)?;
+            glint_core::offline_recovery(&mut installer).map_err(|(failure, message)| {
+                ipc::operation_error(&failure, &message).with_detail("route", "offline")
+            })?
+        }
+    };
+    let text = if !reply.recovered {
+        "nothing to recover: no change was interrupted".to_owned()
+    } else if reply.restored.is_empty() {
+        "recovered: the interrupted change was undone; no native setting had been changed"
+            .to_owned()
+    } else {
+        format!(
+            "recovered: the interrupted change was undone; restored {}",
+            reply.restored.join(", ")
+        )
+    };
+    Ok(Success {
+        data: json!({
+            "recovered": reply.recovered,
+            "restored": reply.restored,
+            "active": active_json(reply.active.as_ref()),
+            "route": route_name,
+        }),
+        text,
+    })
 }
 
 fn activation_reply(body: ResponseBody) -> Result<ThemeActivationReply, CliError> {
@@ -499,13 +604,6 @@ pub fn active_json(active: Option<&ActiveInfo>) -> Value {
     })
 }
 
-fn category_kind(category: ErrorCategory) -> ErrorKind {
-    match category {
-        ErrorCategory::PermissionDenied => ErrorKind::PermissionDenied,
-        _ => ErrorKind::Failure,
-    }
-}
-
 /// Strip the library's own `CODE: ` prefix from a display string.
 fn message(display: &str, code: &str) -> String {
     display
@@ -518,12 +616,10 @@ fn message(display: &str, code: &str) -> String {
 /// Map a storage error to a CLI error.
 pub fn storage_error(error: &StorageError) -> CliError {
     let code = error.code().as_str();
-    CliError::new(
-        category_kind(error.category()),
-        code,
-        message(&error.to_string(), code),
-    )
-    .with_detail("storageCode", code)
+    let refused = error.category() == ErrorCategory::PermissionDenied;
+    CliError::new(ErrorKind::Failure, code, message(&error.to_string(), code))
+        .with_detail("storageCode", code)
+        .with_failure(refused.then_some(InstallerFailure::PermissionDenied))
 }
 
 /// Map an installer error to a CLI error, keeping the most specific code
@@ -532,9 +628,8 @@ pub fn storage_error(error: &StorageError) -> CliError {
 pub fn install_error(error: &InstallError) -> CliError {
     let install_code = error.code();
     let kind = match install_code {
-        InstallCode::NotInstalled => ErrorKind::NotFound,
         InstallCode::Ambiguous | InstallCode::ExportDestinationInvalid => ErrorKind::Usage,
-        _ => category_kind(error.category()),
+        _ => ErrorKind::Failure,
     };
     let display = error.to_string();
     let mut cli = CliError::new(
@@ -563,9 +658,12 @@ pub fn install_error(error: &InstallError) -> CliError {
         InstallError::InUse { profiles, .. } => {
             cli = cli.with_detail("profiles", profiles.clone());
         }
+        InstallError::NotRemoved { moved_profiles, .. } => {
+            cli = cli.with_detail("movedProfiles", moved_profiles.clone());
+        }
         _ => {}
     }
-    cli
+    cli.with_failure(error.failure())
 }
 
 #[cfg(test)]
@@ -594,7 +692,7 @@ mod tests {
                     digest: "d".into(),
                     profiles: vec!["default".into()],
                 },
-                ErrorKind::Failure,
+                ErrorKind::DependencyConflict,
             ),
             (
                 InstallError::Io {
@@ -606,8 +704,16 @@ mod tests {
             ),
             (
                 InstallError::ReservedId("official.default".into()),
-                ErrorKind::Failure,
+                ErrorKind::DependencyConflict,
             ),
+            (
+                InstallError::StoreCorrupt {
+                    digest: "d".into(),
+                    reason: "x",
+                },
+                ErrorKind::HashMismatch,
+            ),
+            (InstallError::Busy("lock".into()), ErrorKind::Failure),
         ];
         for (error, kind) in cases {
             let cli = install_error(&error);

@@ -18,10 +18,11 @@
 //! The packer applies the reader's rules up front so its output always passes
 //! [`crate::inspect_archive`] under the same limits: names, executables,
 //! sizes, ratios, case-folded collisions, remote references, the manifest
-//! (schema, known capabilities, referenced files) and its tokens file. Symlinks (and Windows
-//! junctions) anywhere in the tree are refused, so nothing outside the theme
-//! root can be packed. Development junk is skipped and reported in
-//! [`PackageDigest::excluded`]; see [`is_excluded_name`].
+//! (schema, known capabilities, referenced files) and its tokens file. Symlinks
+//! (and Windows junctions) anywhere in the tree are refused, so nothing
+//! outside the theme root can be packed. Development junk and source build
+//! tooling are skipped and reported in [`PackageDigest::excluded`]; see
+//! [`is_excluded_name`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -46,36 +47,96 @@ use crate::staging;
 use crate::validate::{check_manifest, check_tokens, tokens_too_large};
 
 /// Directory names skipped at any depth: dependency and build caches.
-pub const EXCLUDED_DIR_NAMES: &[&str] =
-    &["node_modules", "bower_components", "target", "__pycache__"];
+/// Compared without case, like every list below: `Node_Modules` is the same
+/// directory on Windows and macOS.
+pub const EXCLUDED_DIR_NAMES: &[&str] = &[
+    "node_modules",
+    "bower_components",
+    "jspm_packages",
+    "target",
+    "__pycache__",
+];
 
-/// File names skipped at any depth: OS metadata, package-manager lockfiles
-/// and build-tool configuration.
+/// File names skipped at any depth: OS metadata, package-manager manifests
+/// and lockfiles, and build-tool configuration.
 pub const EXCLUDED_FILE_NAMES: &[&str] = &[
-    "Thumbs.db",
+    "thumbs.db",
     "desktop.ini",
     "package.json",
+    "package.json5",
+    "package.yaml",
     "package-lock.json",
     "npm-shrinkwrap.json",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "yarn.lock",
+    "bun.lock",
     "bun.lockb",
-    "tsconfig.json",
-    "jsconfig.json",
+    "bunfig.toml",
+    "deno.json",
+    "deno.jsonc",
+    "deno.lock",
+    "cargo.toml",
+    "cargo.lock",
+    "turbo.json",
+    "nx.json",
+    "lerna.json",
+    "rush.json",
+    "biome.json",
+    "biome.jsonc",
+    "tslint.json",
+    "makefile",
+    "gnumakefile",
+    "justfile",
+    "dockerfile",
+    "cmakelists.txt",
 ];
 
-/// File-name prefixes of build-tool configuration skipped at any depth
-/// (`vite.config.ts`, `rollup.config.mjs`, ...).
-pub const EXCLUDED_FILE_PREFIXES: &[&str] = &[
-    "vite.config.",
-    "webpack.config.",
-    "rollup.config.",
-    "esbuild.config.",
-    "postcss.config.",
-    "tailwind.config.",
-    "babel.config.",
+/// Build tools whose `<tool>.config.*` files are skipped at any depth, also
+/// with a variant name (`webpack.prod.config.js`, `vite.config.base.ts`).
+/// Any other `*.config.js` or `*.config.json` may be data the theme loads and
+/// is packed; `*.config.ts`, `.mts` and `.cts` are never loadable and are
+/// always skipped.
+pub const EXCLUDED_CONFIG_TOOLS: &[&str] = &[
+    "astro",
+    "ava",
+    "babel",
+    "commitlint",
+    "craco",
+    "cypress",
+    "esbuild",
+    "eslint",
+    "jest",
+    "karma",
+    "knip",
+    "lint-staged",
+    "metro",
+    "next",
+    "nuxt",
+    "playwright",
+    "postcss",
+    "prettier",
+    "rolldown",
+    "rollup",
+    "rsbuild",
+    "rspack",
+    "stylelint",
+    "svelte",
+    "swc",
+    "tailwind",
+    "tsdown",
+    "tsup",
+    "uno",
+    "unocss",
+    "vite",
+    "vitest",
+    "vue",
+    "webpack",
+    "windi",
 ];
+
+/// Task runners whose file is skipped with any extension (`gulpfile.babel.js`).
+const EXCLUDED_TASK_FILES: &[&str] = &["gulpfile", "gruntfile", "jakefile", "makefile"];
 
 /// DOS date for 1980-01-01 (the earliest representable date); time is 00:00.
 const FIXED_DOS_DATE: u16 = 0x0021;
@@ -111,21 +172,27 @@ impl PackageDigest {
 }
 
 /// True when a directory entry named `name` is skipped by the packer: any
-/// hidden name (leading `.`, such as `.git`, `.env`, `.DS_Store`), the
-/// [`EXCLUDED_DIR_NAMES`] (directories) and the [`EXCLUDED_FILE_NAMES`] and
-/// [`EXCLUDED_FILE_PREFIXES`] (files).
+/// hidden name (leading `.`, such as `.git`, `.env`, `.DS_Store`),
+/// [`EXCLUDED_DIR_NAMES`] (directories) and source build tooling (files):
+/// [`EXCLUDED_FILE_NAMES`], `<tool>.config.*` of [`EXCLUDED_CONFIG_TOOLS`],
+/// `tsconfig*.json`, `jsconfig*.json`, `*.tsbuildinfo` and task runner files.
 pub fn is_excluded_name(name: &str, is_dir: bool) -> bool {
     if name.starts_with('.') {
         return true;
     }
+    let name = name.to_ascii_lowercase();
     if is_dir {
-        EXCLUDED_DIR_NAMES.contains(&name)
-    } else {
-        EXCLUDED_FILE_NAMES.contains(&name)
-            || EXCLUDED_FILE_PREFIXES
-                .iter()
-                .any(|prefix| name.starts_with(prefix))
+        return EXCLUDED_DIR_NAMES.contains(&name.as_str());
     }
+    let (stem, rest) = name.split_once('.').unwrap_or((&name, ""));
+    let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+    let is_config = rest.starts_with("config.") || rest.contains(".config.");
+    EXCLUDED_FILE_NAMES.contains(&name.as_str())
+        || EXCLUDED_TASK_FILES.contains(&stem)
+        || extension == "tsbuildinfo"
+        || (extension == "json" && (stem.starts_with("tsconfig") || stem.starts_with("jsconfig")))
+        || (is_config
+            && (EXCLUDED_CONFIG_TOOLS.contains(&stem) || matches!(extension, "ts" | "mts" | "cts")))
 }
 
 /// Pack the theme directory `src` into the archive `dest` with the default
@@ -154,26 +221,6 @@ pub fn pack_directory_with_limits(
     dest: &Path,
     limits: &PackageLimits,
 ) -> Result<PackageDigest, PackageError> {
-    pack_tree(src, dest, limits, Exclusions::Apply)
-}
-
-/// Whether [`pack_tree`] skips development junk ([`is_excluded_name`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Exclusions {
-    /// Skip excluded names (authoring: [`pack_directory`]).
-    Apply,
-    /// Pack every regular file (export of an extracted package, PKG-005).
-    None,
-}
-
-/// The packer behind [`pack_directory_with_limits`] and
-/// [`crate::export_package_tree`].
-pub(crate) fn pack_tree(
-    src: &Path,
-    dest: &Path,
-    limits: &PackageLimits,
-    exclusions: Exclusions,
-) -> Result<PackageDigest, PackageError> {
     if !staging::is_real_dir(src) {
         return Err(PackageError::PackSourceInvalid(src.to_path_buf()));
     }
@@ -192,7 +239,7 @@ pub(crate) fn pack_tree(
 
     let mut files = Vec::new();
     let mut excluded = Vec::new();
-    collect(src, "", 0, limits, exclusions, &mut files, &mut excluded)?;
+    collect(src, "", 0, limits, &mut files, &mut excluded)?;
     files.sort_by(|a, b| a.0.cmp(&b.0));
     excluded.sort();
     check_file_set(&files, limits)?;
@@ -230,7 +277,6 @@ fn collect(
     rel: &str,
     depth: usize,
     limits: &PackageLimits,
-    exclusions: Exclusions,
     files: &mut Vec<(String, PathBuf)>,
     excluded: &mut Vec<String>,
 ) -> Result<(), PackageError> {
@@ -256,7 +302,7 @@ fn collect(
         if file_type.is_symlink() {
             return Err(PackageError::Symlink { name: child_rel });
         }
-        if exclusions == Exclusions::Apply && is_excluded_name(name, meta.is_dir()) {
+        if is_excluded_name(name, meta.is_dir()) {
             excluded.push(child_rel);
             continue;
         }
@@ -272,7 +318,6 @@ fn collect(
                 &child_rel,
                 depth + 1,
                 limits,
-                exclusions,
                 files,
                 excluded,
             )?;

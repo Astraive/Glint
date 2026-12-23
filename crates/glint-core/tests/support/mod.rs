@@ -59,7 +59,10 @@ impl Home {
         let dir = source.path().join("theme");
         write_theme(&dir, id, version, surfaces, required);
         let report = runtime
-            .perform(ThemeOperation::Import { path: dir })
+            .perform(ThemeOperation::Import {
+                path: dir,
+                reviewed: None,
+            })
             .unwrap();
         let ThemeOutcome::Imported { imported, .. } = report.outcome else {
             panic!("import outcome");

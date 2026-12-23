@@ -230,6 +230,7 @@ fn known_warning_code(value: &str) -> bool {
         DATABASE_RECOVERED
             | RECOVERY_PERFORMED
             | PENDING_APPLY
+            | ROLLBACK_INCOMPLETE
             | CONFIG_REJECTED
             | CONFIG_DIAGNOSTIC
             | CAPABILITIES_UNAVAILABLE

@@ -380,7 +380,11 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             .open_state(paths)
             .map_err(|error| CoreError::daemon(Some(stage), &error))?;
         if let Some(reason) = &report.database_recovered {
-            self.warn(stage, warnings::DATABASE_RECOVERED, reason.clone());
+            self.warn(
+                stage,
+                warnings::DATABASE_RECOVERED,
+                format!("{reason}; themes you had pinned are not pinned any more"),
+            );
         }
         let mut recovered = report.recovery.clone();
         let pending = recovered.pending_apply.take();
@@ -410,21 +414,26 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         if let Some(rollback) = &report.rolled_back_apply {
             self.warn(
                 stage,
-                warnings::RECOVERY_PERFORMED,
-                format!(
-                    "rolled back an interrupted apply: {} native preference(s) restored, {} not",
-                    rollback.restored.len(),
-                    rollback.not_restored.len()
-                ),
+                if rollback.is_complete() {
+                    warnings::RECOVERY_PERFORMED
+                } else {
+                    warnings::ROLLBACK_INCOMPLETE
+                },
+                format!("rolled back an interrupted change: {}", rollback.summary()),
             );
         }
         if let Some(pending) = pending {
+            let touched: Vec<String> = pending
+                .touched()
+                .map(|native| native.setting.to_string())
+                .collect();
             self.warn(
                 stage,
                 warnings::PENDING_APPLY,
                 format!(
-                    "interrupted apply of {} ({}) is journalled; the previous theme stays active until the native adapters roll it back",
-                    pending.target_profile_id, pending.target_digest
+                    "a change to profile {} was interrupted; the previous theme is still active, but {} may have been changed. Run `glint recover` to roll it back",
+                    pending.target_profile_id,
+                    touched.join(", ")
                 ),
             );
         }
@@ -663,7 +672,8 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
     /// [`OperationError::Core`] unless the runtime is ready;
     /// [`OperationError::Daemon`] when the daemon refused or failed it
     /// (the previous theme stays active; a native preference that could not
-    /// be restored is named in the error).
+    /// be restored is named in the error); [`OperationError::Partly`] when it
+    /// failed after a part that changed the theme was committed.
     pub fn perform(
         &mut self,
         operation: ThemeOperation,
@@ -690,10 +700,19 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             _ => {}
         }
         let changes_state = operation.changes_state();
-        let outcome = self
-            .daemon
-            .theme_operation(operation)
-            .map_err(OperationError::Daemon)?;
+        let outcome = match self.daemon.theme_operation(operation) {
+            Ok(outcome) => outcome,
+            Err(error) if changes_state => {
+                return Err(match self.reselect_theme() {
+                    Some(theme) => OperationError::Partly {
+                        error,
+                        theme: Box::new(theme),
+                    },
+                    None => OperationError::Daemon(error),
+                });
+            }
+            Err(error) => return Err(OperationError::Daemon(error)),
+        };
         if !changes_state {
             self.emit(LifecycleEvent::OperationCompleted {
                 operation: name,

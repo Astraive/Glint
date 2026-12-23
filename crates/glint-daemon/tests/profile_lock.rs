@@ -96,6 +96,7 @@ fn boot_resolves_a_mixed_profile_through_its_lock() {
         let error = daemon
             .theme_operation(ThemeOperation::Remove {
                 theme: digest.clone(),
+                fallback: false,
             })
             .unwrap_err();
         assert_eq!(

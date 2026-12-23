@@ -1,6 +1,6 @@
 // The living picture behind the manager: one chrome sculpture that flows
-// into another when the area changes, leans towards the pointer and, on Home,
-// comes apart when the core is unwell. It is decoration: hidden from
+// into another when the area changes, leans towards the pointer, comes apart
+// on Home when the core is unwell and on Installed to take in a file. It is decoration: hidden from
 // assistive technology, never the only sign of a state, and still whenever
 // motion is off, the window is not in use or drawing would be slow.
 
@@ -9,7 +9,7 @@ import type { Tone } from "../status.ts";
 import {
   approach,
   drawingSize,
-  GAPS,
+  gapOf,
   hexToRgb,
   mayDrift,
   nextQuality,
@@ -34,6 +34,8 @@ export interface BackdropProps {
   light: boolean;
   /** The user's Motion switch. */
   motion: boolean;
+  /** A file is over the window or being reviewed; Installed opens up for it. */
+  receiving: boolean;
 }
 
 interface Scene {
@@ -73,7 +75,7 @@ function startScene(canvas: HTMLCanvasElement, first: BackdropProps, { onReady, 
   const pointer = { x: 0, y: 0 };
   const shown = {
     ...placement(first.area, innerWidth, innerHeight),
-    gap: GAPS[first.tone],
+    gap: gapOf(first.area, first.tone, first.receiving),
     light: first.light ? 1 : 0,
     tiltX: 0,
     tiltY: 0,
@@ -108,7 +110,7 @@ function startScene(canvas: HTMLCanvasElement, first: BackdropProps, { onReady, 
     const place = placement(wanted.area, canvas.clientWidth, canvas.clientHeight);
     const goals = {
       ...place,
-      gap: GAPS[wanted.tone],
+      gap: gapOf(wanted.area, wanted.tone, wanted.receiving),
       light: wanted.light ? 1 : 0,
       tiltX: instant ? 0 : pointer.x,
       tiltY: instant ? 0 : pointer.y,
@@ -258,17 +260,17 @@ function startScene(canvas: HTMLCanvasElement, first: BackdropProps, { onReady, 
   };
 }
 
-export function Backdrop({ area, tone, light, motion }: BackdropProps) {
+export function Backdrop({ area, tone, light, motion, receiving }: BackdropProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
-  const latest = useRef<BackdropProps>({ area, tone, light, motion });
+  const latest = useRef<BackdropProps>({ area, tone, light, motion, receiving });
   const [mode, setMode] = useState<"loading" | "drawn" | "plain">("loading");
   const [round, setRound] = useState(0);
 
   useEffect(() => {
-    latest.current = { area, tone, light, motion };
+    latest.current = { area, tone, light, motion, receiving };
     scene.current?.update(latest.current);
-  }, [area, tone, light, motion]);
+  }, [area, tone, light, motion, receiving]);
 
   useEffect(() => {
     if (canvas.current === null) return;

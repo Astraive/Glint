@@ -20,6 +20,7 @@ use zip::{GOOD_MANIFEST, RawEntry, build_zip, good_entries};
 
 const OK: i32 = 0;
 const INVALID_PACKAGE: i32 = 4;
+const INVALID_MANIFEST: i32 = 12;
 
 /// The baseline package as a theme every platform can activate, with
 /// `manifest` applied to its `glint.json` text.
@@ -72,7 +73,15 @@ impl Live {
             .chain(self.executables())
             .collect::<Vec<_>>();
         for (name, archive, code) in cases {
-            let error = &self.import(name, &archive, INVALID_PACKAGE)["error"];
+            // A broken glint.json is told apart from a broken package.
+            let exit = if code.starts_with("GLINT_MANIFEST_")
+                || code == "GLINT_PACKAGE_UNKNOWN_CAPABILITY"
+            {
+                INVALID_MANIFEST
+            } else {
+                INVALID_PACKAGE
+            };
+            let error = &self.import(name, &archive, exit)["error"];
             assert_eq!(error["code"], code, "{name}: {error}");
             assert_eq!(error["details"]["route"], route, "{name}");
             assert_eq!(self.home.state(), before, "{name}");
