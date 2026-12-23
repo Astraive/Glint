@@ -212,6 +212,7 @@ fn a_surface_that_keeps_crashing_gives_way_to_the_default_theme() {
     let folder = Folder::new(&["panel"]);
     let stage = Stage::open(vec![folder.load()], on("windows"));
     let mut pauses = Vec::new();
+    let mut origins = std::collections::BTreeSet::new();
     for crash in 1..=5 {
         let mut frame = stage.frame("panel");
         while frame["closed"] == true {
@@ -219,6 +220,9 @@ fn a_surface_that_keeps_crashing_gives_way_to_the_default_theme() {
             frame = stage.frame("panel");
         }
         stage.load(&frame);
+        // A page that hangs keeps the process of its site.
+        let url = frame["url"].as_str().unwrap();
+        assert!(origins.insert(url.split('/').nth(2).unwrap().to_owned()));
         assert_eq!(
             stage.post("crash", json!({ "frame": frame["id"] })).status,
             200

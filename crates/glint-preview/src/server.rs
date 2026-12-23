@@ -7,7 +7,8 @@
 //!
 //! - `127.0.0.1:PORT`, the stage, below the secret part of the address. It may
 //!   only be asked to do something by its own page (`Origin`).
-//! - `p<digest>.localhost:PORT`, the files of one theme.
+//! - `p<digest>.localhost:PORT`, the files of one theme; `p<digest>-N.localhost`
+//!   for a surface that was loaded again after a crash.
 
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};

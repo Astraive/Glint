@@ -235,6 +235,11 @@ impl EngineHandle {
     }
 }
 
+/// The host name of a release, from the one of a frame.
+fn release_host(host: &str) -> &str {
+    host.split_once('-').map_or(host, |(release, _)| release)
+}
+
 /// Starts nothing: it only remembers for which topic somebody listens.
 #[derive(Clone, Default)]
 struct Simulated(Rc<RefCell<BTreeMap<Topic, Activation>>>);
@@ -485,7 +490,11 @@ impl Engine {
             self.bridge.close(page);
         }
         desktop.restarts.clear();
-        let used: BTreeSet<&str> = desktop.frames.iter().map(|f| f.host.as_str()).collect();
+        let used: BTreeSet<&str> = desktop
+            .frames
+            .iter()
+            .map(|f| release_host(&f.host))
+            .collect();
         desktop.before.retain(|theme| used.contains(theme.host()));
         loaded
     }
@@ -532,7 +541,7 @@ impl Engine {
             .iter_mut()
             .flat_map(|desktop| std::iter::once(&mut desktop.theme).chain(&mut desktop.before))
             .chain(std::iter::once(&mut self.default))
-            .find(|theme| theme.host() == host)
+            .find(|theme| theme.host() == release_host(host))
     }
 
     /// Answers a request on a theme's origin. `frame` is the frame whose page
@@ -766,6 +775,9 @@ impl Engine {
                 if frame.closed && due.iter().any(|(surface, _)| *surface == frame.surface) {
                     self.next_frame += 1;
                     frame.id = self.next_frame;
+                    // Another site, so another process: a page that hangs can
+                    // hold the one of its site for good.
+                    frame.host = format!("{}-{}", release_host(&frame.host), frame.id);
                     frame.closed = false;
                 }
             }
