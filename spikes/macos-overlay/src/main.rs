@@ -15,10 +15,11 @@ mod bundle;
 #[cfg(target_os = "macos")]
 mod host;
 
-const USAGE: &str = "usage: spike-macos-overlay [--smoke] [--wallpaper <image>]\n\
+const USAGE: &str = "usage: spike-macos-overlay [--smoke] [--wallpaper <image>] [--theme <directory>]\n\
   (no flags)          show the panel until its Quit button or a signal\n\
   --smoke             probe the policy, print observations and exit\n\
-  --wallpaper <image> with --smoke: set this wallpaper on the main screen, then restore the old one";
+  --wallpaper <image> with --smoke: set this wallpaper on the main screen, then restore the old one\n\
+  --theme <directory> show this theme's panel through the glint:// asset origin";
 
 fn main() -> ExitCode {
     let options = match bundle::parse_args(std::env::args().skip(1), "--wallpaper") {

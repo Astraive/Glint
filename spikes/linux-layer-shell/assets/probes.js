@@ -86,6 +86,7 @@
       page: {
         background: getComputedStyle(document.body).backgroundColor,
         clock: document.getElementById('clock')?.textContent ?? null,
+        text: document.body.innerText.slice(0, 100),
         workspaces: document.querySelectorAll('#workspaces button').length,
       },
       origin: location.origin,

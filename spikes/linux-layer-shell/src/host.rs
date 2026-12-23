@@ -16,6 +16,7 @@ use glint_linux::{
     compositors::{ProtocolObservation, sway},
     hyprland::HyprlandProvider,
 };
+use glint_renderer::{RequestKind, VIOLATION_REPORTER};
 use gtk4::{gdk, gio, glib, prelude::*};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ use webkit6::{
     WebView, prelude::*, soup,
 };
 
-use crate::bundle::{self, NAVIGATIONS, ORIGIN, Options, PANEL_HEIGHT, SCHEME};
+use crate::bundle::{self, Checks, NAVIGATIONS, ORIGIN, Options, PANEL_HEIGHT, SCHEME, Theme};
 
 enum SpikeError {
     /// The session cannot host the panel (no Wayland layer-shell).
@@ -54,6 +55,13 @@ struct Seen {
     terminations: RefCell<Vec<String>>,
     layer_shell: Cell<bool>,
     quit: Cell<bool>,
+    theme: RefCell<Option<Theme>>,
+}
+
+impl Seen {
+    fn allows(&self, kind: RequestKind, url: &str) -> bool {
+        bundle::allows(&self.theme, &self.blocked, kind, url)
+    }
 }
 
 pub fn run(options: &Options) -> ExitCode {
@@ -114,12 +122,18 @@ fn show(options: &Options) -> Result<bool, SpikeError> {
     );
 
     let seen = Rc::new(Seen::default());
+    let mut page = format!("{ORIGIN}panel.html");
+    if let Some(path) = &options.theme {
+        let theme = Theme::open(path).map_err(SpikeError::Failure)?;
+        page.clone_from(&theme.entry);
+        seen.theme.replace(Some(theme));
+    }
     let (window, view, content) = build(&seen);
     if let Some(connector) = &options.value {
         window.set_monitor(Some(&monitor(connector)?));
     }
     window.present();
-    view.load_uri(&format!("{ORIGIN}panel.html"));
+    view.load_uri(&page);
 
     if !pump_until(Duration::from_secs(60), || {
         seen.finished_loads.get() > 0 || seen.quit.get()
@@ -160,7 +174,9 @@ fn show(options: &Options) -> Result<bool, SpikeError> {
         });
     }
 
-    let passed = if options.smoke {
+    let passed = if options.smoke && options.theme.is_some() {
+        smoke_theme(&view, &content, &seen, &page)?
+    } else if options.smoke {
         smoke(&window, &view, &content, &seen)?
     } else {
         eprintln!("running: use the panel's Quit button or end the process to exit");
@@ -170,6 +186,8 @@ fn show(options: &Options) -> Result<bool, SpikeError> {
         true
     };
     window.close();
+    // Removes the extracted theme.
+    seen.theme.take();
     Ok(passed)
 }
 
@@ -178,10 +196,16 @@ fn build(seen: &Rc<Seen>) -> (gtk4::Window, WebView, UserContentManager) {
     // Without this the engine treats the scheme as insecure: no secure context,
     // and mixed content rules never apply.
     if let Some(security) = context.security_manager() {
-        security.register_uri_scheme_as_secure(SCHEME);
-        security.register_uri_scheme_as_cors_enabled(SCHEME);
+        for scheme in [SCHEME, glint_renderer::SCHEME] {
+            security.register_uri_scheme_as_secure(scheme);
+            security.register_uri_scheme_as_cors_enabled(scheme);
+        }
     }
     context.register_uri_scheme(SCHEME, serve);
+    let on_request = seen.clone();
+    context.register_uri_scheme(glint_renderer::SCHEME, move |request| {
+        serve_theme(&on_request, request);
+    });
 
     let content = UserContentManager::new();
     content.register_script_message_handler("glint", None);
@@ -189,14 +213,20 @@ fn build(seen: &Rc<Seen>) -> (gtk4::Window, WebView, UserContentManager) {
     content.connect_script_message_received(Some("glint"), move |_, value| {
         receive(&on_message, &value.to_str());
     });
-    for (source, time) in [
-        (bundle::BRIDGE_SCRIPT, UserScriptInjectionTime::Start),
-        (bundle::WORKSPACES_SCRIPT, UserScriptInjectionTime::End),
-    ] {
+    // A theme gets only the product's violation reporter.
+    let scripts: &[_] = if seen.theme.borrow().is_some() {
+        &[(VIOLATION_REPORTER, UserScriptInjectionTime::Start)]
+    } else {
+        &[
+            (bundle::BRIDGE_SCRIPT, UserScriptInjectionTime::Start),
+            (bundle::WORKSPACES_SCRIPT, UserScriptInjectionTime::End),
+        ]
+    };
+    for (source, time) in scripts {
         content.add_script(&UserScript::new(
             source,
             UserContentInjectedFrames::TopFrame,
-            time,
+            *time,
             &[],
             &[],
         ));
@@ -228,13 +258,14 @@ fn build(seen: &Rc<Seen>) -> (gtk4::Window, WebView, UserContentManager) {
         }
         .map(String::from)
         .unwrap_or_default();
-        if kind != PolicyDecisionType::NewWindowAction && bundle::may_navigate(&url) {
+        // The engine does not say whether a navigation is for a frame.
+        let kind = match kind {
+            PolicyDecisionType::NewWindowAction => RequestKind::NewWindow,
+            _ => RequestKind::Navigation,
+        };
+        if on_policy.allows(kind, &url) {
             decision.use_();
         } else {
-            on_policy
-                .blocked
-                .borrow_mut()
-                .push(format!("{kind:?} {url}"));
             decision.ignore();
         }
         true
@@ -246,7 +277,7 @@ fn build(seen: &Rc<Seen>) -> (gtk4::Window, WebView, UserContentManager) {
             .and_then(|r| r.uri())
             .map(String::from)
             .unwrap_or_default();
-        on_create.blocked.borrow_mut().push(format!("Create {url}"));
+        on_create.allows(RequestKind::NewWindow, &url);
         None
     });
     view.connect_permission_request(|_, request| {
@@ -324,7 +355,38 @@ fn serve(request: &URISchemeRequest) {
     request.finish_with_response(&response);
 }
 
+/// Answers a theme's request the way the product host will: whatever the
+/// policy says, headers included.
+fn serve_theme(seen: &Seen, request: &URISchemeRequest) {
+    let url = request.uri().map(String::from).unwrap_or_default();
+    let method = request.http_method().map(String::from).unwrap_or_default();
+    let mut theme = seen.theme.borrow_mut();
+    let Some(theme) = theme.as_mut() else {
+        let mut error = glib::Error::new(gio::IOErrorEnum::NotFound, "no theme is shown");
+        return request.finish_error(&mut error);
+    };
+    let answer = theme.policy.respond(&method, &url);
+    let headers = soup::MessageHeaders::new(soup::MessageHeadersType::Response);
+    for (name, value) in answer.headers() {
+        headers.append(name, value);
+    }
+    let body = glib::Bytes::from_owned(answer.body);
+    let response = URISchemeResponse::new(
+        &gio::MemoryInputStream::from_bytes(&body),
+        body.len() as i64,
+    );
+    response.set_status(answer.status.into(), None);
+    response.set_content_type(answer.content_type);
+    response.set_http_headers(headers);
+    request.finish_with_response(&response);
+}
+
 fn receive(seen: &Seen, message: &str) {
+    if let Some(theme) = seen.theme.borrow_mut().as_mut()
+        && theme.policy.observe_message(message)
+    {
+        return;
+    }
     match message {
         "panel-ready" | "toggle-control-center" => {}
         "quit" => seen.quit.set(true),
@@ -451,13 +513,7 @@ fn smoke(
     content: &UserContentManager,
     seen: &Seen,
 ) -> Result<bool, SpikeError> {
-    let mut failures = Vec::new();
-    let mut check = |name: &str, passed: bool| {
-        println!("check.{name} = {}", if passed { "pass" } else { "FAIL" });
-        if !passed {
-            failures.push(name.to_owned());
-        }
-    };
+    let mut checks = Checks::default();
 
     pump(Duration::from_secs(1));
     let monitor = window
@@ -481,21 +537,21 @@ fn smoke(
             ),
         );
     }
-    check("layer_surface", seen.layer_shell.get());
-    check("height_44", window.height() == PANEL_HEIGHT);
-    check("exclusive_zone_44", window.exclusive_zone() == PANEL_HEIGHT);
-    check(
+    checks.that("layer_surface", seen.layer_shell.get());
+    checks.that("height_44", window.height() == PANEL_HEIGHT);
+    checks.that("exclusive_zone_44", window.exclusive_zone() == PANEL_HEIGHT);
+    checks.that(
         "spans_the_output",
         monitor.is_some_and(|m| m.geometry().width() == window.width()),
     );
-    check("no_keyboard_focus", !window.is_active());
+    checks.that("no_keyboard_focus", !window.is_active());
 
     // 1. The panel page with the CSP header and no other layer.
     let report = probe(view, seen)?;
     observe("probes.csp", &report);
-    check("csp_blocks_all", bundle::csp_failures(&report).is_empty());
-    check("secure_context", report["secureContext"] == true);
-    check("page_styled_and_scripted", bundle::panel_works(&report));
+    checks.that("csp_blocks_all", bundle::csp_failures(&report).is_empty());
+    checks.that("secure_context", report["secureContext"] == true);
+    checks.that("page_styled_and_scripted", bundle::panel_works(&report));
 
     // 2. A page without a policy, to show what the engine does on its own.
     load(view, seen, "control.html")?;
@@ -507,31 +563,14 @@ fn smoke(
     load(view, seen, "control.html")?;
     let report = probe(view, seen)?;
     observe("probes.content_rules", &report);
-    check(
+    checks.that(
         "content_rules_block_network",
         bundle::content_rule_failures(&report).is_empty(),
     );
 
     // 4. Navigation attempts from the panel with everything on.
     load(view, seen, "panel.html")?;
-    for (name, script) in NAVIGATIONS {
-        seen.blocked.borrow_mut().clear();
-        let failed = seen.failed_loads.borrow().len();
-        evaluate(view, script);
-        pump(Duration::from_millis(700));
-        let stayed = view
-            .uri()
-            .is_some_and(|uri| uri == format!("{ORIGIN}panel.html"));
-        observe(
-            &format!("navigation.{name}"),
-            format!(
-                "stayed={stayed} host_refused={:?} engine_refused={:?}",
-                seen.blocked.borrow(),
-                &seen.failed_loads.borrow()[failed..]
-            ),
-        );
-        check(&format!("navigation.{name}"), stayed);
-    }
+    navigations(view, seen, &format!("{ORIGIN}panel.html"), &mut checks);
 
     observe("memory", memory());
 
@@ -547,17 +586,62 @@ fn smoke(
         "reload_after_termination_ms",
         restarted.elapsed().as_millis(),
     );
-    check("renderer_loss_noticed_and_recovered", noticed);
+    checks.that("renderer_loss_noticed_and_recovered", noticed);
 
-    println!(
-        "result = {}",
-        if failures.is_empty() {
-            "PASS".to_owned()
-        } else {
-            format!("FAIL {failures:?}")
-        }
+    Ok(checks.finish())
+}
+
+/// The same probes against a theme package under `glint-renderer`.
+fn smoke_theme(
+    view: &WebView,
+    content: &UserContentManager,
+    seen: &Seen,
+    page: &str,
+) -> Result<bool, SpikeError> {
+    let mut checks = Checks::default();
+    pump(Duration::from_secs(1));
+    let report = probe(view, seen)?;
+    observe("probes.theme", &report);
+    checks.that(
+        "theme_shown",
+        report["page"]["text"]
+            .as_str()
+            .is_some_and(|t| !t.is_empty()),
     );
-    Ok(failures.is_empty())
+    checks.that(
+        "own_origin",
+        report["origin"]
+            .as_str()
+            .is_some_and(|o| page.starts_with(&format!("{o}/"))),
+    );
+    checks.that("csp_blocks_all", bundle::csp_failures(&report).is_empty());
+    content.add_filter(&content_rules()?);
+    navigations(view, seen, page, &mut checks);
+    if let Some(theme) = seen.theme.borrow().as_ref() {
+        observe("theme_refusals", theme.refusals());
+        checks.that("refusals_logged", theme.missing_refusals().is_empty());
+    }
+    Ok(checks.finish())
+}
+
+/// Tries to leave `page` in every way of [`NAVIGATIONS`].
+fn navigations(view: &WebView, seen: &Seen, page: &str, checks: &mut Checks) {
+    for (name, script) in NAVIGATIONS {
+        seen.blocked.borrow_mut().clear();
+        let failed = seen.failed_loads.borrow().len();
+        evaluate(view, script);
+        pump(Duration::from_millis(700));
+        let stayed = view.uri().is_some_and(|uri| uri == page);
+        observe(
+            &format!("navigation.{name}"),
+            format!(
+                "stayed={stayed} host_refused={:?} engine_refused={:?}",
+                seen.blocked.borrow(),
+                &seen.failed_loads.borrow()[failed..]
+            ),
+        );
+        checks.that(&format!("navigation.{name}"), stayed);
+    }
 }
 
 fn load(view: &WebView, seen: &Seen, page: &str) -> Result<(), SpikeError> {

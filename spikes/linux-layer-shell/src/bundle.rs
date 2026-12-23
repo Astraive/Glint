@@ -3,22 +3,27 @@
 //! includes this file by path; spike code is throwaway, so no crate is made of
 //! it.
 
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+};
+
+/// The spike's own pages carry the product's policy too.
+pub use glint_renderer::CONTENT_SECURITY_POLICY as CSP;
+use glint_renderer::{AssetOrigin, RefusalReason, RendererPolicy, RequestKind};
+use glint_sources::{LocalSource, PackageSource, StagedPackage, ThemeSource};
 use serde_json::Value;
 
 pub const SCHEME: &str = "glint-spike";
 /// The only origin the webview may load. The host answers it from memory.
 pub const ORIGIN: &str = "glint-spike://panel/";
 
-/// The policy SPK-001 used, sent as a response header with every asset.
-pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
-connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; \
-frame-ancestors 'none'";
-
 /// Second layer below the CSP: the engine's content rules refuse every load
 /// that is not on the bundled origin.
 pub const CONTENT_RULES: &str = r#"[
   {"trigger": {"url-filter": ".*"}, "action": {"type": "block"}},
-  {"trigger": {"url-filter": "^glint-spike://panel/"}, "action": {"type": "ignore-previous-rules"}}
+  {"trigger": {"url-filter": "^glint-spike://panel/"}, "action": {"type": "ignore-previous-rules"}},
+  {"trigger": {"url-filter": "^glint://"}, "action": {"type": "ignore-previous-rules"}}
 ]"#;
 
 pub const BRIDGE_SCRIPT: &str = include_str!("../assets/bridge.js");
@@ -65,10 +70,129 @@ pub fn asset_for_url(url: &str) -> Option<Asset> {
     Some(Asset { mime, body, csp })
 }
 
-/// Navigations are allowed only inside the bundled origin. `about:blank` is
+/// A theme directory, read by the product's package reader and served by
+/// `glint-renderer` under its own `glint://` origin and policy.
+pub struct Theme {
+    pub policy: RendererPolicy,
+    pub entry: String,
+    staging: PathBuf,
+    // Deletes the extracted package when dropped.
+    staged: Option<StagedPackage>,
+}
+
+impl Theme {
+    /// Opens the theme's `panel` surface.
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let staging =
+            std::env::temp_dir().join(format!("glint-spike-theme-{}", std::process::id()));
+        let source = ThemeSource::LocalDirectory {
+            path: path.to_owned(),
+        };
+        let staged = LocalSource::new()
+            .stage(&source, &staging)
+            .map_err(|e| e.to_string())?;
+        let package = &staged.candidate;
+        let origin = AssetOrigin::open(
+            &package.sha256_hex(),
+            &package.source_copy,
+            &package.extracted_root,
+        )
+        .map_err(|e| e.to_string())?;
+        let entry = package
+            .verified()
+            .manifest
+            .surfaces
+            .get("panel")
+            .and_then(|surface| origin.url(&surface.entry))
+            .ok_or("the theme has no panel surface")?;
+        Ok(Self {
+            policy: RendererPolicy::new(origin),
+            entry,
+            staging,
+            staged: Some(staged),
+        })
+    }
+
+    /// What the host was told to refuse after the probes and [`NAVIGATIONS`]:
+    /// the attempts every engine reports must be in the log.
+    pub fn missing_refusals(&self) -> Vec<String> {
+        [
+            (RequestKind::CspViolation, RefusalReason::Csp),
+            (RequestKind::Navigation, RefusalReason::Remote),
+            (RequestKind::Navigation, RefusalReason::OtherScheme),
+        ]
+        .into_iter()
+        .filter(|(kind, reason)| {
+            !self
+                .policy
+                .log()
+                .entries()
+                .any(|entry| entry.kind == *kind && entry.reason == *reason)
+        })
+        .map(|(kind, reason)| format!("{kind:?} {reason}"))
+        .collect()
+    }
+
+    pub fn refusals(&self) -> String {
+        let entries = self.policy.log().entries();
+        let lines: Vec<_> = entries
+            .map(|e| format!("{:?} {} {} x{}", e.kind, e.reason, e.target, e.count))
+            .collect();
+        lines.join("; ")
+    }
+}
+
+impl Drop for Theme {
+    fn drop(&mut self) {
+        self.staged.take();
+        let _ = std::fs::remove_dir(&self.staging);
+    }
+}
+
+/// Navigations of the spike's own pages are allowed only inside the bundled origin. `about:blank` is
 /// what the engine shows before the first load.
 pub fn may_navigate(url: &str) -> bool {
     url.starts_with(ORIGIN) || url == "about:blank"
+}
+
+/// Decides one navigation or new window: by the theme's policy when a theme is
+/// shown, by the spike's own rule otherwise.
+pub fn allows(
+    theme: &RefCell<Option<Theme>>,
+    blocked: &RefCell<Vec<String>>,
+    kind: RequestKind,
+    url: &str,
+) -> bool {
+    let allowed = match &mut *theme.borrow_mut() {
+        Some(theme) => theme.policy.check(kind, url).is_ok(),
+        None => kind != RequestKind::NewWindow && may_navigate(url),
+    };
+    if !allowed {
+        blocked.borrow_mut().push(format!("{kind:?} {url}"));
+    }
+    allowed
+}
+
+/// Prints each check and remembers the failed ones.
+#[derive(Default)]
+pub struct Checks(Vec<String>);
+
+impl Checks {
+    pub fn that(&mut self, name: &str, passed: bool) {
+        println!("check.{name} = {}", if passed { "pass" } else { "FAIL" });
+        if !passed {
+            self.0.push(name.to_owned());
+        }
+    }
+
+    pub fn finish(self) -> bool {
+        if self.0.is_empty() {
+            println!("result = PASS");
+        } else {
+            println!("result = FAIL {:?}", self.0);
+        }
+        self.0.is_empty()
+    }
 }
 
 /// Top-level attempts made while the panel is shown; every one must leave the
@@ -153,6 +277,8 @@ pub fn content_rule_failures(report: &Value) -> Vec<String> {
 pub struct Options {
     pub smoke: bool,
     pub help: bool,
+    /// Show this theme directory's panel in place of the spike's own page.
+    pub theme: Option<PathBuf>,
     pub value: Option<String>,
 }
 
@@ -163,6 +289,9 @@ pub fn parse_args(args: impl Iterator<Item = String>, valued: &str) -> Result<Op
         match arg.as_str() {
             "--smoke" => options.smoke = true,
             "--help" | "-h" => options.help = true,
+            "--theme" => {
+                options.theme = Some(args.next().ok_or("--theme needs a directory")?.into());
+            }
             flag if flag == valued => {
                 options.value = Some(
                     args.next()
@@ -196,6 +325,26 @@ mod tests {
         assert!(asset_for_url("glint-spike://panel/../panel.html").is_none());
         assert!(asset_for_url("glint-spike://other/panel.html").is_none());
         assert!(asset_for_url("https://example.com/panel.html").is_none());
+    }
+
+    #[test]
+    fn the_default_theme_opens_under_its_own_origin_and_leaves_nothing_behind() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/default");
+        let mut theme = Theme::open(&path).unwrap();
+        assert!(theme.entry.starts_with("glint://p"));
+        let entry = theme.entry.clone();
+        assert_eq!(theme.policy.respond("GET", &entry).status, 200);
+        assert_eq!(theme.missing_refusals().len(), 3);
+        for (kind, url) in [
+            (RequestKind::Navigation, "https://example.com/"),
+            (RequestKind::Navigation, "mailto:x@example.com"),
+        ] {
+            assert!(theme.policy.check(kind, url).is_err());
+        }
+        assert_eq!(theme.missing_refusals(), ["CspViolation csp"]);
+        let staging = theme.staging.clone();
+        drop(theme);
+        assert!(!staging.exists());
     }
 
     #[test]
@@ -244,6 +393,8 @@ mod tests {
     fn content_rules_are_valid_json_for_this_origin() {
         let rules: Value = serde_json::from_str(CONTENT_RULES).unwrap();
         assert_eq!(rules[1]["trigger"]["url-filter"], format!("^{ORIGIN}"));
+        let theme = format!("^{}://", glint_renderer::SCHEME);
+        assert_eq!(rules[2]["trigger"]["url-filter"], theme);
     }
 
     #[test]
@@ -254,6 +405,7 @@ mod tests {
             Options {
                 smoke: true,
                 help: false,
+                theme: None,
                 value: Some("DP-1".to_owned())
             }
         );
