@@ -30,11 +30,15 @@ try() { # try <name> <change> <VAR=value>...
   kill -TERM $core; wait $core
 }
 scale="swaymsg -q 'output HEADLESS-1 scale 1.25'"
-rate() { swaymsg -r -t get_outputs | jq -c '.[] | [.name, .scale, .current_mode]'; }
-rate
-swaymsg 'output HEADLESS-1 mode --custom 1920x1080@60Hz'
-rate
-try rate-scale "$scale; rate"
-try rate-mode "swaymsg -q 'output HEADLESS-1 mode --custom 1600x900@60Hz'; rate"
-try rate-late "$scale" GLINT_TRY_LATE=1000
+foot sh -c 'while true; do date +%N; sleep 0.2; done' & sleep 1
+same() { grim -o HEADLESS-1 "$out/s1.png"; sleep 1; grim -o HEADLESS-1 "$out/s2.png"; cmp -s "$out/s1.png" "$out/s2.png" && echo "$1: still" || echo "$1: moving"; }
+same before
+swaymsg -q 'output HEADLESS-1 scale 1.25'; sleep 1; same after
+swaymsg -q 'output HEADLESS-1 scale 1'; sleep 1; same back
+swaymsg -q '[app_id="foot"] kill'
+try wdebug "echo CHANGE >> $out/try-wdebug.log; $scale" WAYLAND_DEBUG=1
+sed -n '/^CHANGE/,$p' "$out/try-wdebug.log" > "$out/after.txt"
+wc -l "$out/after.txt"
+grep -v "wl_buffer\|wl_shm\|delete_id\|damage\|wl_region" "$out/after.txt" | cut -c1-170 | head -260
+echo LAST; grep -v "wl_shm" "$out/after.txt" | tail -40 | cut -c1-170
 kill %1
