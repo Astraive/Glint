@@ -12,6 +12,12 @@ export const PRIVACY = {
   report: "Off until you save one. It stays on this computer, and your user name, folders and computer name are replaced in it.",
 } as const;
 
+/** What the page can say about the settings as a whole. */
+export function leadText(status: DaemonStatus | null): string {
+  const known = settingsOf(status) !== null ? "These settings are in effect now." : status === null ? "Asking the core for its settings." : "The settings in effect are not known now.";
+  return `${known} To change one, edit config.toml in Glint's configuration folder; the core reads it when it starts.`;
+}
+
 export function startupRows(status: DaemonStatus | null): StatusRow[] {
   const settings = settingsOf(status);
   const pid = status?.state === "connected" ? status.snapshot.pid : null;

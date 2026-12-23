@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DaemonStatus, Result, SystemReport } from "../src/ipc.ts";
 import { SettingsModel } from "../src/settings/model.ts";
 import { QUESTIONS, SettingsView } from "../src/settings/SettingsPage.tsx";
-import { cacheRows, hasInterruptedChange, refreshText, sourceViews } from "../src/settings/words.ts";
+import { cacheRows, hasInterruptedChange, leadText, refreshText, sourceViews } from "../src/settings/words.ts";
 import { DOWN, fakeBridge, INVALID, running, SYSTEM } from "./fake-bridge.ts";
 
 function render(status: DaemonStatus | null, system: Result<SystemReport> | null = { ok: true, value: SYSTEM }): string {
@@ -120,6 +120,23 @@ describe("settings actions", () => {
     }
     await model.saveReport();
     expect(model.snapshot().notice).toMatchObject({ kind: "failed", text: "The report was not saved." });
+  });
+
+  it("says that a part was put back only when the core tried", async () => {
+    for (const [failure, text] of [
+      ["rollback-incomplete", "Not everything could be put back."],
+      [undefined, "The interrupted change was not undone."],
+    ] as const) {
+      const model = new SettingsModel(fakeBridge({ recover: async () => ({ ok: false, problem: { ...INVALID, failure } }) }));
+      model.ask("recover");
+      await model.confirm();
+      expect(model.snapshot().notice).toMatchObject({ kind: "failed", text });
+    }
+  });
+
+  it("calls the settings in effect only when it knows them", () => {
+    expect(leadText(running())).toContain("in effect now.");
+    for (const status of [null, DOWN]) expect(leadText(status)).not.toContain("These settings are in effect now.");
   });
 
   it("names what a recovery put back", async () => {
