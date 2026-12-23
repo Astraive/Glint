@@ -221,7 +221,9 @@ impl HttpClient {
     fn build(roots: RootCerts, proxy: Option<Proxy>) -> Self {
         let tls = TlsConfig::builder()
             .root_certs(roots)
-            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .unversioned_rustls_crypto_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
             .build();
         // Redirects are followed by `get`, which checks each address.
         let config = Agent::config_builder()
