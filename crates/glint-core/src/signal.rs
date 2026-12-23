@@ -88,13 +88,14 @@ impl ShutdownSignal {
     }
 }
 
-/// The user's emergency switch (SRF-005). A shortcut presses it from any thread;
+/// The user's emergency switches (SRF-005). A shortcut presses one from any thread;
 /// the runtime closes every surface at the first press and opens them again at
-/// the next. It acts between two operations, so one that is running is finished
-/// first.
+/// the next. [`recover`](Self::recover) turns safe mode on instead (WIN-013).
+/// Both act between two operations, so one that is running is finished first.
 #[derive(Debug, Clone, Default)]
 pub struct PanicSwitch {
     pressed: Arc<AtomicBool>,
+    recover: Arc<AtomicBool>,
 }
 
 impl PanicSwitch {
@@ -106,6 +107,16 @@ impl PanicSwitch {
     pub fn press(&self) {
         // Pressing again before the runtime could act asks for the same thing.
         self.pressed.store(true, Ordering::SeqCst);
+    }
+
+    /// The recovery shortcut was pressed: back to the default theme, with
+    /// surfaces on.
+    pub fn recover(&self) {
+        self.recover.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn take_recover(&self) -> bool {
+        self.recover.swap(false, Ordering::SeqCst)
     }
 
     pub(crate) fn take(&self) -> bool {
