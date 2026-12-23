@@ -219,6 +219,16 @@ jobs:
           '
           kill %1
 
+      # LNX-004, LNX-005, LNX-012: the providers with a real PulseAudio server,
+      # whose output is its null sink, and the real `gsettings` with a private
+      # settings file. No desktop runs and no hardware is used.
+      - name: Ask a real PulseAudio and gsettings (Linux)
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends dbus libglib2.0-bin gsettings-desktop-schemas pulseaudio pulseaudio-utils
+          pulseaudio --version
+          cargo test --locked -p glint-linux --test providers --test gtk_bridge --test wallpaper -- --include-ignored --nocapture
+
       # PKG-007: a disk that really is full, while a package is staged.
       - name: Stage a package on a full disk (Linux)
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'

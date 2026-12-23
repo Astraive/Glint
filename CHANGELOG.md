@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Native providers for volume, power, network and more on Linux (`[LNX-004]`), with events and typed reasons for what is missing.
+- Wallpaper and desktop preferences in the apply journal: GNOME and Plasma (`[LNX-005]`), GTK colour scheme and cursor (`[LNX-012]`), Plasma colours and global theme (`[LNX-008]`). A failure or a crash puts the old value back.
 - Registries (`[REG-001]` to `[REG-005]`): `glint registry list`, `add` and `sync`, and `glint theme browse` and `search` (`[CLI-005]`), over the new `glint-registry` crate. It reads the `registry.json` of a GitHub or GitLab.com repository over `https`, keeps it for a day, and lists the cached one offline. The official registry is `Astraive/glint-library`, which has no index yet. See [registries](docs/architecture/registries.md).
 - `glint theme install` (`[SRC-005]`, `[CLI-005]`): downloads a `.glint` that a registry lists or a link names, refuses it before unpacking when its SHA-256 is not the expected one, and installs it with its origin. It uses the HTTP proxy of `HTTPS_PROXY`, `ALL_PROXY` or `HTTP_PROXY`, and sends nothing when that names a proxy it cannot use. A link's query is never stored.
 - Themes from Git (`[SRC-003]`, `[SRC-004]`, `[SRC-006]`, `[SRC-007]`): `glint theme install URL.git[#ref[:directory]]` pins the commit and downloads only that directory, without a Git program. Submodules, symbolic links and Git LFS pointers are refused. Objects are cached and shared; a private server gets the sign-in that the system's credential manager has. See [themes from Git](docs/architecture/git-sources.md).
