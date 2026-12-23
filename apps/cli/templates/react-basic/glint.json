@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "kind": "theme",
+  "id": "local.__NAME__",
+  "name": "__TITLE__",
+  "version": "0.1.0",
+  "author": { "name": "Your name" },
+  "description": "A panel with a clock and workspaces, and a launcher.",
+  "license": "MIT",
+  "compatibility": {
+    "glint": ">=0.0.0",
+    "platforms": ["windows", "linux", "macos"]
+  },
+  "renderer": { "kind": "glint-web", "entrypointVersion": 1 },
+  "optionalCapabilities": [
+    "surface.panel",
+    "surface.launcher",
+    "desktop.workspaces.read",
+    "desktop.workspaces.switch"
+  ],
+  "tokens": "theme/tokens.json",
+  "surfaces": {
+    "panel": { "entry": "dist/panel/index.html" },
+    "launcher": {
+      "entry": "dist/launcher/index.html",
+      "placement": { "width": 480, "height": 320 }
+    }
+  }
+}

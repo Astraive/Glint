@@ -240,7 +240,7 @@ fn every_unimplemented_command_exits_3_and_never_succeeds() {
         );
         checked += 1;
     }
-    assert!(checked >= 11, "only {checked} commands checked");
+    assert!(checked >= 5, "only {checked} commands checked");
 }
 
 #[test]
@@ -274,15 +274,8 @@ fn validate_accepts_the_bundled_default_theme() {
 fn invalid_surfaces_exit_12_with_the_surface_code_and_pointer() {
     let dir = tempfile::tempdir().unwrap();
     let theme = dir.path().join("theme");
-    let source = repo_root().join("themes/default");
-    for rel in [
-        "glint.json",
-        "LICENSE",
-        "assets/preview.svg",
-        "surfaces/panel/index.html",
-        "surfaces/panel/panel.css",
-        "theme/tokens.json",
-    ] {
+    let source = repo_root().join("tests/package-fixtures/installable-panel");
+    for rel in ["glint.json", "surfaces/panel/index.html"] {
         let to = theme.join(rel);
         fs::create_dir_all(to.parent().unwrap()).unwrap();
         fs::copy(source.join(rel), &to).unwrap();

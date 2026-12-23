@@ -15,16 +15,15 @@ fn theme_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/default")
 }
 
-/// Every file the package must contain, sorted.
+/// The files beside `dist/`, sorted. The sources stay out of the package.
 const EXPECTED_FILES: &[&str] = &[
     "LICENSE",
     "README.md",
     "assets/preview.svg",
     "glint.json",
-    "surfaces/panel/index.html",
-    "surfaces/panel/panel.css",
     "theme/tokens.json",
 ];
+const LEFT_OUT: &[&str] = &["package.json", "src", "test", "tsconfig.json"];
 
 #[test]
 fn manifest_is_valid_and_needs_no_capability() {
@@ -60,12 +59,14 @@ fn packs_deterministically_and_passes_the_reader() {
     let again = pack_directory(&theme_dir(), &second).unwrap();
     assert_eq!(digest, again);
     assert_eq!(fs::read(&first).unwrap(), fs::read(&second).unwrap());
-    assert!(
-        digest.excluded.is_empty(),
-        "unexpected excluded files: {:?}",
-        digest.excluded
-    );
-    assert_eq!(digest.entries, EXPECTED_FILES.len());
+    let excluded: Vec<&str> = digest
+        .excluded
+        .iter()
+        .map(String::as_str)
+        // There after `pnpm install`.
+        .filter(|name| *name != "node_modules")
+        .collect();
+    assert_eq!(excluded, LEFT_OUT);
 
     let candidate =
         inspect_archive_in(&first, &PackageLimits::default(), &staging).expect("reader accepts it");
@@ -73,18 +74,36 @@ fn packs_deterministically_and_passes_the_reader() {
     assert_eq!(candidate.manifest.id, "official.default");
     let mut files: Vec<&str> = candidate.files.iter().map(|f| f.path.as_str()).collect();
     files.sort_unstable();
-    assert_eq!(files, EXPECTED_FILES);
+    let (built, beside): (Vec<&str>, Vec<&str>) =
+        files.iter().partition(|file| file.starts_with("dist/"));
+    assert_eq!(beside, EXPECTED_FILES);
+
+    // CRT-002: every surface has its page, and every file is one that a page
+    // loads, the list of pages, or the licenses of what is bundled.
+    let entrypoints: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(theme_dir().join("dist/entrypoints.json")).unwrap(),
+    )
+    .unwrap();
+    let entrypoints = entrypoints["entrypoints"].as_object().unwrap();
+    let mut listed = vec!["dist/THIRD-PARTY.txt", "dist/entrypoints.json"];
+    assert_eq!(entrypoints.len(), candidate.manifest.surfaces.len());
+    for (id, surface) in &candidate.manifest.surfaces {
+        let page = &entrypoints[id];
+        assert_eq!(page["html"].as_str(), Some(surface.entry.as_str()));
+        for file in page["files"].as_array().unwrap() {
+            listed.push(file.as_str().unwrap());
+        }
+    }
+    listed.sort_unstable();
+    listed.dedup();
+    assert_eq!(built, listed);
 }
 
 /// Brand rule: neutral graphite, silver and white, never green. Every hex
 /// colour in the theme's styling files must be a neutral grey.
 #[test]
 fn palette_is_neutral() {
-    for file in [
-        "theme/tokens.json",
-        "surfaces/panel/panel.css",
-        "assets/preview.svg",
-    ] {
+    for file in ["theme/tokens.json", "assets/preview.svg"] {
         let text = fs::read_to_string(theme_dir().join(file)).unwrap();
         let mut colours = 0;
         for (index, _) in text.match_indices('#') {

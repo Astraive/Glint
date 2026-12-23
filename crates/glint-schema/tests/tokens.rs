@@ -108,39 +108,33 @@ fn default_theme_colours_are_neutral() {
     }
 }
 
-/// The static fallback panel hard-codes dark-scheme values with contract
-/// variable names; they must equal the tokens.
+/// The default theme takes every color from the contract, so a user's own tokens
+/// reach all of it, and names no token that does not exist.
 #[test]
-fn panel_css_mirrors_the_tokens() {
-    let tokens = parse_tokens(&repo_file("themes/default/theme/tokens.json")).unwrap();
-    let css = repo_file("themes/default/surfaces/panel/panel.css");
-    let mut checked = 0;
-    for spec in TOKEN_REGISTRY {
-        let var = css_variable_name(spec.name);
-        let declaration = format!("  {var}: ");
-        if let Some(start) = css.find(&declaration) {
-            let rest = &css[start + declaration.len()..];
-            let value = &rest[..rest.find(';').unwrap()];
-            assert_eq!(
-                Some(value),
-                tokens.value(ColorScheme::Dark, spec.name),
-                "{var} in panel.css differs from tokens.json"
+fn the_default_theme_uses_the_contract_and_no_colors_of_its_own() {
+    let mut used = 0;
+    for file in [
+        "shared/theme.css",
+        "panel/panel.css",
+        "launcher/launcher.css",
+        "control-center/control-center.css",
+        "clock/clock.css",
+    ] {
+        let css = repo_file(&format!("themes/default/src/{file}"));
+        for (index, _) in css.match_indices("var(--glint-") {
+            let name = &css[index + 4..];
+            let name = &name[..name.find([')', ',']).unwrap()];
+            assert!(
+                TOKEN_REGISTRY
+                    .iter()
+                    .any(|s| css_variable_name(s.name) == name),
+                "{file} uses {name}, which is not in the contract"
             );
-            checked += 1;
+            used += 1;
         }
+        assert!(!css.contains(": #"), "{file} has a color of its own");
     }
-    assert!(checked >= 8, "panel.css declares {checked} contract tokens");
-    // Every contract variable the panel *uses* must be a real token.
-    for (index, _) in css.match_indices("var(--glint-") {
-        let name = &css[index + 4..];
-        let name = &name[..name.find(')').unwrap()];
-        assert!(
-            TOKEN_REGISTRY
-                .iter()
-                .any(|s| css_variable_name(s.name) == name),
-            "panel.css uses {name}, which is not in the contract"
-        );
-    }
+    assert!(used >= 40, "{used}");
 }
 
 // ----------------------------------------------------------------- registry

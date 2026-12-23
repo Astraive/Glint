@@ -1,7 +1,7 @@
-# ADR 0016: Scoped theme settings and read-only render context
+# ADR 0016: Scoped theme settings, tokens, channels and render context
 
 - **Status:** Proposed
-- **Date:** 2026-12-17
+- **Date:** 2026-12-17, revised 2026-12-23
 - **Ticket:** [SDK-005](https://github.com/Astraive/Glint/issues/156)
 - **Supersedes:** none
 - **Superseded by:** none
@@ -10,53 +10,58 @@
 
 ## Context
 
-SDK-005 calls for package-scoped settings without global JavaScript
-storage or filesystem access. The portable SDK does not authenticate
-a theme, select an origin, or own installed state. A production adapter
-must supply a bridge already bound to a verified package identity and
-the authorized runtime context. [ADR 0014](0014-profile-scoped-package-consent.md)
-still governs consent; a typed client method does not grant it.
+A theme needs a few settings of its own, the active design tokens, a way for its
+surfaces to agree with each other, and facts about where it is shown. Its page
+is untrusted. It has no browser storage that Glint controls, no file access, and
+its surfaces are separate pages that cannot reach each other.
+[ADR 0014](0014-profile-scoped-package-consent.md) still governs consent; a typed
+client method does not grant it.
 
 ## Proposed decision
 
-Add three optional bridge v1 operations using the existing correlated
-request and result envelopes. Older hosts may return a typed
-`unsupported` error; the SDK does not create a local fallback.
+Optional operations of bridge version 1. An older host answers `unsupported`,
+and the SDK does not make up a local replacement.
 
-| Operation | Request parameters | Successful result |
+| Operation | Parameters | Result |
 | --- | --- | --- |
-| `theme.storage.get` | Flat setting key only | A bounded scalar, or `null` for an absent key in the current scope |
-| `theme.storage.set` | Flat setting key and scalar | `null` acknowledgement from the scoped host |
-| `theme.context.get` | Empty object | Read-only platform, scale, bounds, reduced motion and locale snapshot |
+| `theme.storage.get` | A key | A setting, or `null` when nothing is stored |
+| `theme.storage.set` | A key and a setting | `null` once it is stored |
+| `theme.context.get` | None | Platform, scale, bounds, reduced motion, locale, and the capabilities the user granted that are usable |
+| `theme.tokens.get` | None | The active color scheme, and every semantic token with the defaults filled in |
+| `theme.channel.publish` | A channel and a setting | `null` once the core has passed it on |
+| `theme.channel.subscribe` | A channel | The last setting or `null`, then each new one |
 
-A flat setting key is 1–64 ASCII characters, starts with a letter, and
-uses only letters, digits, underscores and hyphens. Values are booleans,
-finite numbers, or strings up to 1024 UTF-16 code units.
-The client validates these inputs and returned values, but the trusted
-host independently enforces scope, authorization and storage quotas.
-The request has no namespace, path, package ID, or origin field.
-Writes are not retried or simulated. Context is a projection, not a
-grant list; it cannot create new permissions or expose unrelated host
-fields.
+Keys and channel names have 1 to 64 ASCII letters, digits, underscores and
+hyphens and start with a letter. A setting is a boolean, a finite number or a
+string of up to 1024 UTF-16 code units. A package has at most 128 keys and 32
+channels.
+
+No request names a package. The host binds a page to one installed release when it
+creates the page, and that decides everything:
+
+- **Storage** belongs to the package identity (kind, ID and origin,
+  [ADR 0006](0006-package-identity-and-origin-collisions.md)), so an update keeps
+  its settings and a package with the same ID from elsewhere gets its own. It is a
+  table in Glint's database and goes when the last release is removed.
+- **Channels** connect the surfaces of the same release in the same core. They
+  live in memory; the last value of each is kept until the core stops.
+- **Tokens and context** are read-only copies. `grants` tells a theme what it was
+  allowed. It cannot widen it, and each call is checked again.
 
 ## Consequences
 
-Fake scoped ports can verify that two fixture themes' same-key settings
-stay distinct and that reduced-motion data is host supplied. This
-does not establish deployed adapter partitioning, persistence,
-per-release consent, tokens, core channels, or native support. Real
-host binding and verification remain required before ticket closure.
+`glint_renderer::bridge` implements the host side without any window or webview, and the
+native hosts only carry its text. Until such a host exists, no installed theme can
+store anything. Status stays Proposed until one has run it.
 
 ## Alternatives considered
 
-- Browser storage or filesystem paths: these provide neither the agreed
-  host-controlled namespace nor its consent boundary.
-- A theme-supplied package ID: this delegates identity to the wrong
-  side of the bridge. The host selects the namespace instead.
+- Browser storage: it is per origin, unbounded for our purpose, invisible to
+  Glint and differs between engines.
+- A package ID in the request: the page would say who it is. The host knows.
+- A shared worker or `BroadcastChannel` between surfaces: the CSP forbids workers,
+  and engines disagree on custom schemes.
 
 ## Migration notes
 
-The unchanged base v1 methods and result envelopes remain compatible.
-A new consumer must handle unsupported settings/context methods on
-hosts without this optional facet; no automatic storage migration or
-client fallback is introduced.
+The context gained `grants`, which every host has to send. No host had shipped.

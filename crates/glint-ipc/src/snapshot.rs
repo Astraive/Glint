@@ -82,6 +82,9 @@ impl CoreSnapshot {
             Delta::ShutdownStarted { reason } => self.shutdown_reason = Some(reason.clone()),
             Delta::ShutdownStep { .. } => {}
             Delta::State { state } => self.state = Some(state.clone()),
+            Delta::Capabilities { capabilities } => {
+                self.capabilities = Some(capabilities.clone());
+            }
             Delta::Theme { theme } => self.theme = Some(ThemeSummary::clone(theme)),
         }
     }
@@ -117,6 +120,11 @@ pub enum Delta {
         capabilities: CapabilitySummary,
         /// The selected theme.
         theme: Box<ThemeSummary>,
+    },
+    /// The host's capabilities changed after boot (CAP-007).
+    Capabilities {
+        /// What the adapter reports now.
+        capabilities: CapabilitySummary,
     },
     /// Shutdown began.
     ShutdownStarted {

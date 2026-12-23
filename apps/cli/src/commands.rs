@@ -1,6 +1,7 @@
 //! Command handlers. Each is thin wiring onto the library crates.
 
 mod chooser;
+mod creator;
 mod doctor;
 mod permissions;
 mod profile;
@@ -11,11 +12,10 @@ use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 use glint_installer::InstallerFailure;
-use glint_package::{IntegrityStatus, PackageError, default_staging_root};
+use glint_package::{PackageError, default_staging_root};
 use glint_schema::Platform;
 use glint_sources::{
-    LocalSource, PackageSource, ParseOptions, SourceError, SourceUrlErrorCode, ThemeSource,
-    parse_theme_source_with,
+    ParseOptions, SourceError, SourceUrlErrorCode, ThemeSource, parse_theme_source_with,
 };
 use serde_json::{Value, json};
 
@@ -56,8 +56,14 @@ fn dispatch(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<S
         ["version"] => Ok(version()),
         ["theme", "validate"] => {
             let path = invocation.args.first().map_or(".", String::as_str);
-            theme_validate(path)
+            creator::validate(path, invocation.flag("strict"))
         }
+        ["theme", "create"] => creator::create(&invocation.args[0], invocation.option("template")),
+        ["theme", "build"] => creator::build(invocation.args.first().map_or(".", String::as_str)),
+        ["theme", "pack"] => creator::pack(
+            invocation.args.first().map_or(".", String::as_str),
+            invocation.option("output"),
+        ),
         ["theme", "import"] => theme::import(&invocation.args[0]),
         ["theme", "list"] => theme::list(),
         ["theme", "export"] => theme::export(&invocation.args[0], invocation.option("output")),
@@ -299,82 +305,6 @@ fn local_source(input: &str) -> Result<ThemeSource, CliError> {
     } else {
         ThemeSource::LocalArchive { path }
     })
-}
-
-/// `glint theme validate [PATH]`: stage a theme directory or `.glint`
-/// archive through the same `glint-sources` / `glint-package` pipeline the
-/// installer uses, then discard the staging copy.
-fn theme_validate(input: &str) -> Result<Success, CliError> {
-    let source = local_source(input)?;
-    let staging_root = default_staging_root();
-    fs::create_dir_all(&staging_root).map_err(|error| {
-        io_error(&error, "create the staging directory")
-            .with_detail("path", staging_root.display().to_string())
-    })?;
-    let staged = LocalSource::new()
-        .stage(&source, &staging_root)
-        .map_err(|error| source_error(&error))?;
-
-    let manifest = &staged.candidate.manifest;
-    let origin = &staged.origin;
-    let platforms: Vec<&str> = manifest
-        .compatibility
-        .platforms
-        .iter()
-        .map(|p| platform_name(*p))
-        .collect();
-    let surfaces: Vec<&str> = manifest.surfaces.keys().map(String::as_str).collect();
-    let data = json!({
-        "valid": true,
-        "source": {
-            "kind": origin.kind.as_str(),
-            "path": origin.locator,
-        },
-        "package": {
-            "id": manifest.id,
-            "name": manifest.name,
-            "version": manifest.version.to_string(),
-            "license": manifest.license,
-            "glint": manifest.compatibility.glint.to_string(),
-            "platforms": platforms,
-            "surfaces": surfaces,
-            "requiredCapabilities": manifest.required_capabilities,
-            "optionalCapabilities": manifest.optional_capabilities,
-        },
-        "archive": {
-            "sha256": origin.archive_sha256_hex(),
-            "size": staged.candidate.archive_size,
-            "files": staged.candidate.files.len(),
-            "totalUncompressed": staged.candidate.total_uncompressed,
-        },
-        // Nothing can verify a publisher yet (SEC-005); the package's own
-        // file list does not.
-        "integrity": staged.candidate.integrity.as_str(),
-        "signing": "unsigned",
-        "checked": ["archive-structure", "file-integrity", "manifest-schema", "capability-ids", "surface-definitions", "referenced-files", "design-tokens", "surface-entrypoints", "executable-content", "remote-references", "active-content"],
-        "notChecked": ["publisher", "host-version-compatibility", "surface-build-output", "forbidden-apis"],
-    });
-    let text = format!(
-        "valid: {} {} ({})\n  source   {} {}\n  sha256   {}\n  files    {} ({} bytes uncompressed)\n  \
-         signing  unsigned: nothing says who published it{}\n\
-         Checked package structure, manifest and design tokens only; host compatibility and build output \
-         checks are planned in CRT-003.",
-        manifest.id,
-        manifest.version,
-        manifest.name,
-        origin.kind.as_str(),
-        origin.locator,
-        origin.archive_sha256_hex(),
-        staged.candidate.files.len(),
-        staged.candidate.total_uncompressed,
-        match staged.candidate.integrity {
-            IntegrityStatus::Verified => {
-                "\n  list     every file matches the package's own package-integrity.json"
-            }
-            _ => "",
-        },
-    );
-    Ok(Success { data, text })
 }
 
 /// Ask `question` on the terminal; only a yes counts. `--json` and a call

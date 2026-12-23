@@ -36,9 +36,10 @@ pub const PLACEMENT_FIELDS: &[&str] = &[
 
 vocab! {
     /// How a surface is placed, from the plan's placement semantics. The
-    /// layer is implied: `desktop` below normal windows, `edge`/`floating`
-    /// with normal or topmost windows as the host allows, `overlay` and
-    /// `popup` above normal windows as allowed.
+    /// layer is implied ([`SurfaceLayer`](crate::SurfaceLayer)): `desktop`
+    /// below normal windows, `overlay` and `popup` above them, which needs
+    /// the user's consent. `edge` and `floating` are ordinary windows; with
+    /// that consent the host may keep them on top too.
     PlacementKind {
         /// `edge`: attached to one monitor edge; may reserve work area.
         Edge => "edge",

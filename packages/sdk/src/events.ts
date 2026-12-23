@@ -1,17 +1,8 @@
 import { EVENT_TOPICS, type EventReading, type EventSnapshot, type EventTopic } from "@glint/types";
-import {
-  BRIDGE_VERSION,
-  type Bridge,
-  type BridgeSubscriptionPort,
-  type BridgeSubscriptionRequest,
-  type EventDelivery,
-  type EventListener,
-  type EventSubscription,
-  type Result,
-} from "./types.ts";
-import { decodeResponse, failed, isRecord, nextRequestId } from "./protocol.ts";
+import { failed, isRecord } from "./protocol.ts";
+import { openSubscription, type SubscriptionSpec } from "./subscription.ts";
+import type { Bridge, EventDelivery, EventListener, EventSubscription, Result } from "./types.ts";
 
-const maxEarlyMessages = 64;
 const knownTopics = new Set<string>(EVENT_TOPICS);
 
 export function normalizeTopics(requested: readonly EventTopic[]): Result<readonly EventTopic[]> {
@@ -35,7 +26,7 @@ function integer(
   return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= min && raw <= max;
 }
 
-function reading(raw: unknown, topics: readonly EventTopic[]): EventReading | undefined {
+export function decodeReading(raw: unknown, topics: readonly EventTopic[]): EventReading | undefined {
   if (!isRecord(raw)) return undefined;
   switch (raw.topic) {
     case "audio":
@@ -84,7 +75,7 @@ export function decodeSnapshot(raw: unknown, topics: readonly EventTopic[]): Res
   const values: EventReading[] = [];
   const seen = new Set<EventTopic>();
   for (const value of raw.values) {
-    const sample = reading(value, topics);
+    const sample = decodeReading(value, topics);
     if (!sample || seen.has(sample.topic)) return failed("failure", "Malformed snapshot reading.");
     seen.add(sample.topic);
     values.push(sample);
@@ -92,17 +83,39 @@ export function decodeSnapshot(raw: unknown, topics: readonly EventTopic[]): Res
   return { ok: true, value: { sequence: raw.sequence, values } };
 }
 
-interface Lease {
-  readonly request: BridgeSubscriptionRequest;
-  readonly early: unknown[];
-  overflow: boolean;
-  initializing: boolean;
-  port?: BridgeSubscriptionPort;
-  sequence?: number;
-  terminal?: ReturnType<typeof failed>;
+/** Each lease starts from a snapshot; whatever is older than its watermark is dropped. */
+function eventSpec(topics: readonly EventTopic[]): SubscriptionSpec<EventDelivery> {
+  return {
+    operation: { method: "events.subscribe", params: { topics } },
+    open() {
+      let sequence = -1;
+      const snapshot = (raw: unknown): Result<EventDelivery> | undefined => {
+        const fresh = decodeSnapshot(raw, topics);
+        if (!fresh.ok) return fresh;
+        if (fresh.value.sequence < sequence) return undefined;
+        sequence = fresh.value.sequence;
+        return { ok: true, value: { type: "snapshot", snapshot: fresh.value } };
+      };
+      return {
+        initial: (raw) => snapshot(raw) ?? failed("failure", "Malformed event snapshot."),
+        next(raw) {
+          if (raw.type === "snapshot") return snapshot(raw.snapshot);
+          if (raw.type === "update" && integer(raw.sequence, 0)) {
+            if (raw.sequence <= sequence) return undefined;
+            const event = decodeReading(raw.event, topics);
+            if (event) {
+              sequence = raw.sequence;
+              return { ok: true, value: { type: "update", sequence, event } };
+            }
+          }
+          return failed("failure", "Malformed event delivery.");
+        },
+      };
+    },
+  };
 }
 
-export async function openSubscription(
+export async function subscribeEvents(
   bridge: Bridge,
   requested: readonly EventTopic[],
   listener: EventListener,
@@ -110,179 +123,5 @@ export async function openSubscription(
 ): Promise<Result<EventSubscription>> {
   const topics = normalizeTopics(requested);
   if (!topics.ok) return topics;
-  const allowedTopics = topics.value;
-  const opener = bridge.subscribe?.bind(bridge);
-  if (!opener) return failed("unsupported", "Event subscriptions are unavailable on this bridge.");
-
-  const openPort = opener;
-
-  let active: Lease | undefined;
-  let disposed = false;
-
-  function emit(event: Result<EventDelivery>): void {
-    try {
-      listener(event);
-    } catch {
-      // A UI listener must not poison transport bookkeeping or block cleanup.
-    }
-  }
-
-  function release(lease: Lease): void {
-    if (active === lease) active = undefined;
-    const port = lease.port;
-    delete lease.port;
-    lease.early.length = 0;
-    port?.close();
-  }
-
-  function retire(error: ReturnType<typeof failed>, lease: Lease): void {
-    lease.terminal = error;
-    release(lease);
-    if (!disposed) emit(error);
-  }
-
-  function receive(lease: Lease, raw: unknown): void {
-    if (active !== lease) return;
-    if (!lease.initializing) {
-      forward(lease, raw);
-    } else if (lease.early.length === maxEarlyMessages) {
-      lease.overflow = true;
-    } else {
-      lease.early.push(raw);
-    }
-  }
-
-  function forward(lease: Lease, raw: unknown): void {
-    if (active !== lease || lease.sequence === undefined) return;
-
-    if (
-      !isRecord(raw) ||
-      raw.version !== BRIDGE_VERSION ||
-      raw.requestId !== lease.request.requestId
-    ) {
-      retire(failed("failure", "Invalid subscription message."), lease);
-      return;
-    }
-    if (raw.type === "closed") {
-      retire(failed("unavailable", "Event bridge disconnected."), lease);
-      return;
-    }
-    if (raw.type === "snapshot") {
-      const fresh = decodeSnapshot(raw.snapshot, allowedTopics);
-      if (!fresh.ok) {
-        retire(fresh, lease);
-        return;
-      }
-      if (fresh.value.sequence < lease.sequence) return;
-      lease.sequence = fresh.value.sequence;
-      emit({ ok: true, value: { type: "snapshot", snapshot: fresh.value } });
-      return;
-    }
-    if (raw.type === "update" && integer(raw.sequence, 0)) {
-      if (raw.sequence <= lease.sequence) return;
-      const sample = reading(raw.event, allowedTopics);
-      if (sample) {
-        lease.sequence = raw.sequence;
-        emit({ ok: true, value: { type: "update", sequence: raw.sequence, event: sample } });
-        return;
-      }
-    }
-    retire(failed("failure", "Malformed event delivery."), lease);
-  }
-
-  async function reconnect(): Promise<Result<void>> {
-    if (disposed) return failed("unavailable", "Subscription is already released.");
-    const previous = active;
-    const lease: Lease = {
-      request: {
-        version: BRIDGE_VERSION,
-        requestId: nextRequestId(),
-        method: "events.subscribe",
-        params: { topics: allowedTopics },
-      },
-      early: [],
-      overflow: false,
-      initializing: true,
-    };
-    // Claim this generation before the previous port invokes host code.
-    // A nested reconnect or unsubscribe from close() can take it away.
-    active = lease;
-    if (previous) release(previous);
-    const ownsLease = () => !disposed && active === lease;
-    if (!ownsLease()) return failed("unavailable", "Subscription was replaced or released.");
-
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<Result<EventSnapshot>>((resolve) => {
-      timer = setTimeout(
-        () => resolve(failed("timeout", "Subscription handshake timed out.")),
-        timeoutMs,
-      );
-    });
-    const opening = (async (): Promise<Result<EventSnapshot>> => {
-      // Let a synchronous unsubscribe/replacement avoid opening a stale port.
-      await Promise.resolve();
-      if (!ownsLease()) return failed("unavailable", "Subscription was replaced or released.");
-      let port: BridgeSubscriptionPort;
-      try {
-        port = await openPort(lease.request, (raw) => receive(lease, raw));
-      } catch {
-        return failed("unavailable", "Event bridge transport unavailable.");
-      }
-      if (!ownsLease()) {
-        port.close();
-        return failed("unavailable", "Subscription was replaced or released.");
-      }
-      lease.port = port;
-      return decodeResponse(port.response, lease.request.requestId, (raw) =>
-        decodeSnapshot(raw, allowedTopics),
-      );
-    })();
-    let initial: Result<EventSnapshot>;
-    try {
-      initial = await Promise.race([opening, deadline]);
-    } finally {
-      clearTimeout(timer);
-    }
-    if (!initial.ok || !ownsLease() || lease.overflow) {
-      release(lease);
-      if (!initial.ok) return initial;
-      return lease.overflow
-        ? failed("failure", "Too many events before the first snapshot.")
-        : failed("unavailable", "Subscription was replaced or released.");
-    }
-    lease.sequence = initial.value.sequence;
-    emit({ ok: true, value: { type: "snapshot", snapshot: initial.value } });
-    let processed = 0;
-    while (ownsLease() && !lease.overflow && lease.early.length > 0) {
-      if (processed === maxEarlyMessages) {
-        lease.overflow = true;
-        break;
-      }
-      processed += 1;
-      forward(lease, lease.early.shift());
-    }
-    lease.initializing = false;
-    if (lease.terminal) return lease.terminal;
-    if (ownsLease() && lease.overflow) {
-      const error = failed("failure", "Too many events before initialization completed.");
-      retire(error, lease);
-      return error;
-    }
-    return ownsLease()
-      ? { ok: true, value: undefined }
-      : failed("unavailable", "Subscription closed before initialization completed.");
-  }
-
-  const first = await reconnect();
-  if (!first.ok) return first;
-  return {
-    ok: true,
-    value: {
-      reconnect,
-      unsubscribe: () => {
-        disposed = true;
-        if (active) release(active);
-      },
-    },
-  };
+  return openSubscription(bridge, eventSpec(topics.value), listener, timeoutMs);
 }

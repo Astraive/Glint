@@ -59,6 +59,12 @@ pub const EXCLUDED_DIR_NAMES: &[&str] = &[
     "__pycache__",
 ];
 
+/// Directory names skipped at the top of a theme project, which is a directory
+/// with a `package.json` (CRT-002): what `dist/` is built from, its tests, and
+/// the SDK that `glint theme create` puts beside it. A directory without a
+/// `package.json` is packed as it is.
+pub const PROJECT_DIR_NAMES: &[&str] = &["src", "test", "tests", "vendor"];
+
 /// File names skipped at any depth: OS metadata, package-manager manifests
 /// and lockfiles, and build-tool configuration.
 pub const EXCLUDED_FILE_NAMES: &[&str] = &[
@@ -375,7 +381,13 @@ fn collect(
         if file_type.is_symlink() {
             return Err(PackageError::Symlink { name: child_rel });
         }
-        if is_excluded_name(name, meta.is_dir()) {
+        let source = rel.is_empty()
+            && meta.is_dir()
+            && PROJECT_DIR_NAMES.contains(&name)
+            && dir.join("package.json").is_file();
+        // The package that was made here last time (CRT-004).
+        let package = rel.is_empty() && !meta.is_dir() && name.ends_with(".glint");
+        if source || package || is_excluded_name(name, meta.is_dir()) {
             excluded.push(child_rel);
             continue;
         }
