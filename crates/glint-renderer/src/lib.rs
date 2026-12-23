@@ -16,6 +16,9 @@
 //!   checked the page's token, the manifest, the user's consent and the system's
 //!   capabilities, for every request again.
 //!
+//! - [`RendererSupervisor`] decides what happens after a page's process died, and
+//!   [`Engine`] which engine versions may run other people's themes.
+//!
 //! The adapter has to ask: a CSP alone does not cover navigations and new
 //! windows, and an engine event alone does not cover `eval`. The table of what
 //! each engine enforces, and the gaps, is in
@@ -27,9 +30,13 @@
 pub mod bridge;
 mod origin;
 mod policy;
+mod runtime;
+mod supervisor;
 
 pub use origin::{AssetOrigin, AssetResponse, OriginError, SCHEME};
 pub use policy::{
     CONTENT_SECURITY_POLICY, Refusal, RefusalLog, RefusalReason, RendererPolicy, RequestKind,
     VIOLATION_REPORTER,
 };
+pub use runtime::{Engine, OutdatedRuntime};
+pub use supervisor::{CRASH_WINDOW, FIRST_BACKOFF, RecoveryAction, RendererSupervisor};

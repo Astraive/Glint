@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::{PlacementKind, ReservationObservation, SurfaceDefinition, SurfaceLayer};
+use crate::{
+    PlacementKind, ReservationObservation, SurfaceContent, SurfaceDefinition, SurfaceEvent,
+    SurfaceLayer,
+};
 
 /// The broad class of a backend failure, matching Glint's error
 /// distinctions.
@@ -133,7 +136,9 @@ pub trait SurfaceBackend {
     /// `definition.id` is the allocation key the other calls use. While a
     /// new presentation is staged beside the current one the shell passes a
     /// second key (`panel#2`) for the same surface; `definition.kind` says
-    /// what to render. `layer` is the highest the host may ever keep it.
+    /// what to render. `layer` is the highest the host may ever keep it, and
+    /// `content` the release its page comes from. A host that shows pages asks
+    /// for the document with [`SurfaceEvent::PageWanted`].
     ///
     /// # Errors
     /// Reject unsupported placement before mutation; never overwrite a live ID.
@@ -141,6 +146,7 @@ pub trait SurfaceBackend {
         &mut self,
         definition: &SurfaceDefinition,
         layer: SurfaceLayer,
+        content: Option<&Arc<SurfaceContent>>,
     ) -> Result<(), BackendError>;
 
     /// Make an allocated surface visible, returning its current reservation.
@@ -163,6 +169,95 @@ pub trait SurfaceBackend {
     /// A typed failure, including for an unknown ID. The caller retains
     /// responsibility for cleanup if the resource was not released.
     fn destroy(&mut self, id: &str) -> Result<(), BackendError>;
+
+    /// What happened since the last call, in order. Never waits.
+    fn events(&mut self) -> Vec<SurfaceEvent> {
+        Vec::new()
+    }
+
+    /// Load the document of a window that asked for it. `script` runs before
+    /// any script of the theme.
+    ///
+    /// # Errors
+    /// A typed failure, including for a window that is gone.
+    fn load(&mut self, page: &str, _script: &str) -> Result<(), BackendError> {
+        Err(BackendError::new(
+            BackendErrorKind::Unsupported,
+            format!("{} shows no pages, so not {page:?}", self.name()),
+        ))
+    }
+
+    /// Give a page a text. One that is gone gets nothing.
+    fn post(&mut self, _page: &str, _text: String) {}
+
+    /// Why this host shows the bundled default theme only, for example because
+    /// its engine is older than Glint accepts for other people's code.
+    fn bundled_only(&self) -> Option<String> {
+        None
+    }
+}
+
+/// The app chooses its host for the session.
+impl<B: SurfaceBackend + ?Sized> SurfaceBackend for Box<B> {
+    fn name(&self) -> &str {
+        (**self).name()
+    }
+
+    fn supports_placement(&self, kind: PlacementKind) -> bool {
+        (**self).supports_placement(kind)
+    }
+
+    fn check_placement(&self, kind: PlacementKind) -> Result<(), BackendError> {
+        (**self).check_placement(kind)
+    }
+
+    fn marks_surfaces(&self) -> bool {
+        (**self).marks_surfaces()
+    }
+
+    fn observe_reservation(
+        &self,
+        definition: &SurfaceDefinition,
+    ) -> Result<ReservationObservation, BackendError> {
+        (**self).observe_reservation(definition)
+    }
+
+    fn create(
+        &mut self,
+        definition: &SurfaceDefinition,
+        layer: SurfaceLayer,
+        content: Option<&Arc<SurfaceContent>>,
+    ) -> Result<(), BackendError> {
+        (**self).create(definition, layer, content)
+    }
+
+    fn show(&mut self, id: &str) -> Result<BackendSurface, BackendError> {
+        (**self).show(id)
+    }
+
+    fn hide(&mut self, id: &str) -> Result<(), BackendError> {
+        (**self).hide(id)
+    }
+
+    fn destroy(&mut self, id: &str) -> Result<(), BackendError> {
+        (**self).destroy(id)
+    }
+
+    fn events(&mut self) -> Vec<SurfaceEvent> {
+        (**self).events()
+    }
+
+    fn load(&mut self, page: &str, script: &str) -> Result<(), BackendError> {
+        (**self).load(page, script)
+    }
+
+    fn post(&mut self, page: &str, text: String) {
+        (**self).post(page, text);
+    }
+
+    fn bundled_only(&self) -> Option<String> {
+        (**self).bundled_only()
+    }
 }
 
 #[derive(Debug)]
@@ -186,6 +281,10 @@ struct HeadlessState {
     fail_hide: BTreeMap<String, BackendError>,
     fail_close: BTreeMap<String, BackendError>,
     opened_total: usize,
+    events: Vec<SurfaceEvent>,
+    loaded: Vec<(String, String)>,
+    posted: Vec<(String, String)>,
+    bundled_only: Option<String>,
 }
 
 /// A deterministic, in-memory host. Clones share surface state. Placement
@@ -254,6 +353,26 @@ impl HeadlessBackend {
         self.state().opened_total
     }
 
+    /// Simulate something that happens in a real host.
+    pub fn emit(&self, event: SurfaceEvent) {
+        self.state().events.push(event);
+    }
+
+    /// The documents that were loaded: window and script, oldest first.
+    pub fn loaded(&self) -> Vec<(String, String)> {
+        self.state().loaded.clone()
+    }
+
+    /// Takes the texts that pages were given: window and text, oldest first.
+    pub fn take_posted(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.state().posted)
+    }
+
+    /// Simulate an engine that is too old for other people's code.
+    pub fn set_bundled_only(&self, reason: Option<String>) {
+        self.state().bundled_only = reason;
+    }
+
     /// Simulate a create failure for this ID.
     pub fn fail_open(&self, id: &str, error: BackendError) {
         self.state().fail_open.insert(id.to_owned(), error);
@@ -313,6 +432,7 @@ impl SurfaceBackend for HeadlessBackend {
         &mut self,
         definition: &SurfaceDefinition,
         layer: SurfaceLayer,
+        _content: Option<&Arc<SurfaceContent>>,
     ) -> Result<(), BackendError> {
         let placement = definition.placement.kind;
         self.check_placement(placement)?;
@@ -365,5 +485,24 @@ impl SurfaceBackend for HeadlessBackend {
             return Err(error.clone());
         }
         state.open.remove(id).map(|_| ()).ok_or_else(|| unknown(id))
+    }
+
+    fn events(&mut self) -> Vec<SurfaceEvent> {
+        std::mem::take(&mut self.state().events)
+    }
+
+    fn load(&mut self, page: &str, script: &str) -> Result<(), BackendError> {
+        self.state()
+            .loaded
+            .push((page.to_owned(), script.to_owned()));
+        Ok(())
+    }
+
+    fn post(&mut self, page: &str, text: String) {
+        self.state().posted.push((page.to_owned(), text));
+    }
+
+    fn bundled_only(&self) -> Option<String> {
+        self.state().bundled_only.clone()
     }
 }

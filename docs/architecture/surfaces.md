@@ -269,16 +269,107 @@ neither a theme nor a native host can skip them.
 | The recovery switch turns safe mode on and lets surfaces open again, so the default theme comes back even when the emergency switch was used. It acts on the core's own thread, so a hung renderer does not stop it. On Windows it is **Ctrl+Alt+Shift+R**; a combination that another program holds is reported at the start | `PanicSwitch::recover`, `glint-windows` |
 | The system's taskbar, dock or panel is hidden only by a native change to `taskbar.visibility`. It needs the user's approval, a theme cannot ask for it, and an adapter that cannot undo it is refused | [apply](core-runtime.md#applying-a-profile) |
 
-What is missing: no adapter reports a full-screen application, a locked session or
-a workspace yet, so the rules for them have no effect outside tests, and only the headless backend exists, whose mark is simulated.
-Linux and macOS have no emergency shortcut. The native hosts (WIN-003, WIN-004,
-WIN-005, LNX-003, MAC-002) bring these.
+On Windows a [native host](#the-windows-host-win-003-win-004-win-005-win-008)
+applies them. What is missing there: it names no workspace, so
+`shell.fullscreen_keep_on_workspaces` has no effect. Linux and macOS have the
+headless backend only, whose mark is simulated, and no emergency shortcut; their
+hosts are LNX-003 and MAC-002.
 
 `cargo test -p glint-surfaces --test conflicts --test placement`,
 `cargo test -p glint-shell --test policy --test overlay_spoofing`,
 `cargo test -p glint-core --test surface_policy` and, on Windows,
 `cargo test -p glint-windows --test panic_shortcut --test recovery`, which send
 the keys to the session, the second one while the window in front hangs.
+
+## The Windows host (WIN-003, WIN-004, WIN-005, WIN-008)
+
+`glint_windows::WindowsHost` opens the surfaces of the theme in use as real
+windows with a WebView2 page in each. `glint-daemon` uses it on Windows 11 and,
+as far as it goes, on Windows 10; `GLINT_SURFACES=off` in the environment leaves
+the desktop alone. It follows the proposed
+[ADR 0017](../adr/0017-renderer-and-host-backends.md).
+
+**Threads.** All windows and views belong to one thread with a message loop. The
+core gives it work and waits for the answer, at most ten seconds. That thread
+never waits for the core: it reports what happens as `SurfaceEvent`s, which the
+core reads about 50 times a second. So a hung page or a busy core cannot freeze
+the other. The core's side (`glint-core/src/pages.rs`) opens the
+[bridge](../security/renderer-policy.md#the-bridge) for each document, and a
+document never loads without a script and a token of its own.
+
+**Placement.**
+
+| Placement | Window |
+|---|---|
+| `edge` with `reserveWorkArea` | An application desktop toolbar (`SHAppBarMessage`). Explorer decides where it goes, beside its taskbar and other bars, and shrinks the work area |
+| `edge`, `floating` | A window among the others; above them only with the user's consent |
+| `overlay`, `popup` | Above the others, with Glint's mark. A popup opens on the display with the window in front |
+| `desktop` | Not possible. Windows documents no layer between the wallpaper and the icons, so `host.desktop-layer` is reported as unavailable and the default theme's clock stays closed |
+
+`monitor: all` opens one window per display. A display is known by a hash of its
+device path, so it keeps its name when it is plugged in elsewhere in the order.
+After a change of displays, resolution, rotation or scale the host waits 100 ms,
+measures again, moves every window to where it belongs now, opens or closes the
+ones of `all`, and the core prints `display.topology.changed`.
+
+**The mark.** Popups, overlays and everything that takes the keyboard have a
+strip of 20 logical pixels at the bottom with "Glint" and the name of the theme.
+A bar of an installed theme that stays above the other windows has it at its right end. The host
+paints it outside the page, in its own colors. The bundled default theme's own
+panel has none, and neither have ordinary windows, which other windows cover.
+
+**Focus.** Showing a panel or a notification never activates it. A popup does get
+the keyboard, and Escape closes it before its page sees the key; so does a click
+beside it. While another application fills the screen, surfaces hide, so
+nothing takes the keyboard from a game.
+
+**When something goes wrong.**
+
+| What | Then |
+|---|---|
+| Explorer restarts | Every bar registers again when the new taskbar says it is there |
+| A page crashes or does not answer | The window stays; the page starts again after 250 ms, then after twice as long each time. The third time (`shell.safe_mode_after_crashes`) with less than a minute between them, safe mode turns on, or, for the default theme itself, the surface stays empty |
+| Glint stops, by whatever [request](core-runtime.md#shutdown) | Windows close and every edge is given back |
+| The shutdown is stuck | After 4.5 s the edges are given back and the process ends with code 1 |
+| The process is killed | Windows destroys its windows, and Explorer gives the edges of windows that are gone back |
+| No WebView2 Runtime, or an [old one](../security/webview-runtimes.md) | Without one the core says so and runs without surfaces. With an old one it shows the bundled default theme only |
+
+Tests with real windows on the desktop of the session:
+
+```bash
+cargo test -p glint-windows --test surface_host --test live_core --test recovery -- --nocapture --test-threads=1
+cargo build -p glint-daemon-app
+pwsh apps/daemon/e2e/windows-surfaces.ps1 target/debug/glint-daemon.exe
+```
+
+The last one looks at the pixels of the panel, restarts Explorer and ends the
+core in seven ways. CI runs all of them on a hosted Windows Server with one
+display at 100 %.
+
+### Still to be seen on a real Windows 11 desktop
+
+A hosted runner has one virtual display, no other scale and nobody who looks at
+it. Close other work first; every step is safe to stop with
+**Ctrl+Alt+Shift+G**. Write down the Windows version, the graphics card and the
+WebView2 version that `glint doctor` prints.
+
+| # | What to do | What has to happen |
+|---|---|---|
+| 1 | `cargo build --release -p glint-daemon-app -p glint-cli`, then `pwsh apps/daemon/e2e/windows-surfaces.ps1 target/release/glint-daemon.exe -Pictures pictures` | It ends with "All of it worked." Look at the pictures |
+| 2 | Start `target\release\glint-daemon.exe` in a terminal. Maximise a window | The default panel is at the top, sharp, and the window ends below it |
+| 3 | Click the panel's controls, then press Escape; open one again and click elsewhere | The control center and the launcher open with the keyboard in them, have the "Glint" strip at the bottom, and close |
+| 4 | Settings > System > Display: change the scale to 125 % and 150 %, then the orientation to portrait and back | The panel keeps its size to the eye and its edge; the terminal prints `display.topology.changed` each time |
+| 5 | Plug in a second monitor with another scale. Make it the main display, move it to the other side, unplug it | The panel follows the main display. Nothing stays where the monitor was |
+| 6 | Restart "Windows Explorer" in the Task Manager | The taskbar and the panel come back; a maximised window ends below the panel |
+| 7 | Set the taskbar to hide itself, move the pointer to the bottom, set it back | It works as without Glint |
+| 8 | Start a full-screen game or a full-screen video, and record the screen with the Snipping Tool | The panel is away, the game keeps the keyboard, and the panel is back afterwards |
+| 9 | Lock the session with Windows+L and unlock it; close the lid or choose Sleep, and wake it | Nothing of Glint is on the lock screen. The panel is there afterwards, once, at its place |
+| 10 | Close the terminal window; start again and press Ctrl+C; start again and sign out, then in | Every time the panel is gone and a maximised window fills the screen again. `glint doctor` finds no stale lock |
+| 11 | Start again, end `glint-daemon.exe` in the Task Manager | The panel is gone. A maximised window fills the screen, at the latest after another window opens |
+| 12 | Import a theme whose page never answers (`while (true);` in its script), use it, press **Ctrl+Alt+Shift+R** | The default panel is back within a few seconds |
+
+Steps 4 and 5 decide WIN-008, 8 WIN-005, 10 COR-010, 12 WIN-013, and the rest
+WIN-003 and WIN-004.
 
 ## Error codes
 
