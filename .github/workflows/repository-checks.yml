@@ -132,32 +132,16 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Run Rust Clippy
         if: steps.workspace.outputs.present == 'true'
-        run: cargo clippy --keep-going --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Includes glint-surfaces surface_manifest (same SRF-006 corpus as theme-schema).
       - name: Run workspace tests
         if: steps.workspace.outputs.present == 'true'
-        run: cargo test --workspace --locked --no-fail-fast
+        run: cargo test --workspace --locked
       # CRT-001, CRT-002, CRT-004: create, build, check and pack themes with
       # Node.js, then import them without it and look at them in a browser.
       - name: Take new themes from an idea to somebody else's computer
         if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
         run: cargo test --locked -p glint-cli --test theme_build --test creator_roundtrip -- --ignored
-      - name: TEMPORARY real npm install of new themes, then no network
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          glint="$PWD/target/debug/glint"
-          mkdir "$RUNNER_TEMP/new" && cd "$RUNNER_TEMP/new"
-          for template in react-basic react-full-shell widget; do
-            "$glint" theme create "my-$template" --template "$template"
-            cd "my-$template"
-            npm install --ignore-scripts --no-audit --no-fund
-            npm run typecheck
-            "$glint" theme build
-            sudo unshare -n "$glint" theme validate --strict
-            sudo unshare -n env GLINT_HOME="$RUNNER_TEMP/home-$template" "$glint" theme pack -o ../"$template.glint"
-            sudo unshare -n env GLINT_HOME="$RUNNER_TEMP/home-$template" PATH=/nonexistent "$glint" theme import ../"$template.glint"
-            cd ..
-          done
       # MGR-002, MGR-004, MGR-012: the binaries the tests just built, run
       # together: a real core and the manager's real WebView2 window, driven by
       # keyboard, mouse and a dropped file. Prints what it sees.
