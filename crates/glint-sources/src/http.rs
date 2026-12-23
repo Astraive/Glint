@@ -1,5 +1,6 @@
-//! Glint's one HTTPS client (REG-001, SRC-005): bounded `GET` requests for
-//! registry indexes, previews and theme archives.
+//! Glint's one HTTPS client (REG-001, SRC-005): bounded requests for registry
+//! indexes, previews, theme archives and what the [Git client](crate::git)
+//! asks for.
 //!
 //! Every request, and every address a server redirects to, obeys the URL rules
 //! of the [`url`](crate::url) module: `https` only, no credentials, no IP or
@@ -16,8 +17,9 @@
 //!
 //! A request sends its address, `User-Agent: glint/<version>` and, to ask
 //! whether something changed, the `ETag` of the copy Glint has. No cookies, no
-//! account, nothing about the computer or its installed themes. Errors name
-//! the host only: a URL can hold a signed token.
+//! account, nothing about the computer or its installed themes. Only the Git
+//! client can add a sign-in, and a redirect to another host never gets it.
+//! Errors name the host only: a URL can hold a signed token.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -110,6 +112,7 @@ pub struct Content {
     body: Body,
     etag: Option<String>,
     host: String,
+    url: String,
 }
 
 /// How much [`Content::copy_to`] stored, and what it was.
@@ -125,6 +128,11 @@ impl Content {
     /// The server's `ETag`, to ask with next time.
     pub fn etag(&self) -> Option<&str> {
         self.etag.as_deref()
+    }
+
+    /// The address that answered, after any redirects.
+    pub(crate) fn url(&self) -> &str {
+        &self.url
     }
 
     /// Store the whole body in `out`, hashing it on the way.
@@ -215,6 +223,17 @@ impl HttpClient {
         }
     }
 
+    /// A client for the offline mode (SRC-007): every request fails as
+    /// [`HttpErrorKind::Offline`] and nothing is ever connected to.
+    pub fn offline() -> Self {
+        Self {
+            agent: Err(HttpError::new(
+                HttpErrorKind::Offline,
+                "Glint is offline because network.offline is on in config.toml",
+            )),
+        }
+    }
+
     /// A client that reaches everything through the HTTP proxy `proxy` and
     /// trusts only the certificate authority `root_der`. Tests use it for a
     /// server of their own; every other rule stays in force.
@@ -244,21 +263,48 @@ impl HttpClient {
         etag: Option<&str>,
         timeout: Duration,
     ) -> Result<Answer, HttpError> {
+        let headers = etag.map(|etag| (header::IF_NONE_MATCH, etag));
+        self.send(url, headers.as_slice(), None, timeout)
+    }
+
+    /// `GET url`, or with a `body` `POST` it there, with these headers and
+    /// `authorization`, which only the host of `url` gets. A redirect of a
+    /// `POST` is an error: what it is for was agreed with that very server.
+    pub(crate) fn send(
+        &self,
+        url: &str,
+        headers: &[(header::HeaderName, &str)],
+        body: Option<&[u8]>,
+        timeout: Duration,
+    ) -> Result<Answer, HttpError> {
         let agent = self.agent.as_ref().map_err(HttpError::clone)?;
         let mut url = checked(url)?;
         let started = Instant::now();
+        let first = host_of(&url);
+        let asked = |name: &header::HeaderName| headers.iter().any(|(known, _)| known == name);
         for _ in 0..=MAX_REDIRECTS {
             let host = host_of(&url);
-            let mut request = agent.get(url.as_str());
-            if let Some(etag) = etag {
-                request = request.header(header::IF_NONE_MATCH, etag);
+            let headers = headers
+                .iter()
+                .filter(|(name, _)| *name != header::AUTHORIZATION || host == first);
+            let left = Some(timeout.saturating_sub(started.elapsed()));
+            let response = match body {
+                None => {
+                    let mut request = agent.get(url.as_str());
+                    for (name, value) in headers {
+                        request = request.header(name, *value);
+                    }
+                    request.config().timeout_global(left).build().call()
+                }
+                Some(body) => {
+                    let mut request = agent.post(url.as_str());
+                    for (name, value) in headers {
+                        request = request.header(name, *value);
+                    }
+                    request.config().timeout_global(left).build().send(body)
+                }
             }
-            let response = request
-                .config()
-                .timeout_global(Some(timeout.saturating_sub(started.elapsed())))
-                .build()
-                .call()
-                .map_err(|error| failure(&host, &error))?;
+            .map_err(|error| failure(&host, &error))?;
             let status = response.status();
             let text = |name: header::HeaderName| {
                 response
@@ -267,10 +313,10 @@ impl HttpClient {
                     .and_then(|value| value.to_str().ok())
                     .map(str::to_owned)
             };
-            if status == StatusCode::NOT_MODIFIED && etag.is_some() {
+            if status == StatusCode::NOT_MODIFIED && asked(&header::IF_NONE_MATCH) {
                 return Ok(Answer::NotModified);
             }
-            if status.is_redirection() {
+            if status.is_redirection() && body.is_none() {
                 let target = text(header::LOCATION).ok_or_else(|| {
                     HttpError::new(
                         HttpErrorKind::Failed,
@@ -286,6 +332,7 @@ impl HttpClient {
                     body: response.into_body(),
                     etag,
                     host,
+                    url,
                 }));
             }
             let (kind, what) = match status.as_u16() {
@@ -395,7 +442,7 @@ fn checked(url: &str) -> Result<String, HttpError> {
 }
 
 /// The host of a [`checked`] URL.
-fn host_of(url: &str) -> String {
+pub(crate) fn host_of(url: &str) -> String {
     url.trim_start_matches("https://")
         .split(['/', '?'])
         .next()

@@ -7,6 +7,7 @@ mod permissions;
 mod profile;
 mod registry;
 mod theme;
+mod update;
 
 use std::fs;
 use std::io::{self, BufRead, Write};
@@ -97,6 +98,10 @@ fn dispatch(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<S
             registry::browse(Some(&invocation.args[0]), invocation.option("registry"))
         }
         ["theme", "install"] => registry::install(&invocation.args[0], invocation.option("sha256")),
+        ["theme", "update"] => {
+            let theme = invocation.args.first().map(String::as_str);
+            update::update(theme, invocation.flag("check"))
+        }
         ["registry", "list"] => registry::list(),
         ["registry", "add"] => registry::add(&invocation.args[0], &invocation.args[1]),
         ["registry", "sync"] => registry::sync(invocation.args.first().map(String::as_str)),
@@ -123,13 +128,17 @@ pub fn not_implemented(command: &Command) -> CliError {
         Status::Planned(ticket) => ticket,
         Status::Implemented => None,
     };
+    planned(&command.name(), ticket)
+}
+
+/// The typed error for what `glint NAME` does not do yet.
+fn planned(name: &str, ticket: Option<&str>) -> CliError {
     let planned = ticket.map_or_else(|| "a later ticket".to_owned(), str::to_owned);
     CliError::new(
         ErrorKind::Unsupported,
         codes::NOT_IMPLEMENTED,
         format!(
-            "`glint {}` is not implemented yet (planned in {planned}); nothing was changed",
-            command.name()
+            "`glint {name}` is not implemented yet (planned in {planned}); nothing was changed"
         ),
     )
     .with_detail("plannedIn", ticket.map_or(Value::Null, Value::from))

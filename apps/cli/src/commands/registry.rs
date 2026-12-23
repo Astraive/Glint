@@ -1,12 +1,13 @@
 //! `glint registry list/add/sync`, `glint theme browse/search` and `glint theme
-//! install` (CLI-005): discovering themes and installing one that is
-//! published as a `.glint`.
+//! install` (CLI-005): discovering themes and installing one from a registry,
+//! a link or a Git repository.
 //!
 //! The CLI itself talks to the network; the core never does. A downloaded
 //! archive goes to the core, or to the installer when no core runs, like an
 //! imported one, with where it came from.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fs};
 
@@ -15,16 +16,17 @@ use glint_registry::{
     Listing, Registry, RegistryClient, RegistryConfig, RegistryEdit, RegistryEntry, RegistryError,
     RegistryErrorCode as C, Repository, RepositoryKind, find, newest, search,
 };
+use glint_sources::git::Credentials;
 use glint_sources::http::HttpClient;
 use glint_sources::{
-    ArtifactSource, Download, RemoteOrigin, SourceError, SourceKind, ThemeSource,
+    ArtifactSource, Download, GitSource, RemoteOrigin, SourceError, ThemeSource,
     parse_theme_source, stage_download,
 };
 use glint_storage::GlintPaths;
 use serde_json::{Value, json};
 
 use super::{io_error, source_error, source_url_error, theme};
-use crate::error::{CliError, ErrorKind};
+use crate::error::{CliError, ErrorKind, codes};
 use crate::ipc;
 use crate::output::Success;
 
@@ -32,21 +34,24 @@ use crate::output::Success;
 const STALE_DOWNLOAD: Duration = Duration::from_secs(24 * 3600);
 
 /// Everything a registry command starts from.
-struct Registries {
+pub(super) struct Registries {
     paths: GlintPaths,
-    config: RegistryConfig,
-    client: RegistryClient,
+    pub(super) config: RegistryConfig,
+    pub(super) client: RegistryClient,
+    http: HttpClient,
 }
 
 impl Registries {
-    fn open() -> Result<Self, CliError> {
+    pub(super) fn open() -> Result<Self, CliError> {
         let paths = theme::paths()?;
         let config = RegistryConfig::load(&paths).map_err(|error| registry_error(&error))?;
-        let client = RegistryClient::new(HttpClient::new(), &paths, &config);
+        let http = config.http();
+        let client = RegistryClient::new(http.clone(), &paths, &config);
         Ok(Self {
             paths,
             config,
             client,
+            http,
         })
     }
 
@@ -131,7 +136,7 @@ pub fn add(name: &str, url: &str) -> Result<Success, CliError> {
     let paths = theme::paths()?;
     let edit =
         RegistryEdit::add(&paths, name, &repository).map_err(|error| registry_error(&error))?;
-    let http = HttpClient::new();
+    let http = edit.config.http();
     let client = RegistryClient::new(http.clone(), &paths, &edit.config);
     let registry = edit
         .config
@@ -333,75 +338,145 @@ pub fn preview(theme: &str, registry: Option<&str>) -> Result<Success, CliError>
     })
 }
 
-/// `glint theme install [--sha256 DIGEST] SOURCE`: download a `.glint` that a
-/// registry lists (`REGISTRY/ID[@VERSION]`) or a link names, check its digest
-/// and install it without activating it.
+/// `glint theme install [--sha256 DIGEST] SOURCE`: download a theme that a
+/// registry lists (`REGISTRY/ID[@VERSION]`), that a link to a `.glint` names,
+/// or that is in a Git repository (`URL.git[#REF[:DIRECTORY]]`), and install it
+/// without activating it.
 pub fn install(input: &str, sha256: Option<&str>) -> Result<Success, CliError> {
-    let source = parse_theme_source(input).map_err(|error| source_url_error(&error))?;
-    if sha256.is_some() && source.kind() != SourceKind::ArtifactUrl {
-        return Err(CliError::usage(
-            "`--sha256` goes with an https link; a registry names the digest itself",
-        ));
+    let mut source = parse_theme_source(input).map_err(|error| source_url_error(&error))?;
+    if let Some(expected) = sha256 {
+        let ThemeSource::ArtifactUrl { sha256, .. } = &mut source else {
+            return Err(CliError::usage(
+                "`--sha256` goes with an https link to a .glint; a registry names the digest \
+                 itself, and a Git repository is pinned by its commit",
+            ));
+        };
+        *sha256 = Some(digest(expected)?.to_owned());
     }
-    let sha256 = sha256.map(digest).transpose()?;
     // A core that must be asked, or cannot be, is found out before the
     // download; its connection would time out during it.
-    let paths = theme::paths()?;
-    drop(ipc::route(&paths, true)?);
-    match source {
-        ThemeSource::ArtifactUrl { url, .. } => {
-            let download = download(&paths, &url, sha256)?;
-            let origin = RemoteOrigin::of_link(&url);
-            theme::install(download.path(), Some((&download, &origin)))
-        }
-        ThemeSource::Registry {
-            registry,
-            package,
-            version,
-        } => {
-            let registries = Registries::open()?;
-            let (configured, entry) = listed(&registries, &registry, &package, version.as_deref())?;
-            if !entry.path.ends_with(".glint") {
-                return Err(source_error(&SourceError::Unsupported {
-                    kind: SourceKind::Git,
-                    note: "the registry lists a directory of its repository, not a .glint; \
-                           reading one needs a Git client (SRC-003)",
-                }));
-            }
-            let url = Repository::from(configured)
-                .file_url(&entry.path)
-                .map_err(|error| registry_error(&error))?;
-            let expected = entry.integrity.as_str().trim_start_matches("sha256:");
-            let download = download(&registries.paths, &url, Some(expected))?;
-            let origin = RemoteOrigin::Registry {
-                name: registry,
-                url: configured.url.clone(),
-            };
-            check_listed(&registries.paths, &download, &origin, &entry)?;
-            theme::install(download.path(), Some((&download, &origin)))
-        }
-        git @ ThemeSource::Git { .. } => Err(git_source(&git)),
-        ThemeSource::LocalArchive { .. } | ThemeSource::LocalDirectory { .. } => Err(
-            CliError::usage("this is a file on this computer: use `glint theme import`"),
-        ),
-    }
+    let registries = Registries::open()?;
+    drop(ipc::route(&registries.paths, true)?);
+    let theme = registries.fetch(&source)?;
+    theme::install(theme.archive.path(), Some((&theme.archive, &theme.origin)))
 }
 
-/// What a Git source is, and that it cannot be installed yet.
-fn git_source(source: &ThemeSource) -> CliError {
-    let kind =
-        Repository::of_source(source).map(|repository| repository.classify(&HttpClient::new()));
-    match kind {
-        Some(Ok(RepositoryKind::Registry(index))) => CliError::usage(format!(
-            "this is the registry {:?}, not a theme: add it with `glint registry add NAME URL`, \
-             then install from it",
-            index.name
-        )),
-        _ => source_error(&SourceError::Unsupported {
-            kind: SourceKind::Git,
-            note: "reading a repository needs a Git client (SRC-003); install a .glint its author \
-                   publishes",
-        }),
+/// A downloaded theme, not installed.
+pub(super) struct Fetched {
+    pub archive: Download,
+    pub origin: RemoteOrigin,
+}
+
+impl Registries {
+    /// Download the theme at `source`.
+    pub(super) fn fetch(&self, source: &ThemeSource) -> Result<Fetched, CliError> {
+        match source {
+            ThemeSource::ArtifactUrl { url, sha256 } => Ok(Fetched {
+                archive: self.download(url, sha256.as_deref())?,
+                origin: RemoteOrigin::of_link(url),
+            }),
+            ThemeSource::Registry {
+                registry,
+                package,
+                version,
+            } => {
+                let (configured, entry) = listed(self, registry, package, version.as_deref())?;
+                self.fetch_entry(registry, configured, &entry)
+            }
+            ThemeSource::Git {
+                url,
+                reference,
+                subpath,
+            } => {
+                if !self.config.allow_external_git {
+                    return Err(CliError::new(
+                        ErrorKind::PermissionDenied,
+                        codes::GIT_NOT_ALLOWED,
+                        "packages.allow_external_git is off in config.toml: themes come from \
+                         registries only; nothing was downloaded",
+                    ));
+                }
+                let found = self
+                    .git()
+                    .download(
+                        url,
+                        reference.as_deref(),
+                        subpath.as_deref(),
+                        &downloads(&self.paths)?,
+                    )
+                    .map_err(|error| source_error(&error))?;
+                Ok(Fetched {
+                    archive: found.archive,
+                    origin: found.origin,
+                })
+            }
+            ThemeSource::LocalArchive { .. } | ThemeSource::LocalDirectory { .. } => Err(
+                CliError::usage("this is a file on this computer: use `glint theme import`"),
+            ),
+        }
+    }
+
+    /// Download the theme that `entry` of the registry `name` lists: a
+    /// `.glint`, or a directory of the registry's repository, whose `.glint`
+    /// is made here and must be the listed one too.
+    pub(super) fn fetch_entry(
+        &self,
+        name: &str,
+        registry: &Registry,
+        entry: &RegistryEntry,
+    ) -> Result<Fetched, CliError> {
+        let repository = Repository::from(registry);
+        let expected = entry.integrity.as_str().trim_start_matches("sha256:");
+        let archive = if entry.path.ends_with(".glint") {
+            let url = repository
+                .file_url(&entry.path)
+                .map_err(|error| registry_error(&error))?;
+            self.download(&url, Some(expected))?
+        } else {
+            let directory = match &repository.subpath {
+                Some(base) => format!("{base}/{}", entry.path),
+                None => entry.path.clone(),
+            };
+            let found = self
+                .git()
+                .download(
+                    &repository.url,
+                    repository.reference.as_deref(),
+                    Some(&directory),
+                    &downloads(&self.paths)?,
+                )
+                .map_err(|error| source_error(&error))?;
+            if found.archive.sha256() != expected {
+                return Err(source_error(&SourceError::HashMismatch {
+                    expected: expected.to_owned(),
+                    found: found.archive.sha256().to_owned(),
+                }));
+            }
+            found.archive
+        };
+        let origin = RemoteOrigin::Registry {
+            name: name.to_owned(),
+            url: registry.url.clone(),
+        };
+        check_listed(&self.paths, &archive, &origin, entry)?;
+        Ok(Fetched { archive, origin })
+    }
+
+    /// The Git client, with the sign-ins of the system's credential manager.
+    pub(super) fn git(&self) -> GitSource {
+        let cache = self.paths.cache_dir().join("git");
+        GitSource::new(self.http.clone(), cache).with_credentials(Arc::new(|host| {
+            let (username, password) = glint_windows::git_credentials(host)
+                .or_else(|| glint_macos::git_credentials(host))
+                .or_else(|| glint_linux::git_credentials(host))?;
+            Some(Credentials { username, password })
+        }))
+    }
+
+    fn download(&self, url: &str, sha256: Option<&str>) -> Result<Download, CliError> {
+        ArtifactSource::new(self.http.clone())
+            .download(url, sha256, &downloads(&self.paths)?)
+            .map_err(|error| source_error(&error))
     }
 }
 
@@ -447,12 +522,6 @@ fn check_listed(
     )))
 }
 
-fn download(paths: &GlintPaths, url: &str, sha256: Option<&str>) -> Result<Download, CliError> {
-    ArtifactSource::new(HttpClient::new())
-        .download(url, sha256, &downloads(paths)?)
-        .map_err(|error| source_error(&error))
-}
-
 /// Where downloads wait for the installer. Not its own staging directory,
 /// which a running core empties.
 fn downloads(paths: &GlintPaths) -> Result<PathBuf, CliError> {
@@ -464,8 +533,8 @@ fn downloads(paths: &GlintPaths) -> Result<PathBuf, CliError> {
             .metadata()
             .and_then(|meta| meta.modified())
             .is_ok_and(|time| time.elapsed().is_ok_and(|age| age > STALE_DOWNLOAD));
-        if old && entry.path().is_file() {
-            let _ = fs::remove_file(entry.path());
+        if old {
+            let _ = fs::remove_file(entry.path()).or_else(|_| fs::remove_dir_all(entry.path()));
         }
     }
     Ok(dir)
@@ -545,7 +614,7 @@ fn age(time: SystemTime) -> String {
 }
 
 /// The exit code and advice for a registry's error.
-fn registry_error(error: &RegistryError) -> CliError {
+pub(super) fn registry_error(error: &RegistryError) -> CliError {
     let kind = match error.code() {
         C::NoIndex | C::NotSynced | C::UnknownRegistry | C::PackageNotFound => ErrorKind::NotFound,
         C::ThemeSource | C::AlreadyExists | C::InvalidRegistry | C::AmbiguousPackage => {

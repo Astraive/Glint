@@ -23,8 +23,12 @@
 //! (SRC-005). `glint-registry` uses both for the entries of a registry, which
 //! [`stage_download`] then stages.
 //!
-//! The Git backend is SRC-003; staging a kind that a resolver does not have
-//! returns [`SourceErrorCode::Unsupported`], never a fake success.
+//! [`GitSource`] downloads one directory of a Git repository at a resolved
+//! commit, without the Git program, and packs it like a local directory
+//! (SRC-003 to SRC-007, module [`git`]).
+//!
+//! Staging a kind that a resolver does not have returns
+//! [`SourceErrorCode::Unsupported`], never a fake success.
 //!
 //! # Source strings
 //!
@@ -59,6 +63,7 @@
 
 mod artifact;
 mod error;
+pub mod git;
 pub mod http;
 mod local;
 pub mod url;
@@ -69,6 +74,7 @@ use std::time::SystemTime;
 
 pub use artifact::{ArtifactSource, Download, RemoteOrigin, stage_download};
 pub use error::{SourceError, SourceErrorCode};
+pub use git::GitSource;
 pub use glint_package::PackageCandidate;
 pub use local::LocalSource;
 pub use url::{
