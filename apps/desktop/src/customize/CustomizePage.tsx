@@ -9,11 +9,9 @@ import { surfaceName } from "../integrations/words.ts";
 import { ReviewDetails } from "../installed/QuestionDialog.tsx";
 import type { Bridge, Profile, ProfileTheme } from "../ipc.ts";
 import { Notices, ToneText } from "../parts.tsx";
+import { SAFE_MODE } from "../states.ts";
 import { UNREACHABLE } from "../status.ts";
 import { CustomizeModel, type CustomizeQuestion, type CustomizeState, type Lender } from "./model.ts";
-
-/** The core keeps this one for safe mode; nobody edits it. */
-const SAFE_MODE = "safe-mode";
 
 const DEFAULT_THEME = "The theme that comes with Glint";
 

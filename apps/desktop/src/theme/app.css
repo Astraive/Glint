@@ -802,6 +802,10 @@ body {
   overflow-wrap: anywhere;
 }
 
+.notice .section-actions {
+  margin-top: var(--glint-space-md);
+}
+
 /* Told apart by its edge and its words, never by a colour. */
 .notice[data-kind="failed"] {
   border-color: var(--glint-text-primary);

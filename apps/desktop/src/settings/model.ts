@@ -3,7 +3,7 @@
 // first or writes a new file, and says what came of it.
 
 import type { Bridge } from "../ipc.ts";
-import { type Notice, Store } from "../store.ts";
+import { type Notice, reportNotice, Store } from "../store.ts";
 
 export type SettingsQuestion = "stop" | "safe-mode" | "recover";
 
@@ -52,6 +52,6 @@ export class SettingsModel extends Store<SettingsState> {
   }
 
   async saveReport(): Promise<void> {
-    this.report(await this.#bridge.saveReport(), "The report was not saved.", ({ path }) => `Saved to ${path}. Look through it before you share it.`);
+    this.note(reportNotice(await this.#bridge.saveReport()));
   }
 }
