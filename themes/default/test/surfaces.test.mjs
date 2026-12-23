@@ -63,16 +63,18 @@ async function open(surface, mock = host(), options = {}) {
     onMessage: connect(mock.bridge),
     ...options,
   });
-  await page.until("document.querySelector('#root').childElementCount > 0 || document.fonts.ready");
+  await page.until("document.querySelector('#root').childElementCount > 0");
   return page;
 }
 
 const names = (page) =>
   page.evaluate(
-    "[...document.querySelectorAll('button')].map((b) => b.ariaLabel ?? b.innerText.trim())",
+    "[...document.querySelectorAll('button')].map((b) => b.ariaLabel ?? b.innerText.trim().split('\\n')[0])",
   );
 const focused = (page) =>
-  page.evaluate("document.activeElement.ariaLabel ?? document.activeElement.innerText");
+  page.evaluate(
+    "document.activeElement.ariaLabel ?? document.activeElement.innerText.trim().split('\\n')[0]",
+  );
 
 test("the panel shows the host's readings and its buttons work", async () => {
   const mock = host({ context: { locale: "en-GB" } });
@@ -245,11 +247,10 @@ for (const surface of Object.keys(manifest.surfaces)) {
   test(`a11y: ${surface} passes axe in both color schemes`, async () => {
     for (const scheme of ["dark", "light"]) {
       for (const capabilities of [everything, {}]) {
-        const page = await open(surface, host({ capabilities }), {
+        const page = await open(surface, host({ capabilities, tokens: { scheme, values: {} } }), {
           media: [{ name: "prefers-color-scheme", value: scheme }],
         });
-        await page.until("document.querySelector('#root').childElementCount > 0");
-        await page.until("document.readyState === 'complete'");
+        await page.until(`document.documentElement.dataset.glintScheme === '${scheme}'`);
         // The bridge answers in a moment; wait until the page is quiet.
         await page.evaluate("new Promise((done) => setTimeout(done, 150))");
         await page.evaluate(axe);

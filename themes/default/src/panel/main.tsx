@@ -66,7 +66,7 @@ function Panel() {
   const glint = useGlint();
   const now = useTime();
   return (
-    <nav className="panel" aria-label="Glint panel">
+    <main className="panel" aria-label="Glint panel">
       <div className="side">
         <button type="button" onClick={() => void glint.surfaces.toggle("launcher")}>
           <span className="mark ring" aria-hidden="true" />
@@ -80,16 +80,13 @@ function Panel() {
         </time>
       )}
       <div className="side end">
-        <button
-          type="button"
-          aria-label="Control center"
-          onClick={() => void glint.surfaces.toggle("control-center")}
-        >
+        <button type="button" onClick={() => void glint.surfaces.toggle("control-center")}>
+          <span className="spoken">Control center</span>
           <Status />
           <span className="handle" aria-hidden="true" />
         </button>
       </div>
-    </nav>
+    </main>
   );
 }
 

@@ -8,9 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use glint_package::{
-    Finding, FindingLevel, IntegrityStatus, lint_package, lint_sources, pack_directory,
-};
+use glint_package::{Finding, FindingLevel, IntegrityStatus, lint_package, lint_sources};
 use glint_schema::HostVersions;
 use glint_sources::{LocalSource, PackageSource, StagedPackage, ThemeSource};
 use serde_json::{Value, json};
