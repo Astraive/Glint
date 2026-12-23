@@ -12,6 +12,8 @@ export interface DiscoverState {
   discovered: Discovered | null;
   /** Why the registries are not known at all. */
   problem: Problem | null;
+  /** Why the core does not answer, for example because it refuses this window. */
+  core: Problem | null;
   /** A registry is being asked. */
   looking: boolean;
   /** Tells which themes are installed already; empty when the core does not say. */
@@ -20,7 +22,7 @@ export interface DiscoverState {
   notice: Notice | null;
 }
 
-const EMPTY: DiscoverState = { discovered: null, problem: null, looking: false, installed: [], query: "", notice: null };
+const EMPTY: DiscoverState = { discovered: null, problem: null, core: null, looking: false, installed: [], query: "", notice: null };
 
 export class DiscoverModel extends Store<DiscoverState> {
   #bridge: Bridge;
@@ -41,6 +43,7 @@ export class DiscoverModel extends Store<DiscoverState> {
     this.set({
       ...(cached.ok ? { discovered: cached.value, problem: null } : { problem: cached.problem }),
       installed: themes.ok ? themes.value.packages : [],
+      core: themes.ok ? null : themes.problem,
     });
     await this.#ask("current", turn);
   }

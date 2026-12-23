@@ -9,6 +9,7 @@ import { ChooseFile, type ChooseFileProps } from "../installed/ChooseFile.tsx";
 import { addressText, problemText } from "../installed/words.ts";
 import type { Bridge, Problem } from "../ipc.ts";
 import { Notices, ToneText } from "../parts.tsx";
+import { refusal } from "../states.ts";
 import { plural } from "../status.ts";
 import type { DiscoverModel } from "./model.ts";
 import {
@@ -32,10 +33,12 @@ interface CardProps {
   host: string;
   installed: boolean;
   bridge: Bridge;
+  /** The ID of the text that says why nothing can be installed, if so. */
+  refused?: string | undefined;
   onGet: (entry: GalleryEntry) => Promise<void>;
 }
 
-export function ThemeCard({ entry, host, installed, bridge, onGet }: CardProps) {
+export function ThemeCard({ entry, host, installed, bridge, refused, onGet }: CardProps) {
   const { registry, theme } = entry;
   const name = `${theme.name} ${theme.version}`;
   const reason = obstacle(theme, host);
@@ -94,8 +97,8 @@ export function ThemeCard({ entry, host, installed, bridge, onGet }: CardProps) 
         <Button
           className="button quiet"
           aria-label={`Get ${name}`}
-          aria-describedby={reason === null ? undefined : reasonId}
-          disabled={reason !== null}
+          aria-describedby={reason === null ? refused : reasonId}
+          disabled={reason !== null || refused !== undefined}
           pendingAnnouncement={`Downloading ${name}`}
           onClick={() => onGet(entry)}
         >
@@ -115,7 +118,7 @@ export interface DiscoverPageProps extends ChooseFileProps {
 }
 
 export function DiscoverPage({ model, bridge, onChoose, onRefuse }: DiscoverPageProps) {
-  const { discovered, problem, looking, installed, query, notice } = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
+  const { discovered, problem, core, looking, installed, query, notice } = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
 
   useEffect(() => {
     void model.load();
@@ -125,6 +128,9 @@ export function DiscoverPage({ model, bridge, onChoose, onRefuse }: DiscoverPage
   const entries = gallery(registries, query);
   const listed = registries.some(({ themes }) => themes.length > 0);
   const now = Date.now() / 1000;
+  const refused = refusal(core);
+  const refusedId = useId();
+  const offBecause = refused === null ? undefined : refusedId;
 
   return (
     <div className="stage home beside">
@@ -134,7 +140,7 @@ export function DiscoverPage({ model, bridge, onChoose, onRefuse }: DiscoverPage
           <Button className="button" onClick={() => model.refresh()} pendingAnnouncement="Asking the registries">
             Check again
           </Button>
-          <ChooseFile onChoose={onChoose} onRefuse={onRefuse} />
+          <ChooseFile onChoose={onChoose} onRefuse={onRefuse} offBecause={offBecause} />
         </div>
       </header>
       <section className="status">
@@ -142,6 +148,11 @@ export function DiscoverPage({ model, bridge, onChoose, onRefuse }: DiscoverPage
         <p className="lead" aria-live="polite">
           {leadOf(discovered, problem !== null)}
         </p>
+        {refused !== null && (
+          <p className="aside" id={refusedId}>
+            {refused}
+          </p>
+        )}
         <Notices notice={notice} />
         {problem !== null && (
           <p className="plate section">
@@ -164,6 +175,7 @@ export function DiscoverPage({ model, bridge, onChoose, onRefuse }: DiscoverPage
                     host={discovered?.host ?? ""}
                     installed={isInstalled(entry.theme, installed)}
                     bridge={bridge}
+                    refused={offBecause}
                     onGet={(picked) => model.get(picked)}
                   />
                 ))}
