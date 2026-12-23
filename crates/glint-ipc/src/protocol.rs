@@ -17,9 +17,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::IpcError;
 use crate::operations::{
-    ApplyRecoveryReply, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
-    ProfileExportReply, ProfileListReply, ReviewTarget, ThemeActivationReply, ThemeExportReply,
-    ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
+    ApplyRecoveryReply, ImportOrigin, PermissionListReply, PermissionRevokeReply,
+    ProfileChangeReply, ProfileExportReply, ProfileListReply, ReviewTarget, ThemeActivationReply,
+    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply,
+    ThemeReviewReply,
 };
 use crate::snapshot::{
     CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, StateSummary, ThemeSummary,
@@ -164,6 +165,10 @@ pub enum GlintRequest {
         /// other one is refused.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reviewed: Option<String>,
+        /// Where the client downloaded the archive (SRC-005, REG-001), for
+        /// its provenance record. The core never downloads anything.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<ImportOrigin>,
     },
     /// What a package is and asks for, before it is installed or used
     /// (MGR-004). Changes nothing and grants nothing.

@@ -36,6 +36,12 @@ use crate::error::StorageError;
 /// Environment variable that overrides every Glint root with one directory.
 pub const HOME_OVERRIDE_ENV: &str = "GLINT_HOME";
 
+/// The longest database path, in UTF-8 bytes, that the bundled SQLite opens on
+/// this platform (INS-010): the limit of its default VFS (four times
+/// `MAX_PATH` on Windows, 512 elsewhere) without the 8 bytes it reserves for
+/// the `-journal` suffix.
+pub const MAX_DATABASE_PATH_BYTES: usize = if cfg!(windows) { 4 * 260 - 8 } else { 512 - 8 };
+
 /// Application directory name on Windows and macOS.
 const APP_DIR: &str = "Glint";
 /// Application directory name under the XDG roots (lower case by convention).
@@ -260,6 +266,31 @@ impl GlintPaths {
     /// The SQLite state database.
     pub fn database_file(&self) -> PathBuf {
         self.data_dir.join("glint.sqlite3")
+    }
+
+    /// [`database_file`](Self::database_file) in the form to open with
+    /// SQLite. SQLite passes its path to Windows as it is, where an ordinary
+    /// path ends at 260 characters (`MAX_PATH`). The canonical form of the
+    /// data directory is an extended-length path (`\\?\C:\...`), which does
+    /// not. It is the same file. A data directory that does not exist yet, or
+    /// whose volume has no canonical form, keeps the ordinary path.
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::DatabasePathTooLong`] beyond
+    /// [`MAX_DATABASE_PATH_BYTES`]. Glint never uses another directory
+    /// instead.
+    pub fn sqlite_file(&self) -> Result<PathBuf, StorageError> {
+        let file = self.database_file();
+        let file = match (fs::canonicalize(&self.data_dir), file.file_name()) {
+            (Ok(dir), Some(name)) => dir.join(name),
+            _ => file,
+        };
+        let length = file.as_os_str().as_encoded_bytes().len();
+        if length > MAX_DATABASE_PATH_BYTES {
+            return Err(StorageError::DatabasePathTooLong { length });
+        }
+        Ok(file)
     }
 
     /// The last-known active theme record kept beside the database, so a

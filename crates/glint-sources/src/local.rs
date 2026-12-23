@@ -10,8 +10,8 @@ use crate::{
     PackageSource, SigningStatus, SourceError, SourceKind, SourceOrigin, StagedPackage, ThemeSource,
 };
 
-/// Where remote backends are planned, quoted in `Unsupported` errors.
-const REMOTE_BACKENDS_PLANNED: &str = "M4 (SRC-003 Git, SRC-005 artifact URL, REG-001 registry)";
+/// Why the other kinds are refused, quoted in `Unsupported` errors.
+const REMOTE_BACKENDS: &str = "only files and directories are read here";
 
 /// Resolver for [`ThemeSource::LocalArchive`] and
 /// [`ThemeSource::LocalDirectory`].
@@ -60,7 +60,11 @@ impl LocalSource {
         }
         let local_path = canonical(path)?;
         let candidate = inspect_archive_in(path, &self.limits, staging_root)?;
-        Ok(staged(SourceKind::LocalArchive, local_path, candidate))
+        Ok(staged_local(
+            SourceKind::LocalArchive,
+            local_path,
+            candidate,
+        ))
     }
 
     fn stage_directory(
@@ -74,7 +78,11 @@ impl LocalSource {
         }
         let local_path = canonical(path)?;
         let candidate = inspect_directory_in(path, &self.limits, staging_root)?;
-        Ok(staged(SourceKind::LocalDirectory, local_path, candidate))
+        Ok(staged_local(
+            SourceKind::LocalDirectory,
+            local_path,
+            candidate,
+        ))
     }
 }
 
@@ -93,17 +101,32 @@ impl PackageSource for LocalSource {
             ThemeSource::LocalDirectory { path } => self.stage_directory(path, staging_root),
             other => Err(SourceError::Unsupported {
                 kind: other.kind(),
-                planned: REMOTE_BACKENDS_PLANNED,
+                note: REMOTE_BACKENDS,
             }),
         }
     }
 }
 
-fn staged(kind: SourceKind, local_path: PathBuf, candidate: PackageCandidate) -> StagedPackage {
+fn staged_local(
+    kind: SourceKind,
+    local_path: PathBuf,
+    candidate: PackageCandidate,
+) -> StagedPackage {
+    let locator = local_path.display().to_string();
+    staged(kind, locator, Some(local_path), candidate)
+}
+
+/// `candidate` with its provenance record.
+pub(crate) fn staged(
+    kind: SourceKind,
+    locator: String,
+    local_path: Option<PathBuf>,
+    candidate: PackageCandidate,
+) -> StagedPackage {
     let origin = SourceOrigin {
         kind,
-        locator: local_path.display().to_string(),
-        local_path: Some(local_path),
+        locator,
+        local_path,
         registry: None,
         git_commit: None,
         archive_sha256: candidate.sha256,

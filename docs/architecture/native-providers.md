@@ -8,7 +8,8 @@ needs a person at a real desktop. No platform is claimed as supported.
 ## Readings
 
 An adapter implements `glint_system::native::SystemBackend` and `AudioBackend`.
-`NativeSystem` puts it behind the event bus of a theme's page: a topic is watched
+`NativeSystem` puts it behind the event bus of a theme's page (no host opens one
+yet, see [below](#not-there-yet)): a topic is watched
 while somebody subscribes to it, each change is one `Reading`, and a device or
 service that goes away is a reading with a typed error. Watches wait for the
 system; none polls. The core uses the same calls to say which capabilities are
@@ -31,8 +32,11 @@ usable, every 15 s.
   client (method calls with text arguments, any reply, signals) with limits on
   size and nesting, so Glint takes no D-Bus library. A watch follows a service by
   name, so it goes on when the service or the bus restarts.
-- Bluetooth and media players have no topic or method in the SDK
-  yet, so a theme cannot reach them.
+- **One that hangs is alone.** The core asks each Linux service in a thread of
+  its own and waits 2 s for all of them together. The one that did not answer is
+  `temporary-unavailable`, and from then on asked in the background until it is
+  quick again; its answers then count one refresh later. The first question may
+  start a service that the bus can start, a refresh never does.
 
 ## Preferences
 
@@ -55,17 +59,27 @@ first, and a failure or a crash puts it back and names what could not be.
   back the user's own colours, cursor and Plasma style; for icons, application
   style, splash screen and window decoration there is no such tool, so they are
   named when they differ.
-- Glint refuses to change a wallpaper that it could not bring back: one whose
-  file is gone, or Windows' own slideshow.
+- On Windows Glint refuses to change a wallpaper that it could not bring back:
+  one whose file is gone, or Windows' own slideshow. Windows Spotlight is not
+  recognised: its picture of the moment comes back, not Spotlight.
+- On GNOME and Plasma the setting itself comes back as it was, also when it
+  names a file that is gone. A GNOME setting that was never changed comes back
+  with its default value written down.
 - A **slideshow** is `{"everySeconds": 600, "pictures": [...]}` or
   `{"daily": [{"from": "07:00", "picture": "..."}]}`. One thread sleeps until the
   next change. It pauses while the emergency shortcut keeps the surfaces off and
   while the core is stopped, `slideshows.json` in the data directory remembers
   it and the wallpaper from before, and ending it brings that wallpaper back.
 
-Not there yet: profiles and themes cannot name these preferences (`integrations`
-in a manifest is refused until SCH-005, #95), and no command or page offers them.
-Callers of `Runtime::apply_profile` can.
+## Not there yet
+
+- No theme gets a reading: `NativeSystem` is used by tests only until a native
+  host opens the bridge of a theme's page. The capability map says what the
+  system could do.
+- Bluetooth and media players have no topic or method in the SDK either.
+- Profiles and themes cannot name these preferences (`integrations` in a manifest
+  is refused until SCH-005, #95), and no command or page offers them. Callers of
+  `Runtime::apply_profile` can.
 
 ## Still to be seen by a person
 

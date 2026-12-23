@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -20,8 +21,28 @@ pub struct Bus {
 
 impl Bus {
     pub fn start() -> Self {
+        Self::run("--session")
+    }
+
+    /// One that starts the services of the `.service` files in `dir`.
+    pub fn with_services(dir: &Path) -> Self {
+        let config = dir.join("bus.conf");
+        let text = format!(
+            "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN\" \
+             \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\n\
+             <busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen>\
+             <servicedir>{}</servicedir><policy context=\"default\">\
+             <allow send_destination=\"*\" eavesdrop=\"true\"/>\
+             <allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>\n",
+            dir.display()
+        );
+        std::fs::write(&config, text).unwrap();
+        Self::run(&format!("--config-file={}", config.display()))
+    }
+
+    fn run(config: &str) -> Self {
         let mut daemon = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
+            .args([config, "--nofork", "--print-address=1"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
@@ -234,25 +255,7 @@ pub struct Service {
 
 impl Service {
     pub fn start(bus: &Bus, name: &str, objects: Objects, mut answer: Answer) -> Self {
-        let mut stream = connect(&bus.address);
-        for (member, signature) in [("Hello", ""), ("RequestName", "su")] {
-            let mut body = Out::default();
-            if member == "RequestName" {
-                body.text(name);
-                body.u32(4);
-            }
-            let bus = "org.freedesktop.DBus";
-            let fields = [
-                (1, "o", V::from("/org/freedesktop/DBus")),
-                (2, "s", V::from(bus)),
-                (3, "s", V::from(member)),
-                (6, "s", V::from(bus)),
-            ];
-            stream
-                .write_all(&message(1, &fields, signature, body))
-                .unwrap();
-            while read(&mut stream).unwrap().0 != 2 {}
-        }
+        let mut stream = own(bus, name);
         let objects = Arc::new(Mutex::new(objects));
         let calls = Arc::new(Mutex::new(Vec::new()));
         let service = Self {
@@ -347,6 +350,31 @@ impl Drop for Service {
     fn drop(&mut self) {
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
     }
+}
+
+/// A new connection that owns `name`. Without a [`Service`] it never answers a
+/// call, like a program that hangs.
+pub fn own(bus: &Bus, name: &str) -> UnixStream {
+    let mut stream = connect(&bus.address);
+    for (member, signature) in [("Hello", ""), ("RequestName", "su")] {
+        let mut body = Out::default();
+        if member == "RequestName" {
+            body.text(name);
+            body.u32(4);
+        }
+        let bus = "org.freedesktop.DBus";
+        let fields = [
+            (1, "o", V::from("/org/freedesktop/DBus")),
+            (2, "s", V::from(bus)),
+            (3, "s", V::from(member)),
+            (6, "s", V::from(bus)),
+        ];
+        stream
+            .write_all(&message(1, &fields, signature, body))
+            .unwrap();
+        while read(&mut stream).unwrap().0 != 2 {}
+    }
+    stream
 }
 
 fn connect(address: &str) -> UnixStream {

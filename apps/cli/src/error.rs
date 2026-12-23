@@ -172,6 +172,8 @@ pub mod codes {
     /// IPC (booting, not serving, or it started mid-command); nothing was
     /// changed (CLI-006).
     pub const DAEMON_UNAVAILABLE: &str = "GLINT_CLI_DAEMON_UNAVAILABLE";
+    /// Themes from Git are switched off in `config.toml` (CLI-005).
+    pub const GIT_NOT_ALLOWED: &str = "GLINT_CLI_GIT_NOT_ALLOWED";
     /// `--include-sensitive` was given without confirmation (`--yes`, or
     /// an answer on a terminal) (CLI-003).
     pub const CONFIRMATION_REQUIRED: &str = "GLINT_CLI_CONFIRMATION_REQUIRED";

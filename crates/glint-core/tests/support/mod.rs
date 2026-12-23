@@ -62,6 +62,7 @@ impl Home {
             .perform(ThemeOperation::Import {
                 path: dir,
                 reviewed: None,
+                origin: None,
             })
             .unwrap();
         let ThemeOutcome::Imported { imported, .. } = report.outcome else {
