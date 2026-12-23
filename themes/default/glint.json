@@ -3,9 +3,9 @@
   "kind": "theme",
   "id": "official.default",
   "name": "Glint Default",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": { "name": "Astraive" },
-  "description": "Bundled fallback theme: graphite and silver, works offline, needs no system capability.",
+  "description": "Bundled fallback theme: graphite and polished silver. Works offline and needs no system capability.",
   "license": "MIT",
   "compatibility": {
     "glint": ">=0.0.0",
@@ -15,14 +15,39 @@
     "kind": "glint-web",
     "entrypointVersion": 1
   },
-  "optionalCapabilities": ["surface.panel"],
+  "optionalCapabilities": [
+    "surface.panel",
+    "surface.launcher",
+    "surface.control-center",
+    "surface.custom",
+    "host.transparent-overlay",
+    "system.audio.read",
+    "system.audio.write",
+    "system.battery.read",
+    "system.network.read",
+    "desktop.workspaces.read",
+    "desktop.workspaces.switch"
+  ],
   "tokens": "theme/tokens.json",
   "assets": {
     "preview": "assets/preview.svg"
   },
   "surfaces": {
     "panel": {
-      "entry": "surfaces/panel/index.html"
+      "entry": "dist/panel/index.html"
+    },
+    "launcher": {
+      "entry": "dist/launcher/index.html",
+      "placement": { "width": 560, "height": 420 }
+    },
+    "control-center": {
+      "entry": "dist/control-center/index.html",
+      "placement": { "width": 360, "height": 460, "margin": 8 }
+    },
+    "custom:official.default.clock": {
+      "entry": "dist/clock/index.html",
+      "placement": { "kind": "desktop" },
+      "behavior": { "focus": "none" }
     }
   }
 }

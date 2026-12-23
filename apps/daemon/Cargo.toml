@@ -14,9 +14,13 @@ path = "src/main.rs"
 
 [dependencies]
 glint-core = { path = "../../crates/glint-core" }
+glint-linux = { path = "../../crates/glint-linux" }
+glint-macos = { path = "../../crates/glint-macos" }
+glint-windows = { path = "../../crates/glint-windows" }
 
 [dev-dependencies]
 glint-ipc = { path = "../../crates/glint-ipc" }
+glint-package = { path = "../../crates/glint-package" }
 glint-storage = { path = "../../crates/glint-storage" }
 tempfile = "3.27.0"
 

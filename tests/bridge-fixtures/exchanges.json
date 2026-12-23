@@ -1,0 +1,125 @@
+{
+  "host": {
+    "declared": [
+      "system.audio.read",
+      "system.audio.write",
+      "system.network.read",
+      "desktop.workspaces.switch"
+    ],
+    "granted": [
+      "system.audio.read",
+      "system.audio.write",
+      "desktop.workspaces.switch"
+    ],
+    "system": {
+      "system.audio.read": "supported",
+      "system.audio.write": "supported",
+      "system.network.read": "supported"
+    },
+    "surfaces": [
+      "launcher",
+      "panel"
+    ],
+    "audio": {
+      "percent": 40,
+      "muted": false
+    }
+  },
+  "exchanges": [
+    {
+      "name": "capability",
+      "request": {"method": "capabilities.get", "params": {"id": "system.audio.write"}},
+      "value": {"state": "supported"}
+    },
+    {
+      "name": "capability the theme does not declare",
+      "request": {"method": "capabilities.get", "params": {"id": "system.battery.read"}},
+      "value": {"state": "unavailable", "reason": {"kind": "not-advertised", "detail": "the theme's manifest does not declare it"}}
+    },
+    {
+      "name": "follow capabilities",
+      "request": {"method": "capabilities.subscribe", "params": {"ids": ["system.audio.read", "system.network.read"]}},
+      "value": [{"id": "system.audio.read", "availability": {"state": "supported"}}, {"id": "system.network.read", "availability": {"state": "permission-required"}}]
+    },
+    {
+      "name": "snapshot",
+      "request": {"method": "events.snapshot", "params": {"topics": ["audio"]}},
+      "value": {"sequence": 1, "values": [{"topic": "audio", "percent": 40, "muted": false}]}
+    },
+    {
+      "name": "follow events",
+      "request": {"method": "events.subscribe", "params": {"topics": ["audio", "clock"]}},
+      "value": {"sequence": 1, "values": [{"topic": "audio", "percent": 40, "muted": false}]}
+    },
+    {
+      "name": "events the user did not allow",
+      "request": {"method": "events.snapshot", "params": {"topics": ["network"]}},
+      "error": "permission-denied"
+    },
+    {
+      "name": "toggle a surface",
+      "request": {"method": "surfaces.toggle", "params": {"id": "launcher"}},
+      "value": null
+    },
+    {
+      "name": "close a surface",
+      "request": {"method": "surfaces.close", "params": {"id": "launcher"}},
+      "value": null
+    },
+    {
+      "name": "a surface of another theme",
+      "request": {"method": "surfaces.toggle", "params": {"id": "dock"}},
+      "error": "permission-denied"
+    },
+    {
+      "name": "volume",
+      "request": {"method": "system.audio.set", "params": {"percent": 55}},
+      "value": {"topic": "audio", "percent": 55, "muted": false}
+    },
+    {
+      "name": "mute",
+      "request": {"method": "system.audio.set", "params": {"muted": true}},
+      "value": {"topic": "audio", "percent": 55, "muted": true}
+    },
+    {
+      "name": "a workspace on a system without them",
+      "request": {"method": "desktop.workspaces.switch", "params": {"index": 2}},
+      "error": "unavailable"
+    },
+    {
+      "name": "a setting that is not stored",
+      "request": {"method": "theme.storage.get", "params": {"key": "format"}},
+      "value": null
+    },
+    {
+      "name": "store a setting",
+      "request": {"method": "theme.storage.set", "params": {"key": "format", "value": "24h"}},
+      "value": null
+    },
+    {
+      "name": "a stored setting",
+      "request": {"method": "theme.storage.get", "params": {"key": "format"}},
+      "value": "24h"
+    },
+    {
+      "name": "context",
+      "request": {"method": "theme.context.get", "params": {}},
+      "value": {"platform": "linux", "scale": 1.25, "bounds": {"x": -20, "y": 0, "width": 640, "height": 48}, "reducedMotion": true, "locale": "en-IN", "grants": ["system.audio.read", "system.audio.write"]}
+    },
+    {
+      "name": "follow a channel",
+      "request": {"method": "theme.channel.subscribe", "params": {"channel": "page"}},
+      "value": null
+    },
+    {
+      "name": "publish",
+      "request": {"method": "theme.channel.publish", "params": {"channel": "page", "value": 3}},
+      "value": null
+    },
+    {
+      "name": "a channel with a last value",
+      "request": {"method": "theme.channel.subscribe", "params": {"channel": "page"}},
+      "value": 3
+    }
+  ]
+}

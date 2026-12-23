@@ -466,3 +466,31 @@ fn optional_margin_cannot_shrink_a_surface_below_a_satisfiable_minimum() {
     assert_eq!(actual.bounds, rect(0.0, 0.0, 500.0, 450.0));
     assert_reachable(actual.bounds, actual.safe_bounds);
 }
+
+#[test]
+fn no_surface_above_the_desktop_can_cover_a_whole_display() {
+    let topology = topology(vec![display("primary", point(0.0, 0.0), 1.0)]);
+    let bounds = |kind: &str, placement| {
+        let placement = request(kind, placement);
+        only(&topology, &LayoutRequest::new(&placement)).bounds
+    };
+    let huge = json!({ "anchor": "center", "width": 16384, "height": 16384 });
+    for kind in ["overlay", "floating", "popup"] {
+        let covered = bounds(kind, huge.clone());
+        assert_eq!(covered.width, 1500.0, "{kind}");
+        assert_eq!(
+            covered.height, 720.0,
+            "{kind}: a fifth of 900 stays visible"
+        );
+    }
+    let top = bounds("edge", json!({ "anchor": "top", "height": 16384 }));
+    assert_eq!((top.width, top.height), (1500.0, 720.0));
+    let left = bounds("edge", json!({ "anchor": "left", "width": 16384 }));
+    assert_eq!((left.width, left.height), (1200.0, 900.0));
+    // Covering one direction only leaves enough of the desktop in view.
+    let tall = bounds(
+        "overlay",
+        json!({ "anchor": "left", "width": 600, "height": 900 }),
+    );
+    assert_eq!((tall.width, tall.height), (600.0, 900.0));
+}

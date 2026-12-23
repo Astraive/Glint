@@ -62,6 +62,11 @@ those controls disabled. The first placement listed is the default.
 | `media-overlay` | `surface.media-overlay` | `system.media.read`, `system.media.control` | overlay, popup, floating | top-right | on-demand | escape, outside-click |
 | `custom:<namespace>.<name>` | `surface.custom` | none | any | must declare `placement.kind` | must declare `behavior.focus` | none |
 
+A surface with a dismiss trigger waits: when a theme starts, the shell creates it
+but does not show it. `toggle_surface` shows or hides it, which is what
+`surfaces.toggle` of `@glint/sdk` asks for, and closing it hides it again. Every
+other surface is shown at once.
+
 Custom IDs use the package ID rule after `custom:`: at least two
 dot-separated lowercase segments (`custom:dev.example.clock`). An
 unnamespaced ID such as `custom:clock` is refused
@@ -244,9 +249,35 @@ query the observation method and follow their existing lifecycle.
 
 The `conflicts` and `shell` tests are portable and use repository-owned
 synthetic observations. The headless backend's reservation accounting is
-in-memory only. Neither this integration nor the planning policy can
-detect platform conflicts, enforce native suppression or window limits, or
-register a panic-disable shortcut.
+in-memory only; no backend detects a conflict on a real desktop yet.
+
+## What a theme may do on the desktop (SRF-005, SEC-003)
+
+`glint_shell::Shell` applies these rules before a backend allocates anything, so
+neither a theme nor a native host can skip them.
+
+| Rule | Where |
+|---|---|
+| A theme opens the surfaces its verified manifest declares, each once and at most 32. `show_surface` shows one of them again; it never makes a window. A page's own `window.open` is refused by the [renderer policy](../security/renderer-policy.md) | `Shell`, `glint-renderer` |
+| `overlay` and `popup` placement and `exclusive` focus need the user's [consent](../spec/capabilities-v1.md#package-consent) for the exact release. There is no weaker form: without consent the surface is left out | daemon and `Shell` |
+| An `edge` or `floating` surface stays among ordinary windows, never topmost, unless the user gave the same consent. The host is told the highest layer of each surface when it creates it | `SurfaceLayer`, `SurfaceBackend::create` |
+| No surface above the desktop covers more than 80 % of a display in both directions, so nothing can pass for a full-screen prompt or a lock screen | `SurfacePlacement::resolve` |
+| A surface that stays above others or takes the keyboard opens only on a host that draws Glint's mark: a strip with the Glint name and the theme's name, outside the renderer | `SurfaceBackend::marks_surfaces` |
+| While the session is locked, nothing of Glint is shown. No surface kind and no capability has to do with signing in or unlocking | `Shell::desktop_changed` |
+| While another application fills the screen, surfaces hide and give their work area back. `shell.hide_on_fullscreen`, `shell.fullscreen_keep_over_apps` and `shell.fullscreen_keep_on_workspaces` in the [configuration](application-config.md) change that | `FullscreenPolicy` |
+| The emergency switch closes every surface and opens none until it is pressed again. An operation that is running, such as an import, is finished first; pressing again before the core could act changes nothing. Themes, profiles and safe mode can be changed meanwhile, and only the new choice opens at the next press. On Windows it is **Ctrl+Alt+Shift+G** | `PanicSwitch`, `glint-windows` |
+| The system's taskbar, dock or panel is hidden only by a native change to `taskbar.visibility`. It needs the user's approval, a theme cannot ask for it, and an adapter that cannot undo it is refused | [apply](core-runtime.md#applying-a-profile) |
+
+What is missing: no adapter reports a full-screen application, a locked session or
+a workspace yet, so the rules for them have no effect outside tests, and only the headless backend exists, whose mark is simulated.
+Linux and macOS have no emergency shortcut. The native hosts (WIN-003, WIN-004,
+WIN-005, LNX-003, MAC-002) and WIN-013 bring these.
+
+`cargo test -p glint-surfaces --test conflicts --test placement`,
+`cargo test -p glint-shell --test policy --test overlay_spoofing`,
+`cargo test -p glint-core --test surface_policy` and, on Windows,
+`cargo test -p glint-windows --test panic_shortcut`, which sends the keys to the
+session.
 
 ## Error codes
 

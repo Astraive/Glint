@@ -510,7 +510,7 @@ async function main() {
   console.log(integrations);
   assert.ok(integrations.includes(capabilities.adapter));
   assert.ok(integrations.includes("official.default"));
-  assert.equal(await page.run(`document.querySelector('[aria-label="Surfaces"]').children.length`), 1);
+  assert.equal(await page.run(`document.querySelector('[aria-label="Surfaces"]').children.length`), 4);
   await fits(page, "Integrations", mode);
 
   step("a profile is made, given another theme for its panel and used");

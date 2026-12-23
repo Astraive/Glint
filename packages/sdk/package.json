@@ -7,14 +7,16 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./react": "./src/react.ts"
+    "./react": "./src/react.ts",
+    "./mock": "./src/mock.ts"
   },
   "engines": {
     "node": ">=24.0.0"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "docs:check": "node scripts/check-docs.mjs && tsc --noEmit -p tsconfig.docs.json"
   },
   "dependencies": {
     "@glint/types": "workspace:*"
@@ -23,6 +25,7 @@
     "@types/node": "24.19.2",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "happy-dom": "21.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript": "7.0.2"

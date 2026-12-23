@@ -71,6 +71,7 @@
 #![warn(missing_docs)]
 
 mod error;
+mod handoff;
 mod instance;
 mod ipc;
 mod lifecycle;
@@ -78,14 +79,21 @@ mod operations;
 mod runtime;
 mod signal;
 
+use std::sync::Arc;
+
 pub use error::{CoreError, ErrorCode};
 pub use glint_daemon::{
     ActivationTarget, ApplyRequest, ApplyTarget, Daemon, DaemonService, DesiredState,
     ThemeOperation, ThemeOutcome,
 };
 pub use glint_ipc::{IpcError, ServerHandle as IpcServer, StatusReply as IpcStatus};
-pub use glint_shell::{HeadlessBackend, Shell, ShellService};
+pub use glint_platform::{PlatformAdapter, PlatformRegistry, PlatformSession};
+pub use glint_shell::{DesktopContext, FullscreenApp, HeadlessBackend, Shell, ShellService};
 pub use glint_storage::GlintPaths;
+pub use handoff::{
+    HANDOFF_WAIT, HandoffError, IntentError, LaunchIntent, MANAGER_LINK, ManagerProgram, describe,
+    hand_over,
+};
 pub use instance::{InstanceError, InstanceLock, InstanceOwner, InstanceProbe, probe_instance};
 pub use ipc::{
     CoreIpc, offline_activation, offline_import_notices, offline_operation, offline_recovery,
@@ -97,13 +105,24 @@ pub use lifecycle::{
 pub use operations::{
     OperationError, OperationInbox, OperationReport, OperationSender, operation_channel,
 };
-pub use runtime::{ReadyReport, Runtime, RuntimeOptions, ShutdownReport};
-pub use signal::ShutdownSignal;
+pub use runtime::{CAPABILITY_REFRESH, ReadyReport, Runtime, RuntimeOptions, ShutdownReport};
+pub use signal::{PanicSwitch, ShutdownSignal};
 
-/// The runtime Glint runs today: the real daemon with the headless
-/// capability adapter (advertises nothing) and the shell over the headless
-/// surface backend (opens no window). Native adapters and hosts replace
-/// both once the native host crates exist.
+/// The runtime Glint runs today: the real daemon over the capability adapter
+/// the app selected for the session (CAP-007), and the shell over the headless
+/// surface backend, which opens no window until the native hosts exist.
+pub fn platform_runtime(
+    adapter: Arc<dyn PlatformAdapter>,
+    options: RuntimeOptions,
+) -> Runtime<Daemon, Shell<HeadlessBackend>> {
+    Runtime::new(
+        Daemon::new(adapter),
+        Shell::new(HeadlessBackend::new()),
+        options,
+    )
+}
+
+/// Like [`platform_runtime`], over an adapter that advertises nothing (tests).
 pub fn headless_runtime(options: RuntimeOptions) -> Runtime<Daemon, Shell<HeadlessBackend>> {
     Runtime::new(
         Daemon::headless(),

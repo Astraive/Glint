@@ -49,11 +49,11 @@ success. `details.plannedIn` names the owning ticket.
 | `glint theme export [-o PATH] ID` | implemented | - |
 | `glint theme remove ID [--fallback]` | implemented | - |
 | `glint theme revert` | implemented | - |
-| `glint theme create [--template TEMPLATE] NAME` | not implemented | CRT-001 |
+| `glint theme create [--template TEMPLATE] NAME` | implemented | - |
 | `glint theme dev [PATH]` | not implemented | CRT-005 |
-| `glint theme build [PATH]` | not implemented | CRT-002 |
-| `glint theme validate [PATH]` | implemented (package checks only) | CRT-003 extends it |
-| `glint theme pack [PATH]` | not implemented | CRT-004 |
+| `glint theme build [PATH]` | implemented (needs Node.js) | - |
+| `glint theme validate [PATH] [--strict]` | implemented | - |
+| `glint theme pack [-o PATH] [PATH]` | implemented | - |
 | `glint profile list` | implemented | - |
 | `glint profile create [--theme THEME] ID` | implemented | - |
 | `glint profile set-surface [--clear] ID SURFACE [THEME]` | implemented | - |
@@ -351,23 +351,99 @@ to `PATH`. Its `report` is always redacted, even when sensitive output was
 confirmed for stdout. `data.bundle.path` names the file locally; the
 exported `report.bundle` is null so its destination is not shared.
 
-### `glint theme validate [PATH]`
+### Making a theme
+
+```text
+glint theme create my-theme
+cd my-theme
+npm install
+glint theme build
+glint theme validate
+glint theme pack                 # my-theme.glint
+glint theme import my-theme.glint
+```
+
+None of these commands asks a core, uses the network or changes the installed
+themes, `import` excepted. Only `npm install` downloads something, from the
+public registry and without an account.
+
+**`glint theme create NAME [--template TEMPLATE]`** writes a new folder `NAME`.
+`NAME` is lower-case letters, digits and single hyphens. A folder that exists is
+never touched (`GLINT_CLI_EXISTS`).
+
+| Template | What it is |
+|---|---|
+| `react-basic` (default) | A panel with a clock and workspaces, and a launcher |
+| `react-full-shell` | The default theme under another name: panel, launcher, control center and clock |
+| `widget` | One clock that floats on the desktop |
+| `declarative` | A panel and a launcher in HTML and CSS. No scripts, no build |
+
+The React templates carry `@glint/sdk` and the build tool in `vendor/`, because
+they are not on npm yet.
+
+**`glint theme build [PATH]`** runs the theme's build tool with Node.js 24 or
+newer and Vite. `src/<folder>/index.html` becomes `dist/<folder>/index.html` with
+scripts and styles whose names carry a digest of their content;
+`dist/entrypoints.json` lists what each surface loads, and `dist/THIRD-PARTY.txt`
+the licenses of what was bundled. The entries in `glint.json` are changed to the
+built pages. `import "virtual:glint/tokens.css"` gives the
+[design tokens](../architecture/design-tokens.md) as custom properties. An import
+from the network is refused. What the
+[browser baseline](../spec/browser-baseline.md) lacks is a warning with file and
+line.
+
+| Code | Meaning |
+|---|---|
+| `GLINT_CLI_NO_THEME` | No `glint.json` there |
+| `GLINT_CLI_NO_NODE` | No `node` on this computer |
+| `GLINT_CLI_BUILD_TOOL_MISSING` | `npm install` has not run |
+| `GLINT_CLI_BUILD_FAILED` | The sources do not build; `details.buildCode` is `GLINT_BUILD_*` |
+
+**`glint theme pack [PATH] [-o NAME.glint]`** validates the theme and writes the
+package that was checked. Sources, `vendor/`, `node_modules/` and tool
+configuration stay out of it. The same files always give the same package.
+
+### `glint theme validate [PATH] [--strict]`
 
 Validates a theme directory or a `.glint` archive (default: the current
 directory) through the same pipeline the installer uses: `glint-sources`
 `LocalSource` packs a directory deterministically and hands the archive to
-the strict `glint-package` reader, which checks the archive structure, the
-`glint.json` manifest (`glint-schema`), capability IDs, surface definitions
-(`glint-surfaces`), referenced files and surface entrypoints, executable
-content, remote references, active SVG content, the design tokens file
+the strict `glint-package` reader, which checks the archive structure, its
+limits, the `glint.json` manifest (`glint-schema`), capability IDs, surface
+definitions (`glint-surfaces`), referenced files and surface entrypoints,
+executable content, remote references, active SVG content, the design tokens file
 ([design tokens](../architecture/design-tokens.md)) and the package's own list of
 its files, if it has one ([package integrity](../architecture/package-integrity.md)).
 The private staging copy is
 removed afterwards; nothing is installed and no package script runs.
 
-Not checked: who published the package (there is no signing scheme yet,
-SEC-005), and, until CRT-003, host version compatibility, surface build output
-and forbidden APIs. `data.notChecked` lists them.
+What passes is then read for problems that an installation does not care about.
+In a project with sources, `src/` is read too, because a built page has no
+elements to look at. A project without `dist/` is `GLINT_CLI_NOT_BUILT`.
+
+| Code | Level | Meaning |
+|---|---|---|
+| `GLINT_LINT_FORBIDDEN_API` | error | A script uses something a theme does not have: the network, workers, `eval`, browser storage, `require` |
+| `GLINT_LINT_INLINE_SCRIPT`, `GLINT_LINT_INLINE_STYLE`, `GLINT_LINT_FORBIDDEN_ELEMENT` | error | The [content security policy](../security/renderer-policy.md) stops this |
+| `GLINT_LINT_MISSING_FILE` | error | A page, script or style names a file that is not in the theme |
+| `GLINT_LINT_NOT_BUILT`, `GLINT_LINT_STALE_BUILD` | error | A script imports a package by name, or `dist/entrypoints.json` does not fit the theme |
+| `GLINT_COMPAT_*` | warning | This Glint, its SDK or its renderer is not one the theme asks for ([manifest compatibility](../architecture/manifest-compatibility.md)) |
+| `GLINT_A11Y_LABEL` | warning | A button, link, field, picture or page without a name for a screen reader |
+| `GLINT_A11Y_LANGUAGE` | warning | A page without `lang` |
+| `GLINT_A11Y_KEYBOARD` | warning | An element that reacts to a click but not to the keyboard, or a positive `tabindex` |
+| `GLINT_A11Y_FOCUS` | warning | A focus ring that is taken away and not replaced |
+| `GLINT_A11Y_MOTION` | warning | Something moves and never asks for reduced motion |
+| `GLINT_A11Y_CONTRAST` | warning | Text below 4.5 to 1 on the background of the same CSS rule, with token values of the default color scheme |
+
+An error makes the command fail with `invalid-package` (exit 4), the code of the
+first one, and all of them in `error.details.findings`. `--strict` does the same
+for warnings; it is the bar for the official library. Every finding has `level`,
+`code`, `file`, `line` and `message`.
+
+The lint reads files and runs nothing. It cannot see what a script draws or how a
+page behaves, so a theme that passes still needs a try with a keyboard and a
+screen reader. `data.notChecked` says so, together with who published the package
+(there is no signing scheme yet, SEC-005).
 
 `data` on success:
 
@@ -379,7 +455,8 @@ and forbidden APIs. `data.notChecked` lists them.
 | `archive.*` | `sha256` (of the validated archive; for a directory, of the deterministic pack), `size`, `files`, `totalUncompressed` |
 | `integrity` | `verified` when every file matches the package's own `package-integrity.json`, `absent` when it has none. A package that does not match is refused as `hash-mismatch` |
 | `signing` | Always `unsigned`; a list of digests is not a signature |
-| `checked`, `notChecked` | Check names that ran and that are deferred |
+| `warnings` | Findings that did not make the theme fail |
+| `checked`, `notChecked` | Check names that ran and that nothing can check here |
 
 Failures keep the most specific library code in `error.code`
 (`GLINT_MANIFEST_*`, `GLINT_SURFACE_*` or `GLINT_TOKENS_*` over

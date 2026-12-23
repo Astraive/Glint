@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "entrypoints": {
+    "panel": {
+      "html": "dist/panel/index.html",
+      "files": [
+        "dist/assets/page-C4388ups.css",
+        "dist/assets/panel-BSqJCSAx.css",
+        "dist/panel/index.html",
+        "dist/scripts/icons-CgwREAtt.js",
+        "dist/scripts/page-X3svcXfs.js",
+        "dist/scripts/panel-D6HBZ5p-.js",
+        "dist/scripts/time-C9N_6ZMH.js"
+      ]
+    },
+    "launcher": {
+      "html": "dist/launcher/index.html",
+      "files": [
+        "dist/assets/launcher-DPQLbMQY.css",
+        "dist/assets/page-C4388ups.css",
+        "dist/launcher/index.html",
+        "dist/scripts/dialog-CPme4ZAF.js",
+        "dist/scripts/icons-CgwREAtt.js",
+        "dist/scripts/launcher-CV-CBp14.js",
+        "dist/scripts/page-X3svcXfs.js"
+      ]
+    },
+    "control-center": {
+      "html": "dist/control-center/index.html",
+      "files": [
+        "dist/assets/control-center-Bsd8Nuv_.css",
+        "dist/assets/page-C4388ups.css",
+        "dist/control-center/index.html",
+        "dist/scripts/control-center-Byz7FFJx.js",
+        "dist/scripts/dialog-CPme4ZAF.js",
+        "dist/scripts/icons-CgwREAtt.js",
+        "dist/scripts/page-X3svcXfs.js"
+      ]
+    },
+    "custom:official.default.clock": {
+      "html": "dist/clock/index.html",
+      "files": [
+        "dist/assets/clock-ZOOzuuJF.css",
+        "dist/assets/page-C4388ups.css",
+        "dist/clock/index.html",
+        "dist/scripts/clock-BWt1gEy-.js",
+        "dist/scripts/page-X3svcXfs.js",
+        "dist/scripts/time-C9N_6ZMH.js"
+      ]
+    }
+  }
+}

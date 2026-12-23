@@ -74,7 +74,12 @@ enum Kind {
     ProfileId,
     RegistryName,
     Duration,
-    Count { min: u32, max: u32 },
+    Count {
+        min: u32,
+        max: u32,
+    },
+    /// Names the host reports, such as an application's executable.
+    Names,
 }
 
 /// How a setting relates to security, measured against the bundled default.
@@ -199,7 +204,29 @@ const SETTINGS: &[Setting] = &[
         kind: Kind::Count { min: 1, max: 100 },
         safety: Safety::LowerIsSafer,
     },
+    Setting {
+        table: "shell",
+        key: "hide_on_fullscreen",
+        kind: Kind::Bool,
+        safety: Safety::Neutral,
+    },
+    Setting {
+        table: "shell",
+        key: "fullscreen_keep_over_apps",
+        kind: Kind::Names,
+        safety: Safety::Neutral,
+    },
+    Setting {
+        table: "shell",
+        key: "fullscreen_keep_on_workspaces",
+        kind: Kind::Names,
+        safety: Safety::Neutral,
+    },
 ];
+
+/// Most names in one list setting, and the longest one in bytes.
+const MAX_NAMES: usize = 64;
+const MAX_NAME_BYTES: usize = 256;
 
 impl Setting {
     fn pointer(&self) -> String {
@@ -445,6 +472,7 @@ enum SettingValue {
     Bool(bool),
     Text(String),
     Count(u32),
+    Names(Vec<String>),
 }
 
 /// A registry entry as written in one layer; fields absent from the layer
@@ -800,6 +828,32 @@ impl LayerParser {
                     )),
                 }
             }
+            Kind::Names => {
+                let Value::Array(items) = value else {
+                    return Err(self.type_err(value, pointer, "an array of strings"));
+                };
+                let names = items
+                    .iter()
+                    .map(|item| item.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| self.type_err(value, pointer, "an array of strings"))?;
+                let valid = |name: &String| {
+                    !name.trim().is_empty()
+                        && name.len() <= MAX_NAME_BYTES
+                        && !name.contains(char::is_control)
+                };
+                if names.len() > MAX_NAMES || !names.iter().all(valid) {
+                    return Err(self.err(
+                        ConfigErrorCode::InvalidValue,
+                        pointer,
+                        format!(
+                            "must be at most {MAX_NAMES} names of 1 to {MAX_NAME_BYTES} bytes \
+                             without control characters"
+                        ),
+                    ));
+                }
+                Ok(SettingValue::Names(names))
+            }
             Kind::Count { min, max } => {
                 let Value::Number(number) = value else {
                     return Err(self.type_err(value, pointer, "an integer"));
@@ -1067,6 +1121,12 @@ pub struct ShellSettings {
     pub use_default_fallback: bool,
     /// `safe_mode_after_crashes`.
     pub safe_mode_after_crashes: u32,
+    /// `hide_on_fullscreen`.
+    pub hide_on_fullscreen: bool,
+    /// `fullscreen_keep_over_apps`.
+    pub fullscreen_keep_over_apps: Vec<String>,
+    /// `fullscreen_keep_on_workspaces`.
+    pub fullscreen_keep_on_workspaces: Vec<String>,
 }
 
 /// The effective application configuration.
@@ -1247,6 +1307,11 @@ pub fn resolve_config(
         other => unreachable!("{table}.{key} holds {other:?}"),
     };
 
+    let names = |table: &str, key: &str| match get(table, key) {
+        SettingValue::Names(names) => names.clone(),
+        other => unreachable!("{table}.{key} holds {other:?}"),
+    };
+
     let default_registry = text("registry", "default");
     if !resolved_registries.contains_key(&default_registry) {
         let index = SETTINGS
@@ -1303,6 +1368,9 @@ pub fn resolve_config(
                 SettingValue::Count(n) => *n,
                 other => unreachable!("safe_mode_after_crashes holds {other:?}"),
             },
+            hide_on_fullscreen: boolean("shell", "hide_on_fullscreen"),
+            fullscreen_keep_over_apps: names("shell", "fullscreen_keep_over_apps"),
+            fullscreen_keep_on_workspaces: names("shell", "fullscreen_keep_on_workspaces"),
         },
     };
     Ok(ResolvedConfig {

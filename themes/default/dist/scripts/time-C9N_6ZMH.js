@@ -1,0 +1,1 @@
+import{a as e,c as t}from"./page-X3svcXfs.js";function n(){let n=e(),r=t();if(n.state!==`ready`)return null;let i=new Date(n.value.unixSeconds*1e3),a=r.state===`ready`?r.value.locale:void 0;return{time:i.toLocaleTimeString(a,{hour:`2-digit`,minute:`2-digit`}),date:i.toLocaleDateString(a,{weekday:`long`,day:`numeric`,month:`long`}),iso:i.toISOString()}}export{n as t};
