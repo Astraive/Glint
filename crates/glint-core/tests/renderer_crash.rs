@@ -8,9 +8,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use glint_core::{
-    Daemon, HeadlessBackend, ReadyReport, ShutdownReason, ShutdownSignal, ThemeOperation,
-    operation_channel, warnings,
+    CoreIpc, Daemon, HeadlessBackend, LifecycleEvent, ReadyReport, ShutdownReason, ShutdownSignal,
+    ThemeOperation, operation_channel, warnings,
 };
+use glint_ipc::{Client, GlintRequest};
 use glint_shell::{BackendError, BackendErrorKind};
 use support::*;
 
@@ -43,10 +44,12 @@ fn shown_theme(ready: Option<&ReadyReport>) -> String {
 }
 
 fn crash_messages(runtime: &TestRuntime) -> Vec<String> {
-    support::warnings(runtime.events())
-        .into_iter()
-        .filter(|(code, _)| *code == warnings::RENDERER_CRASHED)
-        .map(|(_, message)| message)
+    let events = runtime.events().iter();
+    events
+        .filter_map(|event| match event {
+            LifecycleEvent::RendererCrashed { message, .. } => Some(message.clone()),
+            _ => None,
+        })
         .collect()
 }
 
@@ -82,7 +85,7 @@ fn the_fifth_crash_enters_safe_mode_with_the_default_surface() {
     let told = crash_messages(&runtime);
     assert_eq!(told.len(), 5);
     assert_eq!(told[0], "panel crashed (1 times); it opens again in 500 ms");
-    assert_eq!(told[4], "panel crashed (5 times); safe mode follows");
+    assert_eq!(told[4], "panel crashed (5 times); safe mode is on");
 
     // The default theme crashes as well: it stays closed, and the core lives on.
     for _ in 0..5 {
@@ -174,6 +177,80 @@ fn a_restarted_surface_comes_back_as_it_was_wanted() {
     assert!(shown(&backend).is_empty());
     runtime.desktop_changed(glint_core::DesktopContext::default());
     assert_eq!(shown(&backend), ["dock", "panel"]);
+}
+
+/// What a client such as the manager reads (MGR-010): the newest crash of the theme
+/// that is shown, that safe mode took over, and nothing of it once the user
+/// chose a theme again.
+#[test]
+fn a_client_sees_the_crashes_of_the_theme_that_is_shown() {
+    let home = Home::new();
+    let backend = HeadlessBackend::new();
+    let ipc = CoreIpc::new();
+    let observer = ipc.clone();
+    let mut runtime = home
+        .runtime(Daemon::new(host(DEFAULTS)), &backend)
+        .with_observer(move |event| observer.observe(event));
+    runtime.start().unwrap();
+    home.import(&mut runtime, MONO, "1.0.0", &["panel", "dock"], &[]);
+    runtime
+        .perform(ThemeOperation::Use { theme: MONO.into() })
+        .unwrap();
+    ipc.publish_ready(runtime.ready_report().unwrap());
+    let seen = |ipc: &CoreIpc| {
+        let (_, snapshot) = ipc.hub().snapshot();
+        let theme = snapshot.theme.unwrap();
+        let crashes: Vec<String> = snapshot
+            .warnings
+            .into_iter()
+            .filter(|warning| warning.code == warnings::RENDERER_CRASHED)
+            .map(|warning| warning.message)
+            .collect();
+        (theme.theme_id, theme.profile_id.unwrap(), crashes)
+    };
+    let mut now = Instant::now();
+    for _ in 0..2 {
+        runtime.renderer_crashed("panel", now);
+        now += Duration::from_secs(10);
+        runtime.restart_due(now);
+    }
+    let (theme, profile, crashes) = seen(&ipc);
+    assert_eq!(theme, MONO);
+    assert_ne!(profile, "safe-mode");
+    assert_eq!(
+        crashes,
+        ["panel crashed (2 times); it opens again in 1000 ms"]
+    );
+    for _ in 0..3 {
+        runtime.renderer_crashed("panel", now);
+        now += Duration::from_secs(10);
+        runtime.restart_due(now);
+    }
+    let (theme, profile, crashes) = seen(&ipc);
+    assert_eq!(
+        (theme.as_str(), profile.as_str()),
+        ("official.default", "safe-mode")
+    );
+    assert_eq!(crashes, ["panel crashed (5 times); safe mode is on"]);
+
+    let paths = home.paths.clone();
+    let signal = ShutdownSignal::new();
+    let (sender, inbox) = operation_channel();
+    let server = ipc.serve_with_operations(&paths, &signal, sender).unwrap();
+    let client = thread::spawn(move || {
+        let mut client = Client::connect(&paths).unwrap();
+        client
+            .request(GlintRequest::ThemeUse { theme: MONO.into() })
+            .unwrap();
+        client.shutdown().unwrap();
+    });
+    assert!(runtime.run_serving(&signal, &inbox).unwrap().is_clean());
+    client.join().unwrap();
+    let (theme, _, crashes) = seen(&ipc);
+    assert_eq!(theme, MONO);
+    assert!(crashes.is_empty(), "{crashes:?}");
+    ipc.close("stopped");
+    server.stop();
 }
 
 #[test]

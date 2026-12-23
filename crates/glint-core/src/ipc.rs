@@ -49,7 +49,7 @@ use serde_json::Value;
 
 use crate::error::{CoreError, ErrorCode};
 use crate::handoff::ManagerProgram;
-use crate::lifecycle::{LifecycleEvent, ShutdownReason, ShutdownStage, warnings};
+use crate::lifecycle::{BootStage, LifecycleEvent, ShutdownReason, ShutdownStage, warnings};
 use crate::operations::{OperationError, OperationReport, OperationSender, Undelivered};
 use crate::runtime::ReadyReport;
 use crate::signal::ShutdownSignal;
@@ -191,6 +191,24 @@ impl CoreIpc {
                 self.hub.publish(Delta::Warning {
                     warning: WarningInfo::new(stage.as_str(), *code, message.clone())
                         .with_failure(warning_failure(code)),
+                });
+            }
+            LifecycleEvent::RendererCrashed {
+                surface,
+                message,
+                theme,
+            } => {
+                // First what is shown now: that ends the crashes before it.
+                if let Some(theme) = theme {
+                    publish_theme(&self.hub, theme);
+                }
+                self.hub.publish(Delta::Warning {
+                    warning: WarningInfo::new(
+                        BootStage::StartShell.as_str(),
+                        warnings::RENDERER_CRASHED,
+                        message.clone(),
+                    )
+                    .about(surface),
                 });
             }
             LifecycleEvent::ShutdownStarted { reason } => {
@@ -1300,7 +1318,6 @@ mod failure_tests {
     use serde_json::json;
 
     use super::*;
-    use crate::lifecycle::BootStage;
 
     fn failure(error: &DaemonError) -> OperationFailure {
         operation_error(error).operation().unwrap().clone()

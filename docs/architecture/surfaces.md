@@ -184,8 +184,9 @@ of each surface and says what happens next:
 | 5th (`shell.safe_mode_after_crashes`) | Safe mode: the default theme replaces the theme |
 | 5th in safe mode | The surface stays closed. Nothing restarts it by itself |
 
-A surface that ran for ten minutes counts from the start again. Each crash is a
-`GLINT_CORE_WARN_RENDERER_CRASHED` warning in the core's snapshot. There is no native
+A surface that ran for ten minutes counts from the start again. The newest crash of
+each surface is a `GLINT_CORE_WARN_RENDERER_CRASHED` warning in the core's snapshot,
+until another theme is presented. There is no native
 host yet, so only the in-memory one and the preview report crashes today
 (`crates/glint-core/tests/renderer_crash.rs`, `crates/glint-renderer/tests/supervisor.rs`).
 The limits on memory and processor time are SEC-004.
