@@ -156,7 +156,9 @@ jobs:
           packaging/linux/check-libraries.sh glint-git /usr/bin/glint /usr/bin/glint-daemon
           python -m venv /tmp/sbom
           /tmp/sbom/bin/pip install --quiet --disable-pip-version-check "$CYCLONEDX"
-          /tmp/sbom/bin/python scripts/release/check_sbom.py /usr/share/doc/glint/glint.cdx.json
+          # The container's pacman leaves out what is below /usr/share/doc.
+          bsdtar -xOf /home/builder/aur/glint-git-[0-9]*.pkg.tar.zst usr/share/doc/glint/glint.cdx.json > /tmp/sbom.json
+          /tmp/sbom/bin/python scripts/release/check_sbom.py /tmp/sbom.json
       - name: Use it as a user
         run: |
           cp packaging/test-installed.sh /home/builder/
