@@ -27,14 +27,14 @@
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glint_package::{PackageCandidate, remove_package_dir};
+use glint_package::PackageCandidate;
 use glint_sources::{LocalSource, PackageSource, SourceOrigin, ThemeSource};
 use glint_storage::ActiveTheme;
 use sha2::{Digest, Sha256};
 
 use crate::error::InstallError;
 use crate::fsutil;
-use crate::install::{InstalledPackage, Installer};
+use crate::install::{InstallOptions, InstalledPackage, Installer};
 use crate::rollback::ApplyOutcome;
 
 /// Manifest ID of the bundled default theme.
@@ -80,7 +80,8 @@ impl BundledTheme {
 pub struct Imported {
     /// The installed release.
     pub package: InstalledPackage,
-    /// The digest was installed already; nothing changed.
+    /// The release was installed already and its store entry is intact;
+    /// nothing changed. `false` also after repairing a damaged entry.
     pub already_installed: bool,
 }
 
@@ -97,6 +98,31 @@ pub struct Activated {
     /// What could not be written after the activation was committed, or was
     /// kept aside. The activation stands.
     pub warnings: Vec<String>,
+}
+
+/// What [`Installer::remove_with_fallback`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Removed {
+    /// The removed release.
+    pub package: InstalledPackage,
+    /// Profiles that no longer use it. Those that had it as their base theme
+    /// have the default theme now; surfaces that came from it show the
+    /// profile's own base theme.
+    pub moved_profiles: Vec<String>,
+    /// Profile files that could not be written, or that were kept aside.
+    pub warnings: Vec<String>,
+}
+
+impl Removed {
+    /// `package` was removed and no profile had used it.
+    pub fn unused(package: InstalledPackage) -> Self {
+        Self {
+            package,
+            moved_profiles: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
 }
 
 impl Activated {
@@ -127,14 +153,22 @@ impl Installer {
         &mut self,
         bundled: &BundledTheme,
     ) -> Result<InstalledPackage, InstallError> {
+        self.install_bundled(bundled).map(|(package, _)| package)
+    }
+
+    /// [`ensure_bundled`](Self::ensure_bundled), and whether nothing had to
+    /// be done.
+    fn install_bundled(
+        &mut self,
+        bundled: &BundledTheme,
+    ) -> Result<(InstalledPackage, bool), InstallError> {
         let digest = bundled.digest();
-        if let Some(existing) = self.package(&digest)? {
-            match self.verify(&digest) {
-                Ok(()) => return Ok(existing),
-                // Whatever is wrong with the entry, even that it cannot be
-                // read: the embedded bytes replace it.
-                Err(_) => self.forget_damaged(&digest)?,
-            }
+        // Whatever is wrong with the entry, even that it cannot be read:
+        // installing the embedded bytes again repairs it.
+        if let Some(existing) = self.package(&digest)?
+            && self.verify(&digest).is_ok()
+        {
+            return Ok((existing, true));
         }
         let cache = self.paths.cache_dir().to_path_buf();
         fs::create_dir_all(&cache).map_err(InstallError::io("create cache directory", &cache))?;
@@ -154,7 +188,7 @@ impl Installer {
         let mut origin = staged.origin;
         origin.locator = BUNDLED_LOCATOR.to_owned();
         origin.local_path = None;
-        self.install(staged.candidate, origin)
+        self.install_or_repair(staged.candidate, origin, &InstallOptions::default())
     }
 
     /// Install a staged local package without activating it. The bundled
@@ -173,21 +207,15 @@ impl Installer {
         origin: SourceOrigin,
         bundled: &BundledTheme,
     ) -> Result<Imported, InstallError> {
-        let digest = candidate.sha256_hex();
-        if candidate.manifest.id == DEFAULT_THEME_ID {
-            if digest != bundled.digest() {
+        let (package, already_installed) = if candidate.manifest.id == DEFAULT_THEME_ID {
+            if candidate.sha256_hex() != bundled.digest() {
                 return Err(InstallError::ReservedId(candidate.manifest.id.clone()));
             }
             drop(candidate);
-            let already_installed = self.package(&digest)?.is_some();
-            let package = self.ensure_bundled(bundled)?;
-            return Ok(Imported {
-                package,
-                already_installed,
-            });
-        }
-        let already_installed = self.package(&digest)?.is_some();
-        let package = self.install(candidate, origin)?;
+            self.install_bundled(bundled)?
+        } else {
+            self.install_or_repair(candidate, origin, &InstallOptions::default())?
+        };
         Ok(Imported {
             package,
             already_installed,
@@ -259,6 +287,56 @@ impl Installer {
         })
     }
 
+    /// Remove a release even though profiles use it: they get the bundled
+    /// default theme in its place first (INS-009). Only for a user who saw
+    /// the profiles that [`remove`](Self::remove) lists. The bundled default
+    /// theme itself has no fallback, so for it this is `remove`.
+    ///
+    /// # Errors
+    ///
+    /// As [`remove`](Self::remove), except that profiles refuse nothing but
+    /// an apply that waits to be recovered still does.
+    /// [`InstallError::NotRemoved`] when the removal itself fails after the
+    /// profiles changed: the release stays installed, the profiles stay moved.
+    pub fn remove_with_fallback(
+        &mut self,
+        digest: &str,
+        bundled: &BundledTheme,
+    ) -> Result<Removed, InstallError> {
+        let package = self
+            .package(digest)?
+            .ok_or_else(|| InstallError::NotInstalled(digest.to_owned()))?;
+        if package.pinned {
+            return Err(InstallError::Pinned(digest.to_owned()));
+        }
+        let mut moved_profiles = self.profiles_using(digest)?;
+        let mut warnings = Vec::new();
+        if digest == bundled.digest() || self.pending_profile(digest)?.is_some() {
+            moved_profiles.clear();
+        }
+        if !moved_profiles.is_empty() {
+            let fallback = self.ensure_bundled(bundled)?;
+            let removed = self.installed_base(digest)?;
+            let fallback = self.installed_base(&fallback.digest)?;
+            warnings = self.replace_in_profiles(&moved_profiles, &removed, &fallback)?;
+        }
+        if let Err(source) = self.remove(digest) {
+            return Err(if moved_profiles.is_empty() {
+                source
+            } else {
+                InstallError::NotRemoved {
+                    moved_profiles,
+                    source: Box::new(source),
+                }
+            });
+        }
+        Ok(Removed {
+            package,
+            moved_profiles,
+            warnings,
+        })
+    }
+
     /// The profile a theme change applies to: the active one, or
     /// [`DEFAULT_PROFILE`] when none is active or safe mode is on.
     ///
@@ -289,20 +367,6 @@ impl Installer {
             previous,
             warnings,
         })
-    }
-
-    /// Drop the index row and the store entry of a damaged release so it
-    /// can be reinstalled under the same digest. Profiles keep referencing
-    /// the digest, which the reinstall restores byte for byte.
-    fn forget_damaged(&mut self, digest: &str) -> Result<(), InstallError> {
-        let entry = self.paths.store_dir().join(digest);
-        remove_package_dir(&entry)
-            .map_err(InstallError::io("remove damaged store entry", &entry))?;
-        self.storage
-            .connection()
-            .execute("DELETE FROM packages WHERE digest = ?1", [digest])
-            .map_err(InstallError::db("forget damaged package"))?;
-        Ok(())
     }
 }
 

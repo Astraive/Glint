@@ -413,6 +413,7 @@ fn operations_are_refused_by_a_host_without_state() {
             theme: "default".into(),
         },
         GlintRequest::SafeMode,
+        GlintRequest::RecoverApply,
     ] {
         let error = client.request(request).unwrap_err();
         assert_eq!(error.code(), ErrorCode::OperationUnsupported);
@@ -467,7 +468,10 @@ fn operations_reach_the_host_and_failures_keep_their_codes() {
         ResponseBody::ThemeList(_)
     ));
     let error = client
-        .request(GlintRequest::ThemeRemove { theme: "x".into() })
+        .request(GlintRequest::ThemeRemove {
+            theme: "x".into(),
+            fallback: false,
+        })
         .unwrap_err();
     assert_eq!(error.code(), ErrorCode::OperationFailed);
     let failure = error.operation().unwrap();

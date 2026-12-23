@@ -1,6 +1,6 @@
 // The manager shell: navigation for every app area, the Home status page fed
-// by the core over IPC, and the colour scheme and motion switches, floating
-// over the living backdrop. UI SDK supplies the behaviour (per-component
+// by the core over IPC, the Installed page, and the colour scheme and motion
+// switches, floating over the living backdrop. UI SDK supplies the behaviour (per-component
 // imports only); brand.css and app.css supply the look.
 
 import type { ColorSchemeValue } from "@ui-sdk/core";
@@ -13,9 +13,11 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab, TabsTabIcon } from "@ui-sdk/react/tabs";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AreaMark } from "./AreaMark.tsx";
 import { Backdrop } from "./backdrop/Backdrop.tsx";
+import { InstalledPage } from "./installed/InstalledPage.tsx";
+import { InstalledModel, type InstalledState } from "./installed/model.ts";
 import type { Bridge, DaemonStatus } from "./ipc.ts";
 import { AREAS, type Area } from "./pages.ts";
 import { colorScheme, motion } from "./preferences.ts";
@@ -202,16 +204,38 @@ export interface AppProps {
   bridge: Bridge;
   /** Status to show before the first answer (tests); null shows "checking". */
   initialStatus?: DaemonStatus | null;
+  /** Area and Installed state to start with (tests). */
+  initialArea?: string;
+  initialInstalled?: Partial<InstalledState>;
 }
 
-export function App({ bridge, initialStatus = null }: AppProps) {
-  const [area, setArea] = useState("home");
+export function App({ bridge, initialStatus = null, initialArea = "home", initialInstalled }: AppProps) {
+  const [area, setArea] = useState(initialArea);
+  const [installed] = useState(() => new InstalledModel(bridge, initialInstalled));
+  const { dragging, reading, question } = useSyncExternalStore(installed.subscribe, installed.snapshot, installed.snapshot);
   const [tone, setTone] = useState<Tone | "pending">("pending");
   const scheme = usePreference(colorScheme);
   const moving = usePreference(motion).value === "on";
+
+  useEffect(
+    () =>
+      bridge.watchFiles((event) => {
+        // A file brings its page along, whatever the user was looking at.
+        if (event.kind === "offered") setArea("installed");
+        installed.onFiles(event);
+      }),
+    [bridge, installed],
+  );
+
   return (
     <Preferences preferences={[colorScheme, motion]}>
-      <Backdrop area={area} tone={tone} light={scheme.resolved === "light"} motion={moving} />
+      <Backdrop
+        area={area}
+        tone={tone}
+        light={scheme.resolved === "light"}
+        motion={moving}
+        receiving={dragging || reading !== null || question?.kind === "install"}
+      />
       <Tabs
         className="shell"
         value={area}
@@ -241,8 +265,10 @@ export function App({ bridge, initialStatus = null }: AppProps) {
         <main className="pages">
           {AREAS.map((entry) => (
             <TabsPanel className="page" key={entry.id} value={entry.id}>
-              {entry.owner === null ? (
+              {entry.id === "home" ? (
                 <Home bridge={bridge} initialStatus={initialStatus} onTone={setTone} />
+              ) : entry.id === "installed" ? (
+                <InstalledPage model={installed} />
               ) : (
                 <Planned area={entry} />
               )}
@@ -250,6 +276,7 @@ export function App({ bridge, initialStatus = null }: AppProps) {
           ))}
         </main>
       </Tabs>
+      {dragging && area !== "installed" && <p className="plate drop-note">Drop the file to see what is in it</p>}
     </Preferences>
   );
 }

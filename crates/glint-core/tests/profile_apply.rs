@@ -11,8 +11,11 @@ use glint_core::{
     ApplyRequest, ApplyTarget, Daemon, HeadlessBackend, OperationError, ShutdownReason,
     ThemeOperation, warnings,
 };
-use glint_daemon::{DaemonError, ErrorCode};
-use glint_installer::{ApplyErrorCode, FaultPoint, Installer, NativeChange, SurfaceHost};
+use glint_daemon::{DaemonError, ErrorCode, ThemeOutcome};
+use glint_installer::{
+    ApplyErrorCode, FaultPoint, Installer, InstallerFailure, NativeAdapter, NativeChange,
+    NativeError, NativeErrorKind, RestoreSemantics, SurfaceHost,
+};
 use glint_shell::{BackendError, BackendErrorKind};
 use support::*;
 
@@ -485,6 +488,7 @@ fn without_the_adapter_the_journal_waits_and_safe_mode_still_works() {
         error.apply_error().unwrap().code(),
         ApplyErrorCode::RecoveryRequired
     );
+    assert_eq!(error.failure(), Some(InstallerFailure::RollbackIncomplete));
     let report = runtime.perform(ThemeOperation::SafeMode).unwrap();
     assert_eq!(report.theme.unwrap().theme_id, "official.default");
     // The snapshot is still there for the adapter.
@@ -497,4 +501,102 @@ fn without_the_adapter_the_journal_waits_and_safe_mode_still_works() {
             .unwrap()
             .is_some()
     );
+}
+
+/// The recovery that startup offers (INS-005): accepting it without the
+/// adapter names what stays changed and makes changes possible again.
+#[test]
+fn accepting_the_recovery_reports_what_is_left_and_unblocks_changes() {
+    let home = Home::new();
+    let (mono, _) = home.activate_mix();
+    let os = Os::default().with("wallpaper", "old.png");
+    crash_mid_apply(&home, &os, &mono);
+    let backend = HeadlessBackend::new();
+    let mut runtime = home.runtime(Daemon::new(host(SHOWN)), &backend);
+    runtime.start().unwrap();
+    let offer = support::warnings(runtime.events())
+        .into_iter()
+        .find(|(code, _)| *code == warnings::PENDING_APPLY)
+        .unwrap()
+        .1;
+    assert!(
+        offer.contains("test.preferences/wallpaper") && offer.contains("glint recover"),
+        "{offer}"
+    );
+
+    let error = daemon_error(runtime.perform(ThemeOperation::RecoverApply).unwrap_err());
+    assert_eq!(error.failure(), Some(InstallerFailure::RollbackIncomplete));
+    let rollback = error.apply_error().unwrap().rollback().unwrap();
+    assert_eq!(rollback.not_restored.len(), 1);
+    assert_eq!(
+        rollback.not_restored[0].to_string(),
+        "test.preferences/wallpaper (adapter-missing)"
+    );
+    assert_eq!(
+        rollback.active.as_ref().unwrap().package_digest,
+        mono,
+        "the previous theme is active"
+    );
+
+    runtime
+        .perform(ThemeOperation::Use { theme: MONO.into() })
+        .unwrap();
+    let report = runtime.perform(ThemeOperation::RecoverApply).unwrap();
+    let ThemeOutcome::Recovered { rollback, active } = report.outcome else {
+        panic!("a recovery outcome");
+    };
+    assert_eq!(rollback, None, "nothing is left to recover");
+    assert_eq!(active.unwrap().package_digest, mono);
+}
+
+/// An adapter that cannot put its preference back is named at startup.
+#[test]
+fn an_incomplete_rollback_at_startup_names_the_preference() {
+    let home = Home::new();
+    let (mono, _) = home.activate_mix();
+    let os = Os::default().with("wallpaper", "old.png");
+    crash_mid_apply(&home, &os, &mono);
+    let backend = HeadlessBackend::new();
+    let daemon = Daemon::new(host(SHOWN)).with_native_adapter(Locked);
+    let mut runtime = home.runtime(daemon, &backend);
+    runtime.start().unwrap();
+    let warned = support::warnings(runtime.events());
+    let (_, message) = warned
+        .iter()
+        .find(|(code, _)| *code == warnings::ROLLBACK_INCOMPLETE)
+        .unwrap_or_else(|| panic!("{warned:?}"));
+    assert!(
+        message.contains("test.preferences/wallpaper (restore-failed)"),
+        "{message}"
+    );
+}
+
+/// The `test.preferences` adapter on a host that refuses every write.
+struct Locked;
+
+impl NativeAdapter for Locked {
+    fn id(&self) -> &str {
+        "test.preferences"
+    }
+    fn semantics(&self) -> RestoreSemantics {
+        RestoreSemantics::REVERSIBLE
+    }
+    fn snapshot(&mut self, _setting: &str) -> Result<String, NativeError> {
+        Err(NativeError::new(
+            NativeErrorKind::PermissionDenied,
+            "policy",
+        ))
+    }
+    fn apply(&mut self, _setting: &str, _value: &str) -> Result<(), NativeError> {
+        Err(NativeError::new(
+            NativeErrorKind::PermissionDenied,
+            "policy",
+        ))
+    }
+    fn restore(&mut self, _setting: &str, _snapshot: &str) -> Result<(), NativeError> {
+        Err(NativeError::new(
+            NativeErrorKind::PermissionDenied,
+            "policy",
+        ))
+    }
 }

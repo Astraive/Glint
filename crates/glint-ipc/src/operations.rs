@@ -1,6 +1,6 @@
 //! Typed theme operations (CLI-006): the wire types of the state-changing
-//! requests `theme-import`, `theme-use`, `theme-remove`, `safe-mode` and the
-//! store reads `theme-list` and `theme-export`.
+//! requests `theme-import`, `theme-use`, `theme-remove`, `safe-mode`,
+//! `recover-apply` and the store reads `theme-list` and `theme-export`.
 //!
 //! These are additive API version 1 request types (ADR 0010, evolution):
 //! a server without them answers `GLINT_IPC_UNKNOWN_REQUEST`, one whose
@@ -43,9 +43,24 @@ pub struct PackageInfo {
     pub installed_at: i64,
     /// Whether this is the bundled default theme.
     pub bundled: bool,
+    /// The user keeps this release: it cannot be removed (INS-009).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// The profiles that use it, for `theme-list` and `theme-pin`; removal
+    /// needs a fallback while there is one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<String>,
 }
 
 impl PackageInfo {
+    /// With whether the user keeps it and which profiles use it.
+    #[must_use]
+    pub fn with_use(mut self, pinned: bool, profiles: Vec<String>) -> Self {
+        self.pinned = pinned;
+        self.profiles = profiles;
+        self
+    }
+
     /// A package description.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -69,6 +84,8 @@ impl PackageInfo {
             size,
             installed_at,
             bundled,
+            pinned: false,
+            profiles: Vec::new(),
         }
     }
 }
@@ -119,7 +136,7 @@ impl ThemeListReply {
 pub struct ThemeImportReply {
     /// The installed release.
     pub package: PackageInfo,
-    /// The digest was installed already; nothing changed.
+    /// The release was installed already and intact; nothing changed.
     pub already_installed: bool,
     /// Advisory only. Older v1 replies omit this field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -239,6 +256,31 @@ impl ThemeActivationReply {
     }
 }
 
+/// The answer to `recover-apply` (INS-005). A recovery that could not restore
+/// everything is an error (`GLINT_APPLY_ROLLBACK_INCOMPLETE`) that names what
+/// is left, never this reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ApplyRecoveryReply {
+    /// False when no apply was interrupted, so there was nothing to do.
+    pub recovered: bool,
+    /// The native preferences put back, as `adapter/setting`.
+    pub restored: Vec<String>,
+    /// The active profile, which the interrupted apply never changed.
+    pub active: Option<ActiveInfo>,
+}
+
+impl ApplyRecoveryReply {
+    /// A reply.
+    pub fn new(recovered: bool, restored: Vec<String>, active: Option<ActiveInfo>) -> Self {
+        Self {
+            recovered,
+            restored,
+            active,
+        }
+    }
+}
+
 /// The answer to `theme-remove`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -249,6 +291,13 @@ pub struct ThemeRemoveReply {
     pub version: String,
     /// The removed release's digest.
     pub digest: String,
+    /// Profiles that no longer use it (INS-009): the default theme is their
+    /// base theme now, or a surface went back to the base theme they have.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved_profiles: Vec<String>,
+    /// Profile files that could not be written, or that were kept aside.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 impl ThemeRemoveReply {
@@ -262,8 +311,122 @@ impl ThemeRemoveReply {
             id: id.into(),
             version: version.into(),
             digest: digest.into(),
+            moved_profiles: Vec::new(),
+            warnings: Vec::new(),
         }
     }
+
+    /// With the profiles that no longer use it, and what to know about their
+    /// files.
+    #[must_use]
+    pub fn with_fallback(mut self, moved_profiles: Vec<String>, warnings: Vec<String>) -> Self {
+        self.moved_profiles = moved_profiles;
+        self.warnings = warnings;
+        self
+    }
+}
+
+/// The answer to `theme-pin`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ThemePinReply {
+    /// The release as it is now.
+    pub package: PackageInfo,
+}
+
+impl ThemePinReply {
+    /// A reply.
+    pub fn new(package: PackageInfo) -> Self {
+        Self { package }
+    }
+}
+
+/// What `theme-review` looks at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewTarget {
+    /// A package that is not installed: the absolute path of an archive or
+    /// a theme directory.
+    Path(String),
+    /// An installed release: `ID`, `ID@VERSION` or a digest.
+    Theme(String),
+}
+
+/// Who a manifest says made the theme. Nothing verifies this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Publisher {
+    /// Name.
+    pub name: String,
+    /// Contact e-mail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Home page; never opened by Glint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// One permission a theme declares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionInfo {
+    /// Capability ID of the v1 registry.
+    pub id: String,
+    /// Required or optional in the manifest.
+    pub role: CapabilityNoticeRole,
+    /// `read`, `write` or `present`.
+    pub access: String,
+    /// `low`, `moderate` or `high`.
+    pub sensitivity: String,
+    /// True when using it changes a setting of the operating system.
+    pub os_setting: bool,
+    /// What a theme needs it for. Glint's own text from the capability
+    /// registry, never the author's.
+    pub reason: String,
+    /// The user granted it to this exact release in the reviewed profile.
+    pub granted: bool,
+}
+
+/// The answer to `theme-review`: everything a user should know before
+/// installing or using a theme (MGR-004).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThemeReviewReply {
+    /// Manifest `id`.
+    pub id: String,
+    /// Manifest `version`.
+    pub version: String,
+    /// Display name.
+    pub name: String,
+    /// Description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Who the manifest says made it.
+    pub publisher: Publisher,
+    /// License expression.
+    pub license: String,
+    /// Content digest; `theme-import` takes it as `reviewed`.
+    pub digest: String,
+    /// Archive size in bytes.
+    pub size: u64,
+    /// ADR 0006 origin.
+    pub origin: String,
+    /// Source kind (`local-archive`, ...).
+    pub source_kind: String,
+    /// Canonical source location.
+    pub source_locator: String,
+    /// `unsigned`, or `unknown`. No signature is verified before SEC-005.
+    pub signing: String,
+    /// Operating systems the author supports: `windows`, `linux`, `macos`.
+    pub platforms: Vec<String>,
+    /// The operating system the core runs on.
+    pub host: String,
+    /// Every declared permission, required ones first.
+    pub permissions: Vec<PermissionInfo>,
+    /// What the host does not offer of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capability_notices: Vec<CapabilityNotice>,
+    /// The profile a theme change applies to now; `granted` is about it.
+    pub profile_id: String,
+    /// This very package is installed.
+    pub installed: bool,
 }
 
 /// The answer to `theme-export`.
@@ -368,7 +531,8 @@ pub struct OperationFailure {
     pub code: String,
     /// The failure class.
     pub kind: OperationErrorKind,
-    /// Context: `installCode`, `packageCode`, `sourceCode`, `candidates`,
+    /// Context: `taxonomy` (the class in the installer error taxonomy,
+    /// INS-006), `installCode`, `packageCode`, `sourceCode`, `candidates`,
     /// `profiles`, `pointer`, ...
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub details: BTreeMap<String, serde_json::Value>,

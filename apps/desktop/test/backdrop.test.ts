@@ -9,7 +9,8 @@ import {
   drawingSize,
   GAPS,
   hexToRgb,
-  homeTextEnd,
+  gapOf,
+  LIFTED,
   MAX_PIXELS,
   mayDrift,
   type MotionInput,
@@ -22,6 +23,7 @@ import {
   SAMPLE,
   scaleOf,
   SLOW_FRAME_MS,
+  textEnd,
   typicalFrame,
 } from "../src/backdrop/motion.ts";
 import { AREAS } from "../src/pages.ts";
@@ -89,15 +91,23 @@ describe("sculptures", () => {
     expect(GAPS.attention).toBeLessThan(GAPS.down);
   });
 
-  it("stays right of Home's words, or steps back in a small window", () => {
-    for (let width = 720; width <= 2560; width += 20) {
-      for (const height of [480, 720, 1440]) {
-        const { x, radius, strength } = placement("home", width, height);
-        if (strength === 1) expect(x - radius).toBeGreaterThanOrEqual(homeTextEnd(width));
-        else expect(strength).toBeLessThan(0.5);
+  it("opens Installed's stack for a file and only there", () => {
+    expect(gapOf("installed", "down", false)).toBe(0);
+    expect(gapOf("installed", "ok", true)).toBe(LIFTED);
+    expect(gapOf("home", "down", true)).toBe(GAPS.down);
+  });
+
+  it("stays right of the words on Home and Installed, or steps back in a small window", () => {
+    for (const area of ["home", "installed"]) {
+      for (let width = 720; width <= 2560; width += 20) {
+        for (const height of [480, 720, 1440]) {
+          const { x, radius, strength } = placement(area, width, height);
+          if (strength === 1) expect(x - radius).toBeGreaterThanOrEqual(textEnd(width));
+          else expect(strength).toBeLessThan(0.5);
+        }
       }
+      expect(placement(area, 1100, 720).strength).toBe(1);
     }
-    expect(placement("home", 1100, 720).strength).toBe(1);
   });
 });
 

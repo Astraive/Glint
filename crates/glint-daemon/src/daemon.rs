@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
-use glint_installer::{Installer, NativeAdapter, SurfaceHost};
+use glint_installer::{FaultInjector, FaultPoint, Installer, NativeAdapter, SurfaceHost};
 use glint_platform::mock::MockAdapter;
 use glint_platform::{
     Capability, CapabilityAdapter, CapabilityError, CapabilityService, CapabilitySnapshot,
@@ -53,6 +53,7 @@ impl CapabilityAdapter for BoxedAdapter {
 pub struct Daemon {
     capabilities: CapabilityService<BoxedAdapter>,
     native: Vec<Box<dyn NativeAdapter>>,
+    faults: Option<Box<dyn FaultInjector>>,
     installer: Option<Installer>,
     config: Option<AppConfig>,
     status: DaemonStatus,
@@ -75,6 +76,7 @@ impl Daemon {
         Self {
             capabilities: CapabilityService::new(BoxedAdapter(Box::new(adapter))),
             native: Vec::new(),
+            faults: None,
             installer: None,
             config: None,
             status: DaemonStatus::Created,
@@ -94,6 +96,13 @@ impl Daemon {
     #[must_use]
     pub fn with_native_adapter(mut self, adapter: impl NativeAdapter + 'static) -> Self {
         self.native.push(Box::new(adapter));
+        self
+    }
+
+    /// Simulate failures in the installer ([`FaultInjector`]). Tests only.
+    #[must_use]
+    pub fn with_fault_injector(mut self, injector: impl FaultInjector + 'static) -> Self {
+        self.faults = Some(Box::new(injector));
         self
     }
 
@@ -212,6 +221,9 @@ impl DaemonService for Daemon {
             installed_packages: installer.installed()?.len(),
             active: installer.active_theme()?,
         };
+        if let Some(mut faults) = self.faults.take() {
+            installer.set_fault_injector(move |point: FaultPoint| faults.crash_at(point));
+        }
         self.installer = Some(installer);
         self.status = DaemonStatus::StateOpen;
         Ok(report)
@@ -324,7 +336,13 @@ impl DaemonService for Daemon {
             step: "theme_operation",
             requires: "open_state",
         })?;
-        operations::run(installer, self.capabilities.snapshot(), operation).map_err(as_operation)
+        operations::run(
+            installer,
+            self.capabilities.snapshot(),
+            &mut self.native,
+            operation,
+        )
+        .map_err(as_operation)
     }
 
     fn plan_apply(&mut self, request: ApplyRequest) -> Result<DesiredState, DaemonError> {

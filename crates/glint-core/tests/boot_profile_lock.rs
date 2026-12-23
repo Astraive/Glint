@@ -31,7 +31,10 @@ fn a_mixed_profile_boots_its_lock_is_deterministic_and_protects_its_releases() {
     assert_eq!(backend.open_surfaces(), ["dock", "panel"]);
     for digest in [mono, glass] {
         let error = runtime
-            .perform(ThemeOperation::Remove { theme: digest })
+            .perform(ThemeOperation::Remove {
+                theme: digest,
+                fallback: false,
+            })
             .unwrap_err();
         let OperationError::Daemon(error) = error else {
             panic!("expected the daemon's refusal");
@@ -57,11 +60,9 @@ fn lock_drift_boots_the_fallback_with_diagnostics_and_offers_a_migration() {
             .execute("DELETE FROM packages WHERE digest = ?1", [&mono])
             .unwrap();
     }
-    std::fs::rename(
-        home.paths.store_dir().join(&mono),
-        home.tmp.path().join("moved-away"),
-    )
-    .unwrap();
+    let entry = home.paths.store_dir().join(&mono);
+    glint_package::unseal_package_dir(&entry).unwrap();
+    std::fs::rename(&entry, home.tmp.path().join("moved-away")).unwrap();
     let backend = HeadlessBackend::new();
     let mut runtime = home.runtime(Daemon::new(host(SHOWN)), &backend);
     let ready = runtime.start().unwrap();

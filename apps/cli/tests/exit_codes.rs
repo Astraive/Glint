@@ -21,6 +21,29 @@ const USAGE: i32 = 2;
 const UNSUPPORTED: i32 = 3;
 const INVALID_PACKAGE: i32 = 4;
 const NOT_FOUND: i32 = 7;
+const INVALID_MANIFEST: i32 = 12;
+
+/// Every failure kind with its exit code, as documented.
+const KINDS: [(i64, &str); 18] = [
+    (1, "failure"),
+    (2, "usage"),
+    (3, "unsupported"),
+    (4, "invalid-package"),
+    (5, "permission-denied"),
+    (6, "daemon-unavailable"),
+    (7, "not-found"),
+    (8, "timeout"),
+    (9, "auth-required"),
+    (10, "download-failed"),
+    (11, "hash-mismatch"),
+    (12, "invalid-manifest"),
+    (13, "missing-capability"),
+    (14, "dependency-conflict"),
+    (15, "filesystem-full"),
+    (16, "renderer-start-failed"),
+    (17, "native-apply-failed"),
+    (18, "rollback-incomplete"),
+];
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -79,20 +102,8 @@ fn version_and_help_succeed() {
         .iter()
         .map(|e| (e["code"].as_i64().unwrap(), e["kind"].as_str().unwrap()))
         .collect();
-    assert_eq!(
-        kinds,
-        [
-            (0, "ok"),
-            (1, "failure"),
-            (2, "usage"),
-            (3, "unsupported"),
-            (4, "invalid-package"),
-            (5, "permission-denied"),
-            (6, "daemon-unavailable"),
-            (7, "not-found"),
-            (8, "timeout"),
-        ]
-    );
+    assert_eq!(kinds[0], (0, "ok"));
+    assert_eq!(kinds[1..], KINDS);
 
     let plain = glint(&["--version"]);
     assert_eq!(plain.status.code(), Some(OK));
@@ -260,7 +271,7 @@ fn validate_accepts_the_bundled_default_theme() {
 }
 
 #[test]
-fn invalid_surfaces_exit_4_with_the_surface_code_and_pointer() {
+fn invalid_surfaces_exit_12_with_the_surface_code_and_pointer() {
     let dir = tempfile::tempdir().unwrap();
     let theme = dir.path().join("theme");
     let source = repo_root().join("themes/default");
@@ -285,9 +296,9 @@ fn invalid_surfaces_exit_4_with_the_surface_code_and_pointer() {
 
     let envelope = json(
         &["theme", "validate", theme.to_str().unwrap()],
-        INVALID_PACKAGE,
+        INVALID_MANIFEST,
     );
-    assert_eq!(error_kind(&envelope), "invalid-package");
+    assert_eq!(error_kind(&envelope), "invalid-manifest");
     assert_eq!(
         envelope["error"]["code"],
         "GLINT_SURFACE_UNSUPPORTED_PLACEMENT"
@@ -302,7 +313,7 @@ fn invalid_surfaces_exit_4_with_the_surface_code_and_pointer() {
 }
 
 #[test]
-fn invalid_packages_exit_4_with_the_underlying_code() {
+fn invalid_packages_exit_4_or_12_with_the_underlying_code() {
     let dir = tempfile::tempdir().unwrap();
 
     let theme = dir.path().join("theme");
@@ -314,9 +325,9 @@ fn invalid_packages_exit_4_with_the_underlying_code() {
     .unwrap();
     let envelope = json(
         &["theme", "validate", theme.to_str().unwrap()],
-        INVALID_PACKAGE,
+        INVALID_MANIFEST,
     );
-    assert_eq!(error_kind(&envelope), "invalid-package");
+    assert_eq!(error_kind(&envelope), "invalid-manifest");
     assert_eq!(envelope["error"]["code"], "GLINT_MANIFEST_MISSING_ID");
     let details = &envelope["error"]["details"];
     assert_eq!(details["sourceCode"], "GLINT_SOURCE_PACKAGE_REJECTED");
@@ -337,6 +348,78 @@ fn invalid_packages_exit_4_with_the_underlying_code() {
     assert!(plain.stdout.is_empty());
     let stderr = String::from_utf8(plain.stderr).unwrap();
     assert!(stderr.starts_with("error[invalid-package]:"), "{stderr}");
+    assert!(
+        stderr.contains("\n  hint: Get the package again."),
+        "{stderr}"
+    );
+}
+
+/// Path arguments are read with the theme source grammar (SRC-002): a pasted
+/// URL, SSH source or network path is refused as what it is, with nothing
+/// opened.
+#[test]
+fn dangerous_sources_are_refused_before_anything_is_opened() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("glint");
+    for (source, exit, code) in [
+        (
+            "file:///etc/a.glint",
+            USAGE,
+            "GLINT_SOURCE_URL_DISALLOWED_SCHEME",
+        ),
+        ("ext::sh -c id", USAGE, "GLINT_SOURCE_URL_DISALLOWED_SCHEME"),
+        (
+            "git@github.com:a/b.git",
+            USAGE,
+            "GLINT_SOURCE_URL_SSH_SHORTHAND",
+        ),
+        (
+            r"\\server\share\a.glint",
+            USAGE,
+            "GLINT_SOURCE_URL_NETWORK_PATH",
+        ),
+        (
+            "~//etc/a.glint",
+            USAGE,
+            "GLINT_SOURCE_URL_INVALID_LOCAL_PATH",
+        ),
+        (
+            "https://x.example/a.git",
+            UNSUPPORTED,
+            "GLINT_SOURCE_UNSUPPORTED",
+        ),
+    ] {
+        for command in ["validate", "import"] {
+            let output = Command::new(env!("CARGO_BIN_EXE_glint"))
+                .args(["theme", command, source, "--json"])
+                .env("GLINT_HOME", &root)
+                .output()
+                .expect("run glint");
+            assert_eq!(output.status.code(), Some(exit), "{command} {source}");
+            let envelope: Value = serde_json::from_slice(&output.stdout).unwrap();
+            let errors = schema::validate(&output_schema(), &envelope);
+            assert!(errors.is_empty(), "{command} {source}: {errors:#?}");
+            assert_eq!(envelope["error"]["code"], code, "{command} {source}");
+        }
+    }
+    assert!(!root.exists(), "no store was opened");
+}
+
+#[test]
+fn a_home_relative_path_is_expanded() {
+    let home = tempfile::tempdir().unwrap();
+    let theme = home.path().join("minimal.glint");
+    let fixture = repo_root().join("tests/package-fixtures/valid-minimal");
+    glint_package::pack_directory(&fixture, &theme).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_glint"))
+        .args(["theme", "validate", "~/minimal.glint", "--json"])
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .output()
+        .expect("run glint");
+    let envelope: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(OK), "{envelope}");
+    assert_eq!(envelope["data"]["package"]["id"], "dev.example.minimal");
 }
 
 #[test]
@@ -352,18 +435,9 @@ fn missing_paths_exit_7() {
 fn failure_schema_pairs_each_kind_with_its_exit_code() {
     let schema = output_schema();
     let mut envelope = json(&["permissions", "list"], UNSUPPORTED);
-    for (expected, kind) in [
-        (1, "failure"),
-        (2, "usage"),
-        (3, "unsupported"),
-        (4, "invalid-package"),
-        (5, "permission-denied"),
-        (6, "daemon-unavailable"),
-        (7, "not-found"),
-        (8, "timeout"),
-    ] {
+    for (expected, kind) in KINDS {
         envelope["error"]["kind"] = Value::from(kind);
-        for code in 1..=8 {
+        for code in 1..=18 {
             envelope["exitCode"] = Value::from(code);
             let errors = schema::validate(&schema, &envelope);
             assert_eq!(
