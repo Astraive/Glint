@@ -13,9 +13,10 @@ use support::{Daemon, glint_home, run_once};
 
 const LISTENING: &str = "glint-daemon: ipc listening";
 
-/// The bundled default theme as a `.glint` file.
+/// The fixture theme as a `.glint` file.
 fn package(dir: &Path) -> PathBuf {
-    let theme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/default");
+    let theme = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/package-fixtures/installable-panel");
     let archive = dir.join("Opened theme.glint");
     glint_package::pack_directory(&theme, &archive).unwrap();
     archive
@@ -38,7 +39,7 @@ fn a_second_launch_with_a_file_lets_the_running_core_import_it() {
     core.wait_for("stage acquire-instance");
 
     let mut second = Daemon::spawn_with(home.path(), &[archive.to_str().unwrap()]);
-    second.wait_for("handed-over imported official.default");
+    second.wait_for("handed-over imported dev.example.installable");
     let (code, out) = second.finish();
     assert_eq!(code, Some(0), "{out}");
     assert!(!out.contains(LISTENING), "{out}");
@@ -52,15 +53,15 @@ fn a_launch_with_a_file_becomes_the_core_when_none_runs() {
     let files = tempfile::tempdir().unwrap();
     let archive = package(files.path());
     let mut core = Daemon::spawn_with(home.path(), &[archive.to_str().unwrap()]);
-    core.wait_for("handed-over imported official.default");
+    core.wait_for("handed-over imported dev.example.installable");
     // Nobody controls it through stdin, so it goes on when that closes; the
     // next launch finds it.
     core.close_stdin();
-    let second = run_once(home.path(), &["--use", "official.default"]);
+    let second = run_once(home.path(), &["--use", "dev.example.installable"]);
     let stdout = String::from_utf8_lossy(&second.stdout);
     assert_eq!(second.status.code(), Some(0), "{stdout}");
     assert!(
-        stdout.contains("handed-over using official.default"),
+        stdout.contains("handed-over using dev.example.installable"),
         "{stdout}"
     );
     assert!(!stdout.contains(LISTENING), "{stdout}");
