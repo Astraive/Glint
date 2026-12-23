@@ -234,6 +234,9 @@ fn visit_tags(text: &str, budget: &mut Budget, check: &mut TagCheck<'_>) -> Opti
         };
         loop {
             let name_start = until(at, &|b| !space(b) && b != b'/');
+            if let Some(found) = budget.read(name_start - at) {
+                return Some(found);
+            }
             if name_start == bytes.len()
                 || bytes[name_start] == b'>'
                 || !checked.insert((name_start, kind))
@@ -549,6 +552,9 @@ fn scan_js_text(lower: &str, budget: &mut Budget) -> Option<String> {
                 continue;
             };
             let value = candidate[1..].split(quote).next().unwrap_or("");
+            if let Some(found) = budget.read(value.len()) {
+                return Some(found);
+            }
             if is_remote(value) {
                 return Some(value.to_owned());
             }
@@ -804,6 +810,20 @@ mod tests {
                 let _ = find_active_content(name, text.as_bytes());
                 assert!(started.elapsed().as_secs() < 20, "{attributes} in {name}");
             }
+        }
+        // Many tags in front of one endless run of spaces, and many markers in
+        // front of one endless string.
+        let limit = 4 * 1024 * 1024;
+        let spaces = "<".repeat(11_000) + &" ".repeat(limit - 11_000);
+        let string = "from//".repeat(4_000) + "\n'" + &"\u{1}".repeat(limit - 24_002);
+        for (text, name) in [(&spaces, "i.html"), (&spaces, "i.svg"), (&string, "m.js")] {
+            let started = std::time::Instant::now();
+            let _ = remote(name, text);
+            let _ = find_active_content(name, text.as_bytes());
+            assert!(
+                started.elapsed().as_secs() < 20,
+                "one endless run in {name}"
+            );
         }
         // The same with styles and scripts, alone and inside a document.
         for (piece, name) in [
