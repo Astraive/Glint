@@ -216,10 +216,23 @@ fn is_global(code: &str, at: usize, name: &str) -> bool {
     });
     let after = code[at + name.len()..].trim_start();
     let key = after.starts_with(':') && before.ends_with(['{', ',']);
+    // `{ fetch() {} }` and `class { fetch() {} }` declare a method.
+    let method = after.starts_with('(') && {
+        let mut depth = 0_usize;
+        let end = after.find(|c| {
+            depth = match c {
+                '(' => depth + 1,
+                ')' => depth - 1,
+                _ => depth,
+            };
+            depth == 0
+        });
+        end.is_some_and(|end| after[end + 1..].trim_start().starts_with('{'))
+    };
     let declared = ["function", "const", "let", "var", "class", "import"]
         .iter()
         .any(|word| before.ends_with(word));
-    owner.unwrap_or(true) && !key && !declared
+    owner.unwrap_or(true) && !key && !method && !declared
 }
 
 pub(super) fn lint(report: &mut Report<'_>, package: Option<&[&str]>) {

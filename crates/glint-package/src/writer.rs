@@ -385,7 +385,9 @@ fn collect(
             && meta.is_dir()
             && PROJECT_DIR_NAMES.contains(&name)
             && dir.join("package.json").is_file();
-        if source || is_excluded_name(name, meta.is_dir()) {
+        // The package that was made here last time (CRT-004).
+        let package = rel.is_empty() && !meta.is_dir() && name.ends_with(".glint");
+        if source || package || is_excluded_name(name, meta.is_dir()) {
             excluded.push(child_rel);
             continue;
         }
