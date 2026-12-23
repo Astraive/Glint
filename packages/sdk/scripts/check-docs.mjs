@@ -85,7 +85,7 @@ function problems(text, examples = new Map()) {
         found.push(`${name}: no "${label}"`);
       }
     }
-    const code = /^```tsx?\n([^]+?)\n```$/m.exec(section)?.[1];
+    const code = /^```tsx?\n([\s\S]+?)\n```$/m.exec(section)?.[1];
     if (code === undefined) found.push(`${name}: no example`);
     else examples.set(name, example(name, code));
     const capability = /^- \*\*Capability:\*\* (.*)$/m.exec(section)?.[1] ?? "";

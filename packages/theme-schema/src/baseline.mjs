@@ -10,16 +10,16 @@ const { webview2, webkitgtk, wkwebview } = data.engines;
 function code(text, language) {
   const skipped =
     language === "css"
-      ? /\/\*[^]*?\*\/|"(?:\\[^]|[^"\\\n])*"|'(?:\\[^]|[^'\\\n])*'|url\([^)"']*\)/g
-      : /\/\*[^]*?\*\/|(?<![:\\])\/\/[^\n]*|"(?:\\[^]|[^"\\\n])*"|'(?:\\[^]|[^'\\\n])*'/g;
+      ? /\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|url\([^)"']*\)/g
+      : /\/\*[\s\S]*?\*\/|(?<![:\\])\/\/[^\n]*|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
   return text.replace(skipped, (match) => match.replace(/[^\n]/g, " "));
 }
 
-const escape = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+const quoteRegex = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 
 /** How a feature looks in source text. */
 function pattern({ kind, match }) {
-  const name = escape(match);
+  const name = quoteRegex(match);
   switch (kind) {
     case "property":
       return new RegExp(`(?<=[{;\\s])${name}(?=\\s*:)`, "g");
