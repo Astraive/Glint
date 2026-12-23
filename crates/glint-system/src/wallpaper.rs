@@ -89,6 +89,13 @@ pub struct WallpaperAdapter<B: WallpaperBackend + 'static> {
 struct State<B> {
     backend: B,
     shows: BTreeMap<String, slideshow::Show>,
+    /// What the record holds of displays without a running slideshow: not
+    /// started yet, not attached now, or not brought back.
+    kept: BTreeMap<String, slideshow::Saved>,
+    /// Whether the record was read. Nothing writes it before.
+    recalled: bool,
+    /// Why it could not be read.
+    unread: Option<NativeError>,
     paused: bool,
     stopped: bool,
     last_error: Option<NativeError>,
@@ -108,6 +115,9 @@ impl<B: WallpaperBackend + 'static> WallpaperAdapter<B> {
             state: Arc::new(Mutex::new(State {
                 backend,
                 shows: BTreeMap::new(),
+                kept: BTreeMap::new(),
+                recalled: false,
+                unread: None,
                 paused: false,
                 stopped: false,
                 last_error: None,
@@ -179,7 +189,8 @@ impl<B: WallpaperBackend + 'static> NativeAdapter for WallpaperAdapter<B> {
     }
 
     fn snapshot(&mut self, setting: &str) -> Result<String, NativeError> {
-        let state = lock(&self.state);
+        let mut state = lock(&self.state);
+        state.recall();
         let (_, displays) = self.target(&state, setting)?;
         let mut snapshot = Snapshot {
             displays: BTreeMap::new(),
@@ -187,11 +198,12 @@ impl<B: WallpaperBackend + 'static> NativeAdapter for WallpaperAdapter<B> {
         };
         for display in displays {
             // The picture before the slideshow, not the one it shows now.
-            let before = match state.shows.get(&display) {
-                Some(show) => {
-                    let slideshow = show.slideshow.clone();
-                    snapshot.slideshows.insert(display.clone(), slideshow);
-                    show.before.clone()
+            let before = match state.known(&display) {
+                Some(known) => {
+                    if let Some(slideshow) = known.slideshow {
+                        snapshot.slideshows.insert(display.clone(), slideshow);
+                    }
+                    known.before
                 }
                 None => state.backend.get(&display)?,
             };
@@ -202,13 +214,14 @@ impl<B: WallpaperBackend + 'static> NativeAdapter for WallpaperAdapter<B> {
 
     fn apply(&mut self, setting: &str, value: &str) -> Result<(), NativeError> {
         let mut state = lock(&self.state);
+        state.recall();
         let (kind, displays) = self.target(&state, setting)?;
         if kind == WALLPAPER {
             let picture = Path::new(value);
             check_picture(picture)?;
             for display in displays {
-                state.shows.remove(&display);
                 state.backend.set(&display, picture)?;
+                state.forget(&display);
             }
             return state.save();
         }
@@ -225,23 +238,19 @@ impl<B: WallpaperBackend + 'static> NativeAdapter for WallpaperAdapter<B> {
         let _ = setting;
         let snapshot: Snapshot = serde_json::from_str(snapshot).map_err(failure)?;
         let mut state = lock(&self.state);
+        state.recall();
         let attached = state.backend.displays()?;
         let mut left = Vec::new();
         for (display, before) in &snapshot.displays {
-            state.shows.remove(display);
-            let result = if attached.contains(display) {
-                state.backend.restore(display, before)
-            } else {
-                Err(NativeError::new(
-                    NativeErrorKind::Unavailable,
-                    "it is not attached",
-                ))
+            let wanted = slideshow::Saved {
+                slideshow: snapshot
+                    .slideshows
+                    .get(display)
+                    .filter(|_| self.timer.is_some())
+                    .cloned(),
+                before: before.clone(),
             };
-            let result = result.and_then(|()| match snapshot.slideshows.get(display) {
-                Some(slideshow) if self.timer.is_some() => state.start(display, slideshow),
-                _ => Ok(()),
-            });
-            if let Err(error) = result {
+            if let Err(error) = state.bring_back(&attached, display, wanted) {
                 left.push((display, error));
             }
         }

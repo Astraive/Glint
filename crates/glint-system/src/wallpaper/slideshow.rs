@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
@@ -137,31 +138,56 @@ impl Slideshow {
 }
 
 /// What survives a restart of Glint, per display.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Saved {
-    slideshow: Slideshow,
-    before: String,
+pub(super) struct Saved {
+    /// Goes on when it can. Without one the slideshow is over, and only the
+    /// wallpaper from before is still due.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) slideshow: Option<Slideshow>,
+    /// What the display showed before.
+    pub(super) before: String,
 }
 
 /// A slideshow on one display.
 pub(super) struct Show {
-    pub(super) slideshow: Slideshow,
+    slideshow: Slideshow,
     /// What the display showed before.
-    pub(super) before: String,
+    before: String,
     shown: usize,
     due: Instant,
 }
 
+impl Show {
+    fn saved(&self) -> Saved {
+        Saved {
+            slideshow: Some(self.slideshow.clone()),
+            before: self.before.clone(),
+        }
+    }
+}
+
 impl<B: WallpaperBackend> State<B> {
+    /// The slideshow of `display` and the wallpaper from before it.
+    pub(super) fn known(&self, display: &str) -> Option<Saved> {
+        let running = self.shows.get(display).map(Show::saved);
+        running.or_else(|| self.kept.get(display).cloned())
+    }
+
+    /// Nothing is due on `display` any more.
+    pub(super) fn forget(&mut self, display: &str) {
+        self.shows.remove(display);
+        self.kept.remove(display);
+    }
+
     /// Starts `slideshow` on `display`, in place of the one that runs there.
     pub(super) fn start(
         &mut self,
         display: &str,
         slideshow: &Slideshow,
     ) -> Result<(), NativeError> {
-        let before = match self.shows.get(display) {
-            Some(show) => show.before.clone(),
+        let before = match self.known(display) {
+            Some(known) => known.before,
             None => self.backend.get(display)?,
         };
         self.start_over(display, slideshow, before)?;
@@ -181,6 +207,7 @@ impl<B: WallpaperBackend> State<B> {
             ));
         };
         self.backend.set(display, slideshow.pictures()[shown])?;
+        self.kept.remove(display);
         self.shows.insert(
             display.to_owned(),
             Show {
@@ -193,43 +220,119 @@ impl<B: WallpaperBackend> State<B> {
         Ok(())
     }
 
-    /// Records what runs, so that the wallpaper from before is not lost when
-    /// Glint stops.
-    pub(super) fn save(&self) -> Result<(), NativeError> {
+    /// Makes `display` what `wanted` says. What fails is kept for the next
+    /// start if a slideshow has changed this display; otherwise only the
+    /// caller knows its wallpaper from before.
+    pub(super) fn bring_back(
+        &mut self,
+        attached: &[String],
+        display: &str,
+        wanted: Saved,
+    ) -> Result<(), NativeError> {
+        let changed = wanted.slideshow.is_some() || self.known(display).is_some();
+        self.forget(display);
+        let result = if attached.iter().any(|known| known == display) {
+            self.backend
+                .restore(display, &wanted.before)
+                .and_then(|()| match &wanted.slideshow {
+                    Some(slideshow) => self.start_over(display, slideshow, wanted.before.clone()),
+                    None => Ok(()),
+                })
+        } else {
+            Err(NativeError::new(
+                NativeErrorKind::Unavailable,
+                "it is not attached",
+            ))
+        };
+        if result.is_err() && changed {
+            self.kept.insert(display.to_owned(), wanted);
+        }
+        result
+    }
+
+    /// Reads what an earlier process recorded, once and before anything is
+    /// written there. A record that cannot be read is put aside and named by
+    /// [`load`](Self::load).
+    pub(super) fn recall(&mut self) {
+        if std::mem::replace(&mut self.recalled, true) {
+            return;
+        }
+        let Some(record) = &self.record else {
+            return;
+        };
+        let read = match fs::read_to_string(record) {
+            Ok(text) => serde_json::from_str(&text).map_err(failure),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(error) => Err(failure(error)),
+        };
+        match read {
+            Ok(kept) => self.kept = kept,
+            Err(error) => {
+                let _ = fs::rename(record, record.with_extension("unreadable"));
+                self.unread = Some(error);
+            }
+        }
+    }
+
+    /// Records what runs and what is kept, so that no wallpaper from before is
+    /// lost when Glint stops.
+    pub(super) fn save(&mut self) -> Result<(), NativeError> {
+        self.recall();
         let Some(record) = &self.record else {
             return Ok(());
         };
-        let saved: BTreeMap<&String, Saved> = self
-            .shows
-            .iter()
-            .map(|(display, show)| {
-                let saved = Saved {
-                    slideshow: show.slideshow.clone(),
-                    before: show.before.clone(),
-                };
-                (display, saved)
-            })
-            .collect();
+        let mut saved = self.kept.clone();
+        let running = self.shows.iter();
+        saved.extend(running.map(|(display, show)| (display.clone(), show.saved())));
         write(record, &serde_json::to_string(&saved).map_err(failure)?)
             .map_err(|error| failure(format!("the slideshow could not be recorded: {error}")))
     }
 
+    /// Goes on with everything that is kept.
     fn load(&mut self) -> Result<(), NativeError> {
-        let Some(record) = &self.record else {
+        self.recall();
+        let mut left: Vec<String> = Vec::new();
+        left.extend(self.unread.take().map(|error| error.message));
+        if !self.kept.is_empty() {
+            let attached = self.backend.displays()?;
+            for (display, wanted) in self.kept.clone() {
+                let result = match &wanted.slideshow {
+                    Some(slideshow) if attached.contains(&display) => {
+                        self.start_over(&display, slideshow, wanted.before)
+                    }
+                    _ => self.bring_back(&attached, &display, wanted),
+                };
+                if let Err(error) = result {
+                    left.push(format!("display {display}: {}", error.message));
+                }
+            }
+            left.extend(self.save().err().map(|error| error.message));
+        }
+        all_done(&left)
+    }
+
+    /// Ends every slideshow. A wallpaper that cannot come back now stays due.
+    fn stop(&mut self) -> Result<(), NativeError> {
+        self.recall();
+        let mut ended = self.kept.clone();
+        let running = self.shows.iter();
+        ended.extend(running.map(|(display, show)| (display.clone(), show.saved())));
+        if ended.is_empty() {
             return Ok(());
-        };
-        let text = match fs::read_to_string(record) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(failure(error)),
-        };
-        let saved: BTreeMap<String, Saved> = serde_json::from_str(&text).map_err(failure)?;
-        for (display, saved) in saved {
-            if !self.shows.contains_key(&display) {
-                self.start_over(&display, &saved.slideshow, saved.before)?;
+        }
+        let attached = self.backend.displays()?;
+        let mut left = Vec::new();
+        for (display, known) in ended {
+            let wanted = Saved {
+                slideshow: None,
+                before: known.before,
+            };
+            if let Err(error) = self.bring_back(&attached, &display, wanted) {
+                left.push(format!("display {display}: {}", error.message));
             }
         }
-        Ok(())
+        left.extend(self.save().err().map(|error| error.message));
+        all_done(&left)
     }
 
     /// Shows what is due by `now` and returns when to look again.
@@ -265,8 +368,21 @@ impl<B: WallpaperBackend> State<B> {
 
 fn write(record: &Path, text: &str) -> std::io::Result<()> {
     let new = record.with_extension("new");
-    fs::write(&new, text)?;
+    let mut file = fs::File::create(&new)?;
+    file.write_all(text.as_bytes())?;
+    // Before the old one is replaced: a power cut must not leave an empty one.
+    file.sync_all()?;
+    drop(file);
     fs::rename(&new, record)
+}
+
+/// An error that names what is `left`, if anything.
+fn all_done(left: &[String]) -> Result<(), NativeError> {
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(failure(left.join("; ")))
+    }
 }
 
 /// The thread that changes pictures.
@@ -346,21 +462,9 @@ impl<B: WallpaperBackend + 'static> Control for (Arc<Mutex<State<B>>>, Arc<Condv
     }
 
     fn stop(&self) -> Result<(), NativeError> {
-        let mut state = lock(&self.0);
-        let mut left = Vec::new();
-        for (display, show) in std::mem::take(&mut state.shows) {
-            if let Err(error) = state.backend.restore(&display, &show.before) {
-                left.push(format!("display {display}: {}", error.message));
-            }
-        }
-        if let Err(error) = state.save() {
-            left.push(error.message);
-        }
-        if left.is_empty() {
-            Ok(())
-        } else {
-            Err(failure(left.join("; ")))
-        }
+        let result = lock(&self.0).stop();
+        self.1.notify_all();
+        result
     }
 
     fn last_error(&self) -> Option<NativeError> {
@@ -375,12 +479,14 @@ pub struct SlideshowControl {
 }
 
 impl SlideshowControl {
-    /// Carries on with the slideshows that ran when Glint last stopped. Call it
-    /// once this process is the only Glint of the user.
+    /// Carries on with the slideshows that ran when Glint last stopped, and
+    /// brings back the wallpapers that could not come back then. Call it once
+    /// this process is the only Glint of the user.
     ///
     /// # Errors
     ///
-    /// Why one could not go on.
+    /// Names the displays where that failed. The others go on, and those stay
+    /// recorded for the next time.
     pub fn continue_saved(&self) -> Result<(), NativeError> {
         self.shared.load()
     }
@@ -400,7 +506,8 @@ impl SlideshowControl {
     ///
     /// # Errors
     ///
-    /// Names the displays that kept a picture of the slideshow.
+    /// Names the displays that kept a picture of the slideshow. Their wallpapers
+    /// from before stay recorded for [`continue_saved`](Self::continue_saved).
     pub fn stop(&self) -> Result<(), NativeError> {
         self.shared.stop()
     }

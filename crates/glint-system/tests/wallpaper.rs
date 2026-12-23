@@ -285,3 +285,152 @@ fn a_slideshow_and_the_wallpaper_before_it_survive_a_restart() {
     adapter.slideshows().unwrap().continue_saved().unwrap();
     assert_eq!(desktop.shows("left"), "old-left");
 }
+
+/// The core rolls an interrupted apply back before the slideshows go on.
+#[test]
+fn a_crash_on_one_display_does_not_cost_another_one_its_wallpaper() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = pictures(dir.path());
+    let desktop = Desktop::with_two_displays();
+    let start = || {
+        WallpaperAdapter::new("test.wallpaper", desktop.clone())
+            .with_slideshows(Some(dir.path().join("slideshows.json")))
+            .unwrap()
+    };
+    let mut adapter = start();
+    let value = json!({ "everySeconds": 3600, "pictures": pictures }).to_string();
+    adapter.apply("slideshow/right", &value).unwrap();
+    let journal = adapter.snapshot("wallpaper/left").unwrap();
+    adapter
+        .apply("wallpaper/left", pictures[2].to_str().unwrap())
+        .unwrap();
+    drop(adapter);
+
+    let mut adapter = start();
+    adapter.restore("wallpaper/left", &journal).unwrap();
+    let control = adapter.slideshows().unwrap();
+    control.continue_saved().unwrap();
+    assert_eq!(desktop.shows("right"), "one");
+    control.stop().unwrap();
+    assert_eq!(desktop.shows("left"), "old-left");
+    assert_eq!(desktop.shows("right"), "old-right");
+}
+
+/// A laptop that starts without its dock, or loses it.
+#[test]
+fn a_display_that_is_away_gets_its_wallpaper_when_it_is_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = pictures(dir.path());
+    let desktop = Desktop::with_two_displays();
+    let start = || {
+        WallpaperAdapter::new("test.wallpaper", desktop.clone())
+            .with_slideshows(Some(dir.path().join("slideshows.json")))
+            .unwrap()
+    };
+    let show = |display: &str, picture: &str| {
+        let mut desk = desktop.0.lock().unwrap();
+        desk.shown.insert(display.to_owned(), picture.to_owned());
+    };
+    let away = |display: &str| desktop.0.lock().unwrap().shown.remove(display).unwrap();
+    let message = |result: Result<(), NativeError>| result.unwrap_err().message;
+    let value = json!({ "everySeconds": 3600, "pictures": pictures }).to_string();
+    let mut adapter = start();
+    adapter.apply(SLIDESHOW, &value).unwrap();
+    drop(adapter);
+
+    // Away at the start: the other display goes on, and a change there does
+    // not forget this one.
+    let picture = away("left");
+    show("right", "something-else");
+    let mut adapter = start();
+    let control = adapter.slideshows().unwrap();
+    let gone = "display left: it is not attached";
+    assert_eq!(message(control.continue_saved()), gone);
+    assert_eq!(desktop.shows("right"), "one");
+    adapter.apply("slideshow/right", &value).unwrap();
+    drop(adapter);
+
+    // Back at the next start: its slideshow goes on.
+    show("left", "something-else");
+    drop(control);
+    let adapter = start();
+    let control = adapter.slideshows().unwrap();
+    control.continue_saved().unwrap();
+    assert_eq!(desktop.shows("left"), "one");
+
+    // Away when the slideshows end, and back before the next start.
+    away("left");
+    assert_eq!(message(control.stop()), gone);
+    assert_eq!(desktop.shows("right"), "old-right");
+    show("left", &picture);
+    drop(adapter);
+    let adapter = start();
+    let control = adapter.slideshows().unwrap();
+    control.continue_saved().unwrap();
+    assert_eq!(desktop.shows("left"), "old-left");
+
+    // Nothing is due any more, so the user's next wallpaper stays.
+    show("left", "the-users");
+    drop(adapter);
+    let adapter = start();
+    let control = adapter.slideshows().unwrap();
+    control.continue_saved().unwrap();
+    control.stop().unwrap();
+    assert_eq!(desktop.shows("left"), "the-users");
+}
+
+/// Away at the start and back before the slideshows end; and a system that
+/// refuses at the end.
+#[test]
+fn what_could_not_come_back_is_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = pictures(dir.path());
+    let desktop = Desktop::with_two_displays();
+    let start = || {
+        WallpaperAdapter::new("test.wallpaper", desktop.clone())
+            .with_slideshows(Some(dir.path().join("slideshows.json")))
+            .unwrap()
+    };
+    let value = json!({ "everySeconds": 3600, "pictures": pictures }).to_string();
+    let mut adapter = start();
+    adapter.apply(SLIDESHOW, &value).unwrap();
+    drop(adapter);
+
+    let picture = desktop.0.lock().unwrap().shown.remove("left").unwrap();
+    let adapter = start();
+    let control = adapter.slideshows().unwrap();
+    control.continue_saved().unwrap_err();
+    desktop
+        .0
+        .lock()
+        .unwrap()
+        .shown
+        .insert("left".to_owned(), picture);
+    desktop.0.lock().unwrap().refuses = Some("right".to_owned());
+    let error = control.stop().unwrap_err();
+    assert_eq!(error.message, "display right: refused");
+    assert_eq!(desktop.shows("left"), "old-left");
+    assert_eq!(desktop.shows("right"), "one");
+    desktop.0.lock().unwrap().refuses = None;
+    control.stop().unwrap();
+    assert_eq!(desktop.shows("right"), "old-right");
+}
+
+#[test]
+fn a_damaged_record_is_put_aside_and_named_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = pictures(dir.path());
+    let record = dir.path().join("slideshows.json");
+    fs::write(&record, "").unwrap();
+    let desktop = Desktop::with_two_displays();
+    let mut adapter = WallpaperAdapter::new("test.wallpaper", desktop.clone())
+        .with_slideshows(Some(record.clone()))
+        .unwrap();
+    let control = adapter.slideshows().unwrap();
+    let value = json!({ "everySeconds": 3600, "pictures": pictures }).to_string();
+    adapter.apply("slideshow/left", &value).unwrap();
+    control.continue_saved().unwrap_err();
+    control.continue_saved().unwrap();
+    assert!(record.with_extension("unreadable").exists());
+    assert!(fs::read_to_string(&record).unwrap().contains("old-left"));
+}

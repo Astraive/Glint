@@ -67,9 +67,12 @@ first, and a failure or a crash puts it back and names what could not be.
   with its default value written down.
 - A **slideshow** is `{"everySeconds": 600, "pictures": [...]}` or
   `{"daily": [{"from": "07:00", "picture": "..."}]}`. One thread sleeps until the
-  next change. It pauses while the emergency shortcut keeps the surfaces off and
-  while the core is stopped, `slideshows.json` in the data directory remembers
-  it and the wallpaper from before, and ending it brings that wallpaper back.
+  next change. It pauses while the emergency shortcut keeps the surfaces off,
+  also through `glint safe-mode`, and while the core is stopped. Another
+  wallpaper ends it, and undoing the apply brings the one from before back.
+- `slideshows.json` in the data directory remembers each slideshow and the
+  wallpaper from before it. A display that is away, or does not take its
+  wallpaper back, stays in it and is tried again at the next start of the core.
 
 ## Not there yet
 
@@ -80,6 +83,8 @@ first, and a failure or a crash puts it back and names what could not be.
 - Profiles and themes cannot name these preferences (`integrations` in a manifest
   is refused until SCH-005, #95), and no command or page offers them. Callers of
   `Runtime::apply_profile` can.
+- Nobody can end the slideshows as such: `SlideshowControl::stop`, which brings
+  every wallpaper from before back, has no command or page yet.
 
 ## Still to be seen by a person
 
