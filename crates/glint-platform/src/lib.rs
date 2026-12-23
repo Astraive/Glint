@@ -45,6 +45,8 @@
 //! - [`PlatformRegistry`] (CAP-007): picks the adapter for the running
 //!   [`PlatformSession`] from those the app registered, and an adapter that
 //!   explains itself where there is none.
+//! - [`LoginItem`] (COR-008): the entry that starts Glint when the user signs
+//!   in; each adapter crate has the one of its system.
 //!
 //! Every type round-trips through JSON (serde); the shapes are documented on
 //! each type and are *proposed* until stabilized by an ADR.
@@ -55,6 +57,7 @@
 mod capabilities;
 mod capability_gate;
 mod error;
+mod login_item;
 pub mod mock;
 mod platform;
 pub mod registry;
@@ -69,6 +72,7 @@ pub use capability_gate::{
     CapabilityRole, CheckOutcome, RequiredCapability, evaluate, evaluate_manifest, gate_activation,
 };
 pub use error::{CapabilityError, CapabilityErrorCode, ErrorCategory, UnknownErrorCode};
+pub use login_item::{LoginFile, LoginItem, login_item_error, program_text};
 pub use platform::{PlatformAdapter, PlatformRegistry, PlatformSession, UNSUPPORTED_ADAPTER};
 pub use service::{
     CapabilityAdapter, CapabilityChange, CapabilityService, CapabilitySnapshot, ChangeKind,
