@@ -407,8 +407,13 @@ fn a_crash_during_an_update_keeps_the_old_release() {
             let base = profile.profile.base_theme.unwrap();
             assert_eq!(base.version.to_string(), "1.0.0", "{point:?}");
         }
-        let all = approved(&request, &digest, &[READ, WRITE]);
-        assert!(apply(&mut daemon, all, Ok(())).unwrap().applied);
+        // The new release may be there already, unused, so its ID alone does
+        // not say which one is meant.
+        let again = UpdateRequest {
+            theme: fixture.old.clone(),
+            ..approved(&request, &digest, &[READ, WRITE])
+        };
+        assert!(apply(&mut daemon, again, Ok(())).unwrap().applied);
     }
 }
 
