@@ -17,6 +17,7 @@ mod host;
 #[cfg(any(target_os = "macos", test))]
 mod status_bar;
 mod stop;
+mod system;
 
 pub use capabilities::{MacosCapabilityFamily, MacosCapabilityMap};
 pub use credentials::git_credentials;
@@ -25,6 +26,7 @@ pub use host::MacosSurfaces;
 #[cfg(target_os = "macos")]
 pub use status_bar::StatusItemBackend;
 pub use stop::watch_session_end;
+pub use system::MacosSystem;
 
 use std::sync::Arc;
 
@@ -32,6 +34,7 @@ use glint_platform::{
     Capability, CapabilityAdapter, CapabilityError, PlatformAdapter, PlatformSession,
 };
 use glint_surfaces::{BackendError, SurfaceBackend};
+use glint_system::native::SystemBackend;
 
 /// The adapter for a macOS session, for a
 /// [`PlatformRegistry`](glint_platform::PlatformRegistry).
@@ -71,6 +74,12 @@ pub fn surface_host(
     #[cfg(not(target_os = "macos"))]
     let _ = session;
     None
+}
+
+/// What the pages of themes can ask on a Mac. `None` for another system's
+/// session.
+pub fn system_backend(session: &PlatformSession) -> Option<Arc<dyn SystemBackend>> {
+    (session.os() == "macos").then(|| -> Arc<dyn SystemBackend> { Arc::new(MacosSystem) })
 }
 
 /// A macOS discovery adapter. Its only provider is the surface host.

@@ -1450,6 +1450,7 @@ version = "0.0.0"
 dependencies = [
  "block2",
  "dispatch2",
+ "glint-events",
  "glint-installer",
  "glint-package",
  "glint-platform",
@@ -1458,6 +1459,7 @@ dependencies = [
  "glint-sources",
  "glint-storage",
  "glint-surfaces",
+ "glint-system",
  "objc2",
  "objc2-app-kit",
  "objc2-core-graphics",

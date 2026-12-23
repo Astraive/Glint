@@ -29,16 +29,16 @@ check() { # check <what> <actual> <expected>
     failures=$((failures + 1))
   fi
 }
-wait_for() { # wait_for <what> <command...>: up to 60 s
+wait_for() { # wait_for <what> <command...>: up to 30 s
   local what=$1 start=$SECONDS
   shift
-  while [ $((SECONDS - start)) -lt 60 ]; do
+  while [ $((SECONDS - start)) -lt 30 ]; do
     if "$@" > /dev/null 2>&1; then echo "  ok   $what"; return 0; fi
     sleep 0.2
   done
-  echo "  FAIL not within 60 s: $what"
+  echo "  FAIL not within 30 s: $what"
   failures=$((failures + 1))
-  tail -25 "$log" 2> /dev/null || true
+  tail -8 "$log" 2> /dev/null || true
 }
 is() { [ "$("${@:2}")" = "$1" ]; } # is <expected> <command...>
 said() { grep -q -- "$1" "$log"; }
@@ -56,6 +56,7 @@ start_core() {
 }
 core_ended() { ! kill -0 "$core" 2> /dev/null; }
 # WebKit's processes belong to launchd, so other applications' ones count too.
+page_ids() { pgrep -f com.apple.WebKit.WebContent | sort; }
 pages() { { pgrep -f com.apple.WebKit.WebContent || true; } | wc -l | tr -d ' '; }
 more_pages() { [ "$(pages)" -gt "$before" ]; }
 stopped() { # stopped <reason>
@@ -66,17 +67,22 @@ stopped() { # stopped <reason>
   wait_for "it stopped cleanly, $1" said "shutdown $1"
   wait_for "no page is left" is "$before" pages
 }
-windows() { "$session" windows "$core"; }
+# Without the default theme's clock, which lies on the desktop.
+windows() { "$session" windows "$core" | sed '/^-/d'; }
 count_windows() { windows | wc -l | tr -d ' '; }
 drawn() { # drawn <name>
   screencapture -x "$out/macos-$1.png"
-  [ "$("$session" light "$out/macos-$1.png" 0 "$bar" "$width" "$panel")" -gt 60 ]
+  local light
+  light=$("$session" light "$out/macos-$1.png" 0 "$bar" "$width" "$panel")
+  # Its text is light, the rest is not.
+  [ "$light" -gt 60 ] && [ "$light" -lt $((width * panel / 4)) ]
 }
 trap 'kill "$core" 2> /dev/null || true; rm -rf "$work"' EXIT
 
 sw_vers
 read -r width bar < <("$session" screen)
 before=$(pages)
+others=$(page_ids || true)
 front=$("$session" front)
 echo "display $width points wide, menu bar $bar, active $front, $before other pages"
 
@@ -98,7 +104,8 @@ wait_for "it is closed" is 1 count_windows
 
 section "the page's process dies"
 wait_for "it has one" more_pages
-kill -9 "$(pgrep -n -f com.apple.WebKit.WebContent)"
+# Not the pages of somebody else's browser.
+comm -13 <(echo "$others") <(page_ids) | xargs kill -9
 wait_for "the core noticed" said 'its page stopped'
 sleep 1
 wait_for "the page is drawn again" drawn after-crash

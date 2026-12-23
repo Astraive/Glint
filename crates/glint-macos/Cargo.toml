@@ -12,8 +12,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+glint-events = { path = "../glint-events" }
 glint-platform = { path = "../glint-platform" }
 glint-surfaces = { path = "../glint-surfaces" }
+glint-system = { path = "../glint-system" }
 serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

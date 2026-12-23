@@ -264,8 +264,9 @@ fn run(args: &Args) -> Option<ExitCode> {
     let requests = stop_requests(&session, &signal);
     let backend = surface_backend(&session);
     let mut runtime = native_runtime(adapter, preferences, backend, RuntimeOptions::resolve());
-    let system =
-        glint_windows::system_backend(&session).or_else(|| glint_linux::system_backend(&session));
+    let system = glint_windows::system_backend(&session)
+        .or_else(|| glint_linux::system_backend(&session))
+        .or_else(|| glint_macos::system_backend(&session));
     if let Some(system) = system {
         runtime = runtime.with_system(system);
     }

@@ -8,7 +8,9 @@ use block2::{DynBlock, RcBlock};
 use glint_renderer::{RendererPolicy, RequestKind, VIOLATION_REPORTER};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_foundation::{
     NSData, NSDictionary, NSError, NSHTTPURLResponse, NSPoint, NSRect, NSSize, NSString, NSURL,
     NSURLRequest, ns_string,
@@ -248,6 +250,11 @@ impl Document {
             );
             view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
             view.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            // WebKit has no public way to leave out its white background. Other
+            // applications use this one; without it only the corners are white.
+            if view.respondsToSelector(sel!(_setDrawsBackground:)) {
+                let _: () = msg_send![&*view, _setDrawsBackground: false];
+            }
             (view, content)
         };
         Self {
