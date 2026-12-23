@@ -7,6 +7,7 @@
 mod support;
 
 use std::fs;
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use glint_installer::{NativeAdapter, NativeErrorKind};
@@ -124,6 +125,17 @@ fn gnome_gets_both_of_its_wallpaper_settings_back() {
         ],
         ..Environment::default()
     };
+    // A plain colour: a picture alone would not be shown.
+    let options = |value: &str| {
+        let status = Command::new("gsettings")
+            .args(["set", "org.gnome.desktop.background", "picture-options"])
+            .arg(value)
+            .envs(environment.variables.iter().cloned())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    options("none");
     let mut adapter = adapter("ubuntu:GNOME", &environment);
     let picture = home.path().join("it's.png");
     fs::write(&picture, "synthetic").unwrap();
@@ -135,6 +147,7 @@ fn gnome_gets_both_of_its_wallpaper_settings_back() {
     for key in ["picture-uri", "picture-uri-dark"] {
         assert!(file.contains(&format!("{key}={address}")), "{key}");
     }
+    assert!(file.contains("picture-options='zoom'"));
     adapter.restore(WALLPAPER, &before).unwrap();
     assert_eq!(adapter.snapshot(WALLPAPER).unwrap(), before);
 }

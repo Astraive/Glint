@@ -20,9 +20,9 @@ recovers safely without losing the active theme.
 
 ## Decision
 
-`glint-storage` uses **rusqlite `0.43.0`** with the **`bundled`** feature and
+`glint-storage` uses **rusqlite `0.44.0`** with the **`bundled`** feature and
 no default features. `bundled` compiles the SQLite amalgamation shipped in
-`libsqlite3-sys` 0.40.0 (SQLite 3.54.1) into Glint, so every platform runs
+`libsqlite3-sys` 0.41.0 (SQLite 3.55.0) into Glint, so every platform runs
 the same SQLite. The crate re-exports `rusqlite` so table-owning crates use
 the same version.
 

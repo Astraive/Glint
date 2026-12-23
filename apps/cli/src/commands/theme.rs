@@ -19,14 +19,14 @@ use glint_installer::{
     is_bundled,
 };
 use glint_ipc::{
-    ActiveInfo, CapabilityNotice, GlintRequest, PackageInfo, ResponseBody, ThemeActivationReply,
-    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
+    ActiveInfo, CapabilityNotice, GlintRequest, ImportOrigin, PackageInfo, ResponseBody,
+    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
 };
-use glint_sources::{LocalSource, PackageSource};
+use glint_sources::{Download, LocalSource, PackageSource, RemoteOrigin, stage_download};
 use glint_storage::{ActiveTheme, DatabaseRecovery, ErrorCategory, GlintPaths, StorageError};
 use serde_json::{Value, json};
 
-use super::{local_source, source_error};
+use super::{local_path, local_source, source_error};
 use crate::default_theme::DEFAULT_THEME;
 use crate::error::{CliError, ErrorKind, codes};
 use crate::ipc::{self, Route};
@@ -77,6 +77,15 @@ pub(super) fn absolute(path: &Path) -> Result<PathBuf, CliError> {
 pub fn import(input: &str) -> Result<Success, CliError> {
     let source = local_source(input)?;
     let path = source.local_path().unwrap_or(Path::new(input));
+    install(path, None)
+}
+
+/// Install the archive or directory at `path`, or the archive that was
+/// `downloaded` to it, without activating it.
+pub(super) fn install(
+    path: &Path,
+    downloaded: Option<(&Download, &RemoteOrigin)>,
+) -> Result<Success, CliError> {
     let paths = paths()?;
     let route = ipc::route(&paths, true)?;
     let route_name = route.name();
@@ -84,7 +93,28 @@ pub fn import(input: &str) -> Result<Success, CliError> {
         Route::Daemon(mut client) => {
             let request = GlintRequest::ThemeImport {
                 path: absolute(path)?.to_string_lossy().into_owned(),
-                reviewed: None,
+                // The core installs the bytes whose digest was checked here.
+                reviewed: downloaded.map(|(download, _)| download.sha256().to_owned()),
+                origin: downloaded.map(|(_, origin)| match origin {
+                    RemoteOrigin::Artifact { url } => {
+                        ImportOrigin::ArtifactUrl { url: url.clone() }
+                    }
+                    RemoteOrigin::Registry { name, url } => ImportOrigin::Registry {
+                        name: name.clone(),
+                        url: url.clone(),
+                    },
+                    RemoteOrigin::Git {
+                        url,
+                        reference,
+                        subpath,
+                        commit,
+                    } => ImportOrigin::Git {
+                        url: url.clone(),
+                        reference: reference.clone(),
+                        subpath: subpath.clone(),
+                        commit: commit.clone(),
+                    },
+                }),
             };
             match ipc::request(&mut client, request)? {
                 ResponseBody::ThemeImported(reply) => *reply,
@@ -93,9 +123,12 @@ pub fn import(input: &str) -> Result<Success, CliError> {
         }
         Route::Offline => {
             let mut installer = open(&paths)?;
-            let staged = LocalSource::new()
-                .stage(&source, &installer.staging_root())
-                .map_err(|error| source_error(&error).with_detail("route", "offline"))?;
+            let staging_root = installer.staging_root();
+            let staged = match downloaded {
+                Some((_, origin)) => stage_download(path, origin, &staging_root),
+                None => LocalSource::new().stage(&local_path(path), &staging_root),
+            }
+            .map_err(|error| source_error(&error).with_detail("route", "offline"))?;
             let notices = glint_core::offline_import_notices(&staged.candidate.manifest);
             let imported = installer
                 .import(staged.candidate, staged.origin, &DEFAULT_THEME)
@@ -567,6 +600,7 @@ pub fn package_info(package: &InstalledPackage) -> PackageInfo {
         package.installed_at,
         is_bundled(package),
     )
+    .with_commit(package.git_commit.clone())
 }
 
 /// The wire form of the active profile.
@@ -583,15 +617,19 @@ fn is_active(package: &PackageInfo, active: Option<&ActiveInfo>) -> bool {
 }
 
 fn package_json(package: &PackageInfo, active: Option<&ActiveInfo>) -> Value {
+    let mut source = json!({
+        "kind": package.source_kind,
+        "locator": package.source_locator,
+    });
+    if let Some(commit) = &package.commit {
+        source["commit"] = json!(commit);
+    }
     json!({
         "id": package.id,
         "version": package.version,
         "digest": package.digest,
         "origin": package.origin,
-        "source": {
-            "kind": package.source_kind,
-            "locator": package.source_locator,
-        },
+        "source": source,
         "size": package.size,
         "installedAt": package.installed_at,
         "bundled": package.bundled,

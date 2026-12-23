@@ -49,6 +49,7 @@ pub const MAX_CONFIG_BYTES: usize = 256 * 1024;
 
 const TABLES: &[&str] = &[
     "app",
+    "network",
     "registry",
     "registries",
     "theme",
@@ -57,10 +58,11 @@ const TABLES: &[&str] = &[
     "shell",
 ];
 /// Tables whose unknown keys are rejected rather than ignored.
-const STRICT_TABLES: &[&str] = &["packages", "security"];
-const REGISTRY_FIELDS: &[&str] = &["type", "url", "branch"];
+const STRICT_TABLES: &[&str] = &["network", "packages", "security"];
+const REGISTRY_FIELDS: &[&str] = &["type", "url", "branch", "path"];
 const MAX_LOCALE_LEN: usize = 35;
 const MAX_BRANCH_LEN: usize = 255;
+const MAX_REPOSITORY_PATH_LEN: usize = 512;
 const MAX_TTL_SECS: u64 = 365 * 24 * 60 * 60;
 
 // ------------------------------------------------------------- settings
@@ -117,6 +119,12 @@ const SETTINGS: &[Setting] = &[
         table: "app",
         key: "locale",
         kind: Kind::Locale,
+        safety: Safety::Neutral,
+    },
+    Setting {
+        table: "network",
+        key: "offline",
+        kind: Kind::Bool,
         safety: Safety::Neutral,
     },
     Setting {
@@ -481,6 +489,7 @@ struct RegistryPatch {
     kind: Option<RegistryKind>,
     url: Option<String>,
     branch: Option<String>,
+    path: Option<String>,
 }
 
 /// One validated config document: only the keys it sets, plus warnings for
@@ -515,6 +524,7 @@ impl ConfigLayer {
                 patch.kind.map(|_| "type"),
                 patch.url.as_ref().map(|_| "url"),
                 patch.branch.as_ref().map(|_| "branch"),
+                patch.path.as_ref().map(|_| "path"),
             ]
             .into_iter()
             .flatten()
@@ -903,6 +913,18 @@ impl LayerParser {
                     }
                     patch.branch = Some(v.to_owned());
                 }
+                "path" => {
+                    let v = as_str(value, &field_ptr)
+                        .map_err(|_| self.type_err(value, &field_ptr, "a string"))?;
+                    if !is_repository_path(v) {
+                        return Err(self.err(
+                            ConfigErrorCode::InvalidValue,
+                            field_ptr,
+                            format!("{v:?} is not a directory path inside a repository"),
+                        ));
+                    }
+                    patch.path = Some(v.to_owned());
+                }
                 _ => {
                     return Err(self.err(
                         ConfigErrorCode::UnknownField,
@@ -943,6 +965,21 @@ fn is_branch_name(name: &str) -> bool {
         && !name.starts_with(['-', '/', '.'])
         && !name.ends_with(['/', '.'])
         && !name.ends_with(".lock")
+}
+
+/// Plain names of `[A-Za-z0-9._-]` joined by `/`, as in the `:subpath` of a
+/// theme source: no empty or dot names, none with a leading `-` or a trailing
+/// `.`.
+fn is_repository_path(path: &str) -> bool {
+    path.len() <= MAX_REPOSITORY_PATH_LEN
+        && path.split('/').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('-')
+                && !part.ends_with('.')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        })
 }
 
 /// `<n><unit>` with unit `s`, `m`, `h` or `d`, at most 365 days.
@@ -1009,8 +1046,12 @@ pub struct Registry {
     pub kind: RegistryKind,
     /// Index location: an `https` URL without credentials.
     pub url: String,
-    /// Branch to read; `None` means the repository's default branch.
+    /// Branch, tag or commit to read; `None` means the repository's default
+    /// branch.
     pub branch: Option<String>,
+    /// Directory of `registry.json` inside the repository; `None` means its
+    /// root.
+    pub path: Option<String>,
 }
 
 impl Registry {
@@ -1029,6 +1070,14 @@ pub struct AppSettings {
     pub startup: Startup,
     /// `locale`: `"system"` or a language tag.
     pub locale: String,
+}
+
+/// `[network]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NetworkSettings {
+    /// `offline`: Glint itself asks nobody anything.
+    pub offline: bool,
 }
 
 /// `[registry]`.
@@ -1101,6 +1150,8 @@ pub struct ShellSettings {
 pub struct AppConfig {
     /// `[app]`.
     pub app: AppSettings,
+    /// `[network]`.
+    pub network: NetworkSettings,
     /// `[registry]`.
     pub registry: RegistrySettings,
     /// `[registries.<name>]`, merged by name.
@@ -1189,6 +1240,9 @@ pub fn resolve_config(
             if patch.branch.is_some() {
                 merged.branch.clone_from(&patch.branch);
             }
+            if patch.path.is_some() {
+                merged.path.clone_from(&patch.path);
+            }
             registry_source
                 .entry(name.clone())
                 .or_insert_with(|| user.source.clone());
@@ -1252,6 +1306,7 @@ pub fn resolve_config(
                 kind,
                 url,
                 branch: patch.branch,
+                path: patch.path,
             },
         );
     }
@@ -1296,6 +1351,9 @@ pub fn resolve_config(
                 _ => Startup::UserSession,
             },
             locale: text("app", "locale"),
+        },
+        network: NetworkSettings {
+            offline: boolean("network", "offline"),
         },
         registry: RegistrySettings {
             default: default_registry,

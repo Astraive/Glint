@@ -15,6 +15,7 @@
 #![warn(missing_docs)]
 
 mod capabilities;
+mod credentials;
 #[cfg(windows)]
 mod probe;
 mod shortcut;
@@ -24,6 +25,7 @@ mod system;
 mod wallpaper;
 
 pub use capabilities::{WindowsCapabilityFamily, WindowsCapabilityMap};
+pub use credentials::git_credentials;
 pub use shortcut::{GlobalShortcut, KeyCombination, PANIC_SHORTCUT, RECOVERY_SHORTCUT};
 
 #[cfg(windows)]
