@@ -73,16 +73,19 @@ function Surface(): ReactElement {
     line("write", { state: stateOf("system.audio.write") }),
     line("wifi", { state: stateOf("system.network.toggle") }),
     createElement("button", {
+      type: "button",
       id: "mute",
       disabled: audio.state !== "ready",
       "aria-pressed": "value" in audio && audio.value.muted,
       onClick: () => void audio.setMuted(true),
     }),
     createElement("button", {
+      type: "button",
       id: "open",
       onClick: () => void glint.surfaces.toggle("launcher"),
     }),
     createElement("button", {
+      type: "button",
       id: "again",
       onClick: () => {
         for (const hook of [audio, battery, clock, network, workspaces, context]) hook.reconnect();
