@@ -504,6 +504,17 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
                     name: name.clone(),
                     url: url.clone(),
                 },
+                ImportOrigin::Git {
+                    url,
+                    reference,
+                    subpath,
+                    commit,
+                } => RemoteOrigin::Git {
+                    url: url.clone(),
+                    reference: reference.clone(),
+                    subpath: subpath.clone(),
+                    commit: commit.clone(),
+                },
             }),
         },
         GlintRequest::ThemeReview(target) => ThemeOperation::Review(match target {
@@ -620,6 +631,7 @@ fn package_info(package: &InstalledPackage) -> PackageInfo {
         package.installed_at,
         glint_installer::is_bundled(package),
     )
+    .with_commit(package.git_commit.clone())
     .with_use(package.pinned, Vec::new())
 }
 

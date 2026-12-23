@@ -50,9 +50,10 @@ use std::process::ExitCode;
 use glint_core::{
     CoreError, CoreIpc, ErrorCode, GlintPaths, HANDOFF_WAIT, HandoffError, LaunchIntent,
     ManagerProgram, PlatformRegistry, PlatformSession, RuntimeOptions, ShutdownReason,
-    ShutdownSignal, describe, hand_over, operation_channel, platform_runtime, probe_ipc,
+    ShutdownSignal, describe, hand_over, native_runtime, operation_channel, probe_ipc,
 };
-use glint_windows::{PANIC_SHORTCUT, PanicShortcut};
+use glint_system::wallpaper::SlideshowControl;
+use glint_windows::{GlobalShortcut, PANIC_SHORTCUT, RECOVERY_SHORTCUT};
 
 /// Clean shutdown.
 const EXIT_OK: u8 = 0;
@@ -177,21 +178,34 @@ fn main() -> ExitCode {
 /// Becomes the core, or hands the intent to the one that runs. `None` when
 /// that one stopped meanwhile.
 fn run(args: &Args) -> Option<ExitCode> {
+    let session = PlatformSession::current();
     let adapter = PlatformRegistry::new()
         .with(glint_windows::platform_adapter)
         .with(glint_linux::platform_adapter)
         .with(glint_macos::platform_adapter)
-        .select(&PlatformSession::current());
+        .select(&session);
+    let record = GlintPaths::resolve()
+        .ok()
+        .map(|paths| paths.data_dir().join("slideshows.json"));
+    let (mut preferences, slideshows) = glint_windows::native_adapters(&session, record);
+    preferences.extend(glint_linux::native_adapters(&session));
 
     let ipc = match manager() {
         Some(manager) => CoreIpc::new().with_manager(manager),
         None => CoreIpc::new(),
     };
     let observer = ipc.clone();
-    let mut runtime =
-        platform_runtime(adapter, RuntimeOptions::resolve()).with_observer(move |event| {
+    let switched = slideshows.clone();
+    let mut runtime = native_runtime(adapter, preferences, RuntimeOptions::resolve())
+        .with_observer(move |event| {
             say(event);
             observer.observe(event);
+            // With its surfaces off, Glint leaves the wallpaper alone as well.
+            match event.surfaces_switched() {
+                Some(false) => switched.iter().for_each(SlideshowControl::pause),
+                Some(true) => switched.iter().for_each(SlideshowControl::resume),
+                None => {}
+            }
         });
     let surfaces = runtime.panic_switch();
     let paths = match runtime.start() {
@@ -234,15 +248,31 @@ fn run(args: &Args) -> Option<ExitCode> {
     };
     say(format_args!("ipc listening {}", server.endpoint()));
 
-    // Kept until the core stops. Without it the surfaces can still be closed by
-    // stopping the core.
-    let shortcut = PanicShortcut::register(move || surfaces.press());
-    match &shortcut {
-        Ok(_) => say(format_args!(
-            "{PANIC_SHORTCUT} switches all surfaces off and on"
-        )),
-        Err(error) => say(error),
+    // This process has the data root to itself now.
+    if let Some(Err(error)) = slideshows.map(|slideshows| slideshows.continue_saved()) {
+        say(format_args!("error the slideshow did not go on: {error}"));
     }
+
+    // Kept until the core stops. Without them the surfaces can still be closed
+    // by stopping the core, and `glint safe-mode` turns safe mode on.
+    let recover = surfaces.clone();
+    let _shortcuts = [
+        (
+            GlobalShortcut::register(PANIC_SHORTCUT, move || surfaces.press()),
+            format!("{PANIC_SHORTCUT} switches all surfaces off and on"),
+        ),
+        (
+            GlobalShortcut::register(RECOVERY_SHORTCUT, move || recover.recover()),
+            format!("{RECOVERY_SHORTCUT} goes back to the default theme"),
+        ),
+    ]
+    .map(|(shortcut, purpose)| {
+        match &shortcut {
+            Ok(_) => say(purpose),
+            Err(error) => say(error),
+        }
+        shortcut
+    });
 
     if args.once {
         signal.trigger(ShutdownReason::Requested);

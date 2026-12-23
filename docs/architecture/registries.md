@@ -49,15 +49,14 @@ failed, which a later commit fixed.
 ## What is downloaded
 
 Single files, from where the host publishes them: `raw.githubusercontent.com`
-for GitHub, `/-/raw/` for GitLab.com. No clone, and no Git client. Other hosts
-have no common address for a file, so they are
-`GLINT_REGISTRY_HOST_UNSUPPORTED` until Glint has a Git client (SRC-003).
+for GitHub, `/-/raw/` for GitLab.com. No clone. Other hosts have no common
+address for a file, so a registry there is `GLINT_REGISTRY_HOST_UNSUPPORTED`.
 
 | File | When | At most |
 |---|---|---|
 | `registry.json` | see below | 16 MiB, 60 s |
 | a preview (PNG, JPEG or WebP) | when that one is asked for (`glint theme browse --preview`), and again once its copy is older than `registry.cache_ttl` | 8 MiB, 60 s |
-| a theme's `.glint` | `glint theme install` | the package limit, 15 min |
+| a theme's `.glint` | `glint theme install`, and `glint theme update --check` when the index has a newer version | the package limit, 15 min |
 
 A request carries the address, `User-Agent: glint/<version>` and the `ETag` of
 the cached index. It never says which themes are installed.
@@ -98,8 +97,9 @@ one is refused (`GLINT_REGISTRY_NOT_AS_LISTED`). Its origin is the registry's
 address ([ADR 0006](../adr/0006-package-identity-and-origin-collisions.md)), so
 the same ID from another registry is a conflict, not an update.
 
-An entry whose `path` is a directory instead of a `.glint` cannot be installed
-before SRC-003.
+An entry whose `path` is a directory instead of a `.glint` is read with Glint's
+[Git client](git-sources.md) and packed. `integrity` is then the SHA-256 of that
+archive, which is the same on every system.
 
 The parser refuses three things the schema allows: the same version of a package
 twice, a JSON key twice, and control characters in names. Both are held to the

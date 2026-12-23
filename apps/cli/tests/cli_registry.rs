@@ -29,6 +29,8 @@ const USAGE: i32 = 2;
 const NOT_FOUND: i32 = 7;
 const DOWNLOAD_FAILED: i32 = 10;
 
+const HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
 const PROXY_VARIABLES: [&str; 8] = [
     "HTTPS_PROXY",
     "https_proxy",
@@ -52,6 +54,11 @@ fn run(
     let mut command = Command::new(env!("CARGO_BIN_EXE_glint"));
     for name in PROXY_VARIABLES {
         command.env_remove(name);
+    }
+    // Glint never needs a program for this (SRC-003): where only `PATH` could
+    // find one, there is none. Windows keeps its own tools there.
+    if cfg!(target_os = "linux") {
+        command.env("PATH", "/none");
     }
     let output = command
         .args(args)
@@ -129,9 +136,13 @@ fn without_a_network_everything_but_discovery_works() {
         assert_eq!(envelope["error"]["details"]["taxonomy"], "download-failed");
         assert!(envelope["error"]["details"]["hint"].is_string());
     }
-    let link = "https://downloads.example/midnight.glint";
-    let envelope = offline(&home, &["theme", "install", link], DOWNLOAD_FAILED, None);
-    assert_eq!(envelope["error"]["code"], "GLINT_SOURCE_OFFLINE");
+    for source in [
+        "https://downloads.example/midnight.glint",
+        "https://github.com/me/midnight.git",
+    ] {
+        let envelope = offline(&home, &["theme", "install", source], DOWNLOAD_FAILED, None);
+        assert_eq!(envelope["error"]["code"], "GLINT_SOURCE_OFFLINE");
+    }
     assert!(
         !home.root().join("config/config.toml").exists(),
         "a registry that could not be read is not added"
@@ -188,6 +199,57 @@ fn an_unusable_proxy_is_never_bypassed() {
     assert_eq!(&proxy.join().unwrap(), b"CONNECT downloads.example");
 }
 
+/// SRC-007: with `network.offline` nothing is connected to, and what is there
+/// works.
+#[test]
+fn the_offline_mode_asks_nobody() {
+    let home = Home::new();
+    let config = home.root().join("config/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "[network]\noffline = true\n").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let proxy = format!("http://{}", listener.local_addr().unwrap());
+    let glint = |args: &[&str], exit| run(&home, &proxy, Path::new("/none.pem"), args, exit, None);
+
+    for (args, code) in [
+        (&["registry", "sync"][..], "GLINT_REGISTRY_OFFLINE"),
+        (&["theme", "browse"], "GLINT_REGISTRY_OFFLINE"),
+        (
+            &["theme", "install", "official/mono"],
+            "GLINT_REGISTRY_OFFLINE",
+        ),
+        (
+            &["theme", "install", "https://downloads.example/a.glint"],
+            "GLINT_SOURCE_OFFLINE",
+        ),
+        (
+            &["theme", "install", "https://github.com/me/a.git"],
+            "GLINT_SOURCE_OFFLINE",
+        ),
+        (
+            &["registry", "add", "me", "https://github.com/me/a.git"],
+            "GLINT_REGISTRY_OFFLINE",
+        ),
+    ] {
+        let envelope = glint(args, DOWNLOAD_FAILED);
+        assert_eq!(envelope["error"]["code"], code, "{args:?}");
+        let message = envelope["error"]["message"].as_str().unwrap();
+        assert!(message.contains("network.offline"), "{message}");
+    }
+    glint(&["registry", "list"], OK);
+    glint(&["theme", "use", "default"], OK);
+    let check = glint(&["theme", "update", "--check"], OK);
+    assert_eq!(check["data"]["themes"][0]["state"], "no-source");
+    assert!(listener.accept().is_err(), "nobody is connected to");
+
+    // Another switch: themes from registries only.
+    fs::write(&config, "[packages]\nallow_external_git = false\n").unwrap();
+    let envelope = glint(&["theme", "install", "https://github.com/me/a.git"], 5);
+    assert_eq!(envelope["error"]["code"], "GLINT_CLI_GIT_NOT_ALLOWED");
+    assert!(listener.accept().is_err(), "nobody is connected to");
+}
+
 #[test]
 fn what_cannot_be_meant_is_refused_without_asking_anybody() {
     let home = Home::new();
@@ -228,6 +290,23 @@ fn what_cannot_be_meant_is_refused_without_asking_anybody() {
             "GLINT_REGISTRY_UNKNOWN",
         ),
         (&["theme", "install", "./x.glint"], USAGE, "GLINT_CLI_USAGE"),
+        (&["theme", "update"], 3, "GLINT_CLI_NOT_IMPLEMENTED"),
+        (
+            &["theme", "update", "--check", "dev.me.unknown"],
+            NOT_FOUND,
+            "GLINT_INSTALL_NOT_INSTALLED",
+        ),
+        (
+            &[
+                "theme",
+                "install",
+                "--sha256",
+                HEX,
+                "https://github.com/me/a.git",
+            ],
+            USAGE,
+            "GLINT_CLI_USAGE",
+        ),
         (
             &[
                 "theme",
@@ -258,13 +337,13 @@ mod online {
     use glint_package::pack_directory;
     use serde_json::json;
 
-    use super::remote::{Internet, ROOT, Reply};
+    use super::remote::repository::{Entry, FILE, Repository};
+    use super::remote::{Internet, ROOT, Reply, header};
     use super::support::daemon::Daemon;
     use super::*;
 
     const RAW: &str = "raw.githubusercontent.com";
     const HASH_MISMATCH: i32 = 11;
-    const UNSUPPORTED: i32 = 3;
     const INVALID_PACKAGE: i32 = 4;
 
     struct Fixture {
@@ -275,6 +354,15 @@ mod online {
 
     /// A packed theme, and its lowercase hexadecimal SHA-256.
     fn theme(home: &Home, id: &str, version: &str) -> (Vec<u8>, String) {
+        theme_that_may(home, id, version, &["surface.panel"])
+    }
+
+    fn theme_that_may(
+        home: &Home,
+        id: &str,
+        version: &str,
+        permissions: &[&str],
+    ) -> (Vec<u8>, String) {
         let dir = home.work().join(format!("{id}-{version}"));
         fs::create_dir_all(dir.join("dist/panel")).unwrap();
         let manifest = json!({
@@ -282,7 +370,7 @@ mod online {
             "author": { "name": "Fixture" }, "license": "MIT",
             "compatibility": { "glint": "*", "platforms": ["windows", "linux", "macos"] },
             "renderer": { "kind": "glint-web", "entrypointVersion": 1 },
-            "optionalCapabilities": ["surface.panel"],
+            "optionalCapabilities": permissions,
             "surfaces": { "panel": { "entry": "dist/panel/index.html" } }
         });
         fs::write(dir.join("glint.json"), manifest.to_string()).unwrap();
@@ -290,6 +378,32 @@ mod online {
         let archive = home.work().join(format!("{id}-{version}.glint"));
         let packed = pack_directory(&dir, &archive).unwrap();
         (fs::read(archive).unwrap(), packed.sha256_hex())
+    }
+
+    /// The files of a packed [`theme`], for a Git repository.
+    fn files(home: &Home, base: &str, id: &str, version: &str) -> Vec<Entry> {
+        let dir = home.work().join(format!("{id}-{version}"));
+        ["glint.json", "dist/panel/index.html"]
+            .into_iter()
+            .map(|file| {
+                let content = fs::read(dir.join(file)).unwrap();
+                (FILE, format!("{base}{file}"), content)
+            })
+            .collect()
+    }
+
+    /// The states that `theme update --check` found.
+    fn states(check: &Value) -> Vec<(&str, &str)> {
+        let themes = check.as_array().unwrap();
+        themes
+            .iter()
+            .map(|theme| {
+                (
+                    theme["id"].as_str().unwrap(),
+                    theme["state"].as_str().unwrap(),
+                )
+            })
+            .collect()
     }
 
     fn entry(id: &str, name: &str, version: &str, path: &str, sha256: &str) -> Value {
@@ -449,14 +563,212 @@ mod online {
         );
         assert!(!fixture.home.root().join("config/config.toml").exists());
 
+        let repository = Repository::new(fixture.home.work().join("library.git"));
+        let index = (FILE, "registry.json".to_owned(), b"{}".to_vec());
+        repository.commit("main", &[index]);
+        let library = "github.com/Astraive/glint-library.git";
+        fixture.internet.serve_git(library, &repository.dir, None);
+        let library = format!("https://{library}#main");
         assert_eq!(
-            fixture.error(&["theme", "install", midnight], UNSUPPORTED),
-            "GLINT_SOURCE_UNSUPPORTED"
+            fixture.error(&["theme", "install", &library], INVALID_PACKAGE),
+            "GLINT_SOURCE_GIT_REGISTRY"
         );
-        let library = "https://github.com/Astraive/glint-library.git#main";
         assert_eq!(
-            fixture.error(&["theme", "install", library], USAGE),
-            "GLINT_CLI_USAGE"
+            fixture.error(
+                &["theme", "install", "https://github.com/me/nothing.git"],
+                NOT_FOUND
+            ),
+            "GLINT_SOURCE_REMOTE_NOT_FOUND"
+        );
+    }
+
+    /// CLI-005, SRC-003: the same without and with a core running, and with no
+    /// Git program to be found.
+    #[test]
+    fn a_theme_from_git_is_pinned_and_its_update_only_looked_at() {
+        for with_core in [false, true] {
+            let (fixture, _) = Fixture::new();
+            let home = &fixture.home;
+            let core = with_core.then(|| Daemon::start(&home.root()));
+            let id = "dev.me.midnight";
+            let repository = Repository::new(home.work().join("midnight.git"));
+            let address = "github.com/me/midnight.git";
+            fixture.internet.serve_git(address, &repository.dir, None);
+            theme(home, id, "1.0.0");
+            let commit = repository.commit("main", &files(home, "themes/midnight/", id, "1.0.0"));
+
+            let source = format!("https://{address}#main:themes/midnight");
+            let install = ["theme", "install", &source];
+            let installed = fixture.glint(&install, OK, Some("themeImport"));
+            let package = &installed["data"]["package"];
+            assert_eq!(package["id"], id);
+            assert_eq!(
+                package["origin"],
+                format!("git:https://{address}#themes/midnight")
+            );
+            assert_eq!(
+                package["source"],
+                json!({ "kind": "git", "locator": source, "commit": commit })
+            );
+            let route = if with_core { "daemon" } else { "offline" };
+            assert_eq!(installed["data"]["route"], route);
+
+            let check = ["theme", "update", "--check"];
+            let same = fixture.glint(&check, OK, Some("themeUpdateCheck"));
+            assert_eq!(states(&same["data"]["themes"]), [(id, "current")]);
+
+            // The branch moves on. The installed theme does not.
+            theme_that_may(home, id, "1.1.0", &["surface.panel", "system.audio.write"]);
+            repository.commit("main", &files(home, "themes/midnight/", id, "1.1.0"));
+            let before = home.state();
+            let found = fixture.glint(&check, OK, Some("themeUpdateCheck"));
+            let found = &found["data"]["themes"][0];
+            assert_eq!(found["state"], "available", "{found}");
+            assert_eq!(found["installed"], "1.0.0");
+            assert_eq!(found["available"], "1.1.0");
+            assert_eq!(found["source"], source);
+            let added = found["permissions"]["added"].as_array().unwrap();
+            assert_eq!(added.len(), 1, "{found}");
+            assert_eq!(added[0]["id"], "system.audio.write");
+            assert_eq!(added[0]["access"], "write");
+            assert_eq!(found["permissions"]["removed"], json!([]));
+            assert_eq!(home.state(), before, "looking changes nothing");
+            let downloads = home.root().join("cache/downloads");
+            assert_eq!(fs::read_dir(downloads).unwrap().count(), 0);
+
+            // Installing it is an answer of its own; the old one stays.
+            fixture.glint(&install, OK, Some("themeImport"));
+            let list = fixture.glint(&["theme", "list"], OK, Some("themeList"));
+            assert_eq!(list["data"]["packages"].as_array().unwrap().len(), 2);
+            let one = ["theme", "update", "--check", id];
+            let same = fixture.glint(&one, OK, Some("themeUpdateCheck"));
+            assert_eq!(states(&same["data"]["themes"]), [(id, "current")]);
+            drop(core);
+        }
+    }
+
+    /// A registry may list a directory of its repository instead of a file.
+    #[test]
+    fn a_listed_directory_is_packed_and_must_be_the_listed_theme() {
+        let (fixture, _) = Fixture::new();
+        let id = "dev.me.carbon";
+        let (_, sha256) = theme(&fixture.home, id, "2.0.0");
+        let repository = Repository::new(fixture.home.work().join("themes.git"));
+        let address = "github.com/me/themes.git";
+        fixture.internet.serve_git(address, &repository.dir, None);
+        repository.commit(
+            "main",
+            &files(&fixture.home, "library/themes/carbon/", id, "2.0.0"),
+        );
+        let list = |digest: &str| {
+            let index = json!({
+                "schemaVersion": 1, "registryId": "mine", "name": "mine",
+                "packages": [entry(id, "Carbon", "2.0.0", "themes/carbon", digest)],
+            });
+            fixture.internet.serve(
+                &format!("{RAW}/me/themes/main/library/registry.json"),
+                Reply::body(index.to_string()),
+            );
+        };
+        list(&sha256);
+        let url = format!("https://{address}#main:library");
+        fixture.glint(&["registry", "add", "mine", &url], OK, None);
+        let install = ["theme", "install", "mine/carbon"];
+        let installed = fixture.glint(&install, OK, Some("themeImport"));
+        let package = &installed["data"]["package"];
+        assert_eq!(package["digest"], sha256);
+        assert_eq!(package["origin"], format!("registry:https://{address}"));
+
+        fixture.glint(&["theme", "remove", id], OK, None);
+        list(&"0".repeat(64));
+        fixture.glint(&["registry", "sync", "mine"], OK, None);
+        assert_eq!(
+            fixture.error(&install, HASH_MISMATCH),
+            "GLINT_SOURCE_HASH_MISMATCH"
+        );
+    }
+
+    /// Each theme is looked for where it came from, and only there.
+    #[test]
+    fn an_update_check_asks_every_kind_of_source() {
+        let (mut fixture, _) = Fixture::new();
+        fixture.glint(&["theme", "install", "official/mono"], OK, None);
+        theme(&fixture.home, "dev.me.file", "1.0.0");
+        let file = fixture.home.work().join("dev.me.file-1.0.0.glint");
+        fixture.glint(&["theme", "import", file.to_str().unwrap()], OK, None);
+        let link = "https://downloads.example/midnight.glint";
+        let address = "downloads.example/midnight.glint";
+        let (archive, _) = theme(&fixture.home, "dev.me.midnight", "1.0.0");
+        fixture.internet.serve(address, Reply::body(archive));
+        fixture.glint(&["theme", "install", link], OK, None);
+
+        let check = ["theme", "update", "--check"];
+        let found = fixture.glint(&check, OK, Some("themeUpdateCheck"));
+        assert_eq!(
+            states(&found["data"]["themes"]),
+            [
+                ("dev.me.file", "no-source"),
+                ("dev.me.midnight", "current"),
+                ("official.mono", "current"),
+            ]
+        );
+
+        // The registry lists a new version, and the link has something else
+        // under the old one.
+        let library = format!("{RAW}/Astraive/glint-library/main");
+        let (archive, sha256) = theme(&fixture.home, "official.mono", "1.1.0");
+        let path = "themes/mono-1.1.0.glint";
+        let mono = entry("official.mono", "Mono", "1.1.0", path, &sha256);
+        let index = json!({
+            "schemaVersion": 1, "registryId": "official", "name": "official", "packages": [mono],
+        });
+        fixture.internet.serve(
+            &format!("{library}/registry.json"),
+            Reply::body(index.to_string()),
+        );
+        fixture
+            .internet
+            .serve(&format!("{library}/{path}"), Reply::body(archive));
+        let (archive, _) = theme_that_may(&fixture.home, "dev.me.midnight", "1.0.0", &[]);
+        fixture.internet.serve(address, Reply::body(archive));
+        fixture.internet.heads();
+        let found = fixture.glint(&check, OK, Some("themeUpdateCheck"));
+        assert_eq!(
+            states(&found["data"]["themes"]),
+            [
+                ("dev.me.file", "no-source"),
+                ("dev.me.midnight", "changed"),
+                ("official.mono", "available"),
+            ]
+        );
+        assert_eq!(
+            found["data"]["themes"][2]["source"],
+            "official/official.mono"
+        );
+
+        // SRC-007: nobody hears of a theme that is not theirs, or of the
+        // computer.
+        let work = fixture.home.work();
+        for (target, request) in fixture.internet.heads() {
+            assert!(!request.contains("dev.me.file"), "{target}: {request}");
+            assert!(!request.contains(work.to_str().unwrap()), "{request}");
+            let host = target.split('/').next().unwrap();
+            let foreign = if host == RAW { "midnight" } else { "mono" };
+            assert!(!request.contains(foreign), "{target}: {request}");
+            for private in ["cookie", "authorization", "referer", "from"] {
+                assert_eq!(header(&request, private), None, "{request}");
+            }
+        }
+
+        fixture.internet.disconnect();
+        let failed = fixture.glint(&check, DOWNLOAD_FAILED, None);
+        assert_eq!(
+            states(&failed["error"]["details"]["themes"]),
+            [
+                ("dev.me.file", "no-source"),
+                ("dev.me.midnight", "failed"),
+                ("official.mono", "failed"),
+            ]
         );
     }
 
@@ -542,11 +854,6 @@ mod online {
                 entry("official.mono", "Mono", "1.1.0", mono, &sha256),
                 INVALID_PACKAGE,
                 "GLINT_REGISTRY_NOT_AS_LISTED",
-            ),
-            (
-                entry("official.mono", "Mono", "1.0.0", "themes/mono", &sha256),
-                UNSUPPORTED,
-                "GLINT_SOURCE_UNSUPPORTED",
             ),
         ] {
             let index = json!({

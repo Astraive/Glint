@@ -138,10 +138,11 @@ pub use compat::{
 };
 pub use config::{
     AppConfig, AppSettings, BUNDLED_DEFAULT_CONFIG, ConfigDiagnostic, ConfigError, ConfigErrorCode,
-    ConfigLayer, ConfigSource, ConfigWarningCode, MAX_CONFIG_BYTES, NetworkDefault, PackagePolicy,
-    Registry, RegistryKind, RegistrySettings, ResolvedConfig, SUPPORTED_CONFIG_SCHEMA_VERSION,
-    SecurityPolicy, ShellSettings, Startup, ThemeSettings, bundled_defaults, parse_config_layer,
-    resolve_config, security_setting_pointers, setting_pointers,
+    ConfigLayer, ConfigSource, ConfigWarningCode, MAX_CONFIG_BYTES, NetworkDefault,
+    NetworkSettings, PackagePolicy, Registry, RegistryKind, RegistrySettings, ResolvedConfig,
+    SUPPORTED_CONFIG_SCHEMA_VERSION, SecurityPolicy, ShellSettings, Startup, ThemeSettings,
+    bundled_defaults, parse_config_layer, resolve_config, security_setting_pointers,
+    setting_pointers,
 };
 pub use error::{ErrorCode, ManifestError, ManifestWarning, WarningCode};
 pub use identity::{

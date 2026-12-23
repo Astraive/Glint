@@ -88,13 +88,14 @@ impl ShutdownSignal {
     }
 }
 
-/// The user's emergency switch (SRF-005). A shortcut presses it from any thread;
+/// The user's emergency switches (SRF-005). A shortcut presses one from any thread;
 /// the runtime closes every surface at the first press and opens them again at
-/// the next. It acts between two operations, so one that is running is finished
-/// first.
+/// the next. [`recover`](Self::recover) turns safe mode on instead (WIN-013).
+/// Both act between two operations, so one that is running is finished first.
 #[derive(Debug, Clone, Default)]
 pub struct PanicSwitch {
     pressed: Arc<AtomicBool>,
+    recover: Arc<AtomicBool>,
 }
 
 impl PanicSwitch {
@@ -108,6 +109,16 @@ impl PanicSwitch {
         self.pressed.store(true, Ordering::SeqCst);
     }
 
+    /// The recovery shortcut was pressed: back to the default theme, with
+    /// surfaces on.
+    pub fn recover(&self) {
+        self.recover.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn take_recover(&self) -> bool {
+        self.recover.swap(false, Ordering::SeqCst)
+    }
+
     pub(crate) fn take(&self) -> bool {
         self.pressed.swap(false, Ordering::SeqCst)
     }
@@ -115,6 +126,8 @@ impl PanicSwitch {
 
 /// Where a surface host reports renderers that died (RND-004), from any thread.
 /// The runtime restarts the surface or enters safe mode, between two operations.
+/// A report names the surface, not its renderer: a native host (WIN-004) must not
+/// report a renderer again after its surface was opened anew.
 #[derive(Debug, Clone, Default)]
 pub struct CrashReports {
     surfaces: Arc<Mutex<Vec<String>>>,

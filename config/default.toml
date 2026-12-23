@@ -15,6 +15,11 @@ schema_version = 1
 startup = "user-session"
 locale = "system"
 
+# Glint uses the network only when you ask for something from it. With
+# offline = true it does not even then: what is installed or cached still works.
+[network]
+offline = false
+
 [registry]
 default = "official"
 auto_sync = true

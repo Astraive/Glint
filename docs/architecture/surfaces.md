@@ -285,18 +285,19 @@ neither a theme nor a native host can skip them.
 | While the session is locked, nothing of Glint is shown. No surface kind and no capability has to do with signing in or unlocking | `Shell::desktop_changed` |
 | While another application fills the screen, surfaces hide and give their work area back. `shell.hide_on_fullscreen`, `shell.fullscreen_keep_over_apps` and `shell.fullscreen_keep_on_workspaces` in the [configuration](application-config.md) change that | `FullscreenPolicy` |
 | The emergency switch closes every surface and opens none until it is pressed again. An operation that is running, such as an import, is finished first; pressing again before the core could act changes nothing. Themes, profiles and safe mode can be changed meanwhile, and only the new choice opens at the next press. On Windows it is **Ctrl+Alt+Shift+G** | `PanicSwitch`, `glint-windows` |
+| The recovery switch turns safe mode on and lets surfaces open again, so the default theme comes back even when the emergency switch was used. It acts on the core's own thread, so a hung renderer does not stop it. On Windows it is **Ctrl+Alt+Shift+R**; a combination that another program holds is reported at the start | `PanicSwitch::recover`, `glint-windows` |
 | The system's taskbar, dock or panel is hidden only by a native change to `taskbar.visibility`. It needs the user's approval, a theme cannot ask for it, and an adapter that cannot undo it is refused | [apply](core-runtime.md#applying-a-profile) |
 
 What is missing: no adapter reports a full-screen application, a locked session or
 a workspace yet, so the rules for them have no effect outside tests, and only the headless backend exists, whose mark is simulated.
 Linux and macOS have no emergency shortcut. The native hosts (WIN-003, WIN-004,
-WIN-005, LNX-003, MAC-002) and WIN-013 bring these.
+WIN-005, LNX-003, MAC-002) bring these.
 
 `cargo test -p glint-surfaces --test conflicts --test placement`,
 `cargo test -p glint-shell --test policy --test overlay_spoofing`,
 `cargo test -p glint-core --test surface_policy` and, on Windows,
-`cargo test -p glint-windows --test panic_shortcut`, which sends the keys to the
-session.
+`cargo test -p glint-windows --test panic_shortcut --test recovery`, which send
+the keys to the session, the second one while the window in front hangs.
 
 ## Error codes
 

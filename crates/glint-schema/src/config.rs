@@ -49,6 +49,7 @@ pub const MAX_CONFIG_BYTES: usize = 256 * 1024;
 
 const TABLES: &[&str] = &[
     "app",
+    "network",
     "registry",
     "registries",
     "theme",
@@ -57,7 +58,7 @@ const TABLES: &[&str] = &[
     "shell",
 ];
 /// Tables whose unknown keys are rejected rather than ignored.
-const STRICT_TABLES: &[&str] = &["packages", "security"];
+const STRICT_TABLES: &[&str] = &["network", "packages", "security"];
 const REGISTRY_FIELDS: &[&str] = &["type", "url", "branch", "path"];
 const MAX_LOCALE_LEN: usize = 35;
 const MAX_BRANCH_LEN: usize = 255;
@@ -118,6 +119,12 @@ const SETTINGS: &[Setting] = &[
         table: "app",
         key: "locale",
         kind: Kind::Locale,
+        safety: Safety::Neutral,
+    },
+    Setting {
+        table: "network",
+        key: "offline",
+        kind: Kind::Bool,
         safety: Safety::Neutral,
     },
     Setting {
@@ -1065,6 +1072,14 @@ pub struct AppSettings {
     pub locale: String,
 }
 
+/// `[network]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NetworkSettings {
+    /// `offline`: Glint itself asks nobody anything.
+    pub offline: bool,
+}
+
 /// `[registry]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -1135,6 +1150,8 @@ pub struct ShellSettings {
 pub struct AppConfig {
     /// `[app]`.
     pub app: AppSettings,
+    /// `[network]`.
+    pub network: NetworkSettings,
     /// `[registry]`.
     pub registry: RegistrySettings,
     /// `[registries.<name>]`, merged by name.
@@ -1334,6 +1351,9 @@ pub fn resolve_config(
                 _ => Startup::UserSession,
             },
             locale: text("app", "locale"),
+        },
+        network: NetworkSettings {
+            offline: boolean("network", "offline"),
         },
         registry: RegistrySettings {
             default: default_registry,

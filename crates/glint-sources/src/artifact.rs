@@ -35,6 +35,17 @@ pub enum RemoteOrigin {
         /// The registry's configured URL, which identifies it (ADR 0006).
         url: String,
     },
+    /// A directory of a Git repository.
+    Git {
+        /// The canonical `https` URL of the repository.
+        url: String,
+        /// The branch, tag or commit the user named.
+        reference: Option<String>,
+        /// The directory; `None` is the root.
+        subpath: Option<String>,
+        /// The commit that was read, in lowercase hexadecimal.
+        commit: String,
+    },
 }
 
 impl RemoteOrigin {
@@ -55,6 +66,10 @@ pub struct Download {
 }
 
 impl Download {
+    pub(crate) fn new(path: TempPath, sha256: String) -> Self {
+        Self { path, sha256 }
+    }
+
     /// Where the file is.
     pub fn path(&self) -> &Path {
         &self.path
@@ -119,10 +134,7 @@ impl ArtifactSource {
                 found,
             }),
             // Closed, so that any other process can open it.
-            _ => Ok(Download {
-                path: file.into_temp_path(),
-                sha256: found,
-            }),
+            _ => Ok(Download::new(file.into_temp_path(), found)),
         }
     }
 }
@@ -163,18 +175,41 @@ pub fn stage_download(
     stage_with(path, origin, &PackageLimits::default(), staging_root)
 }
 
-fn stage_with(
+pub(crate) fn stage_with(
     path: &Path,
     origin: &RemoteOrigin,
     limits: &PackageLimits,
     staging_root: &Path,
 ) -> Result<StagedPackage, SourceError> {
     let candidate = inspect_archive_in(path, limits, staging_root)?;
-    let (kind, locator, registry) = match origin {
-        RemoteOrigin::Artifact { url } => (SourceKind::ArtifactUrl, url, None),
-        RemoteOrigin::Registry { name, url } => (SourceKind::Registry, url, Some(name.clone())),
+    let mut staged = match origin {
+        RemoteOrigin::Artifact { url } => {
+            staged(SourceKind::ArtifactUrl, url.clone(), None, candidate)
+        }
+        RemoteOrigin::Registry { url, .. } => {
+            staged(SourceKind::Registry, url.clone(), None, candidate)
+        }
+        RemoteOrigin::Git {
+            url,
+            reference,
+            subpath,
+            ..
+        } => {
+            // The source string: it says where to look for an update.
+            let locator = match (reference.as_deref(), subpath) {
+                (None, None) => url.clone(),
+                (reference, None) => format!("{url}#{}", reference.unwrap_or("HEAD")),
+                (reference, Some(subpath)) => {
+                    format!("{url}#{}:{subpath}", reference.unwrap_or("HEAD"))
+                }
+            };
+            staged(SourceKind::Git, locator, None, candidate)
+        }
     };
-    let mut staged = staged(kind, locator.clone(), None, candidate);
-    staged.origin.registry = registry;
+    match origin {
+        RemoteOrigin::Artifact { .. } => {}
+        RemoteOrigin::Registry { name, .. } => staged.origin.registry = Some(name.clone()),
+        RemoteOrigin::Git { commit, .. } => staged.origin.git_commit = Some(commit.clone()),
+    }
     Ok(staged)
 }

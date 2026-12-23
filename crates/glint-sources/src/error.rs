@@ -54,6 +54,21 @@ pub enum SourceErrorCode {
     DownloadFailed,
     /// The downloaded archive does not have the expected SHA-256.
     HashMismatch,
+    /// The Git repository has no such branch, tag or commit.
+    GitRefNotFound,
+    /// The commit has no such directory.
+    GitPathNotFound,
+    /// The directory in Git is a registry, not a theme.
+    GitRegistry,
+    /// The theme in Git has a submodule.
+    GitSubmodule,
+    /// The theme in Git has a symbolic link.
+    GitSymlink,
+    /// The theme in Git has a file that is only a Git LFS pointer.
+    GitLfsPointer,
+    /// The server does not speak the Git protocol that Glint needs, or what it
+    /// sent is damaged.
+    GitProtocol,
 }
 
 impl SourceErrorCode {
@@ -76,6 +91,13 @@ impl SourceErrorCode {
         SourceErrorCode::TooLarge,
         SourceErrorCode::DownloadFailed,
         SourceErrorCode::HashMismatch,
+        SourceErrorCode::GitRefNotFound,
+        SourceErrorCode::GitPathNotFound,
+        SourceErrorCode::GitRegistry,
+        SourceErrorCode::GitSubmodule,
+        SourceErrorCode::GitSymlink,
+        SourceErrorCode::GitLfsPointer,
+        SourceErrorCode::GitProtocol,
     ];
 
     /// The stable string form, e.g. `GLINT_SOURCE_NOT_FOUND`.
@@ -98,6 +120,13 @@ impl SourceErrorCode {
             SourceErrorCode::TooLarge => "GLINT_SOURCE_TOO_LARGE",
             SourceErrorCode::DownloadFailed => "GLINT_SOURCE_DOWNLOAD_FAILED",
             SourceErrorCode::HashMismatch => "GLINT_SOURCE_HASH_MISMATCH",
+            SourceErrorCode::GitRefNotFound => "GLINT_SOURCE_GIT_REF_NOT_FOUND",
+            SourceErrorCode::GitPathNotFound => "GLINT_SOURCE_GIT_PATH_NOT_FOUND",
+            SourceErrorCode::GitRegistry => "GLINT_SOURCE_GIT_REGISTRY",
+            SourceErrorCode::GitSubmodule => "GLINT_SOURCE_GIT_SUBMODULE",
+            SourceErrorCode::GitSymlink => "GLINT_SOURCE_GIT_SYMLINK",
+            SourceErrorCode::GitLfsPointer => "GLINT_SOURCE_GIT_LFS_POINTER",
+            SourceErrorCode::GitProtocol => "GLINT_SOURCE_GIT_PROTOCOL",
         }
     }
 }
@@ -150,6 +179,13 @@ pub enum SourceError {
         /// The one the download has.
         found: String,
     },
+    /// A Git repository cannot be used.
+    Git {
+        /// One of the `GLINT_SOURCE_GIT_*` codes.
+        code: SourceErrorCode,
+        /// What is wrong with it.
+        detail: String,
+    },
 }
 
 impl SourceError {
@@ -176,6 +212,7 @@ impl SourceError {
                 HttpErrorKind::Local => SourceErrorCode::Io,
             },
             SourceError::HashMismatch { .. } => SourceErrorCode::HashMismatch,
+            SourceError::Git { code, .. } => *code,
         }
     }
 
@@ -255,6 +292,7 @@ impl fmt::Display for SourceError {
                 "the download is not the expected archive: its SHA-256 is {found}, not {expected}; \
                  it was not unpacked"
             ),
+            SourceError::Git { detail, .. } => f.write_str(detail),
         }
     }
 }
