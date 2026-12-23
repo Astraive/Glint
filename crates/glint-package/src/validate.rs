@@ -95,7 +95,7 @@ pub(crate) fn tokens_too_large(path: &str, size: u64) -> PackageError {
     }
 }
 
-/// Token, asset and layout paths (surface entrypoints come from the
+/// Token, asset and layout paths, those of variants too (surface entrypoints come from the
 /// validated surface definitions).
 fn file_references(manifest: &ThemeManifest) -> impl Iterator<Item = &str> {
     manifest
@@ -104,6 +104,12 @@ fn file_references(manifest: &ThemeManifest) -> impl Iterator<Item = &str> {
         .map(String::as_str)
         .chain(manifest.assets.values().map(String::as_str))
         .chain(manifest.layouts.values().map(String::as_str))
+        .chain(
+            manifest
+                .variants
+                .values()
+                .flat_map(|variant| variant.assets.values().map(String::as_str)),
+        )
 }
 
 #[cfg(test)]

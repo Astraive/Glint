@@ -345,7 +345,6 @@ fn unknown_sensitive_fields_are_rejected() {
         "/migrations",
         "/postInstall",
         "/capabilities",
-        "/integrations",
         "/compatibility/minimumOs",
         "/renderer/nodeIntegration",
         "/renderer/allowNetwork",

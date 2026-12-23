@@ -323,6 +323,30 @@ function checkContrast(
 
 // -------------------------------------------------------------------- sections
 
+const usesBrandName = (name: string): boolean =>
+  name.split(/[.\-_ ]/).some((word) => BRAND_NAMES.includes(asciiLower(word)));
+
+/**
+ * @internal What is wrong with one token value outside a tokens file, or null
+ * (Rust `validate_token_value`).
+ */
+export function tokenValueProblem(name: string, value: JsonValue): string | null {
+  if (usesBrandName(name)) return `${JSON.stringify(name)} uses a Glint brand constant`;
+  const kind = COLOR_TOKENS.some((color) => color === name)
+    ? "color"
+    : Object.hasOwn(VALUE_TOKENS, name)
+      ? VALUE_TOKENS[name as ValueTokenName]
+      : undefined;
+  if (kind === undefined) return `${JSON.stringify(name)} is not a token of the contract`;
+  try {
+    tokenValue(name as TokenName, kind, value, "");
+    return null;
+  } catch (error) {
+    if (error instanceof TokenRejection) return error.problem.message;
+    throw error;
+  }
+}
+
 /** Read the token object of one section, whose names are `names`. */
 function section<Name extends TokenName>(
   object: JsonObject,
@@ -334,7 +358,7 @@ function section<Name extends TokenName>(
   const out = new Map<string, string>();
   for (const [name, value] of sortedEntries(object)) {
     const at = child(pointer, name);
-    if (name.split(/[.\-_ ]/).some((word) => BRAND_NAMES.includes(asciiLower(word)))) {
+    if (usesBrandName(name)) {
       fail(
         "GLINT_TOKENS_BRAND_NAME",
         at,

@@ -1,5 +1,5 @@
 // The signs of a state. Each has a shape of its own, so that nothing depends on
-// a color (ADR 0021); the word beside it says the same.
+// a color (ADR 0022); the word beside it says the same.
 
 import type { ReactNode } from "react";
 

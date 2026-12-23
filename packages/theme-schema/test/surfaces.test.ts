@@ -132,3 +132,28 @@ test("preflight reports the first surface failure and does not turn an integral 
     ["GLINT_SURFACE_INVALID_TYPE", "/surfaces/launcher/placement/width"],
   );
 });
+
+const variantCases = JSON.parse(fixture("surfaces/variants.json")) as {
+  surfaces: string;
+  valid: { name: string; variants: string }[];
+  invalid: { name: string; variants: string; code: string; pointer: string }[];
+};
+const withVariants = (variants: string): string =>
+  `${fixture("manifests/valid/minimal.json").trim().slice(0, -1)},
+    "renderer": { "kind": "glint-web", "entrypointVersion": 1 },
+    "surfaces": ${variantCases.surfaces}, "variants": ${variants} }`;
+
+for (const { name, variants } of variantCases.valid) {
+  test(`variant placement valid: ${name}`, () => {
+    const result = validateThemeManifestWithSurfaces(withVariants(variants));
+    assert.ok(result.ok, JSON.stringify(result));
+    assert.equal(result.surfaces[1]!.placement.height, 44, "the definitions stay the theme's own");
+  });
+}
+for (const { name, variants, code, pointer } of variantCases.invalid) {
+  test(`variant placement invalid: ${name}`, () => {
+    const result = validateThemeManifestWithSurfaces(withVariants(variants));
+    assert.ok(!result.ok);
+    assert.deepEqual([result.error.code, result.error.pointer], [code, pointer]);
+  });
+}

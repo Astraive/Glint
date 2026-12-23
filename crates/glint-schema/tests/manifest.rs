@@ -219,7 +219,7 @@ fn ticket_rejections_have_distinct_codes() {
 
 #[test]
 fn unknown_top_level_field_is_rejected() {
-    for field in ["scripts", "postInstall", "integrations", "capabilities"] {
+    for field in ["scripts", "postInstall", "migrations", "capabilities"] {
         let err = expect_err(&with(minimal(), &format!("/{field}"), json!({})));
         assert_eq!(err.code(), ErrorCode::UnknownField, "field {field}");
         assert_eq!(err.pointer(), format!("/{field}"));
@@ -650,6 +650,9 @@ fn json_schema_covers_ticket_fields() {
         "assets",
         "layouts",
         "surfaces",
+        "variants",
+        "dependencies",
+        "integrations",
     ] {
         assert!(props.contains_key(field), "schema lacks {field}");
     }

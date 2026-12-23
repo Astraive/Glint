@@ -6,9 +6,7 @@ use glint_schema::{
     CONTRAST_REQUIREMENTS, ColorScheme, Profile, Rgba, Surface, TOKEN_REGISTRY, ThemeRef,
     TokenErrorCode, TokenKind, TokenValue, Wallpaper, contrast_ratio, validate_token_value,
 };
-use glint_surfaces::{
-    Anchor, PlacementKind, StandardSurface, SurfaceDefinition, unusable_size_keys,
-};
+use glint_surfaces::SurfaceDefinition;
 use serde_json::{Map, Value};
 
 use crate::diagnostic::{Diagnostic, ResolveCode, child_pointer};
@@ -305,7 +303,7 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
         let mut layout = Map::new();
         if let Some(keys) = profile.layout.get(id) {
             let pointer = child_pointer("/layout", id);
-            match refine_placement(id, surface, &[keys]) {
+            match SurfaceDefinition::refined(id, surface, &[keys]) {
                 Ok(refined) if !keys.is_empty() => {
                     definition = refined;
                     placement_layer = Layer::User;
@@ -740,7 +738,7 @@ fn apply_monitors(
             let mut placement = surface.definition.placement.clone();
             if !placement_keys.is_empty() {
                 let layers = [&theme_surface.layout, &placement_keys];
-                match refine_placement(id, theme_surface.theme, &layers) {
+                match SurfaceDefinition::refined(id, theme_surface.theme, &layers) {
                     Ok(refined) => {
                         placement = refined.placement;
                         changed = true;
@@ -794,47 +792,4 @@ fn invalid_placement(
             err.message()
         ),
     )
-}
-
-/// The theme's own placement with the user's and then a monitor's keys laid
-/// over it, validated (with the theme's behaviour) by `glint-surfaces`.
-fn refine_placement(
-    id: &str,
-    theme_surface: &Surface,
-    layers: &[&Map<String, Value>],
-) -> Result<SurfaceDefinition, glint_surfaces::SurfaceError> {
-    let mut placement = theme_surface.placement.clone().unwrap_or_default();
-    for keys in layers {
-        make_room(id, &mut placement, keys);
-        placement.extend((*keys).clone());
-    }
-    let mut object = Map::new();
-    object.insert("entry".into(), Value::String(theme_surface.entry.clone()));
-    object.insert("placement".into(), Value::Object(placement));
-    if let Some(behavior) = &theme_surface.behavior {
-        object.insert("behavior".into(), Value::Object(behavior.clone()));
-    }
-    SurfaceDefinition::parse(id, &Value::Object(object))
-}
-
-/// A panel that the user moves from the top to the left has another thickness:
-/// sizes from below that the kind or edge in `keys` has no use for fall away.
-fn make_room(id: &str, placement: &mut Map<String, Value>, keys: &Map<String, Value>) {
-    if !keys.contains_key("kind") && !keys.contains_key("anchor") {
-        return;
-    }
-    let word = |key: &str| {
-        keys.get(key)
-            .or_else(|| placement.get(key))
-            .and_then(Value::as_str)
-    };
-    let kind = match word("kind") {
-        Some(kind) => PlacementKind::from_name(kind),
-        None => StandardSurface::from_id(id).map(|kind| kind.entry().default_placement()),
-    };
-    let anchor = word("anchor").and_then(Anchor::from_name);
-    if let Some(kind) = kind {
-        let unusable = unusable_size_keys(kind, anchor);
-        placement.retain(|key, _| !unusable.contains(&key.as_str()));
-    }
 }
