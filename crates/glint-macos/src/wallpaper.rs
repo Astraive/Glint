@@ -140,7 +140,7 @@ impl WallpaperBackend for MacosWallpaper {
             .ok_or_else(|| failure("the picture's path is not Unicode"))?;
         let options = NSWorkspace::sharedWorkspace()
             .desktopImageOptionsForScreen(&screen)
-            .unwrap_or_else(NSDictionary::new);
+            .unwrap_or_default();
         show(&screen, path, &options)
     }
 
