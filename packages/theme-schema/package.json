@@ -6,7 +6,11 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./baseline": {
+      "types": "./src/baseline.d.mts",
+      "default": "./src/baseline.mjs"
+    }
   },
   "engines": {
     "node": ">=24.0.0"

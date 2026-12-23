@@ -266,6 +266,8 @@ jobs:
         run: pnpm --filter @glint/sdk typecheck
       - name: Run SDK tests
         run: pnpm --filter @glint/sdk test
+      - name: Check the SDK reference and its examples
+        run: pnpm --filter @glint/sdk run docs:check
 
   manager-ui:
     name: Manager UI (TypeScript)

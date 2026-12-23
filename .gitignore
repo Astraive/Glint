@@ -5,6 +5,7 @@
 target/
 node_modules/
 dist/
+/packages/sdk/.examples/
 
 # Python bytecode
 __pycache__/
