@@ -1,0 +1,29 @@
+name: Providers scratch
+on:
+  push:
+    branches: [claude/providers-scratch]
+permissions:
+  contents: read
+concurrency:
+  group: providers-scratch
+  cancel-in-progress: true
+jobs:
+  try:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, crate: glint-windows }
+          - { os: macos-latest, crate: glint-macos }
+          - { os: ubuntu-latest, crate: glint-linux }
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - run: cargo clippy --locked -p ${{ matrix.crate }} -p glint-system -p glint-daemon-app --all-targets -- -D warnings
+      - if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends dbus libglib2.0-bin gsettings-desktop-schemas pulseaudio pulseaudio-utils
+      - run: cargo test --locked --no-fail-fast -p glint-system -p ${{ matrix.crate }} ${{ matrix.os == 'ubuntu-latest' && '-p glint-core -p glint-platform -p glint-tests' || '' }} -- --nocapture --test-threads=1
