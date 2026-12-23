@@ -107,23 +107,6 @@ export function tokensToCss({ colorSchemes, tokens }) {
   return css + block(':root[data-glint-reduced-motion="true"]', still);
 }
 
-/** `import "virtual:glint/tokens.css"`: the theme's tokens as custom properties. */
-function tokensPlugin(theme, manifest) {
-  return {
-    name: "glint-tokens",
-    enforce: "pre",
-    resolveId: (id) => (id === TOKENS_CSS ? `\0${TOKENS_CSS}` : undefined),
-    load(id) {
-      if (id !== `\0${TOKENS_CSS}`) return undefined;
-      if (typeof manifest.tokens !== "string") {
-        throw new BuildError("GLINT_BUILD_NO_TOKENS", 'glint.json names no "tokens" file');
-      }
-      const { value } = readJson(join(theme, manifest.tokens), "tokens file");
-      return tokensToCss(value);
-    },
-  };
-}
-
 /** Notes what each of the theme's own files uses outside the browser baseline. */
 function baselinePlugin(theme, warnings) {
   return {
@@ -217,8 +200,17 @@ export async function buildTheme(folder, out) {
   const root = join(theme, "src");
   const warnings = [];
 
+  // `import "virtual:glint/tokens.css"` is the theme's tokens as custom
+  // properties. A real file, because an `@import` in CSS reads from the disk.
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "glint-tokens-")));
+  const tokensFile = join(scratch, "tokens.css");
   let result;
   try {
+    const hasTokens = typeof manifest.tokens === "string";
+    if (hasTokens) {
+      const { value } = readJson(join(theme, manifest.tokens), "tokens file");
+      writeFileSync(tokensFile, tokensToCss(value));
+    }
     result = await build({
       root,
       configFile: false,
@@ -228,7 +220,8 @@ export async function buildTheme(folder, out) {
       // Relative, so a page also works from a folder and not only from glint://.
       base: "./",
       oxc: { jsx: { runtime: "automatic", development: false } },
-      plugins: [tokensPlugin(theme, manifest), baselinePlugin(theme, warnings)],
+      resolve: { alias: hasTokens ? { [TOKENS_CSS]: tokensFile } : {} },
+      plugins: [baselinePlugin(theme, warnings)],
       build: {
         write: false,
         target: "es2024",
@@ -247,7 +240,13 @@ export async function buildTheme(folder, out) {
     });
   } catch (error) {
     if (error instanceof BuildError) throw error;
-    throw new BuildError(error.cause?.code ?? "GLINT_BUILD_FAILED", String(error.message ?? error));
+    const message = String(error.message ?? error);
+    if (typeof manifest.tokens !== "string" && message.includes(TOKENS_CSS)) {
+      throw new BuildError("GLINT_BUILD_NO_TOKENS", 'glint.json names no "tokens" file');
+    }
+    throw new BuildError("GLINT_BUILD_FAILED", message);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
 
   const { output } = Array.isArray(result) ? result[0] : result;
@@ -286,7 +285,7 @@ export async function buildTheme(folder, out) {
     };
   }
   files.set("entrypoints.json", `${JSON.stringify({ version: 1, entrypoints }, null, 2)}\n`);
-  const thirdParty = notices([...chunks.values()].flatMap((chunk) => chunk.moduleIds));
+  const thirdParty = notices([...chunks.values()].flatMap((chunk) => chunk.moduleIds).filter((id) => !id.startsWith(tokensFile)));
   if (thirdParty) files.set("THIRD-PARTY.txt", thirdParty);
 
   rmSync(target, { recursive: true, force: true });
