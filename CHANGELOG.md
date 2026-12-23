@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Recipes for a Windows installer (`[REL-003]`), an Arch package (`[REL-004]`) and a macOS app (`[REL-005]`). The release dry run builds, installs, uses and removes them on hosted machines; nothing is published or signed.
+- The installed Glint starts at sign-in (`[COR-008]`), without a service or elevation. `startup = "manual"` in `config.toml` opts out. `glint-daemon --stop` stops the running core, and `--uninstall` also undoes what Glint did to the desktop.
+- A release checklist that names everything it did not run (`[REL-006]`), a CycloneDX SBOM and the licence texts in every build (`[REL-007]`), a security audit script (`[SEC-006]`) and a policy that Glint measures nothing (`[REL-008]`).
 - Native providers for volume, power, network and more on Windows (`[WIN-006]`, `[WIN-007]`) and Linux (`[LNX-004]`), with events and typed reasons for what is missing.
 - Wallpaper and desktop preferences in the apply journal: per monitor on Windows (`[WIN-002]`) with slideshows (`[WIN-014]`), GNOME and Plasma (`[LNX-005]`), GTK colour scheme and cursor (`[LNX-012]`), Plasma colours and global theme (`[LNX-008]`). A failure or a crash puts the old value back.
 - Ctrl+Alt+Shift+R turns safe mode on in Windows (`[WIN-013]`), whatever the theme does.

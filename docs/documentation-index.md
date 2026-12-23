@@ -9,6 +9,7 @@
 - [Registries](architecture/registries.md) and [themes from Git](architecture/git-sources.md)
 - [CLI reference](cli/reference.md)
 - [Development](development.md), [test matrix](quality/test-matrix.md), and [release process](release-process.md)
+- [Packaging](../packaging/README.md), [measurement policy](performance/measurement-policy.md) and [security audit](security/audit-1.0.md)
 - [Test conventions](../tests/README.md) and [fuzzing](security/fuzzing.md)
 - [Theme renderer policy](security/renderer-policy.md)
 - [Dependency policy](dependency-policy.md) and [license policy](legal/license-policy.md)
