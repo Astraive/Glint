@@ -183,11 +183,14 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
     restrictions: &mut Vec<Diagnostic>,
 ) -> (BTreeMap<String, ResolvedSurface>, RawSurfaces<'a>) {
     let base = requested_base.theme;
+    // Every desktop needs a panel or a launcher, but the default theme's own
+    // widgets belong to it alone.
     let mut ids: BTreeSet<&str> = default_theme
         .manifest
         .surfaces
         .keys()
         .map(String::as_str)
+        .filter(|id| base.is_none() || !id.starts_with("custom:"))
         .collect();
     if let Some(base) = base {
         ids.extend(base.manifest.surfaces.keys().map(String::as_str));
@@ -353,15 +356,20 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
                 } else {
                     ""
                 };
-                restrictions.push(Diagnostic::new(
-                    ResolveCode::SurfaceBlocked,
-                    pointer,
-                    Some(id),
-                    format!(
-                        "the host cannot offer {capability}, which the {id} surface requires; \
-                         it is not shown"
-                    ),
-                ));
+                // What only the default theme adds is not missing from a theme
+                // that never had it.
+                let filler = layer == Layer::Default && base.is_some() && fallback.is_none();
+                if !filler {
+                    restrictions.push(Diagnostic::new(
+                        ResolveCode::SurfaceBlocked,
+                        pointer,
+                        Some(id),
+                        format!(
+                            "the host cannot offer {capability}, which the {id} surface requires; \
+                             it is not shown"
+                        ),
+                    ));
+                }
                 SurfaceStatus::Blocked {
                     capability: capability.as_str().to_owned(),
                 }

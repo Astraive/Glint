@@ -355,6 +355,11 @@ fn selection(
     let mut grants = BTreeMap::new();
     for surface in plan.surfaces.values() {
         let digest = store_digest(&surface.theme.digest);
+        // The default theme fills in what the user's theme does not have. Where
+        // the system cannot show that, nothing of the user's theme is missing.
+        let filler = digest == own
+            && surface.fallback.is_none()
+            && !matches!(origin, ThemeOrigin::BundledDefault { .. });
         let allowed = if digest == own {
             SurfaceGrants::ALL
         } else {
@@ -397,6 +402,7 @@ fn selection(
                     surfaces.push(surface.definition.clone());
                 }
             },
+            Some(_) if filler => {}
             Some((capability, error)) => skipped.push(SkippedSurface {
                 id: surface.id.clone(),
                 capability: capability.clone(),

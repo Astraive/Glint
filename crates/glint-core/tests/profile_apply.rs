@@ -351,8 +351,12 @@ fn partial_mode_applies_what_works_and_reports_the_rest() {
             ("panel", "dev.example.mono/panel.html"),
         ]
     );
-    let panel = &theme.resolution.surfaces[1];
-    assert_eq!(panel.surface, "panel");
+    let panel = theme
+        .resolution
+        .surfaces
+        .iter()
+        .find(|report| report.surface == "panel")
+        .unwrap();
     assert_eq!(
         panel.fallback.as_ref().unwrap().reason,
         "capability-refused"
