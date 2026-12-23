@@ -74,7 +74,7 @@ fn the_fifth_crash_enters_safe_mode_with_the_default_surface() {
     }
     runtime.renderer_crashed("panel", now);
     assert_eq!(shown_theme(runtime.ready_report()), "official.default");
-    assert_eq!(shown(&backend), ["panel"], "the default panel");
+    assert_eq!(shown(&backend), ["dock", "panel"], "the default ones");
     let opened = backend.opened_total();
     runtime.restart_due(now + Duration::from_secs(3600));
     assert_eq!(
@@ -93,7 +93,7 @@ fn the_fifth_crash_enters_safe_mode_with_the_default_surface() {
         now += Duration::from_secs(10);
         runtime.restart_due(now);
     }
-    assert!(shown(&backend).is_empty());
+    assert_eq!(shown(&backend), ["dock"]);
     assert!(
         crash_messages(&runtime)
             .last()
@@ -151,7 +151,13 @@ fn a_crash_report_that_fits_nothing_changes_nothing() {
 
     // A window that does not close is not opened a second time.
     let stuck = BackendError::new(BackendErrorKind::Failure, "stuck");
-    backend.fail_close("dock", stuck);
+    // The default theme's dock was there first, so this one has a number.
+    let docks = backend.open_surfaces().into_iter();
+    let dock = docks
+        .filter(|key| key.starts_with("dock"))
+        .collect::<Vec<_>>();
+    assert_eq!(dock.len(), 1, "{dock:?}");
+    backend.fail_close(&dock[0], stuck);
     runtime.renderer_crashed("dock", Instant::now());
     runtime.restart_due(Instant::now() + Duration::from_secs(60));
     assert_eq!(ids(backend.open_surfaces()), ["dock", "panel"]);
