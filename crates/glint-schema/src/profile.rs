@@ -2,8 +2,8 @@
 //! (SCH-006).
 //!
 //! A profile describes the user's active composition: an optional base
-//! theme, per-surface override themes, a wallpaper, per-monitor placement
-//! overrides and semantic token overrides. Its lock pins every referenced
+//! theme, per-surface override themes, a wallpaper, a layout, per-monitor
+//! placement overrides and semantic token overrides. Its lock pins every referenced
 //! theme to an exact release (`kind`, `id`, `version`, `origin`, `digest`), as
 //! defined by the proposed ADR 0006. JSON Schemas:
 //! `schemas/glint-profile-v1.schema.json` and
@@ -12,7 +12,7 @@
 //!
 //! Both documents use the strict document rules of `glint.json` (size limit,
 //! no duplicate keys, object root) and reject unknown fields everywhere except
-//! inside monitor placement objects, whose shape the surface/layout engine
+//! inside placement objects (`layout`, `monitors`), whose shape the surface/layout engine
 //! (SRF) owns. Errors carry a stable [`ProfileErrorCode`]
 //! (`GLINT_PROFILE_*`) and an RFC 6901 JSON Pointer.
 
@@ -50,6 +50,7 @@ const PROFILE_FIELDS: &[&str] = &[
     "baseTheme",
     "surfaces",
     "wallpaper",
+    "layout",
     "monitors",
     "tokenOverrides",
 ];
@@ -253,6 +254,9 @@ pub struct Profile {
     pub surfaces: BTreeMap<String, ThemeRef>,
     /// Wallpaper selection.
     pub wallpaper: Option<Wallpaper>,
+    /// Surface id to the user's placement for it on every monitor, laid over
+    /// the theme's own (PRF-001). Raw JSON like in [`monitors`](Self::monitors).
+    pub layout: BTreeMap<String, Map<String, Value>>,
     /// Monitor key to surface id to placement override. The placement shape is
     /// owned by the surface/layout engine (SRF) and kept as raw JSON.
     pub monitors: BTreeMap<String, BTreeMap<String, Map<String, Value>>>,
@@ -342,6 +346,7 @@ impl Profile {
             base_theme: None,
             surfaces: BTreeMap::new(),
             wallpaper: None,
+            layout: BTreeMap::new(),
             monitors: BTreeMap::new(),
             token_overrides: BTreeMap::new(),
         })
@@ -384,6 +389,11 @@ impl Profile {
                 (monitor.clone(), Value::Object(surfaces))
             })
             .collect();
+        let layout: Map<String, Value> = self
+            .layout
+            .iter()
+            .map(|(surface, keys)| (surface.clone(), Value::Object(keys.clone())))
+            .collect();
         let object = |map: Map<String, Value>| (!map.is_empty()).then_some(Value::Object(map));
         let fields = [
             ("schemaVersion", Some(json!(self.schema_version))),
@@ -404,6 +414,7 @@ impl Profile {
                     Wallpaper::ThemeAsset { name } => json!({ "asset": name }),
                 }),
             ),
+            ("layout", object(layout)),
             ("monitors", object(monitors)),
             ("tokenOverrides", object(tokens)),
         ];
@@ -614,6 +625,11 @@ pub fn parse_profile(text: &str) -> Result<Profile> {
         .optional_object("wallpaper")?
         .map(|obj| wallpaper(&obj))
         .transpose()?;
+    let layout = root
+        .optional_object("layout")?
+        .map(|obj| placements(&obj))
+        .transpose()?
+        .unwrap_or_default();
     let monitors = monitors(&root)?;
     let token_overrides = token_overrides(&root)?;
 
@@ -625,6 +641,7 @@ pub fn parse_profile(text: &str) -> Result<Profile> {
         base_theme,
         surfaces,
         wallpaper,
+        layout,
         monitors,
         token_overrides,
     };
@@ -791,7 +808,19 @@ fn wallpaper(obj: &Obj<'_>) -> Result<Wallpaper> {
     }
 }
 
-type MonitorMap = BTreeMap<String, BTreeMap<String, Map<String, Value>>>;
+type PlacementMap = BTreeMap<String, Map<String, Value>>;
+type MonitorMap = BTreeMap<String, PlacementMap>;
+
+/// Surface id to placement object, whose shape `glint-surfaces` checks.
+fn placements(surfaces: &Obj<'_>) -> Result<PlacementMap> {
+    let mut out = BTreeMap::new();
+    for (surface, placement) in surfaces.map {
+        let pointer = surfaces.child(surface);
+        surface_id(surface, &pointer)?;
+        out.insert(surface.clone(), as_object(placement, pointer)?.map.clone());
+    }
+    Ok(out)
+}
 
 fn monitors(root: &Obj<'_>) -> Result<MonitorMap> {
     let mut out = BTreeMap::new();
@@ -810,15 +839,7 @@ fn monitors(root: &Obj<'_>) -> Result<MonitorMap> {
                 ),
             ));
         }
-        let surfaces = as_object(value, pointer)?;
-        let mut placements = BTreeMap::new();
-        for (surface, placement) in surfaces.map {
-            let pointer = surfaces.child(surface);
-            surface_id(surface, &pointer)?;
-            let placement = as_object(placement, pointer)?;
-            placements.insert(surface.clone(), placement.map.clone());
-        }
-        out.insert(monitor.clone(), placements);
+        out.insert(monitor.clone(), placements(&as_object(value, pointer)?)?);
     }
     Ok(out)
 }
