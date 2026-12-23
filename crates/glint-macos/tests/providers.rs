@@ -112,12 +112,15 @@ mod on_this_mac {
         let watch = MacosSystem.watch(Topic::Battery, changed).unwrap();
         let first = logs();
         assert_eq!(first.len(), 1, "{first:?}");
-        // What it prints at the start is over.
-        while woken.recv_timeout(Duration::from_secs(1)).is_ok() {}
         text("/bin/kill", &[&first[0]]);
+        // The first one may print late, so an event alone proves no restart.
+        let restarted = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(200));
+            let now = logs();
+            now.len() == 1 && now != first
+        });
+        assert!(restarted, "{:?}", logs());
         assert!(woken.recv_timeout(Duration::from_secs(20)).is_ok());
-        let second = logs();
-        assert!(second.len() == 1 && second != first, "{second:?}");
         drop(watch);
         assert!(logs().is_empty());
     }
