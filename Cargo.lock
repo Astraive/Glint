@@ -1470,10 +1470,12 @@ dependencies = [
 name = "glint-windows"
 version = "0.0.0"
 dependencies = [
+ "glint-events",
  "glint-installer",
  "glint-package",
  "glint-platform",
  "glint-renderer",
+ "glint-schema",
  "glint-sources",
  "glint-storage",
  "serde",
