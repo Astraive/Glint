@@ -58,6 +58,7 @@ not part of v1.
 | `schema_version` | integer, optional | `1` | |
 | `app.startup` | `"user-session"` or `"manual"` | `"user-session"` | |
 | `app.locale` | `"system"` or a language tag | `"system"` | |
+| `network.offline` | boolean: Glint asks no server for anything ([what still works](git-sources.md#offline-and-private)) | `false` | |
 | `registry.default` | registry name | `"official"` | |
 | `registry.auto_sync` | boolean | `true` | |
 | `registry.cache_ttl` | `<n>s/m/h/d`, at most `365d` | `"24h"` | |
@@ -91,10 +92,10 @@ registry name at a different URL makes its packages a different origin.
 ## Strictness
 
 Unknown keys are **rejected** (`GLINT_CONFIG_UNKNOWN_FIELD`) at the top level,
-as unknown tables, in `[packages]`, `[security]` and in every
+as unknown tables, in `[network]`, `[packages]`, `[security]` and in every
 `[registries.<name>]`: an older Glint that ignored them could silently drop a
-setting the user relies on, and a misspelt security key must not pass
-unnoticed. Unknown keys in `[app]`, `[registry]`, `[theme]` and `[shell]`
+setting the user relies on, and a misspelt security or `offline` key must not
+pass unnoticed. Unknown keys in `[app]`, `[registry]`, `[theme]` and `[shell]`
 are ignored with `GLINT_CONFIG_WARN_UNKNOWN_FIELD`. TOML syntax errors and
 repeated keys are `GLINT_CONFIG_INVALID_TOML`; dates and times are not part
 of the format. Files over 256 KiB are refused.
