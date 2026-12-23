@@ -102,7 +102,7 @@ pub const GROUPS: &[(&str, &str)] = &[
     ),
     ("profile", "Create, compose, list and switch theme profiles"),
     ("registry", "Manage theme registries"),
-    ("permissions", "Inspect capability grants"),
+    ("permissions", "See and take back what themes may do"),
 ];
 
 const ID: Arg = Arg {
@@ -130,7 +130,6 @@ const SENSITIVE_FLAGS: &[Flag] = &[
     },
     Flag { long: "yes" },
 ];
-const CLI_004: Status = Status::Planned(Some("CLI-004"));
 const CLI_005: Status = Status::Planned(Some("CLI-005"));
 
 /// The whole proposed command tree.
@@ -177,11 +176,11 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["theme"],
-        summary: "Choose a theme interactively (terminal only)",
+        summary: "Choose a theme with the keyboard (terminal only)",
         args: &[],
         options: &[],
-        flags: &[],
-        status: Status::Planned(None),
+        flags: &[Flag { long: "lines" }],
+        status: Status::Implemented,
     },
     Command {
         path: &["theme", "browse"],
@@ -208,7 +207,7 @@ pub const COMMANDS: &[Command] = &[
         args: &[ID],
         options: &[],
         flags: &[],
-        status: CLI_004,
+        status: Status::Implemented,
     },
     Command {
         path: &["theme", "install"],
@@ -278,7 +277,7 @@ pub const COMMANDS: &[Command] = &[
         args: &[],
         options: &[],
         flags: &[],
-        status: CLI_004,
+        status: Status::Implemented,
     },
     Command {
         path: &["theme", "create"],
@@ -405,11 +404,32 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["permissions", "list"],
-        summary: "List capability grants",
+        summary: "List the permissions granted to installed themes",
         args: &[],
         options: &[],
         flags: &[],
-        status: CLI_004,
+        status: Status::Implemented,
+    },
+    Command {
+        path: &["permissions", "revoke"],
+        summary: "Take a permission back from a theme, which stays installed",
+        args: &[
+            Arg {
+                name: "THEME",
+                required: true,
+            },
+            Arg {
+                name: "PERMISSION",
+                required: true,
+            },
+        ],
+        options: &[Opt {
+            long: "profile",
+            short: None,
+            value: "PROFILE",
+        }],
+        flags: &[],
+        status: Status::Implemented,
     },
 ];
 
@@ -458,6 +478,8 @@ impl Invocation {
 pub struct Parsed {
     /// `--json` was given.
     pub json: bool,
+    /// `--require-core` was given (CLI-006).
+    pub require_core: bool,
     /// The command words that were recognised (for the JSON `command`
     /// field), or `None` when not even the first word was.
     pub command: Option<String>,
@@ -478,6 +500,7 @@ pub fn parse(args: &[String]) -> Parsed {
     let json = wants_json(args);
     let mut help = false;
     let mut version = false;
+    let mut require_core = false;
     let mut rest: Vec<&str> = Vec::new();
     let mut terminated = false;
     for arg in args {
@@ -487,6 +510,7 @@ pub fn parse(args: &[String]) -> Parsed {
         }
         match arg.as_str() {
             "--json" => {}
+            "--require-core" => require_core = true,
             "--help" | "-h" => help = true,
             "--version" | "-V" => version = true,
             "--" => {
@@ -508,6 +532,7 @@ pub fn parse(args: &[String]) -> Parsed {
         let topic: Vec<String> = words[1..].iter().map(|w| (*w).to_owned()).collect();
         return Parsed {
             json,
+            require_core,
             command: Some("help".to_owned()),
             action: resolve_help_topic(&topic).map(Action::Help),
         };
@@ -526,6 +551,7 @@ pub fn parse(args: &[String]) -> Parsed {
         };
         return Parsed {
             json,
+            require_core,
             command: command.filter(|w| GROUPS.iter().any(|(g, _)| g == w)),
             action,
         };
@@ -535,6 +561,7 @@ pub fn parse(args: &[String]) -> Parsed {
     if help {
         return Parsed {
             json,
+            require_core,
             command: Some(name),
             action: Ok(Action::Help(
                 command.path.iter().map(|w| (*w).to_owned()).collect(),
@@ -544,6 +571,7 @@ pub fn parse(args: &[String]) -> Parsed {
     if version {
         return Parsed {
             json,
+            require_core,
             command: Some(name),
             action: Err(CliError::usage(format!(
                 "`--version` cannot be combined with `{}`",
@@ -554,6 +582,7 @@ pub fn parse(args: &[String]) -> Parsed {
     let action = parse_arguments(command, &rest[command.path.len()..]).map(Action::Run);
     Parsed {
         json,
+        require_core,
         command: Some(name),
         action,
     }

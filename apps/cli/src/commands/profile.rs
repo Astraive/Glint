@@ -11,7 +11,7 @@ use crate::ipc::{self, Route};
 use crate::output::Success;
 
 /// Answer `request` and say where that happened.
-fn ask(request: GlintRequest) -> Result<(ResponseBody, &'static str), CliError> {
+pub(super) fn ask(request: GlintRequest) -> Result<(ResponseBody, &'static str), CliError> {
     let paths = theme::paths()?;
     let route = ipc::route(&paths, true)?;
     let name = route.name();
@@ -152,6 +152,13 @@ fn change(what: &str, request: GlintRequest) -> Result<Success, CliError> {
         }),
         text,
     })
+}
+
+/// `glint theme revert`: the theme that was active before, in the profile it
+/// was active in. A second revert comes back.
+pub fn revert() -> Result<Success, CliError> {
+    let (body, route) = ask(GlintRequest::ThemeRevert)?;
+    Ok(theme::activation(&theme::activation_reply(body)?, route))
 }
 
 /// `glint profile use ID`.

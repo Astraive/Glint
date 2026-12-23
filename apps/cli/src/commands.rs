@@ -1,6 +1,8 @@
 //! Command handlers. Each is thin wiring onto the library crates.
 
+mod chooser;
 mod doctor;
+mod permissions;
 mod profile;
 mod theme;
 
@@ -38,6 +40,17 @@ pub fn execute(action: Action, json: bool, terminal: Terminal) -> Result<Success
 }
 
 fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Success, CliError> {
+    let mut success = dispatch(invocation, json, terminal)?;
+    // `data.route` says it in JSON; a person is told too (CLI-006).
+    if success.data["route"] == "offline" {
+        success
+            .text
+            .push_str("\n  No Glint core is running: this used the store directly.");
+    }
+    Ok(success)
+}
+
+fn dispatch(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Success, CliError> {
     let command = invocation.command;
     match command.path {
         ["version"] => Ok(version()),
@@ -50,6 +63,14 @@ fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Succes
         ["theme", "export"] => theme::export(&invocation.args[0], invocation.option("output")),
         ["theme", "remove"] => theme::remove(&invocation.args[0], invocation.flag("fallback")),
         ["theme", "use"] => theme::use_theme(&invocation.args[0]),
+        ["theme", "info"] => permissions::info(&invocation.args[0]),
+        ["theme", "revert"] => profile::revert(),
+        ["permissions", "list"] => permissions::list(),
+        ["permissions", "revoke"] => permissions::revoke(
+            &invocation.args[0],
+            &invocation.args[1],
+            invocation.option("profile"),
+        ),
         ["profile", "list"] => profile::list(),
         ["profile", "create"] => profile::create(&invocation.args[0], invocation.option("theme")),
         ["profile", "set-surface"] => profile::set_surface(
@@ -71,6 +92,7 @@ fn run(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<Succes
             "`theme` needs a subcommand: the interactive chooser runs only on a terminal \
              and never with --json; see `glint theme --help`",
         )),
+        ["theme"] => chooser::choose(invocation.flag("lines")),
         _ => Err(not_implemented(command)),
     }
 }
@@ -142,9 +164,11 @@ fn help(topic: &[String]) -> Success {
         }
         (None, _) => {
             text.push_str(
-                "usage: glint [--json] <command> [args]\n       glint --version | --help\n\n\
+                "usage: glint [--json] [--require-core] <command> [args]\n       glint --version | --help\n\n\
                  Commands and flags are proposed until documented as stable.\n\
-                 `--json` prints one JSON document on stdout (schema version 1).\n\n",
+                 `--json` prints one JSON document on stdout (schema version 1).\n\
+                 `--require-core` fails (exit 6) instead of using the store directly when no \
+                 Glint core runs.\n\n",
             );
             push_command_list(&mut text, &selected);
             text.push_str("\nExit codes:\n  0  ok\n");

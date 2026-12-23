@@ -1,6 +1,6 @@
 # `glint` CLI reference
 
-Status: **proposed** (CLI-001, CLI-002, CLI-003, CLI-006, INS-005, INS-006). Command and flag names follow
+Status: **proposed** (CLI-001, CLI-002, CLI-003, CLI-004, CLI-006, CLI-007, INS-005, INS-006). Command and flag names follow
 [CLI and developer experience](../plan/06-engineering/cli-and-developer-experience.md#user-cli-proposed)
 and stay proposed until this page marks them stable. The exit codes and the
 JSON envelope below are the contract scripts may rely on; they only ever
@@ -14,6 +14,7 @@ thin: it parses arguments, calls the library crates and renders results.
 | Flag | Meaning |
 |---|---|
 | `--json` | Print exactly one JSON document on stdout (see [JSON output](#json-output)); stderr stays empty. Accepted anywhere before `--`. |
+| `--require-core` | Fail with exit 6 instead of working on the store directly when no Glint core runs (see [Routing through the core](#routing-through-the-core-cli-006)). Accepted anywhere before `--`. |
 | `-h`, `--help` | Help for the whole tree, a group (`glint theme --help`) or one command. `glint help [COMMAND...]` is the same. |
 | `-V`, `--version` | Print the version. Same as `glint version`. |
 | `--` | Everything after it is a positional argument, so paths may start with `-`. |
@@ -36,10 +37,10 @@ success. `details.plannedIn` names the owning ticket.
 | `glint status [--include-sensitive] [--yes]` | implemented (redacted by default) | - |
 | `glint safe-mode` | implemented | - |
 | `glint recover` | implemented | - |
-| `glint theme` | interactive chooser, terminal only; not implemented | not scheduled |
+| `glint theme [--lines]` | implemented (terminal only) | - |
 | `glint theme browse` | not implemented | CLI-005 |
 | `glint theme search QUERY` | not implemented | CLI-005 |
-| `glint theme info ID` | not implemented | CLI-004 |
+| `glint theme info ID` | implemented | - |
 | `glint theme install SOURCE` | not implemented | CLI-005 |
 | `glint theme import PATH` | implemented | - |
 | `glint theme use ID` | implemented (`ID` may be `default`) | - |
@@ -47,7 +48,7 @@ success. `details.plannedIn` names the owning ticket.
 | `glint theme update ID` | not implemented | CLI-005 |
 | `glint theme export [-o PATH] ID` | implemented | - |
 | `glint theme remove ID [--fallback]` | implemented | - |
-| `glint theme revert` | not implemented | CLI-004 |
+| `glint theme revert` | implemented | - |
 | `glint theme create [--template TEMPLATE] NAME` | not implemented | CRT-001 |
 | `glint theme dev [PATH]` | not implemented | CRT-005 |
 | `glint theme build [PATH]` | not implemented | CRT-002 |
@@ -60,14 +61,23 @@ success. `details.plannedIn` names the owning ticket.
 | `glint registry list` | not implemented | CLI-005 |
 | `glint registry add NAME URL` | not implemented | CLI-005 |
 | `glint registry sync` | not implemented | CLI-005 |
-| `glint permissions list` | not implemented | CLI-004 |
+| `glint permissions list` | implemented | - |
+| `glint permissions revoke [--profile PROFILE] THEME PERMISSION` | implemented | - |
 
 ### Interactive mode
 
-Only the bare `glint theme` command is interactive, and only when both stdin
-and stdout are terminals and `--json` is absent. Otherwise it is a usage
-error (exit 2, `GLINT_CLI_MISSING_SUBCOMMAND`), so scripts never block on a
-prompt. On a terminal the chooser is recognised but not built yet (exit 3).
+Only the bare `glint theme` command is interactive (CLI-007), and only when
+both stdin and stdout are terminals and `--json` is absent. Otherwise it is a
+usage error (exit 2, `GLINT_CLI_MISSING_SUBCOMMAND`), before anything is read
+from stdin, so scripts never block on a prompt.
+
+On a terminal it lists the installed themes, and the default theme that comes
+with Glint, with the active one marked by the word "active". Up and Down (or
+`k` and `j`), Home and End move, Enter uses the theme exactly as `glint theme
+use` does, Esc (or `q`) leaves and changes nothing. With `--lines`, or when
+`TERM` is `dumb`, nothing on the screen moves: the themes are printed once
+with numbers, for a screen reader, and the answer is a number and Enter; Enter
+alone changes nothing. No state is shown by colour in either mode.
 
 ### Path arguments (SRC-002)
 
@@ -110,13 +120,20 @@ diverges and never mutates behind a running core:
 | Endpoint record | Connect | Instance lock | Route |
 |---|---|---|---|
 | present | ok | - | `daemon`: the core runs the operation on its own installer |
-| present | nothing listens (stale record after a crash) | free | `offline` |
+| present | nothing listens (stale record after a crash) | free | `offline`, or exit 6 with `--require-core` |
 | present | nothing listens | held | exit 6 |
-| absent or unusable | - | free | `offline` |
+| absent or unusable | - | free | `offline`, or exit 6 with `--require-core` |
 | absent or unusable | - | held (a core that is booting or not serving IPC) | exit 6, `GLINT_CLI_DAEMON_UNAVAILABLE` |
 | - | no answer in time | - | exit 8, `GLINT_IPC_TIMEOUT` |
 | - | access refused | - | exit 5, `GLINT_IPC_PERMISSION_DENIED` |
 | - | busy, incompatible version, shutting down | - | exit 6 with the `GLINT_IPC_*` code |
+
+**No core at all.** Themes can be imported, used and exported without a core
+(CLI-002), so by default a missing core is no error: the command works on the
+store directly, exits 0 and says so, with `route: offline` in JSON and a last
+line in the text output. A script that needs the running core gives
+`--require-core`: a missing core is then exit 6
+(`GLINT_CLI_DAEMON_UNAVAILABLE`), and the store is not even opened.
 
 A core that starts between the decision and the offline installer opening
 is also exit 6 (`GLINT_CLI_DAEMON_UNAVAILABLE`, `details.installCode:
@@ -125,7 +142,8 @@ Every result reports where it ran: `data.route` (`daemon` or `offline`) on
 success, `error.details.route` on failure.
 
 The IPC requests are `theme-list`, `theme-import`, `theme-use`,
-`theme-remove`, `theme-export`, `safe-mode`, `recover-apply` and the `profile-*` requests. Paths are made absolute
+`theme-remove`, `theme-export`, `theme-review`, `theme-revert`, `safe-mode`,
+`recover-apply` and the `profile-*` and `permission-*` requests. Paths are made absolute
 against the CLI's working directory before they are sent (the core's working
 directory differs). `theme export` without `-o` asks the core to write a
 temporary file in the working directory and renames it to
@@ -180,6 +198,10 @@ theme is a no-op.
 | `glint theme export [-o PATH] ID` | Writes the release to `PATH` (default `./<id>-<version>.glint`) without local data (PKG-005): the archive it was installed from, byte for byte, whichever ZIP tool wrote it; no provenance, local paths, profiles or grants. Re-importing it yields the same digest and changes nothing (`canonical` is always `true`) | `themeExport` |
 | `glint theme remove ID` | Removes a release no profile uses; one in use is `GLINT_INSTALL_IN_USE` (exit 14) with `details.profiles`. `--fallback` removes it anyway: first, profiles that have it as their base theme get the default theme, and surfaces that came from it go back to the profile's own base theme (`movedProfiles` names all of them; also in the error `details` when the removal then fails). A release pinned in the manager is `GLINT_INSTALL_PINNED` either way | `themeRemove` |
 | `glint theme use ID` | Makes the release the base theme of the active profile, or of the `default` profile when none is active or safe mode is on | `themeActivation` |
+| `glint theme info ID` | What an installed theme is and asks for, as the manager shows it before a theme is used: publisher (not verified), origin, version, signing, systems, surfaces, and every permission with its reason and whether it is granted in the profile a theme change applies to | `themeInfo` |
+| `glint theme revert` | Goes back to the theme that was active before, in the profile it was active in; that profile's surfaces stay as they are now. A second `revert` comes back. Also leaves safe mode. `GLINT_INSTALL_NO_PREVIOUS_THEME` (exit 7) when there is none, `GLINT_INSTALL_NOT_INSTALLED` (exit 7) when it was removed since; nothing changes then | `themeActivation` |
+| `glint permissions list` | Every permission granted to an installed release, by profile. Nothing in this version asks for consent yet, so the list is empty unless a test recorded some | `permissionGrants` |
+| `glint permissions revoke THEME PERMISSION` | Takes that permission back from the release in `PROFILE` (default: the profile a theme change applies to). It counts at once, also in the running core; the theme and every other permission stay. `revoked: false` when it was not granted | `permissionRevoke` |
 | `glint safe-mode` | Activates the bundled default theme in the separate `safe-mode` profile; other profiles keep their themes. Always works: a database that a newer Glint wrote or that cannot be migrated is kept, unchanged, next to a new one, and `databaseReplaced` (`reason`, `keptAs`) and the text output say where. They also name package entries that this version cannot read, which are moved next to the old database (`keptEntries`), and the settings that an interrupted change in the old database may have touched (`interruptedChange`). A cause that can go away (a full disk, a read-only or busy file) is an error instead | `themeActivation` |
 | `glint recover` | Undoes a theme change that a crash interrupted (INS-005): restores the native settings it had changed and lets themes be changed again. `recovered: false` when there is nothing to undo. If a setting cannot be restored, the command names it in `details.notRestored` (`adapter`, `setting`, `reason`) and exits 18; the interrupted change is over then too. A running core offers this in a `GLINT_CORE_WARN_PENDING_APPLY` warning and `glint doctor` in its `recovery` check. No native adapter exists yet, so no change can reach a native setting today | `applyRecovery` |
 
@@ -242,25 +264,38 @@ version against the latest, quick check, active record, packages, profiles
 and pins, i.e. install locks across all profiles); `installer` recovery state
 (journalled installs and removals, interrupted applies, staging and trash entries);
 `core`; `capabilities` (adapter, generation, advertised, usable, discovery
-error; from the core); `renderer` (the shipped core's headless backend);
-`protocols` (IPC transport and API range; Wayland protocols not checked
-yet); `theme`; the core's `warnings`; and `privacy`.
+error, and `providers`: every provider the adapter advertises by its
+registered name with its state; from the core); `renderer` (the shipped
+core's headless backend); `protocols` (IPC transport and API range; on Linux
+the version of each Wayland protocol a desktop shell needs, see below);
+`theme`; the core's `warnings`; and `privacy`.
 
 The `database` diagnostic also reports the installed-release lock count for
 the active database profile. It distinguishes a zero count, no active
 profile, and unavailable state, and does not disclose lock identities.
 The v1 `storage.pins` field remains the aggregate across profiles.
 
+**Wayland protocols.** When `WAYLAND_DISPLAY` is set on Linux, `doctor`
+connects to that compositor as any client does, reads the list of globals it
+advertises and hangs up; it binds nothing and has a deadline of two seconds.
+`protocols.wayland` is then `observed`, and `protocols.waylandProtocols` names
+a fixed set (layer shell, workspaces, window lists, fractional scaling, idle,
+session lock) with the advertised version, or `null` for one that is not
+offered. It is `failed` with a stable code in `waylandError` when the
+compositor could not be asked. This says what the compositor offers, not that
+Glint can use it.
+
 **Redaction by default.** Two layers:
 
 1. Never collected, so never printed: Wi-Fi SSIDs, window titles, access
-   tokens, environment variables (only `SESSIONNAME`, `XDG_SESSION_TYPE`,
-   `XDG_CURRENT_DESKTOP` and the presence of `WAYLAND_DISPLAY` are read, and
-   reduced to a fixed vocabulary) and package contents. `privacy.notCollected`
+   tokens, environment variables (only `SESSIONNAME`, `XDG_SESSION_TYPE` and
+   `XDG_CURRENT_DESKTOP` are read, and reduced to a fixed vocabulary;
+   `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` only name the socket to connect to
+   and are never printed) and package contents. `privacy.notCollected`
    lists the uncollected categories. On Linux, `system.compositor` reports a
    recognized desktop hint (`gnome`, `hyprland`, `kde`, `niri` or `sway`) or
    `null` for missing, unknown or conflicting hints. It does not identify a
-   running compositor or verify Wayland protocols. Unrecognized hint text is
+   running compositor. Unrecognized hint text is
    omitted even with `--include-sensitive`.
 2. Replaced in free-form JSON values, the human text and the support
    bundle, longest match first and case-insensitively, with either slash:
@@ -378,14 +413,14 @@ for success and failure alike:
 {
   "schemaVersion": 1,
   "glintVersion": "0.0.0",
-  "command": "permissions list",
+  "command": "registry list",
   "ok": false,
   "exitCode": 3,
   "error": {
     "kind": "unsupported",
     "code": "GLINT_CLI_NOT_IMPLEMENTED",
-    "message": "`glint permissions list` is not implemented yet (planned in CLI-004); nothing was changed",
-    "details": { "plannedIn": "CLI-004" }
+    "message": "`glint registry list` is not implemented yet (planned in CLI-005); nothing was changed",
+    "details": { "plannedIn": "CLI-005" }
   }
 }
 ```
@@ -410,7 +445,8 @@ CLI-level codes: `GLINT_CLI_USAGE`, `GLINT_CLI_UNKNOWN_COMMAND`,
 
 The schema also defines the documented per-command `data` shapes under
 `$defs/data` (`themeImport`, `themeList`, `themeExport`, `themeRemove`,
-`themeActivation`, `applyRecovery`, `status`, `doctor`, with the shared `coreState` and
+`themeActivation`, `themeInfo`, `permissionGrants`, `permissionRevoke`,
+`applyRecovery`, `status`, `doctor`, with the shared `coreState` and
 `presentedTheme`); the envelope's `data` stays a plain object, and tests
 validate each command's `data` against its shape.
 
@@ -441,6 +477,11 @@ validate each command's `data` against its shape.
   that the same state is read offline once the core stopped, that a core
   holding the instance lock without IPC is exit 6 and changes nothing, that
   a stale endpoint record is ignored and that a slow operation is exit 8.
+- `cargo test -p glint-cli --test permissions` runs `theme info`,
+  `theme revert`, `permissions list` and `permissions revoke`, offline and
+  through a running core, with consent recorded by the permission engine.
+- `cargo test -p glint-cli --test theme_chooser` types into the chooser on a
+  pseudo-terminal (Unix) and checks everywhere that a pipe is never read.
 - `cargo test -p glint-cli --test doctor` runs `doctor` and `status`
   offline and against a real `glint-daemon`, with a `GLINT_HOME`, home
   directory, user name, computer name and token-like environment values

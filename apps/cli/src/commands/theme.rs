@@ -139,8 +139,8 @@ pub fn import(input: &str) -> Result<Success, CliError> {
     })
 }
 
-/// `glint theme list`: every installed release and the active theme.
-pub fn list() -> Result<Success, CliError> {
+/// Every installed release and the active theme, and where the list is from.
+pub fn installed() -> Result<(ThemeListReply, &'static str), CliError> {
     let paths = paths()?;
     let route = ipc::route(&paths, false)?;
     let route_name = route.name();
@@ -163,6 +163,12 @@ pub fn list() -> Result<Success, CliError> {
             )
         }
     };
+    Ok((reply, route_name))
+}
+
+/// `glint theme list`.
+pub fn list() -> Result<Success, CliError> {
+    let (reply, route_name) = installed()?;
     let active = reply.active.as_ref();
     let mut text = String::new();
     if reply.packages.is_empty() {
