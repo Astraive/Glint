@@ -148,6 +148,76 @@ fn hostile_names_never_reach_the_disk() {
     assert_eq!(error.code(), C::PackageRejected, "{error}");
 }
 
+/// Few directories that name each other many times are a huge theme without a
+/// single file.
+#[test]
+fn directories_that_unfold_are_counted() {
+    for bottom in [vec![], vec![file(".hidden", "x")]] {
+        let dir = tempfile::tempdir().unwrap();
+        let repository = Repository::new(dir.path().join("server.git"));
+        let mut tree = repository.tree(&bottom);
+        for _ in 0..12 {
+            let level: String = (0..20)
+                .map(|n| format!("040000 tree {tree}\td{n}\0"))
+                .collect();
+            tree = repository.run(&["mktree", "-z"], level.as_bytes());
+        }
+        let theme = repository.tree(&theme("", "<p>one</p>"));
+        let root = repository.run(&["ls-tree", "-z", &theme], b"");
+        let root = format!("{root}040000 tree {tree}\tassets\0");
+        let root = repository.run(&["mktree", "-z"], root.as_bytes());
+        repository.commit_tree("main", &root);
+
+        let internet = Internet::new();
+        internet.serve_git(ADDRESS, &repository.dir, None);
+        let error = stage_from(&internet, dir.path()).unwrap_err();
+        let package = error.package_error().expect("a verdict about the package");
+        assert_eq!(package.code(), ErrorCode::TooManyEntries, "{error}");
+    }
+}
+
+/// Text of the server can change what a terminal shows, so none of it is
+/// repeated as it is: not in the first answer, nor in the list of names, nor in
+/// the name of a file.
+#[test]
+fn nothing_from_a_server_reaches_the_terminal_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let repository = Repository::new(dir.path().join("server.git"));
+    let theme = repository.tree(&theme("", "<p>one</p>"));
+    let blob = repository.blob(b"x");
+    let mut root = repository.run(&["ls-tree", "-z", &theme], b"").into_bytes();
+    root.extend(format!("100644 blob {blob}\t").bytes());
+    root.extend(b"\x1b]0;owned\x07\xff\0");
+    let root = repository.run(&["mktree", "-z"], &root);
+    repository.commit_tree("main", &root);
+
+    let refusal = format!("ERR \x1b]0;owned\x07{}", "a".repeat(1000));
+    let refusal = format!("{:04x}{refusal}0000", refusal.len() + 4).into_bytes();
+    let discovery = format!("{ADDRESS}/info/refs?service=git-upload-pack");
+    let service = format!("{ADDRESS}/git-upload-pack");
+    for (what, address, reply) in [
+        (
+            "the first answer",
+            &discovery,
+            Some(Reply::body(refusal.clone())),
+        ),
+        ("the names", &service, Some(Reply::Posted(refusal))),
+        ("the name of a file", &service, None),
+    ] {
+        let internet = Internet::new();
+        internet.serve_git(ADDRESS, &repository.dir, None);
+        if let Some(reply) = reply {
+            internet.serve(address, reply);
+        }
+        let error = stage_from(&internet, dir.path()).unwrap_err();
+        assert_eq!(error.code(), C::GitProtocol, "{what}: {error}");
+        let text = error.to_string();
+        assert!(text.contains("owned"), "{what}: {text}");
+        assert!(!text.contains(char::is_control), "{what}: {text}");
+        assert!(text.len() < 400, "{what}: {text}");
+    }
+}
+
 /// A server that lies about the objects, or sends something else.
 #[test]
 fn a_hostile_server_gets_an_error_not_a_theme() {

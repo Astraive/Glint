@@ -25,7 +25,13 @@ pub fn git_credentials(host: &str) -> Option<(String, String)> {
             let text = String::from_utf8(output.stdout).ok()?;
             output.status.success().then_some(text)
         };
-        let name = account(&ask(false)?)?;
+        let entry = ask(false)?;
+        // A search without a port also finds the entry of another service on
+        // the same computer, whose password is not for this one.
+        if !host.contains(':') && !matches!(port(&entry), 0 | 443) {
+            return None;
+        }
+        let name = account(&entry)?;
         let secret = ask(true)?;
         Some((name, secret.trim_end_matches('\n').to_owned()))
     }
@@ -46,9 +52,19 @@ fn account(text: &str) -> Option<String> {
     Some(name.to_owned())
 }
 
+/// The port in what `security` prints, `    "port"<uint32>=0x000020FB`; 0 for
+/// an entry without one.
+#[cfg(any(target_os = "macos", test))]
+fn port(text: &str) -> u32 {
+    text.lines()
+        .find_map(|line| line.trim().strip_prefix("\"port\"<uint32>=0x"))
+        .and_then(|digits| u32::from_str_radix(digits.get(..8)?, 16).ok())
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{account, git_credentials};
+    use super::{account, git_credentials, port};
 
     #[test]
     fn the_account_is_found_in_the_entry() {
@@ -56,6 +72,8 @@ mod tests {
                     class: \"inet\"\nattributes:\n    0x00000007 <blob>=\"host\"\n    \
                     \"acct\"<blob>=\"me\"\n    \"port\"<uint32>=0x00000000 \n";
         assert_eq!(account(text).as_deref(), Some("me"));
+        assert_eq!(port(text), 0);
+        assert_eq!(port("    \"port\"<uint32>=0x000020FB \n"), 8443);
         assert_eq!(account("    \"acct\"<blob>=<NULL>\n"), None);
         assert_eq!(account(""), None);
     }
@@ -83,7 +101,15 @@ mod tests {
         security(&[&add[..], &entry].concat());
         let found = git_credentials(&host);
         security(&[&["delete-internet-password"][..], &entry].concat());
-        assert_eq!(found, Some(("me".to_owned(), "hunter2".to_owned())));
+        let me = Some(("me".to_owned(), "hunter2".to_owned()));
+        assert_eq!(found, me);
         assert_eq!(git_credentials(&host), None);
+
+        // An entry for one port is not for another.
+        let entry = [&entry[..], &["-P", "8443"]].concat();
+        security(&[&add[..], &entry].concat());
+        let found = [host.clone(), format!("{host}:8443")].map(|host| git_credentials(&host));
+        security(&[&["delete-internet-password"][..], &entry].concat());
+        assert_eq!(found, [None, me]);
     }
 }
