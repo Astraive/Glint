@@ -27,6 +27,7 @@ import {
   pullBy,
   type Rect,
   resizeBy,
+  samePlace,
   sizesOf,
   STEP,
   withAnchor,
@@ -343,6 +344,9 @@ export function LayoutEditor({ state, model }: { state: EditorState; model: Edit
     .sort(([, a], [, b]) => Number(b.kind === "desktop") - Number(a.kind === "desktop"));
 
   const place = (surface: string, placement: SurfacePlacement) => {
+    // A key that moves nothing is no change.
+    const now = shown.plan.surfaces[surface];
+    if (now !== undefined && samePlace(placementOf(surface, now), placement)) return;
     setHeld({ scope, surface, placement });
     void model.change((draft) => withPlacement(draft, scope, surface, placement));
   };

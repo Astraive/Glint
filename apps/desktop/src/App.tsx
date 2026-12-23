@@ -18,6 +18,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { AreaMark } from "./AreaMark.tsx";
 import { Backdrop } from "./backdrop/Backdrop.tsx";
 import { CustomizePage } from "./customize/CustomizePage.tsx";
+import { CustomizeModel } from "./customize/model.ts";
 import { DiscoverPage } from "./discover/DiscoverPage.tsx";
 import { DiscoverModel, type DiscoverState } from "./discover/model.ts";
 import { InstalledPage } from "./installed/InstalledPage.tsx";
@@ -211,6 +212,8 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
         initialDiscover,
       ),
   );
+  // Up here, so that a draft survives a look at another page.
+  const [customize] = useState(() => new CustomizeModel(bridge));
   const { dragging, reading, question } = useSyncExternalStore(installed.subscribe, installed.snapshot, installed.snapshot);
   const [tone, setTone] = useState<Tone | "pending">("pending");
   const scheme = usePreference(colorScheme);
@@ -302,7 +305,7 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
               ) : entry.id === "installed" ? (
                 <InstalledPage model={installed} />
               ) : entry.id === "customize" ? (
-                <CustomizePage bridge={bridge} />
+                <CustomizePage model={customize} />
               ) : entry.id === "preview" ? (
                 <PreviewPage bridge={bridge} />
               ) : entry.id === "integrations" ? (

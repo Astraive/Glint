@@ -258,3 +258,8 @@ export function placementKeys({ kind, anchor, margin, width, height }: SurfacePl
   if (kind === "desktop") return { kind };
   return { kind, ...(anchor ? { anchor } : {}), margin, ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }) };
 }
+
+/** Whether both put a surface in the same way in the same place. */
+export function samePlace(a: SurfacePlacement, b: SurfacePlacement): boolean {
+  return JSON.stringify(placementKeys(a)) === JSON.stringify(placementKeys(b));
+}

@@ -9,8 +9,9 @@ import { describe, expect, it } from "vitest";
 import { EVERYWHERE, isPlaced, type ProfileDocument, sameDocument, withBase, withoutPlacement, withPlacement, withSurface, withTarget, withToken, withVisible } from "../src/customize/document.ts";
 import { applyObstacle, EditorModel, type EditorState, isChanged } from "../src/customize/editor.ts";
 import { pressed } from "../src/customize/LayoutEditor.tsx";
-import { displaysOf } from "../src/customize/layout.ts";
-import type { Lender } from "../src/customize/model.ts";
+import { displaysOf, samePlace } from "../src/customize/layout.ts";
+import { CustomizePage } from "../src/customize/CustomizePage.tsx";
+import { CustomizeModel, type Lender } from "../src/customize/model.ts";
 import { baseAsk, editorAsk, ProfileEditor } from "../src/customize/ProfileEditor.tsx";
 import { changesOf, fallbackText, findingsAt, placementText, shownText, stepsOf, tokenGroups } from "../src/customize/words.ts";
 import type { Finding, PlannedSurface, Problem, ProfileInspection } from "../src/ipc.ts";
@@ -118,7 +119,7 @@ function core() {
 const lender = (theme: typeof MONO, name: string, surfaces: string[]): Lender => ({ ...theme, name, surfaces, digest: DIGESTS[theme.id] ?? "c".repeat(64) });
 const LENDERS = [lender(MONO, "Mono", ["dock", "panel"]), lender(GLASS, "Glass", ["dock"]), lender({ ...GLASS, version: "2.0.0" }, "Glass", ["dock"])];
 
-const render = (state: Partial<EditorState>) => renderToStaticMarkup(<ProfileEditor bridge={core().bridge} profile="work" lenders={LENDERS} onLeave={() => {}} initial={state} />);
+const render = (state: Partial<EditorState>) => renderToStaticMarkup(<ProfileEditor model={new EditorModel(core().bridge, "work", state)} lenders={LENDERS} onLeave={() => {}} />);
 
 const editing = (document: ProfileDocument, change: Partial<EditorState> = {}): Partial<EditorState> => ({
   stored: inspect(DOCUMENT),
@@ -175,6 +176,25 @@ describe("a draft", () => {
     expect(model.snapshot().notice).toMatchObject({ kind: "failed", text: "work was not changed. Your draft is still here." });
     expect(model.snapshot().document?.tokenOverrides).toEqual({ "accent.default": "#dddddd" });
     expect(stored().document.tokenOverrides).toEqual({ "space.md": "10px" });
+  });
+
+  it("outlives the page it is made on, until the user leaves it", async () => {
+    const model = new CustomizeModel(core().bridge);
+    const page = () => renderToStaticMarkup(<CustomizePage model={model} />);
+    model.edit("work");
+    const { editor } = model.snapshot();
+    await editor?.open();
+    await editor?.change((draft) => withToken(draft, "accent.default", "#dddddd"));
+    // The page is made anew each time its section is opened.
+    for (const html of [page(), page()]) {
+      expect(html).toContain("1 change.");
+      expect(html).toContain('value="#dddddd"');
+      expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Undo<\/button>/);
+    }
+    await model.leave();
+    expect(page()).not.toContain("What applying changes");
+    model.edit("work");
+    expect(model.snapshot().editor).not.toBe(editor);
   });
 
   it("can be taken back step by step", async () => {
@@ -349,5 +369,8 @@ describe("the places", () => {
     expect(pressed("+", false, PANEL, display)).toMatchObject({ margin: 8 });
     expect(pressed("-", false, PANEL, display)).toMatchObject({ margin: 0 });
     expect(pressed("a", false, PANEL, display)).toBeNull();
+    // It is at the top already, so this is no change of the draft.
+    expect(samePlace(pressed("ArrowUp", false, PANEL, display) ?? PANEL, PANEL)).toBe(true);
+    expect(samePlace(pressed("ArrowDown", false, PANEL, display) ?? PANEL, PANEL)).toBe(false);
   });
 });
