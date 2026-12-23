@@ -237,13 +237,18 @@ export async function launch() {
       await send("Browser.close").catch(() => {});
       await ended;
       socket.close();
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch (error) {
+        // Windows keeps files of a process that is just ending.
+        console.log(`left behind: ${profile} (${error.code})`);
+      }
     },
   };
 }
 
 async function until(condition, what = "the page") {
-  for (let tries = 0; tries < 200; tries++) {
+  for (const end = Date.now() + 20_000; Date.now() < end; ) {
     if (await condition().catch(() => false)) return;
     await sleep(25);
   }
