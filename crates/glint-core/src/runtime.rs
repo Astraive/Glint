@@ -2,6 +2,7 @@
 //! the lifecycle state and shuts both down cleanly.
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glint_daemon::{
@@ -13,9 +14,10 @@ use glint_installer::{StoredProfile, SurfaceHost};
 use glint_profiles::{ResolveCode, Severity};
 use glint_shell::{
     CloseReport, DesktopContext, FullscreenPolicy, PresentReport, PresentRequest, ShellError,
-    ShellService, ShellStatus, SurfaceFailure,
+    ShellService, ShellStatus, SurfaceEvent, SurfaceFailure,
 };
-use glint_storage::GlintPaths;
+use glint_storage::{GlintPaths, Storage};
+use glint_system::native::SystemBackend;
 
 use crate::error::CoreError;
 use crate::instance::InstanceLock;
@@ -24,6 +26,7 @@ use crate::lifecycle::{
     warnings,
 };
 use crate::operations::{OperationError, OperationInbox, OperationReport};
+use crate::pages::{PageNote, Pages};
 use crate::signal::{PanicSwitch, ShutdownSignal};
 
 /// How often [`Runtime::run_serving`] checks the shutdown signal while no
@@ -120,6 +123,7 @@ fn present_request(selection: &ThemeSelection) -> PresentRequest {
         selection.surfaces.clone(),
     )
     .with_grants(selection.grants.clone())
+    .with_contents(selection.contents.clone())
 }
 
 /// `id@version sha256:... -> sha256:...` per changed pin.
@@ -221,6 +225,11 @@ pub struct Runtime<D: DaemonService, S: ShellService> {
     ready: Option<ReadyReport>,
     instance: Option<InstanceLock>,
     panic: PanicSwitch,
+    /// What the pages of themes read and change of the system.
+    system: Option<Arc<dyn SystemBackend>>,
+    pages: Option<Pages>,
+    /// `shell.safe_mode_after_crashes`.
+    crash_limit: u32,
 }
 
 impl<D: DaemonService, S: ShellService> fmt::Debug for Runtime<D, S> {
@@ -246,7 +255,18 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             ready: None,
             instance: None,
             panic: PanicSwitch::new(),
+            system: None,
+            pages: None,
+            crash_limit: 1,
         }
+    }
+
+    /// Show the pages of themes, and let them reach `system` as far as the user
+    /// allowed it (WIN-004). Without it no window gets a document.
+    #[must_use]
+    pub fn with_system(mut self, system: Arc<dyn SystemBackend>) -> Self {
+        self.system = Some(system);
+        self
     }
 
     /// The user's emergency switch (SRF-005), for the host's shortcut.
@@ -489,6 +509,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             );
         }
         let shell = &report.settings.shell;
+        self.crash_limit = shell.safe_mode_after_crashes;
         // Nothing is open yet, so nothing can fail to hide.
         self.shell.set_fullscreen_policy(FullscreenPolicy {
             hide: shell.hide_on_fullscreen,
@@ -536,6 +557,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
     fn stage_theme(&mut self) -> Result<ThemeSelection, CoreError> {
         let stage = BootStage::SelectTheme;
         self.transition(LifecycleState::Starting(stage));
+        self.daemon.set_bundled_only(self.shell.bundled_only());
         let selection = self
             .daemon
             .select_theme()
@@ -679,6 +701,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 self.state
             )));
         }
+        self.open_pages();
         let mut refreshed = Instant::now();
         let reason = loop {
             if let Some(reason) = signal.reason() {
@@ -690,6 +713,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             if self.panic.take_recover() {
                 self.recover();
             }
+            self.serve_surfaces();
             if refreshed.elapsed() >= self.options.capability_refresh {
                 self.refresh_capabilities();
                 refreshed = Instant::now();
@@ -705,6 +729,91 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             "the core is shutting down; nothing was changed",
         ));
         self.shutdown(reason)
+    }
+
+    /// Connects the pages of themes with the system and with the settings that
+    /// themes keep. Without them surfaces open, but stay empty.
+    fn open_pages(&mut self) {
+        let (Some(system), Some(ready)) = (&self.system, &self.ready) else {
+            return;
+        };
+        match Storage::open(&ready.paths) {
+            Ok(storage) => {
+                self.pages = Some(Pages::new(
+                    system.clone(),
+                    storage,
+                    &ready.capabilities,
+                    self.crash_limit,
+                ));
+            }
+            Err(error) => self.warn(
+                BootStage::StartShell,
+                warnings::SURFACE_FAILED,
+                format!("no page can be shown: {error}"),
+            ),
+        }
+    }
+
+    /// Everything that happened to the surfaces since the last call.
+    /// [`run_serving`](Self::run_serving) calls it all the time.
+    pub fn serve_surfaces(&mut self) {
+        let now = Instant::now();
+        let mut notes = Vec::new();
+        for event in self.shell.events() {
+            match event {
+                SurfaceEvent::Dismissed { page } => {
+                    let Some(surface) = self.shell.page(&page).map(|(id, _)| id.to_owned()) else {
+                        continue;
+                    };
+                    if let Err(error) = self.shell.hide_surface(&surface) {
+                        self.warn_surfaces(&[SurfaceFailure::new(surface, error)]);
+                    }
+                }
+                SurfaceEvent::Desktop(desktop) => self.desktop_changed(desktop),
+                SurfaceEvent::Displays(topology) => {
+                    // Only the last one is kept, like a changed capability.
+                    self.events
+                        .retain(|event| !matches!(event, LifecycleEvent::DisplaysChanged { .. }));
+                    self.emit(LifecycleEvent::DisplaysChanged {
+                        topology: Box::new(topology),
+                    });
+                }
+                SurfaceEvent::Failed { page, error } => {
+                    self.warn_surfaces(&[SurfaceFailure::new(page, error)]);
+                }
+                event => {
+                    if let Some(pages) = &mut self.pages {
+                        let shell = &mut self.shell;
+                        match event {
+                            SurfaceEvent::PageWanted { page, context } => {
+                                notes.extend(pages.wanted(page, *context, shell, now));
+                            }
+                            SurfaceEvent::PageClosed { page } => pages.closed(&page),
+                            SurfaceEvent::Message { page, text } => {
+                                pages.message(&page, &text, shell, now);
+                            }
+                            SurfaceEvent::RendererGone { page, reason } => {
+                                notes.extend(pages.crashed(&page, &reason, shell, now));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(pages) = &mut self.pages {
+            notes.extend(pages.tick(&mut self.shell, now));
+        }
+        for note in notes {
+            match note {
+                PageNote::Failed { surface, message } => self.warn(
+                    BootStage::StartShell,
+                    warnings::SURFACE_FAILED,
+                    format!("{surface}: {message}"),
+                ),
+                PageNote::SafeMode => self.recover(),
+            }
+        }
     }
 
     /// Close every surface at once and keep them closed, or present the theme
@@ -798,6 +907,9 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         }
         if let Some(ready) = self.ready.as_mut() {
             ready.capabilities = report.clone();
+        }
+        if let Some(pages) = &mut self.pages {
+            pages.set_capabilities(&report);
         }
         let theme = self.reselect_theme().map(Box::new);
         // Only the last one is kept: a flapping device must not fill memory.
@@ -1134,6 +1246,8 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         });
         let mut errors = Vec::new();
 
+        // The pages' watches and their database connection end first.
+        self.pages = None;
         let shell = match self.shell.close_all() {
             Ok(report) => report,
             Err(error) => {

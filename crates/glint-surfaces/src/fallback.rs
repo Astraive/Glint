@@ -180,7 +180,7 @@ fn recover(
         Ok(layer) => layer,
         Err(error) => return RecoveryOutcome::NoCompatibleDefault(Some(error)),
     };
-    if let Err(error) = backend.create(default, layer) {
+    if let Err(error) = backend.create(default, layer, None) {
         return RecoveryOutcome::RecoveryFailed {
             error,
             cleanup_error: None,

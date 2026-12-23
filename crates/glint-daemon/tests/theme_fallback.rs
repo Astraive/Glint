@@ -82,7 +82,9 @@ fn a_users_panel_that_breaks_while_it_is_open_is_replaced_by_the_default_panel()
     let theirs = theirs.iter().find(|surface| surface.id == "panel").unwrap();
     assert_eq!(theirs.entrypoint.as_str(), "theirs/panel/index.html");
     let mut windows = HeadlessBackend::new();
-    windows.create(theirs, SurfaceLayer::WithWindows).unwrap();
+    windows
+        .create(theirs, SurfaceLayer::WithWindows, None)
+        .unwrap();
     windows.show("panel").unwrap();
 
     let event = recover_surface(

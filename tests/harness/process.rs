@@ -48,7 +48,9 @@ impl Sandbox {
         let mut command = Command::new(program(name));
         command
             .current_dir(self.work())
-            .env("GLINT_HOME", self.home());
+            .env("GLINT_HOME", self.home())
+            // Windows on the desktop of whoever runs the tests.
+            .env("GLINT_SURFACES", "off");
         for variable in [
             "HOME",
             "USERPROFILE",
