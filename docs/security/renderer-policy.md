@@ -1,7 +1,7 @@
 # Theme renderer policy
 
 What code inside a theme's page may load, who enforces it, and where an engine
-cannot (RND-001, RND-002). The rules live in
+cannot (RND-001, RND-002), and how it talks to Glint (RND-003). The rules live in
 [`glint-renderer`](../../crates/glint-renderer/src/lib.rs), which knows no webview. A
 native adapter asks it about every request and does what it says. No product
 host exists yet (WIN-004, LNX-003, MAC-002); today the policy runs in tests and
@@ -102,6 +102,26 @@ Outside the CSP altogether, and owned by RND-009: WebRTC, DNS prefetch and
 preconnect, and links the user clicks. A clicked external link is refused today
 like any other navigation.
 
+## The bridge
+
+A page talks to Glint in one way only: JSON messages through `window.glintHost`
+([ADR 0016](../adr/0016-scoped-theme-settings-and-context.md), RND-003).
+[`Bridge`](../../crates/glint-renderer/src/bridge.rs) is the host's side:
+
+- `Bridge::open` ties a page to one surface of one release and gives it a random
+  128-bit token. Every request carries it. It lasts five minutes, is replaced
+  before that, and dies with the page.
+- Every request is checked again: the token, the size (64 KiB), the rate (bursts
+  of 240, then 120 a second), what the manifest declares, what the user allowed for
+  exactly this release and what the system offers now. A refusal says which of
+  them it was.
+- A page has at most 32 subscriptions, and the surfaces of a release share at most
+  32 channels. When a capability or a consent goes, its subscriptions end at once.
+- The page never says which theme it belongs to. Settings and channels are found
+  by the package ID of the page.
+
+`tests/bridge_security.rs` tries to get past each of these.
+
 ## For host authors
 
 1. Register `glint` as a secure scheme with a host, before the first webview.
@@ -114,6 +134,11 @@ like any other navigation.
 5. Inject `VIOLATION_REPORTER` at document start and pass the page's messages to
    `observe_message` first.
 6. Deny every engine permission request.
+7. Call `Bridge::open` for each page before it loads and inject the script that it
+   returns at document start. Hand the page's messages to
+   `Bridge::receive` only when the engine says that they come from the top frame
+   of that page, call `Bridge::poll` at least once a second and `Bridge::close`
+   when the page goes.
 
 ```bash
 cargo test -p glint-renderer
