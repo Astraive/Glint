@@ -13,8 +13,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use glint_events::{
-    Activation, BusError, EventBus, Provider, ProviderError, SystemEvent, Topic, Volume,
-    Workspaces,
+    Activation, BusError, EventBus, Provider, ProviderError, SystemEvent, Topic, Volume, Workspaces,
 };
 use glint_platform::{CapabilityError, CapabilityErrorCode, ErrorCategory};
 
