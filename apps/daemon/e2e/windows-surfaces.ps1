@@ -282,13 +282,13 @@ function Start-Core {
     } | Out-Null
 }
 
-function Wait-End([string] $Reason, [int] $Code = 0) {
+function Wait-End([string] $Reason, [int[]] $Codes = 0) {
     Wait-For 'the core has ended' { $core.Process.HasExited } 15 | Out-Null
     $log = Log
     if ($Reason) {
         Check "it stopped cleanly, $Reason" ($log -match "shutdown $Reason" -and $log -match 'stopping -> stopped') `
             (($log -split "`n" | Select-Object -Last 3) -join ' | ').Trim()
-        Check 'its exit code' ($core.Process.ExitCode -eq $Code) $core.Process.ExitCode
+        Check 'its exit code' ($Codes -contains $core.Process.ExitCode) $core.Process.ExitCode
     }
     Wait-For 'the work area is what it was' { "$([Desk]::WorkArea())" -eq $before } 15 | Out-Null
     Check 'no window is left' (@(Surfaces -Hidden).Count -eq 0)
@@ -414,7 +414,10 @@ $form.Add_Shown({ $form.Activate() })
             }
             default { [Desk]::PostMessageW((& $hidden).Handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
         }
-        Wait-End 'session-ending'
+        # Windows ends a process whose console is closed itself, with this code,
+        # as soon as the core has said that it is done.
+        $codes = if ($way -eq 'the console window closes') { 0, -1073741510 } else { 0 }
+        Wait-End 'session-ending' $codes
     }
 
     Step 'Asked again and again'
