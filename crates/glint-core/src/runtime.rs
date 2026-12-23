@@ -701,6 +701,10 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 let request = ApplyRequest::new(ApplyTarget::Stored(profile));
                 return self.run_apply(name, request, &mut |_| false);
             }
+            ThemeOperation::Revert => {
+                let request = ApplyRequest::new(ApplyTarget::Previous);
+                return self.run_apply(name, request, &mut |_| false);
+            }
             // The active profile is what the shell shows.
             ThemeOperation::ProfileSetSurface {
                 profile,

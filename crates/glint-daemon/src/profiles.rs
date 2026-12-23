@@ -147,6 +147,7 @@ pub fn offline_operation(
         ThemeOperation::ProfileUse { profile } => {
             activate(installer, &snapshot, ApplyTarget::Stored(profile))
         }
+        ThemeOperation::Revert => activate(installer, &snapshot, ApplyTarget::Previous),
         ThemeOperation::ProfileSetSurface {
             profile,
             surface,

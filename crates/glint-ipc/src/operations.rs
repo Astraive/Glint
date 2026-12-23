@@ -421,6 +421,53 @@ impl ProfileChangeReply {
     }
 }
 
+/// A capability granted to one release in one profile (CLI-004).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantInfo {
+    /// The profile it counts in.
+    pub profile_id: String,
+    /// The theme's manifest `id`.
+    pub id: String,
+    /// Its manifest `version`.
+    pub version: String,
+    /// The release's content digest.
+    pub digest: String,
+    /// The registered capability ID.
+    pub capability: String,
+}
+
+/// The answer to `permission-list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PermissionListReply {
+    /// Every grant, ordered by profile, theme and capability.
+    pub grants: Vec<GrantInfo>,
+}
+
+impl PermissionListReply {
+    /// A reply.
+    pub fn new(grants: Vec<GrantInfo>) -> Self {
+        Self { grants }
+    }
+}
+
+/// The answer to `permission-revoke`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PermissionRevokeReply {
+    /// What is not granted any more.
+    pub grant: GrantInfo,
+    /// False when it was not granted before either.
+    pub revoked: bool,
+}
+
+impl PermissionRevokeReply {
+    /// A reply.
+    pub fn new(grant: GrantInfo, revoked: bool) -> Self {
+        Self { grant, revoked }
+    }
+}
+
 /// The answer to `theme-pin`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]

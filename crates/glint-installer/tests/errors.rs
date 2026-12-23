@@ -277,6 +277,8 @@ fn installer_codes_without_a_class_are_listed() {
         // Name the profile differently.
         ErrorCode::ProfileNotFound,
         ErrorCode::ProfileExists,
+        // Nothing to go back to.
+        ErrorCode::NoPreviousTheme,
         // Something else put a file into the store.
         ErrorCode::StoreConflict,
         // Tests only.
