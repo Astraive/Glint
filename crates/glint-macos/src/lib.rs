@@ -86,7 +86,9 @@ impl MacosAdapter {
     pub fn discover(&self) -> MacosCapabilityMap {
         #[cfg(target_os = "macos")]
         {
-            MacosCapabilityMap::collect(|family| self.probe(family))
+            // One answer for the battery and the source.
+            let power = self.system.power();
+            MacosCapabilityMap::collect(|family| self.probe(family, &power))
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -95,7 +97,11 @@ impl MacosAdapter {
     }
 
     #[cfg(target_os = "macos")]
-    fn probe(&self, family: MacosCapabilityFamily) -> Option<glint_platform::Availability> {
+    fn probe(
+        &self,
+        family: MacosCapabilityFamily,
+        power: &Result<power::PowerStatus, CapabilityError>,
+    ) -> Option<glint_platform::Availability> {
         use glint_platform::Availability;
         use glint_system::native::AudioBackend;
         use glint_system::wallpaper::WallpaperBackend;
@@ -109,10 +115,11 @@ impl MacosAdapter {
                 state(Availability::Supported, self.system.volume().map(drop))
             }
             MacosCapabilityFamily::Battery => {
-                state(Availability::ReadOnly, self.system.battery().map(drop))
+                let battery = power.clone().and_then(system::battery);
+                state(Availability::ReadOnly, battery.map(drop))
             }
             MacosCapabilityFamily::PowerSource => {
-                state(Availability::ReadOnly, self.system.on_mains().map(drop))
+                state(Availability::ReadOnly, power.clone().map(drop))
             }
             MacosCapabilityFamily::Apps => Availability::Supported,
             MacosCapabilityFamily::PowerActions => system_events().power_availability(),

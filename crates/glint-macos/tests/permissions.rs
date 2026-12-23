@@ -54,7 +54,7 @@ impl Scripts {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let script = "#!/bin/sh\necho run >> \"$(dirname \"$0\")/runs\"\n\
-                      echo '[{\"process\":7,\"application\":\"Synthetic\",\"titles\":[\"One\"]}]'\n";
+                      echo '[{\"process\":7,\"application\":\"Synthetic\",\"titles\":[\"One\",null]}]'\n";
         let path = dir.path().join("osascript");
         fs::write(&path, script).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -133,7 +133,9 @@ fn an_open_permission_is_asked_for_once_per_session_and_only_on_use() {
     user.0.lock().unwrap().1 = Consent::Granted;
     assert_eq!(events.windows_availability(), Availability::Supported);
     let windows = events.windows().unwrap();
-    assert_eq!((windows[0].process, windows[0].titles.len()), (7, 1));
+    assert_eq!(windows[0].process, 7);
+    // A window without a title does not cost the whole list.
+    assert_eq!(windows[0].titles, [Some("One".to_owned()), None]);
     events.sleep().unwrap();
     assert_eq!(scripts.runs(), 2);
     assert_eq!(user.questions().len(), 2);

@@ -32,8 +32,8 @@ pub struct AppWindows {
     pub process: u32,
     /// Its name.
     pub application: String,
-    /// The titles of its windows, front to back.
-    pub titles: Vec<String>,
+    /// The titles of its windows, front to back. A window can have none.
+    pub titles: Vec<Option<String>>,
 }
 
 /// The controls that go through System Events.

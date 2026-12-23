@@ -4,7 +4,9 @@ mod audio;
 
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use glint_events::{Battery, SystemEvent, Topic, Volume};
 use glint_platform::{CapabilityError, CapabilityErrorCode};
@@ -34,11 +36,13 @@ fn failure(code: CapabilityErrorCode, message: impl Into<String>) -> CapabilityE
 }
 
 fn pmset() -> Tool {
-    Tool::new("/usr/bin/pmset", Vec::new())
+    // The core asks on its main thread, and `pmset` answers at once.
+    Tool::new("/usr/bin/pmset", Vec::new()).with_patience(Duration::from_secs(2))
 }
 
 impl MacosSystem {
-    fn power(&self) -> Result<PowerStatus, CapabilityError> {
+    /// Everything `pmset` says, asked once.
+    pub(crate) fn power(&self) -> Result<PowerStatus, CapabilityError> {
         power::parse(&pmset().run(&["-g", "batt"])?)
     }
 
@@ -57,12 +61,7 @@ impl MacosSystem {
     ///
     /// `hardware-unavailable` on a Mac without one.
     pub fn battery(&self) -> Result<Battery, CapabilityError> {
-        self.power()?.battery.ok_or_else(|| {
-            failure(
-                CapabilityErrorCode::HardwareUnavailable,
-                "this Mac has no battery",
-            )
-        })
+        battery(self.power()?)
     }
 
     /// The installed applications, by name.
@@ -105,6 +104,15 @@ impl MacosSystem {
             .run(&["-a", path])
             .map(drop)
     }
+}
+
+pub(crate) fn battery(power: PowerStatus) -> Result<Battery, CapabilityError> {
+    power.battery.ok_or_else(|| {
+        failure(
+            CapabilityErrorCode::HardwareUnavailable,
+            "this Mac has no battery",
+        )
+    })
 }
 
 fn collect(directory: &Path, depth: usize, found: &mut Vec<Application>) {
@@ -163,11 +171,31 @@ fn no_provider(topic: Topic) -> CapabilityError {
     )
 }
 
+/// How soon a log that ended is opened again.
+const REOPEN: Duration = Duration::from_secs(2);
+
 /// `pmset -g pslog` prints whenever the power source or the battery changes.
 struct PowerWatch {
-    child: Child,
+    log: Arc<(Mutex<Log>, Condvar)>,
     worker: Option<JoinHandle<()>>,
     _bell: Bell,
+}
+
+struct Log {
+    child: Child,
+    stopped: bool,
+}
+
+fn lock(log: &Mutex<Log>) -> MutexGuard<'_, Log> {
+    log.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn open_log() -> Result<Child, CapabilityError> {
+    let pmset = pmset();
+    pmset
+        .command(&["-g", "pslog"])
+        .spawn()
+        .map_err(|error| pmset.start_error(&error))
 }
 
 fn watch_power(changed: Changed) -> Result<Watch, CapabilityError> {
@@ -175,24 +203,52 @@ fn watch_power(changed: Changed) -> Result<Watch, CapabilityError> {
 
     let bell = Bell::new(changed)?;
     let number = bell.number();
-    let pmset = pmset();
-    let mut child = pmset
-        .command(&["-g", "pslog"])
-        .spawn()
-        .map_err(|error| pmset.start_error(&error))?;
+    let mut child = open_log()?;
     let mut output = child.stdout.take().expect("the output is piped");
-    let worker = thread::Builder::new()
-        .name("glint-power-watch".to_owned())
-        .spawn(move || {
-            let mut text = [0; 4096];
-            // Ends with the tool.
-            while output.read(&mut text).is_ok_and(|count| count > 0) {
-                Bell::ring(number);
-            }
-        })
-        .map_err(|error| failure(CapabilityErrorCode::AdapterFailure, error.to_string()))?;
+    let log = Arc::new((
+        Mutex::new(Log {
+            child,
+            stopped: false,
+        }),
+        Condvar::new(),
+    ));
+    let worker = {
+        let log = log.clone();
+        thread::Builder::new()
+            .name("glint-power-watch".to_owned())
+            .spawn(move || {
+                let (log, stop) = &*log;
+                let mut text = [0; 4096];
+                loop {
+                    while output.read(&mut text).is_ok_and(|count| count > 0) {
+                        Bell::ring(number);
+                    }
+                    // It was stopped, or ended by itself: then another follows,
+                    // and what happened in between is read again.
+                    let mut now = lock(log);
+                    let _ = now.child.kill();
+                    let _ = now.child.wait();
+                    let mut next = loop {
+                        now = stop
+                            .wait_timeout_while(now, REOPEN, |log| !log.stopped)
+                            .map_or_else(|broken| broken.into_inner().0, |(now, _)| now);
+                        if now.stopped {
+                            return;
+                        }
+                        if let Ok(next) = open_log() {
+                            break next;
+                        }
+                    };
+                    output = next.stdout.take().expect("the output is piped");
+                    now.child = next;
+                    drop(now);
+                    Bell::ring(number);
+                }
+            })
+            .map_err(|error| failure(CapabilityErrorCode::AdapterFailure, error.to_string()))?
+    };
     Ok(Box::new(PowerWatch {
-        child,
+        log,
         worker: Some(worker),
         _bell: bell,
     }))
@@ -200,8 +256,11 @@ fn watch_power(changed: Changed) -> Result<Watch, CapabilityError> {
 
 impl Drop for PowerWatch {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let mut log = lock(&self.log.0);
+        log.stopped = true;
+        let _ = log.child.kill();
+        drop(log);
+        self.log.1.notify_all();
         join(&mut self.worker);
     }
 }
