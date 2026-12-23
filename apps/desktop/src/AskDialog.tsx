@@ -9,9 +9,11 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 export interface Answer {
+  /** Tells it apart from the others; its text when left out. */
+  key?: string;
   text: string;
   act: () => Promise<void>;
 }
@@ -37,6 +39,17 @@ export function AskDialog({ ask, onDismiss, finalFocus }: AskDialogProps) {
   const last = useRef<Ask | null>(null);
   if (ask !== null) last.current = ask;
   const shown = ask ?? last.current;
+
+  // One question can lead to the next. What was pressed is gone then, so the
+  // new one is read from its start.
+  const top = useRef<HTMLElement>(null);
+  const asked = useRef<string | null>(null);
+  const title = ask?.title ?? null;
+  useEffect(() => {
+    if (title !== null && asked.current !== null && asked.current !== title) top.current?.focus();
+    asked.current = title;
+  }, [title]);
+
   return (
     <Dialog
       open={ask !== null}
@@ -50,17 +63,17 @@ export function AskDialog({ ask, onDismiss, finalFocus }: AskDialogProps) {
       <DialogContent className="dialog" initialFocus="content" finalFocus={finalFocus}>
         {shown && (
           <>
-            <header>
+            <header ref={top} tabIndex={-1}>
               <DialogTitle className="dialog-title">{shown.title}</DialogTitle>
               <DialogDescription className="dialog-lead">{shown.description}</DialogDescription>
             </header>
             {(shown.details || shown.choices) && (
-              <div className="dialog-body">
+              <div className="dialog-body" key={shown.title}>
                 {shown.details}
                 {shown.choices && (
                   <ul className="choices">
-                    {shown.choices.map(({ text, act }) => (
-                      <li key={text}>
+                    {shown.choices.map(({ key, text, act }) => (
+                      <li key={key ?? text}>
                         <DialogClose className="button choice" action={act}>
                           {text}
                         </DialogClose>

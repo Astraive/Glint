@@ -293,6 +293,7 @@ body {
   color: var(--glint-text-secondary);
   font-size: var(--glint-font-size-base);
   font-weight: 600;
+  outline: none;
 }
 
 .headline {
@@ -821,7 +822,8 @@ body {
   translate: 0 14px;
 }
 
-.dialog:focus {
+.dialog:focus,
+.dialog header:focus {
   outline: none;
 }
 

@@ -206,6 +206,8 @@ class Page {
       return button !== undefined;
     })()`));
 
+  waitFocus = (text) => until(`the focus on "${text}"`, () => this.run(`document.activeElement.innerText.trim() === ${JSON.stringify(text)}`));
+
   words = () => this.text(".page:not([hidden])");
   waitWords = (text) => until(`"${text}" on the page`, async () => (await this.words()).includes(text));
 
@@ -499,6 +501,7 @@ async function main() {
   await fits(page, "Welcome", mode);
   await page.press("Start");
   await until("Home after the welcome page", async () => (await page.text(".page:not([hidden]) h1")).startsWith("Home"));
+  await page.waitFocus("Home");
 
   step("Integrations shows the adapter, the surfaces and the permissions as the core has them");
   await page.open("Integrations");
@@ -526,16 +529,53 @@ async function main() {
   await page.press("Change Panel of work");
   await page.waitDialog("Panel from which theme?");
   draw(await page.picture(), "a surface from another theme");
-  await page.press("Midnight 2.0.0");
+  await page.press(`Midnight 2.0.0 (${ID})`);
   await page.waitNotice(`Panel of work comes from ${ID} 2.0.0 now.`);
   await page.waitNoDialog();
   assert.deepEqual(mixed().surfaces, [{ surface: "panel", theme: { id: ID, version: "2.0.0" } }]);
   assert.equal(profiles().find((profile) => profile.active).id, "default", "the profile in use did not change");
+  // Midnight comes into use with it, so its review comes first.
+  const reviewed = async (title) => {
+    await page.waitDialog(title);
+    const asked = await page.dialog();
+    for (const text of ["Midnight 2.0.0", "Fixture Author, as the package says. Not verified.", "Unsigned.", "Local file midnight-2.0.0.glint", "Show the panel surface", "system.audio.write", "How to revoke"]) {
+      assert.ok(asked.includes(text), `"${title}" says "${text}"`);
+    }
+    await until("focus in the dialog", () => page.run(`document.querySelector(".dialog").contains(document.activeElement)`));
+  };
+  await page.tabTo("Use work");
+  await page.enter();
+  await reviewed("Use work?");
+  draw(await page.picture(), "a profile that brings a theme into use");
+  await page.escape();
+  await page.waitNoDialog();
+  assert.equal(mixed().active, false, "closing the review uses nothing");
+  await until("focus to return to the button", async () => (await page.run(`document.activeElement.getAttribute("aria-label")`)) === "Use work");
   await page.press("Use work");
+  await reviewed("Use work?");
+  await page.press("Use this profile");
   await page.waitNotice("work is in use.");
+  await page.waitNoDialog();
+  await page.waitFocus(mixed().name);
   assert.equal(mixed().active, true);
   assert.equal(await page.text(".page:not([hidden]) .headline"), mixed().name);
   await fits(page, "Customize", mode);
+  // A theme that is in use already asks nothing; a new one does, at once in the same dialog.
+  await page.press("Change Panel of work");
+  await page.waitDialog("Panel from which theme?");
+  await page.press(await page.run(`[...document.querySelectorAll(".dialog .choice")].map((e) => e.innerText).find((e) => e.startsWith("The profile's own theme"))`));
+  await page.waitNotice("Panel of work comes from the profile's own theme now.");
+  await page.waitNoDialog();
+  assert.deepEqual(mixed().surfaces, []);
+  await page.press("Change Panel of work");
+  await page.waitDialog("Panel from which theme?");
+  await page.press(`Midnight 2.0.0 (${ID})`);
+  await reviewed("Change Panel of work?");
+  assert.deepEqual(mixed().surfaces, [], "nothing changed before the answer");
+  await page.press("Change it");
+  await page.waitNotice(`Panel of work comes from ${ID} 2.0.0 now.`);
+  await page.waitNoDialog();
+  assert.equal(mixed().surfaces.length, 1);
   // The same name again is refused, and nothing changes.
   const kept = profiles();
   await page.press("New profile");
@@ -575,6 +615,10 @@ async function main() {
   await page.waitNoDialog();
   assert.equal(profiles().find((profile) => profile.active).id, "safe-mode");
   assert.deepEqual(mixed(), { ...kept.find((profile) => profile.id === "work"), active: false }, "safe mode leaves the profiles alone");
+  await page.press("Show the welcome page");
+  await page.waitFocus("Welcome to Glint");
+  await page.press("Start");
+  await page.waitFocus("Home");
   await page.open("Installed");
 
   step("the page fits, has names for every control and follows the system");
@@ -647,6 +691,14 @@ async function main() {
   const after = desktop();
   console.log(`Windows says: ${JSON.stringify(after)}`);
   assert.deepEqual(after, before, "the taskbar and the working area are as before");
+
+  step("Customize can ask again once a core runs");
+  await again.open("Customize");
+  await again.waitWords("Daemon unavailable");
+  const next = start("glint-daemon", [], { env });
+  await until("the next core", () => next.log.includes("ready"));
+  await again.press("Check again");
+  await again.waitWords("Everything from official.default");
 
   console.log("\nPASS: the manager works in its real window");
 }
