@@ -47,7 +47,7 @@ fn a_launcher_opens_only_after_the_user_allowed_it() {
         })
         .unwrap();
     // The rest of the theme works, and the core says what is missing.
-    assert_eq!(backend.open_surfaces(), ["panel"]);
+    assert_eq!(runtime.shell().open_surfaces(), ["panel"]);
     let theme = &runtime.ready_report().unwrap().theme;
     assert_eq!(theme.skipped[0].id, "launcher");
     assert_eq!(theme.skipped[0].capability.as_str(), "surface.launcher");
