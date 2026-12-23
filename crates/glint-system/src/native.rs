@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use glint_events::{
     Activation, BusError, EventBus, Provider, ProviderError, SystemEvent, Topic, Volume,
+    Workspaces,
 };
 use glint_platform::{CapabilityError, CapabilityErrorCode, ErrorCategory};
 
@@ -63,6 +64,22 @@ pub trait SystemBackend: AudioBackend + Send + Sync {
     ///
     /// Why it cannot be observed.
     fn watch(&self, topic: Topic, changed: Changed) -> Result<Watch, CapabilityError>;
+
+    /// Goes to the workspace `index`, counted from 1, and returns what the
+    /// system reports then.
+    ///
+    /// # Errors
+    ///
+    /// `unsupported-session` where Glint cannot switch workspaces, otherwise
+    /// why it did not work.
+    fn switch_workspace(&self, index: u32) -> Result<Workspaces, CapabilityError> {
+        let _ = index;
+        Err(CapabilityError::new(
+            CapabilityErrorCode::UnsupportedSession,
+            None,
+            "Glint cannot switch workspaces in this session",
+        ))
+    }
 }
 
 /// One reading for the event loop that owns the bus.

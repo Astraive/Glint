@@ -249,6 +249,14 @@ case $session in
     xprop -id "$dock" _NET_WM_STRUT_PARTIAL _NET_WM_STATE | sed 's/^/       /'
     grep -E 'warning|error|surface' "$log" | sed 's/^/       /' || true
 
+    section "a click on the page switches the workspace"
+    workspace() { xprop -root _NET_CURRENT_DESKTOP | sed 's/.*= //'; }
+    xdotool mousemove 147 $((panel / 2)) click 1
+    wait_for "the second one is active" is 1 workspace
+    wait_for "the page shows it" drawn workspace
+    xdotool mousemove 115 $((panel / 2)) click 1
+    wait_for "the first one is active again" is 0 workspace
+
     section "a click opens the launcher, Escape closes it"
     xdotool mousemove 40 $((panel / 2)) click 1
     wait_for "the launcher is there" is 1 count x11_windows UTILITY

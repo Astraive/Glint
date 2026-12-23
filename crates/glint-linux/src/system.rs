@@ -87,27 +87,6 @@ impl LinuxSystem {
         x11::Desktop::connect(display)
     }
 
-    /// Asks the desktop for workspace `index`, counted from 1, and returns what
-    /// it reports then.
-    ///
-    /// # Errors
-    ///
-    /// `unknown-capability` outside X11, `unsupported-session` without a window
-    /// manager that has workspaces, `invalid-state` when there is no such one.
-    pub fn switch_workspace(&self, index: u32) -> Result<Workspaces, CapabilityError> {
-        let desktop = self.desktop()?;
-        desktop.switch_workspace(index)?;
-        // The window manager answers by changing the property.
-        let deadline = Instant::now() + Duration::from_secs(1);
-        loop {
-            let now = desktop.workspaces()?;
-            if now.active() == index || Instant::now() >= deadline {
-                return Ok(now);
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
-
     /// Whether the computer runs on mains power.
     ///
     /// # Errors
@@ -298,6 +277,21 @@ impl SystemBackend for LinuxSystem {
             Topic::Network => watch::service(&self.system_bus, network::SERVICE, changed),
             Topic::Workspaces => self.desktop()?.watch(changed),
             Topic::Clock => Err(no_provider(topic)),
+        }
+    }
+
+    /// On X11 only: `unknown-capability` elsewhere.
+    fn switch_workspace(&self, index: u32) -> Result<Workspaces, CapabilityError> {
+        let desktop = self.desktop()?;
+        desktop.switch_workspace(index)?;
+        // The window manager answers by changing the property.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            let now = desktop.workspaces()?;
+            if now.active() == index || Instant::now() >= deadline {
+                return Ok(now);
+            }
+            thread::sleep(Duration::from_millis(10));
         }
     }
 }
