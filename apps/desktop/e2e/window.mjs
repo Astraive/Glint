@@ -3,7 +3,7 @@
 // are opened with the manager, chosen in it and dropped on it; the navigation
 // and command guard (MGR-002, MGR-004, MGR-012); the welcome, Integrations,
 // Settings and Customize pages against what the CLI says (MGR-009, MGR-011,
-// PRF-004); Discover without a network (MGR-005); and that every page fits, reads and moves as it should.
+// PRF-004); the profile editor (MGR-007, MGR-008); Discover without a network (MGR-005); and that every page fits, reads and moves as it should.
 //
 //   node apps/desktop/e2e/window.mjs <folder with glint, glint-daemon and glint-desktop>
 //
@@ -610,6 +610,44 @@ async function main() {
   assert.equal(mixed().active, true);
   assert.equal(await page.text(".page:not([hidden]) .headline"), mixed().name);
   await fits(page, "Customize", mode);
+
+  step("a profile is edited on a draft, with the keyboard and the pointer, and applied as it was shown");
+  const document = () => JSON.parse(readFileSync(join(home, "config", "profiles", "work", "profile.json"), "utf8"));
+  assert.equal(document().layout, undefined);
+  await page.press("Edit work");
+  await page.waitFocus(mixed().name);
+  await page.waitWords("What applying changes");
+  await page.press("Panel");
+  const widget = `document.querySelector('.widget[aria-pressed="true"]')`;
+  const place = () => page.run(`${widget}.getAttribute("aria-label")`);
+  assert.equal(await place(), "Panel: Along an edge, top, 40 high, at the edge");
+  await page.run(`${widget}.focus()`);
+  await page.key("ArrowDown", 40);
+  await page.waitWords("Panel: along an edge, bottom, 40 high, at the edge. Before: along an edge, top, 40 high, at the edge.");
+  await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, modifiers: 8 });
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, modifiers: 8 });
+  await until("the panel to grow", async () => (await place()).includes("48 high"));
+  assert.equal(document().layout, undefined, "a draft stores nothing");
+  await fits(page, "Profile editor", mode);
+  // Drag it to the left side of the small monitor.
+  const spot = await page.run(`(() => { ${widget}.scrollIntoView({ block: "center" }); const w = ${widget}.getBoundingClientRect(); const m = document.querySelector(".monitor").getBoundingClientRect(); return { x: w.x + w.width / 2, y: w.y + w.height / 2, left: m.x + 4, middle: m.y + m.height / 2 }; })()`);
+  const mouse = (type, x, y) => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+  await mouse("mousePressed", spot.x, spot.y);
+  await mouse("mouseMoved", (spot.x + spot.left) / 2, spot.middle);
+  await mouse("mouseMoved", spot.left, spot.middle);
+  assert.match(await place(), /left, 48 wide/, "it snaps while it is dragged");
+  draw(await page.picture(), "dragging a panel to the left");
+  await mouse("mouseReleased", spot.left, spot.middle);
+  await page.waitWords("Panel: along an edge, left, 48 wide, at the edge.");
+  await page.press("Undo");
+  await until("the step before", async () => (await place()).includes("bottom, 48 high"));
+  await until("the draft to be checked", () => page.run(`[...document.querySelectorAll(".page:not([hidden]) button")].find((e) => e.innerText.trim() === "Apply").matches(":enabled")`));
+  await page.press("Apply");
+  await page.waitNotice("work is saved and in use as you see it here.");
+  assert.deepEqual(document().layout, { panel: { kind: "edge", anchor: "bottom", margin: 0, height: 48 } });
+  assert.equal(mixed().active, true);
+  await page.press("All profiles");
+  await until("focus on the way back in", async () => (await page.run(`document.activeElement.getAttribute("aria-label")`)) === "Edit work");
   // A theme that is in use already asks nothing; a new one does, at once in the same dialog.
   await page.press("Change Panel of work");
   await page.waitDialog("Panel from which theme?");
