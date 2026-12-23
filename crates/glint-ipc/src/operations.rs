@@ -1,6 +1,7 @@
 //! Typed theme operations (CLI-006): the wire types of the state-changing
 //! requests `theme-import`, `theme-use`, `theme-remove`, `safe-mode`,
-//! `recover-apply` and the store reads `theme-list` and `theme-export`.
+//! `recover-apply` and the store reads `theme-list` and `theme-export`, and
+//! of the profile requests `profile-*` (PRF-004).
 //!
 //! These are additive API version 1 request types (ADR 0010, evolution):
 //! a server without them answers `GLINT_IPC_UNKNOWN_REQUEST`, one whose
@@ -326,6 +327,100 @@ impl ThemeRemoveReply {
     }
 }
 
+/// A theme a profile names, at its exact version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileTheme {
+    /// Manifest `id`.
+    pub id: String,
+    /// Manifest `version`.
+    pub version: String,
+}
+
+/// A release a profile is locked to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockedTheme {
+    /// Manifest `id`.
+    pub id: String,
+    /// Manifest `version`.
+    pub version: String,
+    /// Content digest.
+    pub digest: String,
+}
+
+/// One stored profile (PRF-004).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileInfo {
+    /// The profile's ID.
+    pub id: String,
+    /// Its display name.
+    pub name: String,
+    /// Whether it is the active one.
+    pub active: bool,
+    /// Counts its changes.
+    pub revision: u64,
+    /// The theme every surface comes from that has none of its own; `null`
+    /// for the bundled default theme.
+    pub base_theme: Option<ProfileTheme>,
+    /// The surfaces that come from another theme, by surface ID.
+    pub surfaces: BTreeMap<String, ProfileTheme>,
+    /// The exact releases it is locked to.
+    pub locked: Vec<LockedTheme>,
+}
+
+impl ProfileInfo {
+    /// A profile without a composition yet.
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        active: bool,
+        revision: u64,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            active,
+            revision,
+            base_theme: None,
+            surfaces: BTreeMap::new(),
+            locked: Vec::new(),
+        }
+    }
+}
+
+/// The answer to `profile-list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileListReply {
+    /// Every stored profile, ordered by ID.
+    pub profiles: Vec<ProfileInfo>,
+}
+
+impl ProfileListReply {
+    /// A reply.
+    pub fn new(profiles: Vec<ProfileInfo>) -> Self {
+        Self { profiles }
+    }
+}
+
+/// The answer to `profile-create` and `profile-set-surface`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileChangeReply {
+    /// The profile as it is stored now.
+    pub profile: ProfileInfo,
+    /// Profile files that could not be written, or that were kept aside.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+impl ProfileChangeReply {
+    /// A reply.
+    pub fn new(profile: ProfileInfo, warnings: Vec<String>) -> Self {
+        Self { profile, warnings }
+    }
+}
+
 /// The answer to `theme-pin`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -389,6 +484,9 @@ pub struct PermissionInfo {
 /// installing or using a theme (MGR-004).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeReviewReply {
+    /// The surfaces it has, by ID. Older v1 cores omit them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub surfaces: Vec<String>,
     /// Manifest `id`.
     pub id: String,
     /// Manifest `version`.

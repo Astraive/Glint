@@ -88,6 +88,39 @@ fn a_missing_package_triggers_the_default_theme_with_a_diagnostic() {
     );
 }
 
+/// What the manager's Integrations and Settings pages read (MGR-009).
+#[test]
+fn clients_see_capability_states_and_the_settings_in_effect() {
+    let home = Home::new();
+    let mut runtime = home.runtime(Daemon::new(host(SHOWN)), &HeadlessBackend::new());
+    let ipc = CoreIpc::new();
+    ipc.publish_ready(runtime.start().unwrap());
+    let snapshot = ipc.hub().snapshot().1;
+    let states: Vec<(String, String)> = snapshot
+        .capabilities
+        .unwrap()
+        .states
+        .into_iter()
+        .map(|capability| (capability.id, capability.state))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("surface.dock", "supported"),
+            ("surface.panel", "supported")
+        ]
+        .map(|(id, state)| (id.to_owned(), state.to_owned()))
+    );
+    let settings = snapshot.config.unwrap().settings.unwrap();
+    assert_eq!(settings.startup, "user-session");
+    assert_eq!(settings.cache_ttl_seconds, 24 * 60 * 60);
+    let [source] = settings.sources.as_slice() else {
+        panic!("one source by default: {:?}", settings.sources);
+    };
+    assert!(source.default);
+    assert!(source.url.starts_with("https://glint-library.invalid/"));
+}
+
 #[test]
 fn a_recreated_database_says_that_pins_are_gone() {
     let home = Home::new();

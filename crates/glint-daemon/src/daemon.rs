@@ -174,7 +174,7 @@ pub(crate) fn read_bounded(path: &Path, limit: usize) -> io::Result<String> {
 
 /// An installer error while serving is the operation's failure, not the
 /// state's.
-fn as_operation(error: DaemonError) -> DaemonError {
+pub(crate) fn as_operation(error: DaemonError) -> DaemonError {
     match error {
         DaemonError::State(error) => DaemonError::Operation(error),
         other => other,
@@ -284,6 +284,7 @@ impl DaemonService for Daemon {
             user_config,
             diagnostics: resolved.diagnostics,
             use_default_fallback: resolved.config.shell.use_default_fallback,
+            settings: resolved.config.clone(),
         };
         self.config = Some(resolved.config);
         self.status = DaemonStatus::Configured;
@@ -304,6 +305,7 @@ impl DaemonService for Daemon {
                 .iter()
                 .filter(|capability| capability.availability.is_usable())
                 .count(),
+            capabilities: snapshot.iter().cloned().collect(),
             adapter_error,
         };
         self.status = DaemonStatus::CapabilitiesKnown;

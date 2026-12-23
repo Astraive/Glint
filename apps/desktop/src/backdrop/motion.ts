@@ -90,14 +90,14 @@ export interface Placement {
 export const NARROW = 1000;
 
 /** Areas with words beside the sculpture instead of below it. */
-const WORDS_BESIDE = new Set(["home", "installed"]);
+const WORDS_BESIDE = new Set(["home", "installed", "customize", "integrations", "settings"]);
 
 /** Where their words may end: app.css gives them 56% of the page beside the 220px sidebar. */
 export function textEnd(width: number): number {
   return 252 + 0.56 * (width - 284);
 }
 
-/** Home and Installed leave room for their words; the other pages give it the stage. */
+/** Pages with words leave room for them; the ones to come give it the stage. */
 export function placement(area: string, width: number, height: number): Placement {
   const narrow = width < NARROW;
   const beside = WORDS_BESIDE.has(area);

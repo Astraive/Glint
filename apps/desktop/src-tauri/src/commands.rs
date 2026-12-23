@@ -17,4 +17,13 @@ pub const COMMANDS: &[&str] = &[
     "theme_pin",
     "theme_remove",
     "theme_export",
+    "safe_mode",
+    "recover_apply",
+    "profile_list",
+    "profile_create",
+    "profile_set_surface",
+    "profile_use",
+    "core_stop",
+    "system_report",
+    "save_report",
 ];
