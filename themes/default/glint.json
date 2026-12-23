@@ -34,7 +34,8 @@
   },
   "surfaces": {
     "panel": {
-      "entry": "dist/panel/index.html"
+      "entry": "dist/panel/index.html",
+      "behavior": { "reserveWorkArea": true }
     },
     "launcher": {
       "entry": "dist/launcher/index.html",
