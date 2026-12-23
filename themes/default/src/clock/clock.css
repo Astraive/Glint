@@ -1,0 +1,32 @@
+/* On the desktop itself: nothing behind the text but the wallpaper, so the
+   clock brings its own dark disc. */
+.clock {
+  position: absolute;
+  right: 6vw;
+  bottom: 10vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  width: 300px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--glint-background-default);
+}
+
+.clock .ring {
+  position: absolute;
+  inset: 0;
+  mask: radial-gradient(closest-side, transparent 92%, rgb(0 0 0) 93% 99%, transparent);
+}
+
+.clock h1 {
+  font-size: 56px;
+  font-weight: var(--glint-font-weight-regular);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.clock p {
+  color: var(--glint-text-secondary);
+}

@@ -124,7 +124,8 @@ impl RequestEnvelope {
 /// reported, the subscription, shutdown and the typed theme operations
 /// (CLI-006, added to version 1 as new request types, which ADR 0010
 /// allows). There is deliberately no generic command, path-taking
-/// execution or shell request (threat model B7.3); a new operation is a new
+/// execution or shell request (threat model B7.3), and `manager-open` names no
+/// program; a new operation is a new
 /// variant and a protocol change. The path-carrying operations take
 /// absolute paths only and never execute anything: `theme-import` and
 /// `theme-review` read a package through the strict reader, `theme-export`
@@ -236,6 +237,10 @@ pub enum GlintRequest {
         /// The profile's ID.
         profile: String,
     },
+    /// Open the manager that is installed with this core (COR-012). The
+    /// request carries nothing: the core knows the program, and starts it
+    /// without arguments.
+    ManagerOpen,
     /// Write a profile to a package for somebody else (PRF-006).
     ProfileExport {
         /// The profile's ID.
@@ -292,6 +297,7 @@ impl GlintRequest {
         "profile-create",
         "profile-set-surface",
         "profile-use",
+        "manager-open",
         "profile-export",
         "theme-revert",
         "permission-list",
@@ -323,6 +329,7 @@ impl GlintRequest {
             GlintRequest::ProfileCreate { .. } => "profile-create",
             GlintRequest::ProfileSetSurface { .. } => "profile-set-surface",
             GlintRequest::ProfileUse { .. } => "profile-use",
+            GlintRequest::ManagerOpen => "manager-open",
             GlintRequest::ProfileExport { .. } => "profile-export",
             GlintRequest::ThemeRevert => "theme-revert",
             GlintRequest::PermissionList => "permission-list",
@@ -330,7 +337,7 @@ impl GlintRequest {
         }
     }
 
-    /// True for the theme operations the server hands to
+    /// True for the theme and manager operations the server hands to
     /// [`Control::operate`](crate::Control::operate).
     pub const fn is_operation(&self) -> bool {
         matches!(
@@ -348,6 +355,7 @@ impl GlintRequest {
                 | GlintRequest::ProfileCreate { .. }
                 | GlintRequest::ProfileSetSurface { .. }
                 | GlintRequest::ProfileUse { .. }
+                | GlintRequest::ManagerOpen
                 | GlintRequest::ProfileExport { .. }
                 | GlintRequest::ThemeRevert
                 | GlintRequest::PermissionList
@@ -511,6 +519,12 @@ pub enum ResponseBody {
     /// For [`GlintRequest::ProfileCreate`] and
     /// [`GlintRequest::ProfileSetSurface`].
     ProfileChanged(ProfileChangeReply),
+    /// For [`GlintRequest::ManagerOpen`].
+    ManagerOpened {
+        /// The core started it; `false` when the one it started before is
+        /// still open.
+        started: bool,
+    },
     /// For [`GlintRequest::ProfileExport`].
     ProfileExported(ProfileExportReply),
     /// For [`GlintRequest::PermissionList`].

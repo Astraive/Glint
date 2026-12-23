@@ -47,6 +47,8 @@ crc32fast = "1.5.5"
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 # Records consent the way the trusted controller will (CLI-004).
 glint-permissions = { path = "../../crates/glint-permissions" }
+# Shows an imported theme the way a surface gets it (CRT-004).
+glint-renderer = { path = "../../crates/glint-renderer" }
 # Writes the package integrity list the CLI must check (PKG-006).
 sha2 = "0.11.1"
 

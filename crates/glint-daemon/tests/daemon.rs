@@ -145,11 +145,11 @@ fn a_fresh_home_boots_into_the_bundled_default_theme() {
         }
     );
     // The headless adapter advertises no surface capability, so nothing is
-    // presented: the panel is skipped with the gate's reason.
+    // presented: each surface is skipped with the gate's reason.
     assert!(theme.surfaces.is_empty());
-    assert_eq!(theme.skipped.len(), 1);
-    assert_eq!(theme.skipped[0].id, "panel");
-    assert_eq!(theme.skipped[0].capability.as_str(), "surface.panel");
+    assert_eq!(theme.skipped.len(), 4);
+    assert_eq!(theme.skipped[3].id, "panel");
+    assert_eq!(theme.skipped[3].capability.as_str(), "surface.panel");
     assert_eq!(daemon.status(), DaemonStatus::Serving);
 
     let flush = daemon.shutdown().unwrap();
@@ -165,7 +165,8 @@ fn an_advertised_panel_capability_lets_the_default_panel_through() {
     assert!(theme.is_fallback());
     assert_eq!(theme.surfaces.len(), 1);
     assert_eq!(theme.surfaces[0].id, "panel");
-    assert!(theme.skipped.is_empty());
+    // The others say what they lack.
+    assert_eq!(theme.skipped.len(), 3);
 }
 
 #[test]

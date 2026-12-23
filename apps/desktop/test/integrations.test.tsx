@@ -80,6 +80,7 @@ describe("integrations", () => {
     };
     expect(surfaceViews(mixed)[0]).toMatchObject({ tone: "ok", text: "Supported, in place of dev.example.glass@1.0.0 (missing)" });
     expect(surfaceName("volume-osd")).toBe("Volume OSD");
+    expect(surfaceName("custom:official.default.clock")).toBe("Clock");
   });
 
   it("lists each permission once with who asks for it", () => {

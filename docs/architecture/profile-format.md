@@ -131,7 +131,9 @@ Rules where the plan is silent:
   theme's and the profile's `surfaces` keys. For each, the highest usable
   layer wins: an override theme that is unavailable, does not declare the
   surface or declares an invalid one is reported and the base theme, then the
-  default theme, applies.
+  default theme, applies. The default theme's own widgets (`custom:` surfaces)
+  are only there while it is the theme in use, and a surface that it would fill
+  in but that the system cannot show is not reported as missing.
 - **No import.** A surface's entrypoint is always a path inside the release
   that declares it. Naming a theme in an override never pulls code, tokens,
   assets or other surfaces from it; this is not a cascade over native apps.

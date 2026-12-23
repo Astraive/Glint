@@ -88,6 +88,12 @@ impl ApplyRequest {
     }
 }
 
+/// The setting name that every native adapter uses for hiding the system's
+/// taskbar, dock or panel. Such a change is planned only when the adapter can
+/// undo it, and like every native change it waits for the user's approval
+/// (SRF-005). A theme cannot ask for it.
+pub const TASKBAR_SETTING: &str = "taskbar.visibility";
+
 /// A native preference the plan would change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -328,6 +334,13 @@ fn compare(
         setting: change.setting.clone(),
     };
     let semantics = adapter.semantics();
+    if change.setting == TASKBAR_SETTING && !semantics.is_reversible() {
+        // Not even with approval: the user could not get it back.
+        return Err(DaemonError::InvalidRequest(format!(
+            "{} cannot bring the taskbar back, so Glint does not hide it",
+            change.adapter
+        )));
+    }
     let current = if semantics.can_snapshot {
         Some(adapter.snapshot(&change.setting).map_err(|error| {
             apply_error(ApplyError::SnapshotFailed {
