@@ -27,14 +27,14 @@
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glint_package::{PackageCandidate, remove_package_dir};
+use glint_package::PackageCandidate;
 use glint_sources::{LocalSource, PackageSource, SourceOrigin, ThemeSource};
 use glint_storage::ActiveTheme;
 use sha2::{Digest, Sha256};
 
 use crate::error::InstallError;
 use crate::fsutil;
-use crate::install::{InstalledPackage, Installer};
+use crate::install::{InstallOptions, InstalledPackage, Installer};
 use crate::rollback::ApplyOutcome;
 
 /// Manifest ID of the bundled default theme.
@@ -80,7 +80,8 @@ impl BundledTheme {
 pub struct Imported {
     /// The installed release.
     pub package: InstalledPackage,
-    /// The digest was installed already; nothing changed.
+    /// The release was installed already and its store entry is intact;
+    /// nothing changed. `false` also after repairing a damaged entry.
     pub already_installed: bool,
 }
 
@@ -127,14 +128,22 @@ impl Installer {
         &mut self,
         bundled: &BundledTheme,
     ) -> Result<InstalledPackage, InstallError> {
+        self.install_bundled(bundled).map(|(package, _)| package)
+    }
+
+    /// [`ensure_bundled`](Self::ensure_bundled), and whether nothing had to
+    /// be done.
+    fn install_bundled(
+        &mut self,
+        bundled: &BundledTheme,
+    ) -> Result<(InstalledPackage, bool), InstallError> {
         let digest = bundled.digest();
-        if let Some(existing) = self.package(&digest)? {
-            match self.verify(&digest) {
-                Ok(()) => return Ok(existing),
-                // Whatever is wrong with the entry, even that it cannot be
-                // read: the embedded bytes replace it.
-                Err(_) => self.forget_damaged(&digest)?,
-            }
+        // Whatever is wrong with the entry, even that it cannot be read:
+        // installing the embedded bytes again repairs it.
+        if let Some(existing) = self.package(&digest)?
+            && self.verify(&digest).is_ok()
+        {
+            return Ok((existing, true));
         }
         let cache = self.paths.cache_dir().to_path_buf();
         fs::create_dir_all(&cache).map_err(InstallError::io("create cache directory", &cache))?;
@@ -154,7 +163,7 @@ impl Installer {
         let mut origin = staged.origin;
         origin.locator = BUNDLED_LOCATOR.to_owned();
         origin.local_path = None;
-        self.install(staged.candidate, origin)
+        self.install_or_repair(staged.candidate, origin, &InstallOptions::default())
     }
 
     /// Install a staged local package without activating it. The bundled
@@ -173,21 +182,15 @@ impl Installer {
         origin: SourceOrigin,
         bundled: &BundledTheme,
     ) -> Result<Imported, InstallError> {
-        let digest = candidate.sha256_hex();
-        if candidate.manifest.id == DEFAULT_THEME_ID {
-            if digest != bundled.digest() {
+        let (package, already_installed) = if candidate.manifest.id == DEFAULT_THEME_ID {
+            if candidate.sha256_hex() != bundled.digest() {
                 return Err(InstallError::ReservedId(candidate.manifest.id.clone()));
             }
             drop(candidate);
-            let already_installed = self.package(&digest)?.is_some();
-            let package = self.ensure_bundled(bundled)?;
-            return Ok(Imported {
-                package,
-                already_installed,
-            });
-        }
-        let already_installed = self.package(&digest)?.is_some();
-        let package = self.install(candidate, origin)?;
+            self.install_bundled(bundled)?
+        } else {
+            self.install_or_repair(candidate, origin, &InstallOptions::default())?
+        };
         Ok(Imported {
             package,
             already_installed,
@@ -289,20 +292,6 @@ impl Installer {
             previous,
             warnings,
         })
-    }
-
-    /// Drop the index row and the store entry of a damaged release so it
-    /// can be reinstalled under the same digest. Profiles keep referencing
-    /// the digest, which the reinstall restores byte for byte.
-    fn forget_damaged(&mut self, digest: &str) -> Result<(), InstallError> {
-        let entry = self.paths.store_dir().join(digest);
-        remove_package_dir(&entry)
-            .map_err(InstallError::io("remove damaged store entry", &entry))?;
-        self.storage
-            .connection()
-            .execute("DELETE FROM packages WHERE digest = ?1", [digest])
-            .map_err(InstallError::db("forget damaged package"))?;
-        Ok(())
     }
 }
 

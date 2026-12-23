@@ -11,7 +11,8 @@
 use std::path::{Path, PathBuf};
 
 use glint_installer::{
-    Activated, BundledTheme, ExportedPackage, Imported, InstallError, InstalledPackage, Installer,
+    Activated, ApplyError, BundledTheme, ExportedPackage, Imported, InstallError, InstalledPackage,
+    Installer, NativeAdapter, RollbackReport,
 };
 use glint_platform::{
     ActivationRefusal, ActivationReport, CapabilitySnapshot, evaluate_manifest, gate_activation,
@@ -61,6 +62,8 @@ pub enum ThemeOperation {
     },
     /// Activate the bundled default theme in the `safe-mode` profile.
     SafeMode,
+    /// Roll back an interrupted apply ([`recover_apply`]).
+    RecoverApply,
 }
 
 impl ThemeOperation {
@@ -73,6 +76,7 @@ impl ThemeOperation {
             ThemeOperation::Remove { .. } => "theme-remove",
             ThemeOperation::Export { .. } => "theme-export",
             ThemeOperation::SafeMode => "safe-mode",
+            ThemeOperation::RecoverApply => "recover-apply",
         }
     }
 
@@ -84,6 +88,7 @@ impl ThemeOperation {
                 | ThemeOperation::Use { .. }
                 | ThemeOperation::Remove { .. }
                 | ThemeOperation::SafeMode
+                | ThemeOperation::RecoverApply
         )
     }
 }
@@ -127,6 +132,42 @@ pub enum ThemeOutcome {
         /// The written archive.
         exported: ExportedPackage,
     },
+    /// For [`ThemeOperation::RecoverApply`].
+    Recovered {
+        /// What was restored; `None` when no apply was interrupted.
+        rollback: Option<RollbackReport>,
+        /// The active profile, which the interrupted apply never changed.
+        active: Option<ActiveTheme>,
+    },
+}
+
+/// Accept the recovery startup offers for an interrupted apply (INS-005):
+/// restore every native preference it may have changed, as far as `adapters`
+/// can, and clear its journal, so that themes can be changed again. `None`
+/// when no apply was interrupted.
+///
+/// # Errors
+///
+/// [`DaemonError::Apply`] with [`ApplyError::RecoveryIncomplete`] when
+/// something could not be restored; its report says what. The journal is
+/// cleared then too: nothing here could do better on another try.
+/// [`DaemonError::Operation`] when the state database failed; the journal is
+/// kept.
+pub fn recover_apply(
+    installer: &mut Installer,
+    adapters: &mut [Box<dyn NativeAdapter>],
+) -> Result<Option<RollbackReport>, DaemonError> {
+    let rollback = installer
+        .recover_apply(adapters)
+        .map_err(DaemonError::Operation)?;
+    match rollback {
+        Some(rollback) if !rollback.is_complete() => Err(DaemonError::Apply(Box::new(
+            ApplyError::RecoveryIncomplete {
+                rollback: Box::new(rollback),
+            },
+        ))),
+        rollback => Ok(rollback),
+    }
 }
 
 fn absolute(path: &Path, what: &'static str) -> Result<(), DaemonError> {
@@ -230,6 +271,7 @@ impl ActivationTarget<'_> {
 pub(crate) fn run(
     installer: &mut Installer,
     snapshot: &CapabilitySnapshot,
+    adapters: &mut [Box<dyn NativeAdapter>],
     operation: ThemeOperation,
 ) -> Result<ThemeOutcome, DaemonError> {
     match operation {
@@ -270,5 +312,9 @@ pub(crate) fn run(
             })
         }
         ThemeOperation::SafeMode => ActivationTarget::SafeMode.outcome(installer, snapshot),
+        ThemeOperation::RecoverApply => Ok(ThemeOutcome::Recovered {
+            rollback: recover_apply(installer, adapters)?,
+            active: installer.active_theme()?,
+        }),
     }
 }

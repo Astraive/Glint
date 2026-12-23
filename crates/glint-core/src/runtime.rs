@@ -410,21 +410,26 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         if let Some(rollback) = &report.rolled_back_apply {
             self.warn(
                 stage,
-                warnings::RECOVERY_PERFORMED,
-                format!(
-                    "rolled back an interrupted apply: {} native preference(s) restored, {} not",
-                    rollback.restored.len(),
-                    rollback.not_restored.len()
-                ),
+                if rollback.is_complete() {
+                    warnings::RECOVERY_PERFORMED
+                } else {
+                    warnings::ROLLBACK_INCOMPLETE
+                },
+                format!("rolled back an interrupted change: {}", rollback.summary()),
             );
         }
         if let Some(pending) = pending {
+            let touched: Vec<String> = pending
+                .touched()
+                .map(|native| native.setting.to_string())
+                .collect();
             self.warn(
                 stage,
                 warnings::PENDING_APPLY,
                 format!(
-                    "interrupted apply of {} ({}) is journalled; the previous theme stays active until the native adapters roll it back",
-                    pending.target_profile_id, pending.target_digest
+                    "a change to profile {} was interrupted; the previous theme is still active, but {} may have been changed. Run `glint recover` to roll it back",
+                    pending.target_profile_id,
+                    touched.join(", ")
                 ),
             );
         }

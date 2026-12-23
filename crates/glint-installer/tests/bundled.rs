@@ -35,13 +35,12 @@ fn safe_mode_installs_repairs_and_activates_the_bundled_theme() {
     assert_eq!(first.previous, None);
 
     // Damage the store entry; ensure_bundled repairs it from the bytes.
-    let entry = home.paths.store_dir().join(theme.digest());
-    let archive = entry.join("source.glint");
-    let mut permissions = fs::metadata(&archive).unwrap().permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    permissions.set_readonly(false);
-    fs::set_permissions(&archive, permissions).unwrap();
-    fs::write(&archive, b"damaged").unwrap();
+    home.damage_archive(&theme.digest());
+    let archive = home
+        .paths
+        .store_dir()
+        .join(theme.digest())
+        .join("source.glint");
     let repaired = installer.ensure_bundled(&theme).unwrap();
     assert_eq!(repaired.digest, theme.digest());
     assert_eq!(
@@ -121,6 +120,19 @@ fn reserved_id_is_refused_unless_the_bytes_are_bundled() {
         .import(staged.candidate, staged.origin, &theme)
         .unwrap();
     assert!(is_bundled(&imported.package));
+    assert!(!imported.already_installed);
+
+    // Importing them over a damaged entry repairs it and says that something
+    // changed; importing them again does not.
+    home.damage_archive(&theme.digest());
+    for already_installed in [false, true] {
+        let staged = home.stage_path(&installer, home.sources.join("default.glint"));
+        let imported = installer
+            .import(staged.candidate, staged.origin, &theme)
+            .unwrap();
+        assert_eq!(imported.already_installed, already_installed);
+        installer.verify(&theme.digest()).unwrap();
+    }
 }
 
 #[test]

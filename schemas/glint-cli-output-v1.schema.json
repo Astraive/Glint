@@ -186,6 +186,146 @@
               }
             }
           }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 9
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "auth-required"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 10
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "download-failed"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 11
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "hash-mismatch"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 12
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "invalid-manifest"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 13
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "missing-capability"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 14
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "dependency-conflict"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 15
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "filesystem-full"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 16
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "renderer-start-failed"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 17
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "native-apply-failed"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "exitCode": {
+              "const": 18
+            },
+            "error": {
+              "properties": {
+                "kind": {
+                  "const": "rollback-incomplete"
+                }
+              }
+            }
+          }
         }
       ],
       "properties": {
@@ -210,7 +350,17 @@
             5,
             6,
             7,
-            8
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18
           ]
         },
         "error": {
@@ -224,7 +374,7 @@
           ],
           "properties": {
             "kind": {
-              "description": "Failure class. Fixes exitCode: failure 1, usage 2, unsupported 3, invalid-package 4, permission-denied 5, daemon-unavailable 6, not-found 7, timeout 8.",
+              "description": "Failure class. Fixes exitCode: failure 1, usage 2, unsupported 3, invalid-package 4, permission-denied 5, daemon-unavailable 6, not-found 7, timeout 8, auth-required 9, download-failed 10, hash-mismatch 11, invalid-manifest 12, missing-capability 13, dependency-conflict 14, filesystem-full 15, renderer-start-failed 16, native-apply-failed 17, rollback-incomplete 18.",
               "enum": [
                 "failure",
                 "usage",
@@ -233,11 +383,21 @@
                 "permission-denied",
                 "daemon-unavailable",
                 "not-found",
-                "timeout"
+                "timeout",
+                "auth-required",
+                "download-failed",
+                "hash-mismatch",
+                "invalid-manifest",
+                "missing-capability",
+                "dependency-conflict",
+                "filesystem-full",
+                "renderer-start-failed",
+                "native-apply-failed",
+                "rollback-incomplete"
               ]
             },
             "code": {
-              "description": "Most specific stable code: GLINT_CLI_*, GLINT_SOURCE_*, GLINT_PACKAGE_*, GLINT_MANIFEST_*, GLINT_SURFACE_*, GLINT_INSTALL_*, GLINT_IDENTITY_*, GLINT_STORAGE_*, GLINT_DAEMON_* or GLINT_IPC_*.",
+              "description": "Most specific stable code: GLINT_CLI_*, GLINT_SOURCE_*, GLINT_PACKAGE_*, GLINT_MANIFEST_*, GLINT_SURFACE_*, GLINT_INSTALL_*, GLINT_APPLY_*, GLINT_IDENTITY_*, GLINT_STORAGE_*, GLINT_DAEMON_* or GLINT_IPC_*.",
               "type": "string",
               "pattern": "^GLINT_[A-Z0-9_]+$"
             },
@@ -247,7 +407,7 @@
               "minLength": 1
             },
             "details": {
-              "description": "Machine-readable context such as sourceCode, packageCode, manifestCode, installCode, identityCode, storageCode, ipcCode, ipcCategory, route, candidates, profiles, pointer or plannedIn.",
+              "description": "Machine-readable context such as taxonomy (the class in the installer error taxonomy, INS-006), hint (what to do about it, for a person), restored and notRestored (native preferences after a rollback), sourceCode, packageCode, manifestCode, installCode, identityCode, storageCode, ipcCode, ipcCategory, route, candidates, profiles, pointer or plannedIn.",
               "type": "object"
             }
           }
@@ -471,6 +631,7 @@
             }
           },
           "canonical": {
+            "description": "The archive is byte-identical to the installed one. Always true from this version on.",
             "type": "boolean"
           },
           "route": {
@@ -545,6 +706,83 @@
           },
           "safeMode": {
             "type": "boolean"
+          },
+          "route": {
+            "$ref": "#/$defs/data/route"
+          },
+          "databaseReplaced": {
+            "description": "`glint safe-mode` only, and only when the state database could not be used: it was moved aside, unchanged, and a new one was started.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reason",
+              "keptAs"
+            ],
+            "properties": {
+              "reason": {
+                "description": "Why; starts with a stable code when there is one.",
+                "type": "string",
+                "minLength": 1
+              },
+              "keptAs": {
+                "description": "Where the old database is now.",
+                "type": "string",
+                "minLength": 1
+              },
+              "keptEntries": {
+                "description": "Package entries that this version cannot read; they were moved here, next to the old database, instead of being deleted. Absent when there are none.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "interruptedChange": {
+                "description": "Present when the old database held a change that never finished, which `glint recover` cannot undo any more: the settings (`adapter/setting`) it may have changed, possibly none.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "applyRecovery": {
+        "description": "`glint recover` (INS-005): an interrupted theme change was undone completely, or there was none. An incomplete one is a `rollback-incomplete` failure.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "recovered",
+          "restored",
+          "active",
+          "route"
+        ],
+        "properties": {
+          "recovered": {
+            "description": "False when no change was interrupted.",
+            "type": "boolean"
+          },
+          "restored": {
+            "description": "Native preferences put back, as `adapter/setting`.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "active": {
+            "description": "The active theme, which the interrupted change never replaced.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/data/activeTheme"
+              }
+            ]
           },
           "route": {
             "$ref": "#/$defs/data/route"

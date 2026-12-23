@@ -235,9 +235,13 @@ pub mod warnings {
     pub const DATABASE_RECOVERED: &str = "GLINT_CORE_WARN_DATABASE_RECOVERED";
     /// Startup recovery rolled back or cleaned up interrupted work.
     pub const RECOVERY_PERFORMED: &str = "GLINT_CORE_WARN_RECOVERY_PERFORMED";
-    /// An interrupted apply is journalled and needs the native adapters to
-    /// roll back; the previous theme stays active.
+    /// An interrupted apply is journalled and its native adapters are not
+    /// here to roll it back; the previous theme stays active. The user can
+    /// accept the recovery with `glint recover`.
     pub const PENDING_APPLY: &str = "GLINT_CORE_WARN_PENDING_APPLY";
+    /// An interrupted apply was rolled back at startup, but some native
+    /// preferences could not be restored. The message names them.
+    pub const ROLLBACK_INCOMPLETE: &str = "GLINT_CORE_WARN_ROLLBACK_INCOMPLETE";
     /// The user config was refused; bundled defaults apply.
     pub const CONFIG_REJECTED: &str = "GLINT_CORE_WARN_CONFIG_REJECTED";
     /// A config merge diagnostic (ignored key, weakened security setting).

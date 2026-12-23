@@ -1,6 +1,6 @@
 //! Typed theme operations (CLI-006): the wire types of the state-changing
-//! requests `theme-import`, `theme-use`, `theme-remove`, `safe-mode` and the
-//! store reads `theme-list` and `theme-export`.
+//! requests `theme-import`, `theme-use`, `theme-remove`, `safe-mode`,
+//! `recover-apply` and the store reads `theme-list` and `theme-export`.
 //!
 //! These are additive API version 1 request types (ADR 0010, evolution):
 //! a server without them answers `GLINT_IPC_UNKNOWN_REQUEST`, one whose
@@ -119,7 +119,7 @@ impl ThemeListReply {
 pub struct ThemeImportReply {
     /// The installed release.
     pub package: PackageInfo,
-    /// The digest was installed already; nothing changed.
+    /// The release was installed already and intact; nothing changed.
     pub already_installed: bool,
     /// Advisory only. Older v1 replies omit this field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -235,6 +235,31 @@ impl ThemeActivationReply {
             safe_mode,
             capability_notices: Vec::new(),
             warnings: Vec::new(),
+        }
+    }
+}
+
+/// The answer to `recover-apply` (INS-005). A recovery that could not restore
+/// everything is an error (`GLINT_APPLY_ROLLBACK_INCOMPLETE`) that names what
+/// is left, never this reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ApplyRecoveryReply {
+    /// False when no apply was interrupted, so there was nothing to do.
+    pub recovered: bool,
+    /// The native preferences put back, as `adapter/setting`.
+    pub restored: Vec<String>,
+    /// The active profile, which the interrupted apply never changed.
+    pub active: Option<ActiveInfo>,
+}
+
+impl ApplyRecoveryReply {
+    /// A reply.
+    pub fn new(recovered: bool, restored: Vec<String>, active: Option<ActiveInfo>) -> Self {
+        Self {
+            recovered,
+            restored,
+            active,
         }
     }
 }
@@ -368,7 +393,8 @@ pub struct OperationFailure {
     pub code: String,
     /// The failure class.
     pub kind: OperationErrorKind,
-    /// Context: `installCode`, `packageCode`, `sourceCode`, `candidates`,
+    /// Context: `taxonomy` (the class in the installer error taxonomy,
+    /// INS-006), `installCode`, `packageCode`, `sourceCode`, `candidates`,
     /// `profiles`, `pointer`, ...
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub details: BTreeMap<String, serde_json::Value>,

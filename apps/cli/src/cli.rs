@@ -164,6 +164,14 @@ pub const COMMANDS: &[Command] = &[
         status: Status::Implemented,
     },
     Command {
+        path: &["recover"],
+        summary: "Undo a theme change that was interrupted by a crash",
+        args: &[],
+        options: &[],
+        flags: &[],
+        status: Status::Implemented,
+    },
+    Command {
         path: &["theme"],
         summary: "Choose a theme interactively (terminal only)",
         args: &[],
