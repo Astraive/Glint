@@ -314,6 +314,38 @@ noticed. The manager and `glint doctor` show each state in words.
 `cargo test -p glint-tests --test platform_capabilities` runs the session matrix,
 a monitor that is unplugged and a permission that is denied, on mocks.
 
+## A second launch (COR-012)
+
+A launch of `glint-daemon` may carry one intent. Exactly these are accepted;
+everything else is `GLINT_CORE_INTENT_REJECTED`, exit code 2, before a core is
+started or contacted.
+
+| Argument | Request to the core |
+|---|---|
+| a local `PACKAGE.glint`, read by the strict source parser and made absolute | `theme-import`; never activates |
+| `--manager`, or the link `glint-app:manager` | `manager-open` |
+| `--use THEME` | `theme-use` |
+
+A link can come from any web page, so the one accepted link only opens the
+manager. No installer registers it, or the `.glint` file type, for
+`glint-daemon` yet.
+
+`glint_core::hand_over` sends the request over the local endpoint of the user
+([ADR 0010](../adr/0010-interprocess-for-local-ipc.md)). The core checks it as it
+checks the CLI's, the launch prints the answer and ends with 0, or with 1 and the
+core's error. While the core boots or is busy the launch tries again for 15 s,
+then fails with `GLINT_CORE_HANDOFF_UNREACHABLE`; it repeats a request only when
+the core said that it did nothing. With no core, the launch becomes the core and
+sends itself the intent. The instance lock decides, so there is never a second
+core on one data root.
+
+For `manager-open` the core starts `glint-desktop` from its own directory,
+without arguments, and not again while the one it started runs. It does not see a
+manager that was opened another way, and it cannot bring a window to the front.
+
+Tests: `cargo test -p glint-core --test second_launch_handoff` and
+`cargo test -p glint-daemon-app --test handoff`, which uses the real program.
+
 ## Trust trade-off of the combined process
 
 Running the daemon and the shell in one process means:

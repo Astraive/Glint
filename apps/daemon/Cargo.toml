@@ -20,6 +20,7 @@ glint-windows = { path = "../../crates/glint-windows" }
 
 [dev-dependencies]
 glint-ipc = { path = "../../crates/glint-ipc" }
+glint-package = { path = "../../crates/glint-package" }
 glint-storage = { path = "../../crates/glint-storage" }
 tempfile = "3.27.0"
 

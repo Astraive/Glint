@@ -23,9 +23,17 @@
 //! operation <name>: <summary>`. If the endpoint cannot be served the core
 //! shuts down again and exits with code 1.
 //!
-//! Only one core runs per user (per data root). A second launch stops
-//! before opening the database, asks the running instance for its status
-//! over IPC, prints `glint-daemon: already-running pid=<pid> ipc=<state>`
+//! A launch may carry one intent (COR-012): `PACKAGE.glint` to import it,
+//! `--manager` to open the manager or `--use THEME`. Anything else is refused
+//! with exit code 2. When a core already runs, the launch sends it the intent
+//! over IPC as a typed request, prints `glint-daemon: handed-over <answer>` and
+//! exits with code 0, or 1 when the core refuses or stays silent. When none
+//! runs, this process becomes the core and then does the same with itself; its
+//! stdin is then nobody's control channel, so closing it does not stop it.
+//!
+//! Only one core runs per user (per data root). A second launch without an
+//! intent stops before opening the database, asks the running instance for its
+//! status over IPC, prints `glint-daemon: already-running pid=<pid> ipc=<state>`
 //! (the running core's lifecycle state, or `unreachable`) and exits with
 //! code 9.
 //!
@@ -40,8 +48,9 @@ use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
 use glint_core::{
-    CoreError, CoreIpc, ErrorCode, GlintPaths, PlatformRegistry, PlatformSession, RuntimeOptions,
-    ShutdownReason, ShutdownSignal, operation_channel, platform_runtime, probe_ipc,
+    CoreError, CoreIpc, ErrorCode, GlintPaths, HANDOFF_WAIT, HandoffError, LaunchIntent,
+    ManagerProgram, PlatformRegistry, PlatformSession, RuntimeOptions, ShutdownReason,
+    ShutdownSignal, describe, hand_over, operation_channel, platform_runtime, probe_ipc,
 };
 
 /// Clean shutdown.
@@ -53,27 +62,38 @@ const EXIT_USAGE: u8 = 2;
 /// Another Glint core already runs for this user; nothing was opened.
 const EXIT_ALREADY_RUNNING: u8 = 9;
 
-const USAGE: &str = "usage: glint-daemon [--once]\n\n\
+const USAGE: &str = "usage: glint-daemon [--once | PACKAGE.glint | --manager | --use THEME]\n\n\
   Runs the Glint core (daemon and shell services in one process, headless).\n\
   Serves local IPC for this user. Reads `shutdown` from stdin (or takes an\n\
   IPC `shutdown` request), or stops when stdin closes.\n\
   Exit codes: 0 clean shutdown, 1 failure, 2 usage, 9 already running.\n\n\
-  --once   shut down right after boot (smoke test)\n";
+  --once          shut down right after boot (smoke test)\n\
+  PACKAGE.glint   import this theme package without activating it\n\
+  --manager       open the Glint manager\n\
+  --use THEME     activate an installed theme\n\n\
+  When a core already runs, it does the last three and this launch ends.\n";
 
 struct Args {
     once: bool,
+    intent: Option<LaunchIntent>,
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
-    let mut args = Args { once: false };
-    for arg in std::env::args().skip(1) {
-        match arg.as_str() {
-            "--once" => args.once = true,
-            "-h" | "--help" => return Ok(None),
-            other => return Err(format!("unknown argument {other:?}")),
-        }
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
+        return Ok(None);
     }
-    Ok(Some(args))
+    if args.len() == 1 && args[0] == "--once" {
+        return Ok(Some(Args {
+            once: true,
+            intent: None,
+        }));
+    }
+    let intent = LaunchIntent::parse(&args).map_err(|error| error.to_string())?;
+    Ok(Some(Args {
+        once: false,
+        intent,
+    }))
 }
 
 fn say(line: impl std::fmt::Display) {
@@ -87,8 +107,9 @@ fn report_error(error: &CoreError) {
     say(format_args!("error {error}"));
 }
 
-/// Fire `signal` when the controlling stdin asks for shutdown or closes.
-fn watch_stdin(signal: ShutdownSignal) {
+/// Fire `signal` when stdin asks for shutdown or, when it is the control
+/// channel of a parent, closes.
+fn watch_stdin(signal: ShutdownSignal, controlled: bool) {
     std::thread::spawn(move || {
         for line in io::stdin().lock().lines() {
             match line {
@@ -100,8 +121,33 @@ fn watch_stdin(signal: ShutdownSignal) {
                 Err(_) => break,
             }
         }
-        signal.trigger(ShutdownReason::ControlChannelClosed);
+        if controlled {
+            signal.trigger(ShutdownReason::ControlChannelClosed);
+        }
     });
+}
+
+/// Sends the intent to the core that owns `paths`, which may be this process,
+/// and prints the answer. `None` when no core runs.
+fn deliver(paths: &GlintPaths, intent: &LaunchIntent) -> Option<ExitCode> {
+    match hand_over(paths, intent, HANDOFF_WAIT) {
+        Ok(answer) => {
+            say(format_args!("handed-over {}", describe(&answer)));
+            Some(ExitCode::from(EXIT_OK))
+        }
+        Err(HandoffError::NoCore) => None,
+        Err(error) => {
+            say(format_args!("error {error}"));
+            Some(ExitCode::from(EXIT_FAILURE))
+        }
+    }
+}
+
+/// The manager that is installed next to this program.
+fn manager() -> Option<ManagerProgram> {
+    let name = format!("glint-desktop{}", std::env::consts::EXE_SUFFIX);
+    let program = std::env::current_exe().ok()?.with_file_name(name);
+    Some(ManagerProgram::new(program))
 }
 
 fn main() -> ExitCode {
@@ -117,13 +163,29 @@ fn main() -> ExitCode {
         }
     };
 
+    // A core that stops while a launch talks to it leaves its place free.
+    for _ in 0..3 {
+        if let Some(code) = run(&args) {
+            return code;
+        }
+    }
+    say("error the running core kept stopping; try again");
+    ExitCode::from(EXIT_FAILURE)
+}
+
+/// Becomes the core, or hands the intent to the one that runs. `None` when
+/// that one stopped meanwhile.
+fn run(args: &Args) -> Option<ExitCode> {
     let adapter = PlatformRegistry::new()
         .with(glint_windows::platform_adapter)
         .with(glint_linux::platform_adapter)
         .with(glint_macos::platform_adapter)
         .select(&PlatformSession::current());
 
-    let ipc = CoreIpc::new();
+    let ipc = match manager() {
+        Some(manager) => CoreIpc::new().with_manager(manager),
+        None => CoreIpc::new(),
+    };
     let observer = ipc.clone();
     let mut runtime =
         platform_runtime(adapter, RuntimeOptions::resolve()).with_observer(move |event| {
@@ -136,6 +198,12 @@ fn main() -> ExitCode {
             ready.paths.clone()
         }
         Err(error) => {
+            if error.code() == ErrorCode::AlreadyRunning
+                && let Some(intent) = &args.intent
+                && let Ok(paths) = GlintPaths::resolve()
+            {
+                return deliver(&paths, intent);
+            }
             if error.code() == ErrorCode::AlreadyRunning {
                 let pid = error
                     .owner()
@@ -144,10 +212,10 @@ fn main() -> ExitCode {
                     "already-running pid={pid} ipc={}",
                     running_instance_state()
                 ));
-                return ExitCode::from(EXIT_ALREADY_RUNNING);
+                return Some(ExitCode::from(EXIT_ALREADY_RUNNING));
             }
             report_error(&error);
-            return ExitCode::from(EXIT_FAILURE);
+            return Some(ExitCode::from(EXIT_FAILURE));
         }
     };
 
@@ -159,7 +227,7 @@ fn main() -> ExitCode {
             // A core nobody can reach is not reported as running.
             report_error(&error);
             let _ = runtime.shutdown(ShutdownReason::Requested);
-            return ExitCode::from(EXIT_FAILURE);
+            return Some(ExitCode::from(EXIT_FAILURE));
         }
     };
     say(format_args!("ipc listening {}", server.endpoint()));
@@ -167,13 +235,18 @@ fn main() -> ExitCode {
     if args.once {
         signal.trigger(ShutdownReason::Requested);
     } else {
-        watch_stdin(signal.clone());
+        watch_stdin(signal.clone(), args.intent.is_none());
+    }
+    if let Some(intent) = args.intent.clone() {
+        let paths = paths.clone();
+        // Through the same endpoint and checks as from another process.
+        std::thread::spawn(move || deliver(&paths, &intent));
     }
     let outcome = runtime.run_serving(&signal, &inbox);
     // Subscribers receive every shutdown delta, then `closed`.
     ipc.close("the core stopped");
     server.stop();
-    match outcome {
+    Some(match outcome {
         Ok(report) if report.is_clean() => ExitCode::from(EXIT_OK),
         Ok(report) => {
             report.errors.iter().for_each(report_error);
@@ -183,7 +256,7 @@ fn main() -> ExitCode {
             report_error(&error);
             ExitCode::from(EXIT_FAILURE)
         }
-    }
+    })
 }
 
 /// The running instance's lifecycle state over IPC, or `unreachable`.
