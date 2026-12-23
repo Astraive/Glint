@@ -182,7 +182,9 @@ addEventListener("message", ({ source, origin, data }) => {
   if (data.pong !== undefined) {
     frame.asked = null;
   } else if (data.key === "F6") {
-    leave();
+    // The theme can post this by itself. It counts from the person's keyboard
+    // only, or a theme could bring Glint in front of whatever they are doing.
+    if (document.hasFocus() && document.activeElement === frame.element) leave();
   } else if (data.key === "Escape") {
     escape(frame);
   } else if (typeof data.text === "string") {

@@ -47,6 +47,8 @@ pub struct Shown(Mutex<Inner>);
 struct Inner {
     preview: Option<Arc<Preview>>,
     place: Option<Place>,
+    /// The preview's window has the keyboard, as Windows said last.
+    keyboard: bool,
 }
 
 impl Shown {
@@ -190,7 +192,11 @@ fn show<R: Runtime>(app: &AppHandle<R>, stage: Url) -> tauri::Result<()> {
             match check_stage(stage.as_deref().map(Preview::url), url.as_str()) {
                 StageMove::Stay => true,
                 StageMove::Leave => {
-                    let _ = back.set_focus();
+                    // Taking the focus goes past Windows' own guard, so nothing
+                    // in a preview may cause it from behind another application.
+                    if stay.state::<Shown>().lock().keyboard {
+                        let _ = back.set_focus();
+                    }
                     false
                 }
                 StageMove::Refused => {
@@ -206,12 +212,15 @@ fn show<R: Runtime>(app: &AppHandle<R>, stage: Url) -> tauri::Result<()> {
         })
         .on_new_window(|url, _| refuse_window(&url));
     let window = with_browser(builder, 1, &webview2_arguments(), Some(folder)).build()?;
-    window.on_window_event(move |event| {
+    let shown = app.clone();
+    window.on_window_event(move |event| match event {
+        WindowEvent::Focused(focused) => shown.state::<Shown>().lock().keyboard = *focused,
         // It ends with the page that shows it, not by itself.
-        if let WindowEvent::CloseRequested { api, .. } = event {
+        WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             let _ = manager.set_focus();
         }
+        _ => {}
     });
     arrange(app)
 }
