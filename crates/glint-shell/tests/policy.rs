@@ -198,7 +198,7 @@ fn the_emergency_switch_closes_everything_until_it_is_released() {
     assert!(shell.present(request(vec![window("panel")])).is_err());
     // Another theme can be chosen meanwhile, but nothing of it opens.
     let staged = shell
-        .stage(request(vec![window("calendar")]), false)
+        .stage(request(vec![window("custom:dev.example.bar")]), false)
         .unwrap();
     assert!(staged.opened.is_empty() && staged.failed.is_empty());
     assert_eq!(backend.open_surfaces(), ["dock"]);
@@ -206,7 +206,7 @@ fn the_emergency_switch_closes_everything_until_it_is_released() {
     assert_eq!(shell.promote().failed[0].id, "dock");
     assert_eq!(shell.status(), ShellStatus::Disabled);
     shell
-        .stage(request(vec![window("calendar")]), false)
+        .stage(request(vec![window("custom:dev.example.bar")]), false)
         .unwrap();
     assert!(shell.discard().is_empty());
     assert_eq!(shell.status(), ShellStatus::Disabled);
