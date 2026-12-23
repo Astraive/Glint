@@ -219,6 +219,16 @@ jobs:
           '
           kill %1
 
+      # LNX-004, LNX-005, LNX-012: the providers with a real PulseAudio server,
+      # whose output is its null sink, and the real `gsettings` with a private
+      # settings file. No desktop runs and no hardware is used.
+      - name: Ask a real PulseAudio and gsettings (Linux)
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends dbus libglib2.0-bin gsettings-desktop-schemas pulseaudio pulseaudio-utils
+          pulseaudio --version
+          cargo test --locked -p glint-linux --test providers --test gtk_bridge --test wallpaper -- --include-ignored --nocapture
+
       # PKG-007: a disk that really is full, while a package is staged.
       - name: Stage a package on a full disk (Linux)
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
@@ -239,11 +249,16 @@ jobs:
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --locked -p glint-cli --test hostile_import --test theme_validate_tokens --test theme_validate_integrity -- --nocapture
 
-      # WIN-001, RND-002: again with their output, so that the log shows what
-      # this machine offers and what WebView2 refused.
-      - name: Show the Windows capability map and the WebView2 policy log
+      # WIN-001, RND-002, WIN-002, WIN-006, WIN-007, WIN-013, WIN-014: again
+      # with their output, so that the log shows what this machine offers, what
+      # WebView2 refused and what the providers read and changed.
+      - name: Show the Windows capability map, the providers and the WebView2 policy log
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
-        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test panic_shortcut -- --nocapture --test-threads=1
+        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test panic_shortcut --test audio --test power_network --test wallpaper --test recovery -- --nocapture --test-threads=1
+      # MAC-003, MAC-005, MAC-008: the same for the virtual Mac.
+      - name: Show what the macOS providers read and changed
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'macos-latest'
+        run: cargo test --locked -p glint-macos -- --nocapture --test-threads=1
 
       # PRJ-003: a green job here is hosted-runner evidence only. It never marks
       # a platform supported; see docs/quality/test-matrix.md.

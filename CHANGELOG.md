@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Native providers for volume, power, network and more on Windows (`[WIN-006]`, `[WIN-007]`), Linux (`[LNX-004]`) and macOS (`[MAC-005]`, `[MAC-008]`), with events, typed reasons for what is missing and macOS permissions that are asked for once.
+- Wallpaper and desktop preferences in the apply journal: per monitor on Windows (`[WIN-002]`) with slideshows (`[WIN-014]`), macOS (`[MAC-003]`), GNOME and Plasma (`[LNX-005]`), GTK colour scheme and cursor (`[LNX-012]`), Plasma colours and global theme (`[LNX-008]`). A failure or a crash puts the old value back.
+- Ctrl+Alt+Shift+R turns safe mode on in Windows (`[WIN-013]`), whatever the theme does.
 - A bridge between a theme's page and Glint (`[RND-003]`), in `glint-renderer`: every request is checked for a token that belongs to one page, for what the theme declares, what the user allowed and what the system offers now, and is limited in size and rate. No native host uses it yet.
 - `@glint/sdk` for React themes (`[SDK-002]`, `[SDK-004]`, `[SDK-005]`): hooks for the clock, battery, network, volume, workspaces and capabilities; writes that merge while one is under way and report what the system confirmed; settings, tokens, channels and context of a theme. `./mock` is a host for tests. Migration 009 stores the settings.
 - An API reference of the SDK (`[SDK-006]`) and a test of every method on a system that has, refuses or lacks what it needs (`[QA-002]`); CI fails when a method, hook or example is missing, wrong or does not compile.
