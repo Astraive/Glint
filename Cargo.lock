@@ -3100,6 +3100,7 @@ dependencies = [
  "gtk4",
  "gtk4-layer-shell",
  "serde_json",
+ "tempfile",
  "webkit6",
 ]
 
@@ -3115,6 +3116,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-web-kit",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
