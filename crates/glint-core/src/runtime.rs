@@ -758,7 +758,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         if were_off && result.is_ok() {
             self.emit(LifecycleEvent::OperationCompleted {
                 operation: SURFACES_ENABLE,
-                summary: format!("{} surface(s) open again", self.shell.open_surfaces().len()),
+                summary: "surfaces may open again; the default theme is back".to_owned(),
             });
         }
         if let Err(error) = result {
