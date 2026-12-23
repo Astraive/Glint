@@ -1,1 +1,0 @@
-import{a as e,n as t,t as n}from"./page-BzZXtlo-.js";import{n as r}from"./level-kDXVvGZI.js";var i=t();n(i.jsx(function(){let t=e(),n=`value`in t?{percent:t.value.percent,text:`${t.value.percent} %`}:null;return i.jsx(r,{level:`brightness`,label:`Brightness`,reading:n})},{}));
