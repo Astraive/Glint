@@ -1,10 +1,10 @@
 # Registry discovery and acquisition at 1k and 10k (SPK-011)
 
-**Decision for the next prototype:** List/search from the standalone discovery index and fetch one prebuilt, digest-verified `.glint` on selection. At 10k entries, that first install after listing took 15.036 ms (132,175 B), versus 79.985 ms for a subtree archive and 86.403 ms for the filtered sparse checkout. The raw index is not the smallest response: the gzip archive of the 10k index used 544,564 B versus 3,040,076 B for raw JSON. Try compressed/conditionally cached index delivery before adopting a Git client for every user. This experiment did **not** measure that optimization.
+**Decision ([ADR 0018](../../adr/0018-registry-index-and-prebuilt-artifact.md)):** List/search from the standalone discovery index and fetch one prebuilt, digest-verified `.glint` on selection. At 10k entries on Linux, that first install after listing took 15.036 ms (132,175 B), versus 79.985 ms for a subtree archive and 86.403 ms for the filtered sparse checkout. The raw index is not the smallest response: the gzip archive of the 10k index used 544,564 B versus 3,040,076 B for raw JSON. Try compressed/conditionally cached index delivery before adopting a Git client for every user. This experiment did **not** measure that optimization.
 
 Sparse Git can be worth retaining for repeat contributors: during the 10k one-theme update it reused the unchanged preview and received 545,117 B, versus 3,172,251 B for full raw index refresh + full artifact. That saved payload bytes but did not win elapsed time here. The result does not choose a storage/sharding policy for [LIB-003](https://github.com/Astraive/glint-library/issues/20).
 
-## Results
+## Results on Linux
 
 Each cell is **received payload bytes; median elapsed ms [min–max]**, three trials. Bytes were identical across all three trials. These are incremental stages, not cumulative stopwatch readings. Direct artifact discovery intentionally uses the same raw index code path as index-only; the timings are separate observations. Index-only cannot install or update a package.
 
@@ -18,6 +18,21 @@ Each cell is **received payload bytes; median elapsed ms [min–max]**, three tr
 | 10,000 | Filtered sparse Git | 1,975,314; 227.150 [218.337–230.051] | 131,797; 86.403 [80.043–89.597] | 545,117; 261.785 [249.910–966.264] |
 | 10,000 | Git archive (tar.gz) | 544,564; 129.917 [126.356–151.392] | 132,262; 79.985 [76.714–81.615] | 676,824; 220.641 [204.349–321.318] |
 | 10,000 | Index + artifact | 3,040,076; 20.720 [20.513–24.101] | 132,175; 15.036 [14.194–15.877] | 3,172,251; 33.711 [33.670–39.818] |
+
+## Results on Windows 11
+
+The same harness, registries and revisions on a GitHub-hosted Windows 11 client (`windows-11-arm`), 2026-12-23. The payload bytes equal the Linux ones in every cell. Every stage that starts a process is slower, sparse Git most of all; the order of the strategies does not change.
+
+| Entries | Strategy | First list/search | First install after list | Update after install |
+|---:|---|---|---|---|
+| 1,000 | Index only | 304,076; 2.181 [2.136–2.614] | N/A | N/A |
+| 1,000 | Filtered sparse Git | 197,498; 460.690 [446.632–467.379] | 131,799; 342.489 [328.268–842.882] | 55,325; 535.063 [525.569–536.263] |
+| 1,000 | Git archive (tar.gz) | 54,757; 44.636 [43.729–51.812] | 132,278; 160.334 [159.132–164.745] | 187,033; 206.968 [203.345–215.615] |
+| 1,000 | Index + artifact | 304,076; 2.177 [2.169–2.252] | 132,174; 120.376 [114.500–122.633] | 436,250; 120.748 [119.378–123.806] |
+| 10,000 | Index only | 3,040,076; 22.269 [22.070–24.430] | N/A | N/A |
+| 10,000 | Filtered sparse Git | 1,975,314; 973.415 [727.861–979.497] | 131,797; 597.015 [585.832–599.283] | 545,117; 1227.226 [1227.187–1238.525] |
+| 10,000 | Git archive (tar.gz) | 544,564; 151.356 [150.055–153.435] | 132,262; 208.999 [205.833–213.297] | 676,824; 370.198 [366.620–373.119] |
+| 10,000 | Index + artifact | 3,040,076; 22.216 [21.971–22.752] | 132,175; 117.028 [114.325–121.912] | 3,172,251; 139.941 [135.531–140.516] |
 
 ## What was measured
 
@@ -40,6 +55,8 @@ cargo run --locked -p spike-registry-perf -- --entries 1000,10000 --repeats 3
 
 Use `--scratch-parent <existing-directory>` on a local volume with a few GiB free if the OS temp directory is small. The harness creates and cleans only a unique child directory. Actual measured invocation used `cargo run --offline --locked -p spike-registry-perf -- --entries 1000,10000 --repeats 3 --scratch-parent <local-volume>` with already-cached Cargo dependencies. For a fast functional rerun substitute `--entries 3 --repeats 1`. JSON output includes per-stage byte/time min/median/max and the synthetic revisions. Fatal Git, validation or subprocess failures abort the run rather than emit a successful result.
 
-**Receipt:** [Machine-readable benchmark output](registry-performance-linux-receipt.json), SHA-256 `844246e2f7854d996fde371d2cc08f037403dab7b8d53867df0e7fb1aae93262`. Portable synthetic run on Debian 13, x86_64, kernel 6.18.64, glibc 2.41, shared AMD EPYC 7763 environment (9 logical CPUs available, 10,206,448 KiB memory visible). Git 2.56.1, Python 3.12.16, zlib 1.3.2, rustc 1.95.0 (`59807616e`), Cargo 1.95.0 (`f2d3ce0bd`), default unoptimized dev profile. Glint base `0c60479304e39e618f019dee73e8760878dc7680`; exact measured [Python harness](../../../spikes/registry-perf/benchmark.py) SHA-256 `0fc163be69dd863f47d7a087110e7975f506488ae640c30c50c5d23cb0d0cd49`; [Rust verifier/launcher](../../../spikes/registry-perf/src/main.rs) SHA-256 `da310560601ccfc0ca3a91d9a6bed52094dbb815733cf70e57fb9d434db60a01`.
+**Linux receipt:** [Machine-readable benchmark output](registry-performance-linux-receipt.json), SHA-256 `844246e2f7854d996fde371d2cc08f037403dab7b8d53867df0e7fb1aae93262`. Portable synthetic run on Debian 13, x86_64, kernel 6.18.64, glibc 2.41, shared AMD EPYC 7763 environment (9 logical CPUs available, 10,206,448 KiB memory visible). Git 2.56.1, Python 3.12.16, zlib 1.3.2, rustc 1.95.0 (`59807616e`), Cargo 1.95.0 (`f2d3ce0bd`), default unoptimized dev profile. Glint base `0c60479304e39e618f019dee73e8760878dc7680`; exact measured [Python harness](../../../spikes/registry-perf/benchmark.py) SHA-256 `0fc163be69dd863f47d7a087110e7975f506488ae640c30c50c5d23cb0d0cd49`; [Rust verifier/launcher](../../../spikes/registry-perf/src/main.rs) SHA-256 `da310560601ccfc0ca3a91d9a6bed52094dbb815733cf70e57fb9d434db60a01`.
 
-**Status:** Synthetic comparison passed at both sizes. Hands-on **Windows 11 not run**; Linux cloud results are supplemental and are not a Windows receipt or a hardware-support claim. macOS, real distribution hosts, WAN/CDN behavior, physical disk cold cache, contribution history and product activation were not tested. Repeat this matrix on the named Windows 11 host before treating [SPK-011](https://github.com/Astraive/Glint/issues/70) as fully verified.
+**Windows receipt:** [Machine-readable benchmark output](registry-performance-windows-receipt.json) from [run 51272427196](https://github.com/Astraive/Glint/actions/runs/51272427196), job `windows (windows-11-arm)`. Windows 11 Enterprise 25H2, build 26200.10251, Arm64 virtual machine (Cobalt 100, 4 logical CPUs, 16,766,980 KiB memory), image `windows-11-vs2026-arm64`. Git 2.56.1.windows.2, Python 3.13.17, zlib 1.3.1, rustc 1.95.0 (`59807616e`), Cargo 1.95.0 (`f2d3ce0bd`), default unoptimized dev profile. Same harness and verifier sources as above.
+
+**Status:** Synthetic comparison passed at both sizes on Linux and Windows 11. Both machines are hosted virtual ones: the timings are not a hands-on result, a hardware-support claim or a target. macOS, real distribution hosts, WAN/CDN behavior, physical disk cold cache, contribution history and product activation were not tested.
