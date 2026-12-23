@@ -151,13 +151,9 @@ fn a_dock_keeps_its_edge_free() {
     eventually("the work area starts below the dock", || {
         desktop.work_area().unwrap() == Some(free)
     });
-    // Docks take no part in the window list that people see.
+    // It is no window that somebody would switch to.
     let listed = desktop.windows().unwrap();
-    assert!(
-        listed
-            .iter()
-            .all(|window| !window.active || window.id != dock)
-    );
+    assert!(listed.iter().all(|window| window.id != dock), "{listed:?}");
 
     client
         .connection

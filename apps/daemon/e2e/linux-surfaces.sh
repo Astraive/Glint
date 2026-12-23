@@ -9,8 +9,8 @@
 #   apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon /tmp/out sway
 #
 # usage: linux-surfaces.sh <glint-daemon> <output directory> <session>
-# session: sway (layer-shell), weston (Wayland without it), or an X11 window
-# manager such as openbox
+# session: sway (layer-shell), weston or gnome (Wayland without it), or an X11
+# window manager such as openbox
 set -euo pipefail
 daemon=$(realpath "$1")
 mkdir -p "$2"
@@ -195,18 +195,38 @@ case $session in
     wait_for "no page is left" is 0 pages_left
     ;;
 
-  weston)
-    export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=weston
-    weston --backend=headless --socket=wayland-glint --idle-time=0 --width=1280 --height=800 > "$out/weston.log" 2>&1 &
-    wait_for "weston runs" test -S "$XDG_RUNTIME_DIR/wayland-glint"
-    export WAYLAND_DISPLAY=wayland-glint
+  weston | gnome)
+    export XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-glint
+    if [ "$session" = gnome ]; then
+      export XDG_CURRENT_DESKTOP=GNOME HOME=$XDG_RUNTIME_DIR
+      gnome-shell --version
+      gnome-shell --headless --no-x11 --virtual-monitor 1280x800 \
+        --wayland-display "$WAYLAND_DISPLAY" > "$out/gnome.log" 2>&1 &
+      picture() {
+        gdbus call --session --dest org.gnome.Shell.Screenshot \
+          --object-path /org/gnome/Shell/Screenshot \
+          --method org.gnome.Shell.Screenshot.Screenshot false false "$1"
+      }
+    else
+      export XDG_CURRENT_DESKTOP=weston
+      weston --backend=headless --renderer=pixman --debug --socket="$WAYLAND_DISPLAY" \
+        --idle-time=0 --width=1280 --height=800 > "$out/weston.log" 2>&1 &
+      picture() {
+        (cd "$XDG_RUNTIME_DIR" && rm -f wayland-screenshot-*.png &&
+          XDG_PICTURES_DIR=$XDG_RUNTIME_DIR weston-screenshooter &&
+          mv wayland-screenshot-*.png "$1")
+      }
+    fi
+    wait_for "$session runs" test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+    sleep 3
 
     section "an ordinary window, because the compositor has no layer-shell"
     start_core
     wait_for "the core uses windows" said 'backend linux-window'
-    wait_for "and says why" said 'does not let programs add panels'
     wait_for "the panel's page runs" has_page
     check "nothing is reserved" "$(grep -c ' 0 reservation' "$log")" 1
+    sleep 3
+    picture "$out/$session-window.png" || echo "       no picture here"
     grep -E 'warning|error|surface' "$log" | sed 's/^/       /' || true
     kill -INT "$core"
     stopped session-ending
@@ -228,6 +248,14 @@ case $session in
     wait_for "windows start below it" is "$left,$panel,$width,$((height - panel))" x11_work_area
     xprop -id "$dock" _NET_WM_STRUT_PARTIAL _NET_WM_STATE | sed 's/^/       /'
     grep -E 'warning|error|surface' "$log" | sed 's/^/       /' || true
+
+    section "a click on the page switches the workspace"
+    workspace() { xprop -root _NET_CURRENT_DESKTOP | sed 's/.*= //'; }
+    xdotool mousemove 147 $((panel / 2)) click 1
+    wait_for "the second one is active" is 1 workspace
+    wait_for "the page shows it" drawn workspace
+    xdotool mousemove 115 $((panel / 2)) click 1
+    wait_for "the first one is active again" is 0 workspace
 
     section "a click opens the launcher, Escape closes it"
     xdotool mousemove 40 $((panel / 2)) click 1

@@ -32,3 +32,15 @@ signal-hook = "0.4.4"
 
 [dev-dependencies]
 serde_json = "1"
+
+# The themes of tests/surface_host.rs go through the real installer.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+glint-installer = { path = "../glint-installer" }
+glint-package = { path = "../glint-package" }
+glint-sources = { path = "../glint-sources" }
+glint-storage = { path = "../glint-storage" }
+tempfile = "3.27.0"
+
+[[test]]
+name = "surface_host"
+harness = false

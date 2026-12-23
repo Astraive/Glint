@@ -1425,9 +1425,12 @@ dependencies = [
  "gdk4-x11",
  "glint-events",
  "glint-installer",
+ "glint-package",
  "glint-platform",
  "glint-renderer",
  "glint-schema",
+ "glint-sources",
+ "glint-storage",
  "glint-surfaces",
  "glint-system",
  "gtk4",
@@ -1447,9 +1450,13 @@ version = "0.0.0"
 dependencies = [
  "block2",
  "dispatch2",
+ "glint-installer",
+ "glint-package",
  "glint-platform",
  "glint-renderer",
  "glint-schema",
+ "glint-sources",
+ "glint-storage",
  "glint-surfaces",
  "objc2",
  "objc2-app-kit",
@@ -1459,6 +1466,7 @@ dependencies = [
  "serde",
  "serde_json",
  "signal-hook",
+ "tempfile",
 ]
 
 [[package]]
