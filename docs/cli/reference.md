@@ -38,10 +38,10 @@ success. `details.plannedIn` names the owning ticket.
 | `glint safe-mode` | implemented | - |
 | `glint recover` | implemented | - |
 | `glint theme [--lines]` | implemented (terminal only) | - |
-| `glint theme browse` | not implemented | CLI-005 |
-| `glint theme search QUERY` | not implemented | CLI-005 |
+| `glint theme browse [--registry NAME] [--preview THEME]` | implemented | - |
+| `glint theme search [--registry NAME] QUERY` | implemented | - |
 | `glint theme info ID` | implemented | - |
-| `glint theme install SOURCE` | not implemented | CLI-005 |
+| `glint theme install [--sha256 DIGEST] SOURCE` | implemented for registries and `.glint` links | Git repositories: SRC-003 |
 | `glint theme import PATH` | implemented | - |
 | `glint theme use ID` | implemented (`ID` may be `default`) | - |
 | `glint theme list` | implemented | - |
@@ -59,9 +59,9 @@ success. `details.plannedIn` names the owning ticket.
 | `glint profile set-surface [--clear] ID SURFACE [THEME]` | implemented | - |
 | `glint profile use ID` | implemented | - |
 | `glint profile export [--embed-themes [--yes]] [-o PATH] ID` | implemented | - |
-| `glint registry list` | not implemented | CLI-005 |
-| `glint registry add NAME URL` | not implemented | CLI-005 |
-| `glint registry sync` | not implemented | CLI-005 |
+| `glint registry list` | implemented | - |
+| `glint registry add NAME URL` | implemented | - |
+| `glint registry sync [NAME]` | implemented | - |
 | `glint permissions list` | implemented | - |
 | `glint permissions revoke [--profile PROFILE] THEME PERMISSION` | implemented | - |
 
@@ -92,7 +92,32 @@ never mistaken for a file:
 | `~/a.glint`, `~\a.glint` | Below the home directory, also where the shell does not expand `~` |
 | `file:`, `http:`, `ssh:`, `ext::`, `javascript:`, `user@host:path`, a URL with credentials | Usage error (exit 2) with the `GLINT_SOURCE_URL_*` code |
 | `\\server\share`, `//server/share`, `\\?\` and other network or device paths | Usage error (exit 2, `GLINT_SOURCE_URL_NETWORK_PATH`), before Windows could sign in to the server. Copy the file first |
-| `https://host/repo.git`, `https://host/a.glint` | `GLINT_SOURCE_UNSUPPORTED` (exit 3): these commands fetch nothing |
+| `https://host/repo.git`, `https://host/a.glint` | `GLINT_SOURCE_UNSUPPORTED` (exit 3): these commands fetch nothing; `glint theme install` does |
+
+### Registries and downloads (CLI-005)
+
+These commands use the network, through the CLI itself and never through the
+core. How a [registry](../architecture/registries.md) is read, cached and told
+from a theme is described there. No account or sign-in is ever needed or asked
+for. Proxies come from `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`.
+
+| Command | Does | `data` |
+|---|---|---|
+| `glint registry list` | Every configured registry and what is cached of it. Uses no network | `registryList` |
+| `glint registry add NAME URL` | Reads the index of the Git repository `URL` (`https://host/repository.git`, optionally `#ref` or `#ref:directory`) and adds it to `config.toml`. A repository that is a theme, has no index or cannot be read is not added | `registryAdd` |
+| `glint registry sync [NAME]` | Asks for the current index of one or all registries. When one fails the others are still synced, and the command fails with `details.registries` | `registrySync` |
+| `glint theme browse`, `glint theme search QUERY` | The newest version of every listed theme, or those whose name or ID has every word of `QUERY`. A registry that cannot be reached is listed from the cache and named in `problems`; with nothing to list the command fails | `themeBrowse` |
+| `glint theme browse --preview THEME` | Downloads the preview image of `REGISTRY/ID`, unless it is cached, and prints where it is | `themePreview` |
+| `glint theme install SOURCE` | Downloads the `.glint` that `REGISTRY/ID[@VERSION]` or an `https` link names, checks its SHA-256 before unpacking (the registry's, or `--sha256` for a link) and installs it like `glint theme import`, with its origin. It is not activated | `themeImport` |
+
+`ID` may be the last part of a package ID when only one package of the registry
+ends with it: `official/mono` for `official.mono`. A Git repository cannot be
+installed yet (`GLINT_SOURCE_UNSUPPORTED`, SRC-003), and nothing checks for
+updates yet (`glint theme update`).
+
+Without a network the error is `GLINT_REGISTRY_OFFLINE` or
+`GLINT_SOURCE_OFFLINE`, exit 10. Installed themes and every other command keep
+working.
 
 ### Theme state commands (CLI-002, CLI-006)
 
@@ -378,11 +403,11 @@ same error for the same package, offline and through a running core.
 | 4 | `invalid-package` | A theme package failed validation |
 | 5 | `permission-denied` | The operating system refused access, or Glint's staging directory is not one only Glint made |
 | 6 | `daemon-unavailable` | A Glint core runs (or is shutting down) but cannot be asked: not serving IPC yet, busy, incompatible; or none runs and `--require-core` was given. Nothing was changed |
-| 7 | `not-found` | A named file, directory, theme or profile does not exist |
+| 7 | `not-found` | A named file, directory, theme, profile or registry does not exist |
 | 8 | `timeout` | The core did not answer in time (`GLINT_IPC_TIMEOUT`) |
-| 9 | `auth-required` | The theme's source needs a sign-in |
-| 10 | `download-failed` | The theme could not be downloaded |
-| 11 | `hash-mismatch` | Stored files no longer match their digest, or a package does not match its own `package-integrity.json` |
+| 9 | `auth-required` | The source of a theme or the registry needs a sign-in |
+| 10 | `download-failed` | The theme or a registry's index could not be downloaded, for example offline |
+| 11 | `hash-mismatch` | Stored files no longer match their digest, a download does not have the expected one, or a package does not match its own `package-integrity.json` |
 | 12 | `invalid-manifest` | `glint.json` is missing or invalid |
 | 13 | `missing-capability` | The theme requires something this system does not offer now |
 | 14 | `dependency-conflict` | The change conflicts with an installed release or a profile that uses it |
@@ -408,8 +433,6 @@ Codes 9 to 18, together with `unsupported` (3), `invalid-package` (4),
 
 `error.code` stays the exact cause. The table is `InstallerFailure` in
 `crates/glint-installer`; the manager shows the same messages and hints.
-Nothing reports `auth-required` and `download-failed` until remote sources
-exist (M4).
 
 ## JSON output
 
@@ -421,13 +444,13 @@ for success and failure alike:
 {
   "schemaVersion": 1,
   "glintVersion": "0.0.0",
-  "command": "registry list",
+  "command": "theme update",
   "ok": false,
   "exitCode": 3,
   "error": {
     "kind": "unsupported",
     "code": "GLINT_CLI_NOT_IMPLEMENTED",
-    "message": "`glint registry list` is not implemented yet (planned in CLI-005); nothing was changed",
+    "message": "`glint theme update` is not implemented yet (planned in CLI-005); nothing was changed",
     "details": { "plannedIn": "CLI-005" }
   }
 }
@@ -452,7 +475,8 @@ CLI-level codes: `GLINT_CLI_USAGE`, `GLINT_CLI_UNKNOWN_COMMAND`,
 `GLINT_IPC_*` code (`details.ipcCode`, `details.ipcCategory`).
 
 The schema also defines the documented per-command `data` shapes under
-`$defs/data` (`themeImport`, `themeList`, `themeExport`, `themeRemove`,
+`$defs/data` (`registryList`, `registryAdd`, `registrySync`, `themeBrowse`,
+`themePreview`, `themeImport`, `themeList`, `themeExport`, `themeRemove`,
 `themeActivation`, `themeInfo`, `permissionGrants`, `permissionRevoke`,
 `applyRecovery`, `status`, `doctor`, with the shared `coreState` and
 `presentedTheme`); the envelope's `data` stays a plain object, and tests
@@ -460,6 +484,9 @@ validate each command's `data` against its shape.
 
 ## Tests
 
+- `cargo test -p glint-cli --test cli_registry` runs the registry and download
+  commands offline on every system and, on Linux, against a server on the same
+  computer that stands in for GitHub over real TLS.
 - `cargo test -p glint-cli --test exit_codes` checks usage, unsupported,
   invalid-package and not-found exits through the binary, including
   non-Unicode usage errors in JSON mode on Unix. It validates each JSON
