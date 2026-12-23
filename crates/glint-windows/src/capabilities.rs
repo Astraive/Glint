@@ -58,6 +58,15 @@ impl WindowsCapabilityFamily {
             Self::Hotkey => &["host.global-hotkey"],
         }
     }
+
+    /// Whether this build does something with what the host offers. Glint's own
+    /// two shortcuts are not a way for a theme to register one.
+    const fn has_provider(self) -> bool {
+        matches!(
+            self,
+            Self::Wallpaper | Self::Audio | Self::Battery | Self::PowerSource | Self::Network
+        )
+    }
 }
 
 /// What this Windows session offers, one availability per family.
@@ -105,9 +114,9 @@ impl WindowsCapabilityMap {
             .map(|(family, availability)| (*family, availability))
     }
 
-    /// The registered capability IDs of the families. None is usable, because
-    /// this build has no Windows provider: a capability that the host lacks
-    /// keeps the host's reason, every other one is `not-advertised`.
+    /// The registered capability IDs of the families. One without a provider in
+    /// this build is `not-advertised`, unless the host lacks it; then the
+    /// host's reason stays.
     pub(crate) fn registered_capabilities(&self) -> Vec<Capability> {
         self.iter()
             .flat_map(|(family, on_host)| {
@@ -117,6 +126,7 @@ impl WindowsCapabilityMap {
                     .filter_map(|id| registry::lookup(id))
                     .map(move |spec| {
                         let availability = match on_host {
+                            on_host if family.has_provider() => on_host.clone(),
                             Availability::Unavailable { .. } => on_host.clone(),
                             _ => unavailable(
                                 UnavailableKind::NotAdvertised,
@@ -211,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_usable_without_a_provider_and_host_reasons_are_kept() {
+    fn only_a_provider_makes_a_capability_usable_and_host_reasons_are_kept() {
         let map = WindowsCapabilityMap::collect(|family| match family {
             WindowsCapabilityFamily::Battery => battery(128),
             WindowsCapabilityFamily::Wallpaper => Availability::ReadOnly,
@@ -223,29 +233,28 @@ mod tests {
             .snapshot()
             .iter()
             .map(|capability| {
-                assert!(!capability.availability.is_usable(), "{}", capability.id);
                 (
                     capability.id.as_str().to_owned(),
-                    kind(&capability.availability).unwrap(),
+                    kind(&capability.availability),
                 )
             })
             .collect();
-        let missing = UnavailableKind::NotAdvertised;
+        let missing = Some(UnavailableKind::NotAdvertised);
         assert_eq!(
             reported,
             [
                 ("host.appbar".to_owned(), missing),
                 ("host.global-hotkey".to_owned(), missing),
                 ("host.transparent-overlay".to_owned(), missing),
-                ("native.wallpaper.set".to_owned(), missing),
-                ("system.audio.read".to_owned(), missing),
-                ("system.audio.write".to_owned(), missing),
+                ("native.wallpaper.set".to_owned(), None),
+                ("system.audio.read".to_owned(), None),
+                ("system.audio.write".to_owned(), None),
                 (
                     "system.battery.read".to_owned(),
-                    UnavailableKind::HardwareUnavailable
+                    Some(UnavailableKind::HardwareUnavailable)
                 ),
-                ("system.network.read".to_owned(), missing),
-                ("system.power.source.read".to_owned(), missing),
+                ("system.network.read".to_owned(), None),
+                ("system.power.source.read".to_owned(), None),
             ]
         );
     }

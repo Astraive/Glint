@@ -1208,6 +1208,7 @@ dependencies = [
  "glint-macos",
  "glint-package",
  "glint-storage",
+ "glint-system",
  "glint-windows",
  "tempfile",
 ]
@@ -1455,17 +1456,21 @@ dependencies = [
 name = "glint-windows"
 version = "0.0.0"
 dependencies = [
+ "glint-core",
+ "glint-events",
  "glint-installer",
  "glint-package",
  "glint-platform",
  "glint-renderer",
  "glint-sources",
  "glint-storage",
+ "glint-system",
  "serde",
  "serde_json",
  "tempfile",
  "webview2-com",
  "windows",
+ "windows-core",
 ]
 
 [[package]]
