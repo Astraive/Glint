@@ -367,3 +367,44 @@ fn a_package_is_found_by_id_or_by_a_short_name_that_is_its_own() {
     assert_eq!(names("dev."), ["dev.example.carbon", "dev.other.carbon"]);
     assert!(names("graphite").is_empty());
 }
+
+/// A picture that was corrected, or that another address has, is not hidden
+/// by the one that was there before.
+#[test]
+fn a_replaced_preview_is_loaded_again() {
+    let mut fixture = Fixture::new();
+    let mono = index(&[entry("official.mono", "Mono", "1.0.0")]);
+    fixture.internet.serve(INDEX, Reply::body(mono));
+    let library = "raw.githubusercontent.com/Astraive/glint-library";
+    let picture = |branch: &str| format!("{library}/{branch}/previews/official.mono.png");
+    fixture.internet.serve(&picture("main"), Reply::body(PNG));
+    let listing = fixture
+        .client()
+        .list("official", fixture.official())
+        .unwrap();
+    let mono = &listing.index.packages[0];
+    let show = |fixture: &Fixture| {
+        let path = fixture
+            .client()
+            .preview("official", fixture.official(), mono)
+            .unwrap();
+        fs::read(path).unwrap()
+    };
+    assert_eq!(show(&fixture), PNG);
+
+    // Another address of the same release.
+    let jpeg = b"\xff\xd8\xff second".as_slice();
+    fixture.internet.serve(&picture("next"), Reply::body(jpeg));
+    let moved = fixture.config.entries.get_mut("official").unwrap();
+    moved.branch = Some("next".to_owned());
+    assert_eq!(show(&fixture), jpeg);
+
+    // The same address: asked for again once the cache is outdated, and kept
+    // while there is no network.
+    fixture.internet.serve(&picture("next"), Reply::body(PNG));
+    assert_eq!(show(&fixture), jpeg);
+    fixture.config.cache_ttl = Duration::ZERO;
+    assert_eq!(show(&fixture), PNG);
+    fixture.internet.disconnect();
+    assert_eq!(show(&fixture), PNG);
+}

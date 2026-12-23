@@ -1405,6 +1405,7 @@ dependencies = [
  "glint-storage",
  "rustls",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 

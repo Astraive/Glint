@@ -25,7 +25,7 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub enum RemoteOrigin {
     /// A direct link.
     Artifact {
-        /// The canonical `https` URL the user gave.
+        /// The canonical `https` URL the user gave, without its query.
         url: String,
     },
     /// An entry of a registry.
@@ -35,6 +35,16 @@ pub enum RemoteOrigin {
         /// The registry's configured URL, which identifies it (ADR 0006).
         url: String,
     },
+}
+
+impl RemoteOrigin {
+    /// The origin of what the canonical `https` link `url` leads to. A query
+    /// is left out: it says how to get the file this time, often with a token,
+    /// and neither identifies the theme nor belongs in a record.
+    pub fn of_link(url: &str) -> Self {
+        let url = url.split_once('?').map_or(url, |(address, _)| address);
+        Self::Artifact { url: url.into() }
+    }
 }
 
 /// A downloaded archive in a private temporary file, removed on drop.
@@ -134,7 +144,7 @@ impl PackageSource for ArtifactSource {
             });
         };
         let download = self.download(url, sha256.as_deref(), staging_root)?;
-        let origin = RemoteOrigin::Artifact { url: url.clone() };
+        let origin = RemoteOrigin::of_link(url);
         stage_with(download.path(), &origin, &self.limits, staging_root)
     }
 }

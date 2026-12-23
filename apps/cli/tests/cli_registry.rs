@@ -14,8 +14,11 @@ mod remote;
 mod support;
 
 use std::fs;
+use std::io::Read;
+use std::net::TcpListener;
 use std::path::Path;
 use std::process::Command;
+use std::thread;
 
 use serde_json::Value;
 use support::home::Home;
@@ -25,6 +28,17 @@ const OK: i32 = 0;
 const USAGE: i32 = 2;
 const NOT_FOUND: i32 = 7;
 const DOWNLOAD_FAILED: i32 = 10;
+
+const PROXY_VARIABLES: [&str; 8] = [
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "NO_PROXY",
+    "no_proxy",
+];
 
 /// `glint ARGS --json` with every request sent to `proxy`.
 fn run(
@@ -36,7 +50,7 @@ fn run(
     shape: Option<&str>,
 ) -> Value {
     let mut command = Command::new(env!("CARGO_BIN_EXE_glint"));
-    for name in ["ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"] {
+    for name in PROXY_VARIABLES {
         command.env_remove(name);
     }
     let output = command
@@ -127,6 +141,51 @@ fn without_a_network_everything_but_discovery_works() {
     let list = offline(&home, &["theme", "list"], OK, None);
     assert_eq!(list["data"]["packages"][0]["id"], "official.default");
     assert_eq!(list["data"]["packages"][0]["active"], true);
+}
+
+/// SRC-005: a proxy that Glint cannot use is an error, never a reason to
+/// connect without it.
+#[test]
+fn an_unusable_proxy_is_never_bypassed() {
+    let home = Home::new();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let install = |variables: &[(&str, String)]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_glint"));
+        for name in PROXY_VARIABLES {
+            command.env_remove(name);
+        }
+        let output = command
+            .args(["theme", "install", "--json"])
+            .arg("https://downloads.example/midnight.glint")
+            .env("GLINT_HOME", home.root())
+            .envs(variables.iter().map(|(name, value)| (*name, value)))
+            .current_dir(home.work())
+            .output()
+            .expect("run glint");
+        assert_eq!(output.status.code(), Some(DOWNLOAD_FAILED));
+        let envelope: Value = serde_json::from_slice(&output.stdout).unwrap();
+        envelope["error"]["code"].as_str().unwrap().to_owned()
+    };
+
+    let socks = ("ALL_PROXY", format!("socks5://{address}"));
+    assert_eq!(
+        install(std::slice::from_ref(&socks)),
+        "GLINT_SOURCE_PROXY_UNUSABLE"
+    );
+    listener.set_nonblocking(true).unwrap();
+    assert!(listener.accept().is_err(), "nobody is connected to");
+
+    // The usual pair of variables: the one for https counts.
+    listener.set_nonblocking(false).unwrap();
+    let proxy = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut head = [0; 25];
+        stream.read_exact(&mut head).unwrap();
+        head
+    });
+    install(&[socks, ("HTTPS_PROXY", format!("http://{address}"))]);
+    assert_eq!(&proxy.join().unwrap(), b"CONNECT downloads.example");
 }
 
 #[test]
@@ -432,10 +491,12 @@ mod online {
             assert_eq!(package["source"]["kind"], "registry");
 
             let (archive, digest) = theme(&fixture.home, "dev.me.midnight", "1.0.0");
-            fixture
-                .internet
-                .serve("downloads.example/midnight.glint", Reply::body(archive));
-            let link = "https://downloads.example/midnight.glint";
+            fixture.internet.serve(
+                "downloads.example/midnight.glint?token=hunter2",
+                Reply::body(archive),
+            );
+            let origin = "https://downloads.example/midnight.glint";
+            let link = "https://downloads.example/midnight.glint?token=hunter2";
             let installed = fixture.glint(
                 &["theme", "install", "--sha256", &digest, link],
                 OK,
@@ -443,8 +504,10 @@ mod online {
             );
             assert_eq!(
                 installed["data"]["package"]["origin"],
-                format!("artifact:{link}")
+                format!("artifact:{origin}")
             );
+            let list = fixture.glint(&["theme", "list"], OK, None);
+            assert!(!list.to_string().contains("hunter2"), "{list}");
             assert_eq!(installed["data"]["route"], route);
 
             let before = fixture.home.state();

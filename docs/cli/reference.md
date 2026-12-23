@@ -99,7 +99,10 @@ never mistaken for a file:
 These commands use the network, through the CLI itself and never through the
 core. How a [registry](../architecture/registries.md) is read, cached and told
 from a theme is described there. No account or sign-in is ever needed or asked
-for. Proxies come from `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`.
+for. The first of `HTTPS_PROXY`, `ALL_PROXY` and `HTTP_PROXY` that is set names an
+HTTP proxy, which is used for every host that `NO_PROXY` does not name. A SOCKS
+proxy is not supported: the commands then fail (`GLINT_SOURCE_PROXY_UNUSABLE` or
+`GLINT_REGISTRY_PROXY_UNUSABLE`, exit 10) and send nothing.
 
 | Command | Does | `data` |
 |---|---|---|
@@ -108,7 +111,7 @@ for. Proxies come from `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`.
 | `glint registry sync [NAME]` | Asks for the current index of one or all registries. When one fails the others are still synced, and the command fails with `details.registries` | `registrySync` |
 | `glint theme browse`, `glint theme search QUERY` | The newest version of every listed theme, or those whose name or ID has every word of `QUERY`. A registry that cannot be reached is listed from the cache and named in `problems`; with nothing to list the command fails | `themeBrowse` |
 | `glint theme browse --preview THEME` | Downloads the preview image of `REGISTRY/ID`, unless it is cached, and prints where it is | `themePreview` |
-| `glint theme install SOURCE` | Downloads the `.glint` that `REGISTRY/ID[@VERSION]` or an `https` link names, checks its SHA-256 before unpacking (the registry's, or `--sha256` for a link) and installs it like `glint theme import`, with its origin. It is not activated | `themeImport` |
+| `glint theme install SOURCE` | Downloads the `.glint` that `REGISTRY/ID[@VERSION]` or an `https` link names, checks its SHA-256 before unpacking (the registry's, or `--sha256` for a link) and installs it like `glint theme import`, with its origin. A link's query, for example a token, is used for the download and never stored or shown. It is not activated | `themeImport` |
 
 `ID` may be the last part of a package ID when only one package of the registry
 ends with it: `official/mono` for `official.mono`. A Git repository cannot be

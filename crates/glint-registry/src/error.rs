@@ -25,6 +25,8 @@ pub enum RegistryErrorCode {
     DownloadFailed,
     /// An address is not a public `https` address.
     AddressRefused,
+    /// The environment names a proxy that Glint cannot use; nothing was sent.
+    ProxyUnusable,
     /// `registry.json` is not a valid index.
     InvalidIndex,
     /// The repository is a theme, not a registry.
@@ -64,6 +66,7 @@ impl RegistryErrorCode {
         RegistryErrorCode::TooLarge,
         RegistryErrorCode::DownloadFailed,
         RegistryErrorCode::AddressRefused,
+        RegistryErrorCode::ProxyUnusable,
         RegistryErrorCode::InvalidIndex,
         RegistryErrorCode::ThemeSource,
         RegistryErrorCode::HostUnsupported,
@@ -89,6 +92,7 @@ impl RegistryErrorCode {
             RegistryErrorCode::TooLarge => "GLINT_REGISTRY_TOO_LARGE",
             RegistryErrorCode::DownloadFailed => "GLINT_REGISTRY_DOWNLOAD_FAILED",
             RegistryErrorCode::AddressRefused => "GLINT_REGISTRY_ADDRESS_REFUSED",
+            RegistryErrorCode::ProxyUnusable => "GLINT_REGISTRY_PROXY_UNUSABLE",
             RegistryErrorCode::InvalidIndex => "GLINT_REGISTRY_INVALID_INDEX",
             RegistryErrorCode::ThemeSource => "GLINT_REGISTRY_THEME_SOURCE",
             RegistryErrorCode::HostUnsupported => "GLINT_REGISTRY_HOST_UNSUPPORTED",
@@ -151,6 +155,7 @@ impl From<HttpError> for RegistryError {
     fn from(error: HttpError) -> Self {
         let code = match error.kind() {
             HttpErrorKind::Refused => RegistryErrorCode::AddressRefused,
+            HttpErrorKind::Proxy => RegistryErrorCode::ProxyUnusable,
             HttpErrorKind::Offline => RegistryErrorCode::Offline,
             HttpErrorKind::Timeout => RegistryErrorCode::Timeout,
             HttpErrorKind::NotFound => RegistryErrorCode::NoIndex,

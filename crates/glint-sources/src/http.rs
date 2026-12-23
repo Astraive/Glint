@@ -7,26 +7,31 @@
 //! address is refused as well, which also covers DNS rebinding. Certificates
 //! are checked with the operating system's own trust.
 //!
-//! `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` are honoured. Behind a proxy the
-//! proxy looks names up, so the check of the address is the proxy's.
+//! The first of `HTTPS_PROXY`, `ALL_PROXY` and `HTTP_PROXY` that is set names an
+//! HTTP proxy for every request, except to the hosts in `NO_PROXY`. Behind a
+//! proxy the proxy looks names up, so the check of the address is the proxy's.
+//! With a proxy that Glint cannot use, for example a SOCKS one, every request
+//! fails: a direct connection would show the server the address that the proxy
+//! is there to hide.
 //!
 //! A request sends its address, `User-Agent: glint/<version>` and, to ask
 //! whether something changed, the `ETag` of the copy Glint has. No cookies, no
 //! account, nothing about the computer or its installed themes. Errors name
 //! the host only: a URL can hold a signed token.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 use ureq::http::{StatusCode, Uri, header};
 use ureq::tls::{Certificate, RootCerts, TlsConfig};
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
-use ureq::{Agent, Body, Proxy};
+use ureq::{Agent, Body, Proxy, ProxyProtocol};
 
 use crate::url::https_url;
 
@@ -41,6 +46,8 @@ const MAX_REDIRECTS: usize = 5;
 pub enum HttpErrorKind {
     /// The address, or one it redirects to, is not a public `https` address.
     Refused,
+    /// The environment names a proxy that Glint cannot use. Nothing was sent.
+    Proxy,
     /// The server could not be reached: no network, unknown host, refused
     /// connection.
     Offline,
@@ -189,7 +196,8 @@ impl Content {
 /// The client. See the [module docs](self) for what it allows.
 #[derive(Debug, Clone)]
 pub struct HttpClient {
-    agent: Agent,
+    /// Without one, why every request fails.
+    agent: Result<Agent, HttpError>,
 }
 
 impl Default for HttpClient {
@@ -201,7 +209,10 @@ impl Default for HttpClient {
 impl HttpClient {
     /// A client with the system's certificates and the environment's proxy.
     pub fn new() -> Self {
-        Self::build(RootCerts::PlatformVerifier, Proxy::try_from_env())
+        Self {
+            agent: environment_proxy(|name| std::env::var_os(name))
+                .map(|proxy| agent(RootCerts::PlatformVerifier, proxy)),
+        }
     }
 
     /// A client that reaches everything through the HTTP proxy `proxy` and
@@ -215,40 +226,14 @@ impl HttpClient {
         let proxy = Proxy::new(proxy)
             .map_err(|_| HttpError::new(HttpErrorKind::Refused, "not a proxy address"))?;
         let root = Certificate::from_der(root_der).to_owned();
-        Ok(Self::build(RootCerts::new_with_certs(&[root]), Some(proxy)))
-    }
-
-    fn build(roots: RootCerts, proxy: Option<Proxy>) -> Self {
-        let tls = TlsConfig::builder()
-            .root_certs(roots)
-            .unversioned_rustls_crypto_provider(Arc::new(
-                rustls::crypto::aws_lc_rs::default_provider(),
-            ))
-            .build();
-        // Redirects are followed by `get`, which checks each address.
-        let config = Agent::config_builder()
-            .https_only(true)
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .tls_config(tls)
-            .proxy(proxy)
-            .user_agent(concat!("glint/", env!("CARGO_PKG_VERSION")))
-            .timeout_connect(Some(STEP_TIMEOUT))
-            .timeout_recv_response(Some(STEP_TIMEOUT))
-            .timeout_per_read(Some(STEP_TIMEOUT))
-            .build();
-        Self {
-            agent: Agent::with_parts(
-                config,
-                DefaultConnector::default(),
-                PublicResolver::default(),
-            ),
-        }
+        Ok(Self {
+            agent: Ok(agent(RootCerts::new_with_certs(&[root]), Some(proxy))),
+        })
     }
 
     /// `GET url`, following redirects. With `etag` the server may answer that
-    /// the copy with it is current. The request may take `timeout`, reading
-    /// the content included.
+    /// the copy with it is current. The request may take `timeout`, all
+    /// redirects and reading the content included.
     ///
     /// # Errors
     ///
@@ -259,16 +244,18 @@ impl HttpClient {
         etag: Option<&str>,
         timeout: Duration,
     ) -> Result<Answer, HttpError> {
+        let agent = self.agent.as_ref().map_err(HttpError::clone)?;
         let mut url = checked(url)?;
+        let started = Instant::now();
         for _ in 0..=MAX_REDIRECTS {
             let host = host_of(&url);
-            let mut request = self.agent.get(url.as_str());
+            let mut request = agent.get(url.as_str());
             if let Some(etag) = etag {
                 request = request.header(header::IF_NONE_MATCH, etag);
             }
             let response = request
                 .config()
-                .timeout_global(Some(timeout))
+                .timeout_global(Some(timeout.saturating_sub(started.elapsed())))
                 .build()
                 .call()
                 .map_err(|error| failure(&host, &error))?;
@@ -316,6 +303,91 @@ impl HttpClient {
             format!("{} redirects too often", host_of(&url)),
         ))
     }
+}
+
+fn agent(roots: RootCerts, proxy: Option<Proxy>) -> Agent {
+    let tls = TlsConfig::builder()
+        .root_certs(roots)
+        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .build();
+    // Redirects are followed by `get`, which checks each address.
+    let config = Agent::config_builder()
+        .https_only(true)
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .tls_config(tls)
+        .proxy(proxy)
+        .user_agent(concat!("glint/", env!("CARGO_PKG_VERSION")))
+        .timeout_connect(Some(STEP_TIMEOUT))
+        .timeout_recv_response(Some(STEP_TIMEOUT))
+        .timeout_per_read(Some(STEP_TIMEOUT))
+        .build();
+    Agent::with_parts(
+        config,
+        DefaultConnector::default(),
+        PublicResolver::default(),
+    )
+}
+
+/// The proxy that the environment, read with `variable`, names.
+///
+/// Not `ureq`'s own reading of it: that one takes `ALL_PROXY` first, and
+/// connects directly when it cannot use what it finds.
+fn environment_proxy(
+    variable: impl Fn(&str) -> Option<OsString>,
+) -> Result<Option<Proxy>, HttpError> {
+    let first = |names: &[&'static str]| {
+        names.iter().find_map(|name| {
+            let value = variable(name).filter(|value| !value.is_empty())?;
+            Some((*name, value))
+        })
+    };
+    let Some((name, value)) = first(&[
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+    ]) else {
+        return Ok(None);
+    };
+    // The value can hold a password, so it is not repeated.
+    let unusable = |why: &str| {
+        HttpError::new(
+            HttpErrorKind::Proxy,
+            format!("{name} {why}; nothing was sent, because Glint never goes around a proxy"),
+        )
+    };
+    let named = value
+        .to_str()
+        .and_then(|value| Proxy::new(value.trim()).ok())
+        .ok_or_else(|| unusable("does not name a proxy that Glint understands"))?;
+    if !matches!(named.protocol(), ProxyProtocol::Http | ProxyProtocol::Https) {
+        return Err(unusable(
+            "names a SOCKS proxy, but Glint can use an HTTP proxy only",
+        ));
+    }
+    let mut proxy = Proxy::builder(named.protocol())
+        .host(named.host())
+        .port(named.port());
+    if let Some(username) = named.username() {
+        proxy = proxy.username(username);
+    }
+    if let Some(password) = named.password() {
+        proxy = proxy.password(password);
+    }
+    if let Some((_, direct)) = first(&["NO_PROXY", "no_proxy"]) {
+        for host in direct.to_string_lossy().split(',').map(str::trim) {
+            if !host.is_empty() {
+                proxy = proxy.no_proxy(host);
+            }
+        }
+    }
+    proxy
+        .build()
+        .map(Some)
+        .map_err(|_| unusable("does not name a proxy that Glint understands"))
 }
 
 fn checked(url: &str) -> Result<String, HttpError> {
@@ -456,6 +528,8 @@ fn is_public(ip: IpAddr) -> bool {
                 || a >= 224
                 || (a == 100 && (64..128).contains(&b))
                 || (a == 192 && b == 0 && c == 0)
+                // The relays of 6to4.
+                || (a == 192 && b == 88 && c == 99)
                 || (a == 198 && (18..20).contains(&b)))
         }
         IpAddr::V6(ip) => {
@@ -470,8 +544,13 @@ fn is_public(ip: IpAddr) -> bool {
             };
             match inner {
                 Some(inner) => is_public(IpAddr::V4(inner)),
-                // Global unicast is 2000::/3; 2001:db8::/32 is documentation.
-                None => is_global_unicast(ip) && segments[..2] != [0x2001, 0xdb8],
+                // Global unicast is 2000::/3. In it, 2001:db8::/32 is
+                // documentation; Teredo (2001::/32) and 6to4 (2002::/16) lead
+                // to an IPv4 address inside, which can be a private one.
+                None => {
+                    is_global_unicast(ip)
+                        && !matches!(segments, [0x2001, 0xdb8 | 0, ..] | [0x2002, ..])
+                }
             }
         }
     }
@@ -488,7 +567,7 @@ mod tests {
     use ureq::unversioned::resolver::Resolver;
     use ureq::unversioned::transport::NextTimeout;
 
-    use super::{HttpErrorKind, PublicResolver, failure, is_public, redirect};
+    use super::{HttpErrorKind, PublicResolver, environment_proxy, failure, is_public, redirect};
 
     /// The one name that is sure to resolve without a network.
     #[test]
@@ -507,6 +586,58 @@ mod tests {
             .resolve(proxy.uri(), &config, NextTimeout::default())
             .unwrap();
         assert!(!found.is_empty());
+    }
+
+    #[test]
+    fn the_proxy_of_the_environment_is_used_or_nothing_is() {
+        let read = |variables: &[(&str, &str)]| {
+            environment_proxy(|name| {
+                let found = variables.iter().find(|(known, _)| *known == name);
+                found.map(|(_, value)| value.into())
+            })
+        };
+        assert!(read(&[]).unwrap().is_none());
+        assert!(read(&[("HTTPS_PROXY", "")]).unwrap().is_none());
+
+        let http = "http://me:p%40ss@proxy.example:3128";
+        for variables in [
+            &[("HTTPS_PROXY", http), ("ALL_PROXY", "socks5://other:1")][..],
+            &[("https_proxy", http), ("all_proxy", "socks5://other:1")],
+            &[("ALL_PROXY", http)],
+            &[("HTTP_PROXY", http)],
+        ] {
+            let proxy = read(variables).unwrap().unwrap();
+            assert_eq!((proxy.host(), proxy.port()), ("proxy.example", 3128));
+            assert_eq!(proxy.username(), Some("me"));
+            assert_eq!(proxy.password(), Some("p@ss"));
+        }
+
+        let exempt = read(&[
+            ("HTTPS_PROXY", "proxy.example:3128"),
+            ("NO_PROXY", "a.example, .b.example"),
+        ]);
+        let exempt = exempt.unwrap().unwrap();
+        for (host, direct) in [("a", true), ("x.b", true), ("c", false)] {
+            let uri = format!("https://{host}.example/").parse().unwrap();
+            assert_eq!(exempt.is_no_proxy(&uri), direct, "{host}");
+        }
+
+        for unusable in [
+            "socks5://me:hunter2@localhost:9050",
+            "socks5h://me:hunter2@localhost:9050",
+            "socks4a://me:hunter2@localhost:9050",
+            "gopher://me:hunter2@localhost",
+            "http://me:hunter2@ localhost",
+        ] {
+            let error = read(&[("ALL_PROXY", unusable)]).unwrap_err();
+            assert_eq!(error.kind(), HttpErrorKind::Proxy, "{unusable}");
+            let text = error.to_string();
+            assert!(text.starts_with("ALL_PROXY "), "{text}");
+            assert!(!text.contains("hunter2"), "{text}");
+        }
+        // The one that counts is not usable: the next one is no substitute.
+        let error = read(&[("HTTPS_PROXY", "socks5://a:1"), ("ALL_PROXY", http)]);
+        assert_eq!(error.unwrap_err().kind(), HttpErrorKind::Proxy);
     }
 
     #[test]
@@ -539,6 +670,9 @@ mod tests {
             "::ffff:192.168.1.1",
             "64:ff9b::7f00:1",
             "2001:db8::1",
+            "192.88.99.1",
+            "2002:7f00:1::1",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
         ] {
             assert!(!is_public(private.parse().unwrap()), "{private}");
         }
