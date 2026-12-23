@@ -1208,6 +1208,7 @@ dependencies = [
  "glint-macos",
  "glint-package",
  "glint-storage",
+ "glint-system",
  "glint-windows",
  "tempfile",
 ]
@@ -1274,7 +1275,10 @@ dependencies = [
 name = "glint-linux"
 version = "0.0.0"
 dependencies = [
+ "glint-events",
+ "glint-installer",
  "glint-platform",
+ "glint-system",
  "serde",
  "serde_json",
  "socket2",
@@ -1285,12 +1289,16 @@ dependencies = [
 name = "glint-macos"
 version = "0.0.0"
 dependencies = [
+ "glint-events",
+ "glint-installer",
  "glint-platform",
+ "glint-system",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -1425,6 +1433,11 @@ name = "glint-system"
 version = "0.0.0"
 dependencies = [
  "glint-events",
+ "glint-installer",
+ "glint-platform",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -1447,17 +1460,21 @@ dependencies = [
 name = "glint-windows"
 version = "0.0.0"
 dependencies = [
+ "glint-core",
+ "glint-events",
  "glint-installer",
  "glint-package",
  "glint-platform",
  "glint-renderer",
  "glint-sources",
  "glint-storage",
+ "glint-system",
  "serde",
  "serde_json",
  "tempfile",
  "webview2-com",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

@@ -26,7 +26,9 @@ pub struct PlatformSession {
 
 impl PlatformSession {
     /// The only variables [`current`](Self::current) reads.
-    pub const VARIABLES: [&'static str; 9] = [
+    pub const VARIABLES: [&'static str; 11] = [
+        "DBUS_SESSION_BUS_ADDRESS",
+        "DBUS_SYSTEM_BUS_ADDRESS",
         "DISPLAY",
         "HYPRLAND_INSTANCE_SIGNATURE",
         "NIRI_SOCKET",
