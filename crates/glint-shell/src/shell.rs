@@ -5,8 +5,8 @@ use std::fmt;
 
 use glint_surfaces::{
     DesktopContext, FullscreenPolicy, MAX_SURFACES, PlacementKind, PolicyRefusal,
-    ReservationDecision, ReservationDeferral, SurfaceDefinition, SurfaceGrants, check_surface,
-    plan_reservation,
+    ReservationDecision, ReservationDeferral, SurfaceDefinition, SurfaceGrants, SurfaceLayer,
+    check_surface, plan_reservation,
 };
 
 use crate::{BackendError, BackendErrorKind, SurfaceBackend};
@@ -197,6 +197,9 @@ pub trait ShellService {
     ///
     /// Unless `partial`, one surface that cannot open fails the stage and
     /// undoes it. With `partial`, failures are reported and the rest open.
+    /// While the shell is [disabled](Self::disable) nothing is opened and the
+    /// report is empty, so the user can still change the theme; it is shown by
+    /// the next [`present`](Self::present).
     ///
     /// # Errors
     ///
@@ -226,7 +229,8 @@ pub trait ShellService {
 
     /// The host saw the desktop change. Hides every surface, and gives its
     /// reservation back, while the policy says so or the session is locked, and
-    /// shows them again after. Returns those that failed.
+    /// shows them again after. Returns those that failed; the next call tries
+    /// them again.
     fn desktop_changed(&mut self, desktop: DesktopContext) -> Vec<SurfaceFailure>;
 
     /// Theme code asks for one of its surfaces. Only a surface that is part of
@@ -238,8 +242,8 @@ pub trait ShellService {
     /// not opened, or the backend's error.
     fn show_surface(&mut self, id: &str) -> Result<(), BackendError>;
 
-    /// The user's emergency switch: close everything at once and open nothing
-    /// until [`resume`](Self::resume). A surface that does not close is
+    /// The user's emergency switch: close everything and open nothing until
+    /// [`resume`](Self::resume). A surface that does not close is
     /// reported and tried again by [`close_all`](Self::close_all).
     fn disable(&mut self) -> CloseReport;
 
@@ -296,13 +300,10 @@ impl<B: SurfaceBackend> Shell<B> {
         self.policy.hides(&self.desktop)
     }
 
-    /// Hide or show the open surfaces after what decides it changed.
-    fn follow_desktop(&mut self, was_hidden: bool) -> Vec<SurfaceFailure> {
+    /// Hide or show every open surface that is not as the desktop wants it.
+    fn follow_desktop(&mut self) -> Vec<SurfaceFailure> {
         let hide = self.hidden();
         let mut failed = Vec::new();
-        if hide == was_hidden {
-            return failed;
-        }
         for surface in self.open.iter_mut().filter(|s| s.suspended != hide) {
             let shown = if hide {
                 self.backend.hide(&surface.key).map(|()| false)
@@ -325,13 +326,14 @@ impl<B: SurfaceBackend> Shell<B> {
         failed
     }
 
-    /// The rules every surface has to pass before it is allocated.
+    /// The rules every surface has to pass before it is allocated, and the
+    /// layer it may have.
     fn admit<'r>(
         &self,
         request: &'r PresentRequest,
         definition: &'r SurfaceDefinition,
         seen: &mut BTreeSet<&'r str>,
-    ) -> Result<(), BackendError> {
+    ) -> Result<SurfaceLayer, BackendError> {
         let grants = request.grants.get(&definition.id).copied();
         let allowed = if !seen.insert(&definition.id) {
             Err(PolicyRefusal::Duplicate)
@@ -469,11 +471,11 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
             let id = &definition.id;
             if let Err(error) = self
                 .admit(&request, definition, &mut seen)
-                .and_then(|()| {
-                    check_reservation(&self.backend, definition, &mut report.reservation_offers)
+                .and_then(|layer| {
+                    check_reservation(&self.backend, definition, &mut report.reservation_offers)?;
+                    self.backend.check_placement(definition.placement.kind)?;
+                    self.backend.create(definition, layer)
                 })
-                .and_then(|()| self.backend.check_placement(definition.placement.kind))
-                .and_then(|()| self.backend.create(definition))
             {
                 report.failed.push(SurfaceFailure {
                     id: id.clone(),
@@ -532,9 +534,7 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         request: PresentRequest,
         partial: bool,
     ) -> Result<PresentReport, ShellError> {
-        if matches!(self.status, ShellStatus::Closed | ShellStatus::Disabled)
-            || self.staged.is_some()
-        {
+        if self.status == ShellStatus::Closed || self.staged.is_some() {
             return Err(ShellError::InvalidState {
                 step: "stage",
                 status: self.status,
@@ -547,6 +547,11 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
             reservation_offers: Vec::new(),
             failed: Vec::new(),
         };
+        if self.status == ShellStatus::Disabled {
+            // The change goes through; the user's switch keeps the screen empty.
+            self.staged = Some(Vec::new());
+            return Ok(report);
+        }
         // 1. Allocate everything hidden: a failure here touches nothing the
         // user sees.
         let mut hidden = Vec::new();
@@ -556,9 +561,10 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
             allocation.id = self.free_key(&definition.id);
             match self
                 .admit(&request, definition, &mut seen)
-                .and_then(|()| self.backend.check_placement(allocation.placement.kind))
-                .and_then(|()| self.backend.create(&allocation))
-            {
+                .and_then(|layer| {
+                    self.backend.check_placement(allocation.placement.kind)?;
+                    self.backend.create(&allocation, layer)
+                }) {
                 Ok(()) => hidden.push((definition, allocation.id)),
                 Err(error) => report.failed.push(SurfaceFailure {
                     id: definition.id.clone(),
@@ -651,7 +657,9 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         let (report, pending) = self.destroy(previous);
         self.open = pending;
         self.open.extend(staged);
-        self.status = ShellStatus::Presenting;
+        if self.status != ShellStatus::Disabled {
+            self.status = ShellStatus::Presenting;
+        }
         report
     }
 
@@ -682,15 +690,13 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
     }
 
     fn set_fullscreen_policy(&mut self, policy: FullscreenPolicy) -> Vec<SurfaceFailure> {
-        let was_hidden = self.hidden();
         self.policy = policy;
-        self.follow_desktop(was_hidden)
+        self.follow_desktop()
     }
 
     fn desktop_changed(&mut self, desktop: DesktopContext) -> Vec<SurfaceFailure> {
-        let was_hidden = self.hidden();
         self.desktop = desktop;
-        self.follow_desktop(was_hidden)
+        self.follow_desktop()
     }
 
     fn show_surface(&mut self, id: &str) -> Result<(), BackendError> {

@@ -24,7 +24,7 @@ pub const ABOVE_WINDOWS_CAPABILITY: &str = "host.transparent-overlay";
 /// What the user allowed one surface of one exact release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SurfaceGrants {
-    /// It may stay above other windows (`overlay` placement).
+    /// It may stay above other windows ([`SurfaceLayer::AboveWindows`]).
     pub above_windows: bool,
     /// It may take the keyboard while it is shown (`exclusive` focus).
     pub keyboard: bool,
@@ -92,7 +92,20 @@ impl fmt::Display for PolicyRefusal {
     }
 }
 
-/// Whether `definition` may be opened with these grants. `marked` says whether
+/// Where a host keeps a surface among the windows of the desktop. The shell
+/// decides it and the host never puts a surface higher (SEC-003).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurfaceLayer {
+    /// Below ordinary windows (`desktop` placement).
+    BelowWindows,
+    /// Like an ordinary window: other windows can cover it, and it is never
+    /// topmost.
+    WithWindows,
+    /// Above ordinary windows. Only with the user's consent and Glint's mark.
+    AboveWindows,
+}
+
+/// Whether `definition` may be opened with these grants, and on which layer. `marked` says whether
 /// the host marks its surfaces
 /// ([`SurfaceBackend::marks_surfaces`](crate::SurfaceBackend::marks_surfaces)).
 ///
@@ -103,8 +116,9 @@ pub fn check_surface(
     definition: &SurfaceDefinition,
     grants: SurfaceGrants,
     marked: bool,
-) -> Result<(), PolicyRefusal> {
-    let above = definition.placement.kind == PlacementKind::Overlay;
+) -> Result<SurfaceLayer, PolicyRefusal> {
+    let kind = definition.placement.kind;
+    let above = matches!(kind, PlacementKind::Overlay | PlacementKind::Popup);
     let keyboard = definition.behavior.focus == FocusPolicy::Exclusive;
     if above && !grants.above_windows {
         return Err(PolicyRefusal::NeedsConsent(
@@ -119,7 +133,11 @@ pub fn check_surface(
     if (above || keyboard) && !marked {
         return Err(PolicyRefusal::Unmarked);
     }
-    Ok(())
+    Ok(match kind {
+        PlacementKind::Desktop => SurfaceLayer::BelowWindows,
+        _ if grants.above_windows && marked => SurfaceLayer::AboveWindows,
+        _ => SurfaceLayer::WithWindows,
+    })
 }
 
 /// What the user wants while another application fills the screen. The names are
