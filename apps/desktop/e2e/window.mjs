@@ -785,7 +785,7 @@ async function main() {
   await again.open("Customize");
   await again.waitWords("Daemon unavailable");
   const next = start("glint-daemon", [], { env });
-  await until("the next core", () => next.log.includes("ready"));
+  await until("the next core", () => next.log.includes("ipc listening"));
   await again.press("Check again");
   await again.waitWords("Everything from official.default");
 
