@@ -66,8 +66,8 @@ first, and a failure or a crash puts it back and names what could not be.
   back the user's own colours, cursor and Plasma style; for icons, application
   style, splash screen and window decoration there is no such tool, so they are
   named when they differ.
-- On Windows Glint refuses to change a wallpaper that it could not bring back:
-  one whose file is gone, or Windows' own slideshow. Windows Spotlight is not
+- On Windows and macOS Glint refuses to change a wallpaper that it could not bring
+  back: one whose file is gone, or Windows' own slideshow. Windows Spotlight is not
   recognised: its picture of the moment comes back, not Spotlight.
 - On GNOME and Plasma the setting itself comes back as it was, also when it
   names a file that is gone. A GNOME setting that was never changed comes back

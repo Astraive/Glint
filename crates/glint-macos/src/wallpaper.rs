@@ -11,8 +11,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, Message};
 use objc2_app_kit::{
-    NSScreen, NSWorkspace, NSWorkspaceDesktopImageAllowClippingKey,
-    NSWorkspaceDesktopImageScalingKey,
+    NSColor, NSColorSpace, NSScreen, NSWorkspace, NSWorkspaceDesktopImageAllowClippingKey,
+    NSWorkspaceDesktopImageFillColorKey, NSWorkspaceDesktopImageScalingKey,
 };
 use objc2_foundation::{NSDate, NSDictionary, NSNumber, NSRunLoop, NSString, NSURL};
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,8 @@ struct Shown {
     /// `NSImageScaling`, when macOS gives one.
     scaling: Option<isize>,
     clipping: Option<bool>,
+    /// What shows beside the picture, as red, green, blue and alpha in sRGB.
+    fill: Option<[u8; 4]>,
 }
 
 fn failure(why: impl Into<String>) -> NativeError {
@@ -70,8 +72,8 @@ type Options = NSDictionary<NSString, AnyObject>;
 
 fn show(screen: &NSScreen, path: &str, options: &Options) -> Result<(), NativeError> {
     let url = NSURL::fileURLWithPath(&NSString::from_str(path));
-    // SAFETY: the options come from macOS itself or are the two numbers that
-    // `restore` makes for keys that take a number.
+    // SAFETY: the options come from macOS itself or are the values that
+    // `restore` makes, each of the type that its key takes.
     unsafe {
         NSWorkspace::sharedWorkspace()
             .setDesktopImageURL_forScreen_options_error(&url, screen, options)
@@ -95,13 +97,30 @@ fn number(options: &Options, key: &NSString) -> Option<Retained<NSNumber>> {
     options.objectForKey(key)?.downcast::<NSNumber>().ok()
 }
 
-fn keys() -> (&'static NSString, &'static NSString) {
+/// The colour that `options` hold for `key`. One without components, like a
+/// pattern, is left out.
+fn colour(options: &Options, key: &NSString) -> Option<[u8; 4]> {
+    let colour = options.objectForKey(key)?.downcast::<NSColor>().ok()?;
+    let colour = colour.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+    let parts = [
+        colour.redComponent(),
+        colour.greenComponent(),
+        colour.blueComponent(),
+        colour.alphaComponent(),
+    ];
+    // In range, so nothing is cut off.
+    Some(parts.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8))
+}
+
+/// Scaling, clipping and fill colour.
+fn keys() -> [&'static NSString; 3] {
     // SAFETY: constant strings of the framework.
     unsafe {
-        (
+        [
             NSWorkspaceDesktopImageScalingKey,
             NSWorkspaceDesktopImageAllowClippingKey,
-        )
+            NSWorkspaceDesktopImageFillColorKey,
+        ]
     }
 }
 
@@ -118,13 +137,20 @@ impl WallpaperBackend for MacosWallpaper {
                 "macOS does not say what it shows, so it could not come back",
             )
         })?;
+        if matches!(Path::new(&path).try_exists(), Ok(false)) {
+            return Err(NativeError::new(
+                NativeErrorKind::Unavailable,
+                "the file of the wallpaper is gone, so it could not come back",
+            ));
+        }
         let options = NSWorkspace::sharedWorkspace().desktopImageOptionsForScreen(&screen);
-        let (scaling, clipping) = keys();
+        let [scaling, clipping, fill] = keys();
         let option = |key| number(options.as_deref()?, key);
         let shown = Shown {
             path,
             scaling: option(scaling).map(|number| number.as_isize()),
             clipping: option(clipping).map(|number| number.as_bool()),
+            fill: options.as_deref().and_then(|options| colour(options, fill)),
         };
         serde_json::to_string(&shown).map_err(|error| failure(error.to_string()))
     }
@@ -148,7 +174,7 @@ impl WallpaperBackend for MacosWallpaper {
         let shown: Shown =
             serde_json::from_str(state).map_err(|error| failure(error.to_string()))?;
         let screen = screen(display)?;
-        let (scaling, clipping) = keys();
+        let [scaling, clipping, fill] = keys();
         let mut names = Vec::new();
         let mut values: Vec<Retained<AnyObject>> = Vec::new();
         if let Some(value) = shown.scaling {
@@ -159,6 +185,13 @@ impl WallpaperBackend for MacosWallpaper {
             names.push(clipping);
             values.push(any(&NSNumber::new_bool(value)));
         }
+        if let Some(parts) = shown.fill {
+            let [red, green, blue, alpha] = parts.map(|part| f64::from(part) / 255.0);
+            names.push(fill);
+            values.push(any(&NSColor::colorWithSRGBRed_green_blue_alpha(
+                red, green, blue, alpha,
+            )));
+        }
         let values: Vec<&AnyObject> = values.iter().map(|value| &**value).collect();
         show(
             &screen,
@@ -168,7 +201,6 @@ impl WallpaperBackend for MacosWallpaper {
     }
 }
 
-fn any(number: &NSNumber) -> Retained<AnyObject> {
-    let object: &AnyObject = number;
+fn any(object: &AnyObject) -> Retained<AnyObject> {
     object.retain()
 }
