@@ -103,7 +103,7 @@ function PowerMenu() {
       return;
     }
     const buttons = [...(menu.current?.querySelectorAll("button") ?? [])];
-    const back = buttons.find((button) => button.innerText === last.current?.title);
+    const back = buttons.find((button) => button.textContent === last.current?.title);
     if (count > 0) (back ?? buttons[0])?.focus();
   }, [asked, count]);
   return (
