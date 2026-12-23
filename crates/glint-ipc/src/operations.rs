@@ -40,6 +40,9 @@ pub struct PackageInfo {
     pub source_kind: String,
     /// Canonical source location recorded at install.
     pub source_locator: String,
+    /// The commit of a theme from Git, in lowercase hexadecimal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
     /// Archive size in bytes.
     pub size: u64,
     /// Unix time of installation.
@@ -64,6 +67,13 @@ impl PackageInfo {
         self
     }
 
+    /// With the commit it was read from.
+    #[must_use]
+    pub fn with_commit(mut self, commit: Option<String>) -> Self {
+        self.commit = commit;
+        self
+    }
+
     /// A package description.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -84,6 +94,7 @@ impl PackageInfo {
             origin: origin.into(),
             source_kind: source_kind.into(),
             source_locator: source_locator.into(),
+            commit: None,
             size,
             installed_at,
             bundled,
@@ -148,6 +159,19 @@ pub enum ImportOrigin {
         name: String,
         /// The registry's `https` URL.
         url: String,
+    },
+    /// A directory of a Git repository.
+    Git {
+        /// The repository's `https` URL.
+        url: String,
+        /// The branch, tag or commit that was asked for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<String>,
+        /// The directory; without one it is the root.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subpath: Option<String>,
+        /// The commit that was read.
+        commit: String,
     },
 }
 

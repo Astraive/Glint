@@ -84,8 +84,7 @@ impl Repository {
             RegistryError::new(
                 RegistryErrorCode::HostUnsupported,
                 format!(
-                    "Glint cannot read {} without a Git client yet; repositories on github.com \
-                     and gitlab.com work",
+                    "Glint reads registries from github.com and gitlab.com only, not from {}",
                     self.url
                 ),
             )

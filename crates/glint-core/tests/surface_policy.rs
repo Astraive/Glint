@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use glint_core::{
     ApplyRequest, ApplyTarget, CoreIpc, Daemon, DesktopContext, FullscreenApp, HeadlessBackend,
-    OperationError, RuntimeOptions, ShutdownReason, ShutdownSignal, ThemeOperation,
+    LifecycleEvent, OperationError, RuntimeOptions, ShutdownReason, ShutdownSignal, ThemeOperation,
     operation_channel, warnings,
 };
 use glint_daemon::{ErrorCode, TASKBAR_SETTING};
@@ -135,6 +135,68 @@ fn the_emergency_switch_works_while_the_core_serves() {
     );
 }
 
+/// WIN-013: back to the default theme, with the hostile one on screen and after
+/// the emergency switch closed everything, and through the switch while the
+/// core serves.
+#[test]
+fn recovery_brings_the_default_theme_back() {
+    let home = Home::new();
+    let backend = HeadlessBackend::new();
+    let capabilities = ["surface.panel", "surface.dock"];
+    let mut runtime = home.runtime(Daemon::new(host(&capabilities)), &backend);
+    runtime.start().unwrap();
+    home.import(&mut runtime, "dev.example.hostile", "1.0.0", &["dock"], &[]);
+    let hostile = || ThemeOperation::Use {
+        theme: "dev.example.hostile".into(),
+    };
+    for closed_first in [false, true] {
+        runtime.perform(hostile()).unwrap();
+        assert_eq!(backend.visible_surfaces().len(), 2);
+        if closed_first {
+            runtime.toggle_surfaces();
+            assert!(backend.visible_surfaces().is_empty());
+        }
+        runtime.recover();
+        assert_eq!(
+            backend.visible_surfaces(),
+            ["dock", "panel"],
+            "{closed_first}"
+        );
+    }
+
+    runtime.perform(hostile()).unwrap();
+    let signal = ShutdownSignal::new();
+    let (switch, stop, screen) = (runtime.panic_switch(), signal.clone(), backend.clone());
+    let user = thread::spawn(move || {
+        switch.recover();
+        let recovered = (0..400).any(|_| {
+            thread::sleep(Duration::from_millis(25));
+            screen.visible_surfaces() == ["dock", "panel"]
+        });
+        stop.trigger(ShutdownReason::Requested);
+        recovered
+    });
+    let (_operations, inbox) = operation_channel();
+    runtime.run_serving(&signal, &inbox).unwrap();
+    assert!(user.join().unwrap());
+    let codes = support::warnings(runtime.events());
+    assert!(
+        !codes
+            .iter()
+            .any(|(code, _)| *code == warnings::RECOVERY_FAILED)
+    );
+    // They were off in the second round only.
+    assert_eq!(switched(runtime.events()), [false, true]);
+}
+
+/// How the emergency switch went, as the daemon's slideshows hear of it.
+fn switched(events: &[LifecycleEvent]) -> Vec<bool> {
+    events
+        .iter()
+        .filter_map(LifecycleEvent::surfaces_switched)
+        .collect()
+}
+
 /// The way out after a hostile theme was closed with the shortcut: every change
 /// of the theme works while nothing is shown, and only the new one comes back.
 #[test]
@@ -196,6 +258,8 @@ fn the_theme_can_be_left_while_the_emergency_switch_is_on() {
     assert_eq!(other.unwrap(), [""; 0]);
     assert_eq!(safe.unwrap(), [""; 0]);
     assert!(opened, "only the default theme's dock and panel are back");
+    // Neither the other theme nor safe mode switched Glint on again.
+    assert_eq!(switched(runtime.events()), [false, true]);
 }
 
 fn hide_taskbar(adapter: &str) -> ApplyRequest {

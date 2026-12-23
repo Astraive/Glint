@@ -12,9 +12,13 @@
 
 #![allow(dead_code)]
 
+pub mod repository;
+
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -54,6 +58,8 @@ pub enum Reply {
     Endless,
     /// Nothing, until the client gives up.
     Silence,
+    /// 200 with this body to a `POST`.
+    Posted(Vec<u8>),
 }
 
 impl Reply {
@@ -66,11 +72,23 @@ impl Reply {
     }
 }
 
+/// A Git repository to serve with the real `git upload-pack`.
+#[derive(Clone)]
+struct Git {
+    dir: PathBuf,
+    /// The `Authorization` header to insist on.
+    authorization: Option<String>,
+}
+
 #[derive(Default)]
 struct State {
+    /// `host/path` of every repository.
+    repositories: Mutex<HashMap<String, Git>>,
     /// `host/path[?query]` to its answer; everything else is 404.
     routes: Mutex<HashMap<String, Reply>>,
-    /// The head of every request, with `host/path[?query]` in front.
+    /// Answers that count before those, once.
+    once: Mutex<HashMap<String, Reply>>,
+    /// The head and body of every request, with `host/path[?query]` in front.
     requests: Mutex<Vec<(String, String)>>,
     stopped: AtomicBool,
 }
@@ -151,12 +169,29 @@ impl Internet {
             .insert(address.to_owned(), reply);
     }
 
+    /// Answer the next request for `https://<address>` with `reply`.
+    pub fn serve_once(&self, address: &str, reply: Reply) {
+        let mut once = self.state.once.lock().unwrap();
+        once.insert(address.to_owned(), reply);
+    }
+
+    /// Be a Git server for `https://<address>` with the repository in `dir`,
+    /// for those who send `authorization` if there is one.
+    pub fn serve_git(&self, address: &str, dir: &Path, authorization: Option<&str>) {
+        let git = Git {
+            dir: dir.to_owned(),
+            authorization: authorization.map(str::to_owned),
+        };
+        let mut repositories = self.state.repositories.lock().unwrap();
+        repositories.insert(address.to_owned(), git);
+    }
+
     /// The addresses requested so far, in order; clears the list.
     pub fn requests(&self) -> Vec<String> {
         self.heads().into_iter().map(|(target, _)| target).collect()
     }
 
-    /// Like [`requests`](Self::requests), with each request's head.
+    /// Like [`requests`](Self::requests), with each request's head and body.
     pub fn heads(&self) -> Vec<(String, String)> {
         std::mem::take(&mut self.state.requests.lock().unwrap())
     }
@@ -193,12 +228,40 @@ fn serve(mut stream: TcpStream, tls: Arc<ServerConfig>, state: &State) -> io::Re
     let connection = ServerConnection::new(tls).map_err(io::Error::other)?;
     let mut stream = StreamOwned::new(connection, stream);
     let head = read_head(&mut stream)?;
+    let length = header(&head, "content-length").and_then(|length| length.parse().ok());
+    let mut body = vec![0; length.unwrap_or(0)];
+    stream.read_exact(&mut body)?;
     let path = head.split(' ').nth(1).unwrap_or_default();
     let target = format!("{host}{path}");
-    let reply = state.routes.lock().unwrap().get(&target).cloned();
-    state.requests.lock().unwrap().push((target, head.clone()));
+    let request = format!("{head}{}", String::from_utf8_lossy(&body));
+    let once = state.once.lock().unwrap().remove(&target);
+    let reply = once.or_else(|| state.routes.lock().unwrap().get(&target).cloned());
+    let git = state
+        .repositories
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|(address, git)| {
+            let service = target.strip_prefix(address)?;
+            Some((git.clone(), service.to_owned()))
+        });
+    state.requests.lock().unwrap().push((target, request));
+    let reply = match (reply, git) {
+        (Some(reply), _) => reply,
+        (None, Some((git, service))) => upload_pack(&git, &service, &head, &body)?,
+        (None, None) => Reply::Status(404),
+    };
 
-    match reply.unwrap_or(Reply::Status(404)) {
+    match reply {
+        Reply::Posted(bytes) if head.starts_with("POST ") => {
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+                bytes.len()
+            )?;
+            stream.write_all(&bytes)?;
+        }
+        Reply::Posted(_) => stream.write_all(b"HTTP/1.1 405 Fixture\r\n\r\n")?,
         Reply::Body(bytes, etag) => {
             let known = header(&head, "if-none-match");
             if etag.is_some() && known == etag {
@@ -252,6 +315,38 @@ fn serve(mut stream: TcpStream, tls: Arc<ServerConfig>, state: &State) -> io::Re
     stream.sock.shutdown(std::net::Shutdown::Write)?;
     let _ = stream.sock.read(&mut [0; 64]);
     Ok(())
+}
+
+/// The two services of a Git server, answered by `git upload-pack`.
+fn upload_pack(git: &Git, service: &str, head: &str, body: &[u8]) -> io::Result<Reply> {
+    if git.authorization.is_some() && header(head, "authorization") != git.authorization {
+        return Ok(Reply::Status(401));
+    }
+    let advertise = service == "/info/refs?service=git-upload-pack";
+    if !advertise && service != "/git-upload-pack" {
+        return Ok(Reply::Status(404));
+    }
+    let mut command = repository::git(&git.dir);
+    if let Some(version) = header(head, "git-protocol") {
+        command.env("GIT_PROTOCOL", version);
+    }
+    command.args(["upload-pack", "--stateless-rpc"]);
+    if advertise {
+        command.arg("--advertise-refs");
+    }
+    let mut child = command
+        .arg(".")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    child.stdin.take().expect("piped").write_all(body)?;
+    let answer = child.wait_with_output()?.stdout;
+    Ok(if advertise {
+        Reply::body([b"001e# service=git-upload-pack\n0000", answer.as_slice()].concat())
+    } else {
+        Reply::Posted(answer)
+    })
 }
 
 /// The value of the header `name` (lowercase) in a request's head.
