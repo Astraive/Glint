@@ -36,6 +36,14 @@
   },
   "bundle": {
     "active": false,
-    "icon": ["icons/icon.ico"]
+    "icon": ["icons/icon.ico"],
+    "fileAssociations": [
+      {
+        "ext": ["glint"],
+        "name": "Glint theme",
+        "description": "Glint theme package",
+        "role": "Viewer"
+      }
+    ]
   }
 }

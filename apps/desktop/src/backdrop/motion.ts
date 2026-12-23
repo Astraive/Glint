@@ -89,18 +89,22 @@ export interface Placement {
 /** Below this width (app.css has the same limit) words and sculpture share the page. */
 export const NARROW = 1000;
 
-/** Where Home's large values may end: app.css gives them 56% of the page beside the 220px sidebar. */
-export function homeTextEnd(width: number): number {
+/** Areas with words beside the sculpture instead of below it. */
+const WORDS_BESIDE = new Set(["home", "installed"]);
+
+/** Where their words may end: app.css gives them 56% of the page beside the 220px sidebar. */
+export function textEnd(width: number): number {
   return 252 + 0.56 * (width - 284);
 }
 
-/** Home leaves room for the readings; the other pages give it the stage. */
+/** Home and Installed leave room for their words; the other pages give it the stage. */
 export function placement(area: string, width: number, height: number): Placement {
   const narrow = width < NARROW;
-  const stage = area === "home" ? { x: 0.81, y: 0.38, size: 0.29 } : { x: 0.76, y: 0.42, size: 0.34 };
+  const beside = WORDS_BESIDE.has(area);
+  const stage = beside ? { x: 0.81, y: 0.38, size: 0.29 } : { x: 0.76, y: 0.42, size: 0.34 };
   const radius = Math.min(height * stage.size, width * (narrow ? 0.17 : 0.2));
   return {
-    x: narrow ? width - radius * 1.05 : Math.max(width * stage.x, area === "home" ? homeTextEnd(width) + radius * 1.06 : 0),
+    x: narrow ? width - radius * 1.05 : Math.max(width * stage.x, beside ? textEnd(width) + radius * 1.06 : 0),
     y: height * stage.y,
     radius,
     // A small window puts words in front of it, so it steps back (the shader dims it too).
@@ -110,6 +114,15 @@ export function placement(area: string, width: number, height: number): Placemen
 
 /** Home's sphere is whole while the core is well and comes apart when it is not. */
 export const GAPS: Record<Tone | "pending", number> = { ok: 0.02, pending: 0.07, attention: 0.15, down: 0.36 };
+
+/** Installed's stack lies still, and lifts apart to take in a file. */
+export const LIFTED = 0.34;
+
+/** How far the area's sculpture has come apart. */
+export function gapOf(area: string, tone: Tone | "pending", receiving: boolean): number {
+  if (area === "installed") return receiving ? LIFTED : 0;
+  return GAPS[tone];
+}
 
 /** `#rrggbb`, or the `#rgb` a minifier makes of it, to three numbers from 0 to 1. */
 export function hexToRgb(hex: string): [number, number, number] {

@@ -95,6 +95,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/006_profile_documents.sql"),
         tables: &["profile_documents"],
     },
+    Migration {
+        version: 7,
+        name: "package-pins",
+        sql: include_str!("migrations/007_package_pins.sql"),
+        tables: &["packages"],
+    },
 ];
 
 /// The schema version this build migrates to.

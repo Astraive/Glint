@@ -1,8 +1,8 @@
 //! Build script for the Glint manager host (MGR-001).
 //!
-//! On Windows it runs `tauri-build` with an app manifest that names the
-//! only two commands, so each needs an explicit permission
-//! (`allow-daemon-status`, `allow-daemon-ping`) in `capabilities/`.
+//! On Windows it runs `tauri-build` with an app manifest that names every
+//! command (`src/commands.rs`), so each needs an explicit permission such as
+//! `allow-daemon-status` in `capabilities/`.
 //!
 //! `tauri::generate_context!` embeds `../dist`, the built web UI. When it has
 //! not been built (a plain `cargo clippy --workspace` on CI), the crate is
@@ -10,6 +10,9 @@
 //! except the asset embedding, and the binary says how to build the UI.
 
 use std::path::Path;
+
+#[cfg(windows)]
+include!("src/commands.rs");
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(glint_desktop_no_ui)");
@@ -26,9 +29,8 @@ fn main() {
     }
     #[cfg(windows)]
     tauri_build::try_build(
-        tauri_build::Attributes::new().app_manifest(
-            tauri_build::AppManifest::new().commands(&["daemon_status", "daemon_ping"]),
-        ),
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
     )
     .expect("tauri-build failed");
 }

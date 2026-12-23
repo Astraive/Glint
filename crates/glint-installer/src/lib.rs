@@ -74,7 +74,7 @@ mod rollback;
 
 pub use bundled::{
     Activated, BUNDLED_LOCATOR, BundledTheme, DEFAULT_ALIAS, DEFAULT_PROFILE, DEFAULT_THEME_ID,
-    Imported, SAFE_MODE_PROFILE, is_bundled,
+    Imported, Removed, SAFE_MODE_PROFILE, is_bundled,
 };
 pub use error::{ErrorCode, InstallError};
 pub use export::ExportedPackage;
@@ -84,7 +84,7 @@ pub use install::{InstallOptions, InstalledPackage, Installer};
 pub use profile::{
     PROFILE_FILE, PROFILE_LOCK_FILE, ProfileNotice, ProfileNoticeCode, ProfileState, store_digest,
 };
-pub use provenance::package_origin;
+pub use provenance::{package_origin, signing_name};
 pub use recover::RecoveryReport;
 pub use rollback::{
     ApplyError, ApplyErrorCode, ApplyOutcome, ApplyPlan, NativeAdapter, NativeChange, NativeError,

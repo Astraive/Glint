@@ -35,7 +35,7 @@ use glint_schema::{
     ThemeRef, parse_profile, parse_profile_lock,
 };
 use glint_storage::rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use glint_storage::{ActiveTheme, activate_in};
+use glint_storage::{ActiveTheme, activate_in, unix_now};
 
 use crate::bundled::{DEFAULT_THEME_ID, SAFE_MODE_PROFILE};
 use crate::error::InstallError;
@@ -583,6 +583,67 @@ impl Installer {
         self.fault(FaultPoint::ActivateBeforeFiles)?;
         let warnings = self.mirror_activation(documents.profile_id());
         Ok((active, warnings))
+    }
+
+    /// Take the release `removed` out of `profiles` and give `fallback` to
+    /// those that had it as their base theme (INS-009). Surfaces that showed
+    /// it go back to the base theme; everything else in the profiles stays.
+    /// One transaction for all of them. The active profile stays the active
+    /// one. Also returns what
+    /// [`mirror_activation`](Self::mirror_activation) has to say.
+    pub(crate) fn replace_in_profiles(
+        &mut self,
+        profiles: &[String],
+        removed: &PackageRelease,
+        fallback: &PackageRelease,
+    ) -> Result<Vec<String>, InstallError> {
+        let releases = self.releases()?;
+        let mut changed = Vec::new();
+        for profile_id in profiles {
+            let mut profile = self.current_profile(profile_id)?;
+            profile
+                .surfaces
+                .retain(|_, theme| theme.key != removed.key || theme.version != removed.version);
+            let base = releases
+                .iter()
+                .filter(|release| *release != removed)
+                .find(|release| {
+                    profile.base_theme.as_ref().is_some_and(|theme| {
+                        theme.key == release.key && theme.version == release.version
+                    })
+                })
+                .unwrap_or(fallback);
+            profile.base_theme = Some(ThemeRef::new(base.key.clone(), base.version.clone()));
+            let documents = self.documents(profile, base)?;
+            self.stage_profile_files(&documents)?;
+            changed.push(documents);
+        }
+        let active = self.storage.active_theme()?.map(|theme| theme.profile_id);
+        let tx = self
+            .storage
+            .connection_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(InstallError::db("begin fallback"))?;
+        for documents in &changed {
+            if active.as_deref() == Some(documents.profile_id()) {
+                activate_in(&tx, documents.profile_id(), &documents.base_digest)?;
+            } else {
+                tx.execute(
+                    "UPDATE profiles
+                        SET base_digest = ?2, revision = revision + 1, updated_at = ?3
+                      WHERE profile_id = ?1",
+                    params![documents.profile_id(), documents.base_digest, unix_now()],
+                )
+                .map_err(InstallError::db("give the profile its fallback"))?;
+            }
+            store_documents(&tx, documents)?;
+        }
+        tx.commit().map_err(InstallError::db("commit fallback"))?;
+        self.fault(FaultPoint::ActivateBeforeFiles)?;
+        Ok(changed
+            .iter()
+            .flat_map(|documents| self.mirror_activation(documents.profile_id()))
+            .collect())
     }
 
     /// Write both documents to temporary files, so an unwritable directory

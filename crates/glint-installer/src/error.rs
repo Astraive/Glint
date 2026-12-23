@@ -33,6 +33,10 @@ pub enum ErrorCode {
     /// The package is the active theme or pinned by a profile; removal is
     /// refused.
     InUse,
+    /// The user asked to keep the package; removal is refused.
+    Pinned,
+    /// The package is not the one the user reviewed.
+    NotAsReviewed,
     /// Something unexpected already occupies the package's store entry.
     StoreConflict,
     /// A fault injector stopped the operation at a named point, simulating a
@@ -79,6 +83,8 @@ impl ErrorCode {
         ErrorCode::OriginMismatch,
         ErrorCode::NotInstalled,
         ErrorCode::InUse,
+        ErrorCode::Pinned,
+        ErrorCode::NotAsReviewed,
         ErrorCode::StoreConflict,
         ErrorCode::Interrupted,
         ErrorCode::IdentityConflict,
@@ -103,6 +109,8 @@ impl ErrorCode {
             ErrorCode::OriginMismatch => "GLINT_INSTALL_ORIGIN_MISMATCH",
             ErrorCode::NotInstalled => "GLINT_INSTALL_NOT_INSTALLED",
             ErrorCode::InUse => "GLINT_INSTALL_IN_USE",
+            ErrorCode::Pinned => "GLINT_INSTALL_PINNED",
+            ErrorCode::NotAsReviewed => "GLINT_INSTALL_NOT_AS_REVIEWED",
             ErrorCode::StoreConflict => "GLINT_INSTALL_STORE_CONFLICT",
             ErrorCode::Interrupted => "GLINT_INSTALL_INTERRUPTED",
             ErrorCode::IdentityConflict => "GLINT_INSTALL_IDENTITY_CONFLICT",
@@ -154,6 +162,15 @@ pub enum InstallError {
         /// Profiles that reference it.
         profiles: Vec<String>,
     },
+    /// Removal refused: the user pinned this package.
+    Pinned(String),
+    /// The source holds another package than the user reviewed.
+    NotAsReviewed {
+        /// Digest of the reviewed package.
+        reviewed: String,
+        /// Digest of the package that is there now.
+        found: String,
+    },
     /// The store entry is occupied unexpectedly.
     StoreConflict(PathBuf),
     /// Stopped by a fault injector (simulated crash).
@@ -194,6 +211,15 @@ pub enum InstallError {
     },
     /// The profile document cannot be used.
     ProfileInvalid(String),
+    /// Removing a release failed after the profiles that used it had moved
+    /// away from it. The release stays installed; the profiles stay moved.
+    /// Its code and category are those of `source`.
+    NotRemoved {
+        /// The profiles that no longer use it.
+        moved_profiles: Vec<String>,
+        /// Why it was not removed.
+        source: Box<InstallError>,
+    },
 }
 
 impl InstallError {
@@ -210,6 +236,8 @@ impl InstallError {
             InstallError::OriginMismatch(_) => ErrorCode::OriginMismatch,
             InstallError::NotInstalled(_) => ErrorCode::NotInstalled,
             InstallError::InUse { .. } => ErrorCode::InUse,
+            InstallError::Pinned(_) => ErrorCode::Pinned,
+            InstallError::NotAsReviewed { .. } => ErrorCode::NotAsReviewed,
             InstallError::StoreConflict(_) => ErrorCode::StoreConflict,
             InstallError::Interrupted(_) => ErrorCode::Interrupted,
             InstallError::IdentityConflict { .. } => ErrorCode::IdentityConflict,
@@ -221,6 +249,7 @@ impl InstallError {
             InstallError::ReservedId(_) => ErrorCode::ReservedId,
             InstallError::Ambiguous { .. } => ErrorCode::Ambiguous,
             InstallError::ProfileInvalid(_) => ErrorCode::ProfileInvalid,
+            InstallError::NotRemoved { source, .. } => source.code(),
         }
     }
 
@@ -244,6 +273,7 @@ impl InstallError {
             {
                 ErrorCategory::PermissionDenied
             }
+            InstallError::NotRemoved { source, .. } => source.category(),
             _ => ErrorCategory::Failure,
         }
     }
@@ -277,6 +307,7 @@ impl InstallError {
     pub fn storage_error(&self) -> Option<&StorageError> {
         match self {
             InstallError::Storage(error) => Some(error),
+            InstallError::NotRemoved { source, .. } => source.storage_error(),
             _ => None,
         }
     }
@@ -306,6 +337,17 @@ impl From<StorageError> for InstallError {
 
 impl fmt::Display for InstallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let InstallError::NotRemoved {
+            moved_profiles,
+            source,
+        } = self
+        {
+            return write!(
+                f,
+                "{source}. The package stays installed; these profiles no longer use it: {}",
+                moved_profiles.join(", ")
+            );
+        }
         write!(f, "{}: ", self.code())?;
         match self {
             InstallError::Storage(error) => write!(f, "{error}"),
@@ -330,8 +372,19 @@ impl fmt::Display for InstallError {
             InstallError::NotInstalled(digest) => write!(f, "no installed package {digest}"),
             InstallError::InUse { digest, profiles } => write!(
                 f,
-                "package {digest} is used by profile(s) {}; switch or unpin first",
+                "package {digest} is used by profile(s) {}; switch them to another theme first, \
+                 or remove it with the default theme as their fallback",
                 profiles.join(", ")
+            ),
+            InstallError::Pinned(digest) => {
+                write!(
+                    f,
+                    "package {digest} is pinned; unpin it on the manager's Installed page first"
+                )
+            }
+            InstallError::NotAsReviewed { reviewed, found } => write!(
+                f,
+                "the package changed since it was reviewed ({reviewed} then, {found} now)"
             ),
             InstallError::StoreConflict(path) => {
                 write!(
@@ -384,6 +437,7 @@ impl fmt::Display for InstallError {
                 candidates.join(", ")
             ),
             InstallError::ProfileInvalid(detail) => write!(f, "invalid profile: {detail}"),
+            InstallError::NotRemoved { .. } => Ok(()), // written above
         }
     }
 }
@@ -395,6 +449,7 @@ impl std::error::Error for InstallError {
             InstallError::Io { source, .. } => Some(source),
             InstallError::Export(error) => Some(error),
             InstallError::Bundled(error) => Some(error),
+            InstallError::NotRemoved { source, .. } => Some(source.as_ref()),
             _ => None,
         }
     }

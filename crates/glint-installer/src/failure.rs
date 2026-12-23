@@ -192,7 +192,7 @@ impl InstallerFailure {
             }
             InstallerFailure::DependencyConflict => {
                 "Switch the profiles named above to another theme, or remove the installed release \
-                 first."
+                 first. `glint theme remove --fallback` gives them the default theme."
             }
             InstallerFailure::FilesystemFull => {
                 "Free some disk space and try again; nothing was changed."
@@ -289,10 +289,13 @@ impl InstallError {
         }
         match self.code() {
             ErrorCode::NotInstalled => Some(InstallerFailure::SourceNotFound),
-            ErrorCode::StoreCorrupt => Some(InstallerFailure::HashMismatch),
-            ErrorCode::InUse | ErrorCode::IdentityConflict | ErrorCode::ReservedId => {
-                Some(InstallerFailure::DependencyConflict)
+            ErrorCode::StoreCorrupt | ErrorCode::NotAsReviewed => {
+                Some(InstallerFailure::HashMismatch)
             }
+            ErrorCode::InUse
+            | ErrorCode::Pinned
+            | ErrorCode::IdentityConflict
+            | ErrorCode::ReservedId => Some(InstallerFailure::DependencyConflict),
             ErrorCode::FilesystemFull => Some(InstallerFailure::FilesystemFull),
             _ if self.category() == ErrorCategory::PermissionDenied => {
                 Some(InstallerFailure::PermissionDenied)

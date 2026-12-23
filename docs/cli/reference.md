@@ -46,7 +46,7 @@ success. `details.plannedIn` names the owning ticket.
 | `glint theme list` | implemented | - |
 | `glint theme update ID` | not implemented | CLI-005 |
 | `glint theme export [-o PATH] ID` | implemented | - |
-| `glint theme remove ID` | implemented | - |
+| `glint theme remove ID [--fallback]` | implemented | - |
 | `glint theme revert` | not implemented | CLI-004 |
 | `glint theme create [--template TEMPLATE] NAME` | not implemented | CRT-001 |
 | `glint theme dev [PATH]` | not implemented | CRT-005 |
@@ -176,7 +176,7 @@ theme is a no-op.
 | `glint theme import PATH` | Stages a `.glint` (or a theme directory, packed deterministically) through the strict reader and installs it **without activating**. A rejected package changes nothing: the inventory and the active theme are kept and staging is cleaned. Importing an installed digest is a no-op (`alreadyInstalled: true`), unless its stored files are damaged or missing: they are replaced (`alreadyInstalled: false`), and profiles that use the release keep it | `themeImport` |
 | `glint theme list` | Every installed release (sorted by ID, version, digest) and the active profile | `themeList` |
 | `glint theme export [-o PATH] ID` | Writes the release to `PATH` (default `./<id>-<version>.glint`) without local data (PKG-005): the archive it was installed from, byte for byte, whichever ZIP tool wrote it; no provenance, local paths, profiles or grants. Re-importing it yields the same digest and changes nothing (`canonical` is always `true`) | `themeExport` |
-| `glint theme remove ID` | Removes a release no profile uses; one in use is `GLINT_INSTALL_IN_USE` (exit 14) with `details.profiles` | `themeRemove` |
+| `glint theme remove ID` | Removes a release no profile uses; one in use is `GLINT_INSTALL_IN_USE` (exit 14) with `details.profiles`. `--fallback` removes it anyway: first, profiles that have it as their base theme get the default theme, and surfaces that came from it go back to the profile's own base theme (`movedProfiles` names all of them; also in the error `details` when the removal then fails). A release pinned in the manager is `GLINT_INSTALL_PINNED` either way | `themeRemove` |
 | `glint theme use ID` | Makes the release the base theme of the active profile, or of the `default` profile when none is active or safe mode is on | `themeActivation` |
 | `glint safe-mode` | Activates the bundled default theme in the separate `safe-mode` profile; other profiles keep their themes. Always works: a database that a newer Glint wrote or that cannot be migrated is kept, unchanged, next to a new one, and `databaseReplaced` (`reason`, `keptAs`) and the text output say where. They also name package entries that this version cannot read, which are moved next to the old database (`keptEntries`), and the settings that an interrupted change in the old database may have touched (`interruptedChange`). A cause that can go away (a full disk, a read-only or busy file) is an error instead | `themeActivation` |
 | `glint recover` | Undoes a theme change that a crash interrupted (INS-005): restores the native settings it had changed and lets themes be changed again. `recovered: false` when there is nothing to undo. If a setting cannot be restored, the command names it in `details.notRestored` (`adapter`, `setting`, `reason`) and exits 18; the interrupted change is over then too. A running core offers this in a `GLINT_CORE_WARN_PENDING_APPLY` warning and `glint doctor` in its `recovery` check. No native adapter exists yet, so no change can reach a native setting today | `applyRecovery` |

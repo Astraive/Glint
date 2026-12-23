@@ -286,12 +286,21 @@ fn every_request_type_is_listed_and_round_trips() {
         GlintRequest::ThemeList,
         GlintRequest::ThemeImport {
             path: "/fixtures/midnight.glint".into(),
+            reviewed: None,
+        },
+        GlintRequest::ThemeReview(glint_ipc::ReviewTarget::Path(
+            "/fixtures/midnight.glint".into(),
+        )),
+        GlintRequest::ThemePin {
+            theme: "dev.example.midnight".into(),
+            pinned: true,
         },
         GlintRequest::ThemeUse {
             theme: "default".into(),
         },
         GlintRequest::ThemeRemove {
             theme: "dev.example.midnight".into(),
+            fallback: false,
         },
         GlintRequest::ThemeExport {
             theme: "dev.example.midnight".into(),

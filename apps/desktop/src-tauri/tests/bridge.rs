@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use glint_desktop::bridge::{Bridge, CLIENT_NAME, DaemonStatus, PingResult};
 use glint_ipc::{
-    CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, Hub, IpcError, ServerOptions,
-    StateSummary, ThemeSummary, WarningInfo, serve,
+    CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest, Hub, IpcError,
+    OperationErrorKind, OperationFailure, ResponseBody, ServerOptions, StateSummary,
+    ThemeListReply, ThemeSummary, WarningInfo, serve,
 };
 use glint_storage::GlintPaths;
 
@@ -108,4 +109,58 @@ fn no_core_is_reported_as_unavailable_not_as_state() {
         PingResult::Unreachable { problem } => assert_eq!(problem.category, "unavailable"),
         other => panic!("expected unreachable, got {other:?}"),
     }
+}
+
+/// A core that refuses to remove a release in use and lists nothing.
+struct Refusing;
+
+impl Control for Refusing {
+    fn shutdown(&self) -> Result<bool, IpcError> {
+        panic!("the manager never sends shutdown");
+    }
+
+    fn operate(&self, request: &GlintRequest) -> Result<ResponseBody, IpcError> {
+        match request {
+            GlintRequest::ThemeList => Ok(ResponseBody::ThemeList(ThemeListReply::new(
+                Vec::new(),
+                None,
+            ))),
+            GlintRequest::ThemeRemove { fallback, .. } => {
+                assert!(!fallback, "only on the user's word");
+                Err(IpcError::operation_failed(
+                    OperationFailure::new("GLINT_INSTALL_IN_USE", OperationErrorKind::Failure)
+                        .with_detail("taxonomy", "dependency-conflict")
+                        .with_detail("profiles", vec!["default", "work"]),
+                    "used by two profiles",
+                ))
+            }
+            other => panic!("unexpected {}", other.type_name()),
+        }
+    }
+}
+
+/// A refused operation keeps the installer's code, its class and the profiles
+/// in the way, so the page can say what to do.
+#[test]
+fn a_refused_operation_keeps_its_code_class_and_profiles() {
+    let (_tmp, paths) = root();
+    let hub = Arc::new(Hub::new(CoreSnapshot::new(1)));
+    let server = serve(
+        &paths,
+        Arc::clone(&hub),
+        Arc::new(Refusing),
+        ServerOptions::named("glint-test/0"),
+    )
+    .unwrap();
+    let bridge = Bridge::new(paths);
+    assert!(bridge.themes().unwrap().packages.is_empty());
+    let problem = bridge.remove("0".repeat(64), false).unwrap_err();
+    assert_eq!(problem.code, "GLINT_INSTALL_IN_USE");
+    assert_eq!(problem.failure.as_deref(), Some("dependency-conflict"));
+    assert_eq!(*problem.profiles, ["default", "work"]);
+    server.stop();
+    let gone = bridge.themes().unwrap_err();
+    assert_eq!(gone.category, "unavailable");
+    let json = serde_json::to_value(&gone).unwrap();
+    assert!(json.get("failure").is_none() && json.get("profiles").is_none());
 }

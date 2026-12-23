@@ -39,13 +39,23 @@ pub enum OperationError {
     Core(CoreError),
     /// The daemon refused or failed it; nothing was changed.
     Daemon(DaemonError),
+    /// The daemon failed it after a part that changed the theme was
+    /// committed, such as a removal after its profiles moved.
+    Partly {
+        /// What failed.
+        error: DaemonError,
+        /// The theme that is selected and presented now.
+        theme: Box<ThemeSelection>,
+    },
 }
 
 impl fmt::Display for OperationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             OperationError::Core(error) => write!(f, "{error}"),
-            OperationError::Daemon(error) => write!(f, "{error}"),
+            OperationError::Daemon(error) | OperationError::Partly { error, .. } => {
+                write!(f, "{error}")
+            }
         }
     }
 }

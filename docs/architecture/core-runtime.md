@@ -46,7 +46,9 @@ across the contract (`GLINT_DAEMON_*`, `GLINT_SHELL_*`, and the wrapped
    [single instance](#single-instance)), before anything opens the
    database.
 3. `open-state`: the daemon opens the database (migrating, or quarantining a
-   corrupt one), takes the installer lock and runs `recover_pending`.
+   corrupt one), takes the installer lock and runs `recover_pending`. Installed
+   themes and the active theme come back after a quarantine. Pins live only in
+   the database, so the warning says that nothing is pinned any more.
 4. `resolve-config`: bundled defaults plus the user `config.toml`. A
    rejected user config is a warning and the defaults apply.
 5. `discover-capabilities`: through the daemon's `CapabilityAdapter`. Until
@@ -215,8 +217,9 @@ Once `Runtime::start` returns, the host serves the core over local IPC
   requests are a closed set: `ping`, `get-status`, `get-snapshot`,
   `get-state`, `get-config`, `get-capabilities`, `get-theme`, `subscribe`,
   `shutdown`, and the typed theme operations `theme-list`, `theme-import`,
-  `theme-use`, `theme-remove`, `theme-export`, `safe-mode` (CLI-006) and
-  `recover-apply` (INS-005). Those were added to version 1 as new request
+  `theme-use`, `theme-remove`, `theme-export`, `safe-mode` (CLI-006),
+  `recover-apply` (INS-005), `theme-review` (MGR-004) and `theme-pin`
+  (INS-009). Those were added to version 1 as new request
   types, which ADR 0010's evolution rule allows; a core without them answers
   `GLINT_IPC_UNKNOWN_REQUEST`, one that does not perform operations
   `GLINT_IPC_OPERATION_UNSUPPORTED`. Anything else is
