@@ -47,7 +47,8 @@ fn hand_over(project: &Project, home: &Home) -> InstalledPackage {
     let packed = project.theme(&["pack", "-o", file.to_str().unwrap()], None, 0);
     assert_eq!(packed["data"]["warnings"], 0);
     let given = home.work().join("given.glint");
-    fs::rename(&file, &given).unwrap();
+    // Two temporary folders can be on two disks.
+    fs::copy(&file, &given).unwrap();
 
     let imported = consumer(home, &["theme", "import", "given.glint"]);
     assert_eq!(imported["package"]["digest"], packed["data"]["sha256"]);
