@@ -6,7 +6,7 @@ This file lists every third-party dependency recorded in `Cargo.lock` and the in
 
 It is an inventory of declared package metadata, not legal advice and not a release notice bundle. Where a package declares an `OR` expression, the license column shows the whole expression; the policy accepts a package when at least one alternative is on the allow-list. No Glint release exists yet, so no release-time NOTICE file has been produced (planned under REL-009).
 
-## Rust crates (415)
+## Rust crates (417)
 
 Source: `cargo metadata --locked --all-features`, which covers every target platform and optional dependency in `Cargo.lock`, excluding Glint's own workspace crates. Enforced by `deny.toml`.
 
@@ -187,7 +187,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | khronos_api | 3.1.0 | Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
 | libredox | 0.1.25 | MIT |
-| libsqlite3-sys | 0.40.0 | MIT |
+| libsqlite3-sys | 0.41.0 | MIT |
 | link-section | 0.19.4 | Apache-2.0 OR MIT |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | litemap | 0.8.3 | Unicode-3.0 |
@@ -264,7 +264,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 |
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
 | reqwest | 0.13.5 | MIT OR Apache-2.0 |
-| rusqlite | 0.43.0 | MIT |
+| rusqlite | 0.44.0 | MIT |
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -399,10 +399,12 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | windows-future | 0.3.2 | MIT OR Apache-2.0 |
 | windows-implement | 0.60.2 | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.45.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
 | windows-targets | 0.42.2 | MIT OR Apache-2.0 |
@@ -455,7 +457,7 @@ Source: `pnpm licenses list --json`. "Scope" is `production` for packages reacha
 | @types/react-dom | 19.3.0 | MIT | development |
 | @types/whatwg-mimetype | 3.0.2 | MIT | development |
 | @types/ws | 8.18.2 | MIT | development |
-| @typescript/typescript-<platform> | 7.0.2 | Apache-2.0 | development |
+| @typescript/typescript-<platform> | 7.1.2 | Apache-2.0 | development |
 | @ui-sdk/core | 0.1.0-beta.13 | Apache-2.0 | production |
 | @ui-sdk/react | 0.1.0-beta.13 | Apache-2.0 | production |
 | @vitejs/plugin-react | 6.3.1 | MIT | development |
@@ -497,7 +499,7 @@ Source: `pnpm licenses list --json`. "Scope" is `production` for packages reacha
 | tinybench | 6.2.5 | MIT | development |
 | tinyexec | 1.5.1 | MIT | development |
 | tinyglobby | 0.2.17 | MIT | development |
-| typescript | 7.0.2 | Apache-2.0 | development |
+| typescript | 7.1.2 | Apache-2.0 | development |
 | undici-types | 7.24.6 | MIT | development |
 | vite | 8.4.4 | MIT | development |
 | vitest | 5.1.2 | MIT | development |
