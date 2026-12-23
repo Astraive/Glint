@@ -157,7 +157,7 @@ function collapsePlatformBinaries(rows) {
 
 // Returns [{ name, version, license, source }] for non-workspace crates.
 export function listCratePackages() {
-  const result = run("cargo", ["metadata", "--locked", "--format-version", "1"]);
+  const result = run("cargo", ["metadata", "--locked", "--all-features", "--format-version", "1"]);
   if (result.status !== 0) {
     throw new Error(`cargo metadata failed (exit ${result.status}): ${result.stderr}`);
   }
