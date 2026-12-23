@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- A [user guide](docs/user-guide.md) (`[DOC-006]`), a guide to [publishing a theme](docs/publishing.md) without an account (`[DOC-004]`) and [recipes](docs/recipes.md) for creators (`[DOC-005]`). CI checks their commands against the program.
+- Three example themes in [`examples/`](examples/README.md) (`[THM-005]`): Graphite without a build, Quicksilver in React and the Mercury clock widget, with a font drawn for it.
+- [Platform compatibility](docs/platform-compatibility.md) (`[DOC-003]`): what was seen or tested in which exact environment, and a row for Ferox (`[FRX-005]`). No system is supported yet.
+- Pictures of every surface, compared in the WebView2 engine (`[QA-008]`).
 - Native providers for volume, power, network and more on Windows (`[WIN-006]`, `[WIN-007]`) and Linux (`[LNX-004]`), with events and typed reasons for what is missing.
 - Wallpaper and desktop preferences in the apply journal: per monitor on Windows (`[WIN-002]`) with slideshows (`[WIN-014]`), GNOME and Plasma (`[LNX-005]`), GTK colour scheme and cursor (`[LNX-012]`), Plasma colours and global theme (`[LNX-008]`). A failure or a crash puts the old value back.
 - Ctrl+Alt+Shift+R turns safe mode on in Windows (`[WIN-013]`), whatever the theme does.
