@@ -17,6 +17,8 @@
 //! - On Windows, [`host`] opens the Tauri window and answers the commands in
 //!   [`commands`], each allow-listed in `capabilities/main.json`. No command
 //!   takes a path or runs anything, and the core stays the only writer.
+//!   [`preview_window`] is a second window that shows themes on a simulated
+//!   desktop (`glint-preview`). It may call no command.
 //!
 //! Windows is the only host the manager is built for (ADR 0002). Elsewhere
 //! the binary reports that the platform is unsupported.
@@ -31,6 +33,8 @@ pub mod navigation;
 
 #[cfg(windows)]
 pub mod host;
+#[cfg(windows)]
+pub mod preview_window;
 
 #[cfg(windows)]
 pub use host::run;

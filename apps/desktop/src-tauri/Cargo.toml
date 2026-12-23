@@ -32,6 +32,8 @@ glint-diagnostics = { path = "../../../crates/glint-diagnostics" }
 # The class of a failed download (INS-006).
 glint-installer = { path = "../../../crates/glint-installer" }
 glint-ipc = { path = "../../../crates/glint-ipc" }
+# The themes on a simulated desktop (MGR-003).
+glint-preview = { path = "../../../crates/glint-preview" }
 # The Discover page (MGR-005): registries, their themes and the downloads.
 glint-registry = { path = "../../../crates/glint-registry" }
 glint-schema = { path = "../../../crates/glint-schema" }

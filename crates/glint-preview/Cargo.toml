@@ -1,0 +1,38 @@
+[package]
+name = "glint-preview"
+description = "The safe preview host: shows a theme's surfaces on a simulated desktop, with made-up data and no native action."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Portable: the pages are served on this computer only and shown by whatever
+# engine opens them, so no OS binding and no HTTP crate is needed.
+[dependencies]
+glint-events = { path = "../glint-events" }
+glint-package = { path = "../glint-package" }
+glint-platform = { path = "../glint-platform" }
+# The same asset origin, policy and bridge that a native host uses.
+glint-renderer = { path = "../glint-renderer" }
+glint-schema = { path = "../glint-schema" }
+glint-sources = { path = "../glint-sources" }
+glint-storage = { path = "../glint-storage" }
+glint-surfaces = { path = "../glint-surfaces" }
+glint-system = { path = "../glint-system" }
+# The secret part of the preview's address.
+getrandom = "0.4.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tempfile = "3.27.0"
+
+[dev-dependencies]
+# A theme that is really installed.
+glint-installer = { path = "../glint-installer" }
+
+[build-dependencies]
+glint-package = { path = "../glint-package" }
+
+[lints]
+workspace = true

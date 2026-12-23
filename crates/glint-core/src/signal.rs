@@ -112,3 +112,25 @@ impl PanicSwitch {
         self.pressed.swap(false, Ordering::SeqCst)
     }
 }
+
+/// Where a surface host reports renderers that died (RND-004), from any thread.
+/// The runtime restarts the surface or enters safe mode, between two operations.
+#[derive(Debug, Clone, Default)]
+pub struct CrashReports {
+    surfaces: Arc<Mutex<Vec<String>>>,
+}
+
+impl CrashReports {
+    /// The renderer of the surface with this ID ended or stopped answering.
+    pub fn report(&self, surface: impl Into<String>) {
+        self.lock().push(surface.into());
+    }
+
+    pub(crate) fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.lock())
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
+        self.surfaces.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}

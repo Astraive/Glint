@@ -141,7 +141,13 @@ jobs:
       # Node.js, then import them without it and look at them in a browser.
       - name: Take new themes from an idea to somebody else's computer
         if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
-        run: cargo test --locked -p glint-cli --test theme_build --test creator_roundtrip -- --ignored
+        run: cargo test --locked -p glint-cli --test theme_build --test creator_roundtrip --test theme_dev -- --ignored
+      # RND-007, CRT-005, CRT-006, RND-004, RND-006: the preview in a real browser,
+      # with the default theme, a hostile one and one that hangs. Prints what it sees.
+      - name: Look at the theme preview in a browser
+        if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
+        timeout-minutes: 10
+        run: node apps/cli/tests/browser/preview.mjs target/debug
       # MGR-002, MGR-004, MGR-012: the binaries the tests just built, run
       # together: a real core and the manager's real WebView2 window, driven by
       # keyboard, mouse and a dropped file. Prints what it sees.
@@ -239,11 +245,11 @@ jobs:
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --locked -p glint-cli --test hostile_import --test theme_validate_tokens --test theme_validate_integrity -- --nocapture
 
-      # WIN-001, RND-002: again with their output, so that the log shows what
+      # WIN-001, RND-002, RND-006, RND-009: again with their output, so that the log shows what
       # this machine offers and what WebView2 refused.
       - name: Show the Windows capability map and the WebView2 policy log
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
-        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test panic_shortcut -- --nocapture --test-threads=1
+        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test bridge_hostile --test exfiltration_channels --test panic_shortcut -- --nocapture --test-threads=1
 
       # PRJ-003: a green job here is hosted-runner evidence only. It never marks
       # a platform supported; see docs/quality/test-matrix.md.

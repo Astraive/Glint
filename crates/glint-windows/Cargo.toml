@@ -38,12 +38,15 @@ windows = { version = "0.62.2", features = [
 [dev-dependencies]
 serde_json = "1"
 
-# tests/webview_policy.rs puts the portable renderer policy into a real
-# WebView2. The product host that will do the same is WIN-004.
+# webview_policy.rs, bridge_hostile.rs and exfiltration_channels.rs in tests/ put
+# the portable renderer policy and bridge into a real WebView2. The product host
+# that will do the same is WIN-004.
 [target.'cfg(windows)'.dev-dependencies]
+glint-events = { path = "../glint-events" }
 glint-installer = { path = "../glint-installer" }
 glint-package = { path = "../glint-package" }
 glint-renderer = { path = "../glint-renderer" }
+glint-schema = { path = "../glint-schema" }
 glint-sources = { path = "../glint-sources" }
 glint-storage = { path = "../glint-storage" }
 tempfile = "3.27.0"
