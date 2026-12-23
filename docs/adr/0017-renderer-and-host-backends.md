@@ -43,8 +43,9 @@ Three rules hold for every engine, because all three showed the same behaviour:
    verified files. The CSP is a response header.
 2. The host decides every navigation and new window. On WebView2 it also
    answers every request that `WebResourceRequested` covers; on both WebKits,
-   content rules in the engine take that place. That event is not known to cover
-   WebSocket, so on WebView2 the CSP counts as its only layer until measured.
+   content rules in the engine take that place. That event does not cover
+   WebSocket, so on WebView2 only the CSP stops one
+   ([measured](../security/renderer-policy.md#what-each-engine-enforces)).
 3. The host expects the renderer process to die, notices, and loads again.
 
 ### Fallbacks

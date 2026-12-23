@@ -11,6 +11,7 @@ use std::{
 };
 
 use block2::{DynBlock, RcBlock};
+use glint_renderer::{RequestKind, VIOLATION_REPORTER};
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
@@ -34,7 +35,7 @@ use objc2_web_kit::{
 };
 use serde_json::Value;
 
-use crate::bundle::{self, NAVIGATIONS, ORIGIN, Options, PANEL_HEIGHT, SCHEME};
+use crate::bundle::{self, Checks, NAVIGATIONS, ORIGIN, Options, PANEL_HEIGHT, SCHEME, Theme};
 
 struct Failure(String);
 
@@ -53,6 +54,13 @@ struct Seen {
     probes: RefCell<Option<Value>>,
     terminations: Cell<u32>,
     quit: Cell<bool>,
+    theme: RefCell<Option<Theme>>,
+}
+
+impl Seen {
+    fn allows(&self, kind: RequestKind, url: &str) -> bool {
+        bundle::allows(&self.theme, &self.blocked, kind, url)
+    }
 }
 
 fn url_of(request: &NSURLRequest) -> String {
@@ -78,22 +86,26 @@ define_class!(
         fn start_task(&self, _view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
             let request = unsafe { task.request() };
             let Some(url) = request.URL() else { return };
-            let (status, asset) = match bundle::asset_for_url(&url_of(&request)) {
-                Some(asset) => (200, asset),
-                None => (
-                    404,
-                    bundle::Asset { mime: "text/plain", body: "", csp: Some(bundle::CSP) },
-                ),
+            let address = url_of(&request);
+            let (status, body, headers) = match &mut *self.ivars().theme.borrow_mut() {
+                // Whatever the policy says, headers included, as the product
+                // host will answer.
+                Some(theme) => {
+                    let method = request.HTTPMethod().map(|m| m.to_string()).unwrap_or_default();
+                    let answer = theme.policy.respond(&method, &address);
+                    let headers = answer.headers().to_vec();
+                    (answer.status, answer.body, headers)
+                }
+                None => {
+                    let (status, asset) = match bundle::asset_for_url(&address) {
+                        Some(asset) => (200, asset),
+                        None => (404, bundle::Asset { mime: "text/plain", body: "", csp: Some(bundle::CSP) }),
+                    };
+                    let mut headers = vec![("Content-Type", asset.mime), ("X-Content-Type-Options", "nosniff")];
+                    headers.extend(asset.csp.map(|csp| ("Content-Security-Policy", csp)));
+                    (status, asset.body.as_bytes().to_vec(), headers)
+                }
             };
-            let length = asset.body.len().to_string();
-            let mut headers = vec![
-                ("Content-Type", asset.mime),
-                ("Content-Length", length.as_str()),
-                ("X-Content-Type-Options", "nosniff"),
-            ];
-            if let Some(csp) = asset.csp {
-                headers.push(("Content-Security-Policy", csp));
-            }
             let names: Vec<_> = headers.iter().map(|(name, _)| NSString::from_str(name)).collect();
             let values: Vec<_> = headers.iter().map(|(_, value)| NSString::from_str(value)).collect();
             let names: Vec<&NSString> = names.iter().map(|name| &**name).collect();
@@ -101,7 +113,7 @@ define_class!(
             let Some(response) = NSHTTPURLResponse::initWithURL_statusCode_HTTPVersion_headerFields(
                 NSHTTPURLResponse::alloc(),
                 &url,
-                status,
+                status as isize,
                 Some(ns_string!("HTTP/1.1")),
                 Some(&headers),
             ) else {
@@ -110,7 +122,7 @@ define_class!(
             // The task is answered synchronously, so it cannot have been stopped.
             unsafe {
                 task.didReceiveResponse(&response);
-                task.didReceiveData(&NSData::with_bytes(asset.body.as_bytes()));
+                task.didReceiveData(&NSData::with_bytes(&body));
                 task.didFinish();
             }
         }
@@ -129,10 +141,15 @@ define_class!(
         ) {
             let request = unsafe { action.request() };
             let url = url_of(&request);
-            if bundle::may_navigate(&url) {
+            // SAFETY: plain getters. No target frame means a new window.
+            let kind = match unsafe { action.targetFrame() } {
+                None => RequestKind::NewWindow,
+                Some(frame) if unsafe { frame.isMainFrame() } => RequestKind::Navigation,
+                Some(_) => RequestKind::Frame,
+            };
+            if self.ivars().allows(kind, &url) {
                 decide.call((WKNavigationActionPolicy::Allow,));
             } else {
-                self.ivars().blocked.borrow_mut().push(format!("NavigationAction {url}"));
                 decide.call((WKNavigationActionPolicy::Cancel,));
             }
         }
@@ -170,7 +187,7 @@ define_class!(
         ) -> Option<Retained<WKWebView>> {
             let request = unsafe { action.request() };
             let url = url_of(&request);
-            self.ivars().blocked.borrow_mut().push(format!("Create {url}"));
+            self.ivars().allows(RequestKind::NewWindow, &url);
             None
         }
     }
@@ -182,6 +199,11 @@ define_class!(
             let Some(text) = body.downcast_ref::<NSString>().map(|text| text.to_string()) else {
                 return;
             };
+            if let Some(theme) = self.ivars().theme.borrow_mut().as_mut()
+                && theme.policy.observe_message(&text)
+            {
+                return;
+            }
             if text == "quit" {
                 self.ivars().quit.set(true);
             } else if let Some(report) = text.strip_prefix("probes:") {
@@ -216,13 +238,27 @@ pub fn run(options: &Options) -> ExitCode {
         eprintln!("error: AppKit needs the main thread");
         return ExitCode::from(1);
     };
-    let result = App::new(mtm).and_then(|app| {
-        app.load("panel.html")?;
+    let theme = match options.theme.as_deref().map(Theme::open).transpose() {
+        Ok(theme) => theme,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    let page = theme.as_ref().map_or_else(
+        || format!("{ORIGIN}panel.html"),
+        |theme| theme.entry.clone(),
+    );
+    let result = App::new(mtm, theme).and_then(|app| {
+        app.load(&page)?;
         observe("first_load_ms", started.elapsed().as_millis());
         app.evaluate(
-            "window.glintSpikeDeliver('workspaces:' + JSON.stringify([\
+            "window.glintSpikeDeliver?.('workspaces:' + JSON.stringify([\
              { name: 'Desktop 1', focused: true }, { name: 'Desktop 2', focused: false }]))",
         );
+        if options.smoke && options.theme.is_some() {
+            return app.smoke_theme(&page);
+        }
         if options.smoke {
             return app.smoke(options.value.as_deref());
         }
@@ -243,14 +279,35 @@ pub fn run(options: &Options) -> ExitCode {
 }
 
 impl App {
-    fn new(mtm: MainThreadMarker) -> Result<Self, Failure> {
+    fn new(mtm: MainThreadMarker, theme: Option<Theme>) -> Result<Self, Failure> {
         let application = NSApplication::sharedApplication(mtm);
         // No Dock icon and no menu bar of its own.
         application.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
         application.finishLaunching();
         let screen = NSScreen::mainScreen(mtm).ok_or_else(|| Failure("no screen".to_owned()))?;
 
-        let seen = Rc::new(Seen::default());
+        // A theme gets only the product's violation reporter.
+        let scripts: &[_] = if theme.is_some() {
+            &[(
+                VIOLATION_REPORTER,
+                WKUserScriptInjectionTime::AtDocumentStart,
+            )]
+        } else {
+            &[
+                (
+                    bundle::BRIDGE_SCRIPT,
+                    WKUserScriptInjectionTime::AtDocumentStart,
+                ),
+                (
+                    bundle::WORKSPACES_SCRIPT,
+                    WKUserScriptInjectionTime::AtDocumentEnd,
+                ),
+            ]
+        };
+        let seen = Rc::new(Seen {
+            theme: RefCell::new(theme),
+            ..Seen::default()
+        });
         let host = Host::new(mtm, seen.clone());
         let content = unsafe { WKUserContentController::new(mtm) };
         let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
@@ -260,31 +317,24 @@ impl App {
                 ProtocolObject::from_ref(&*host),
                 ns_string!("glint"),
             );
-            for (source, time) in [
-                (
-                    bundle::BRIDGE_SCRIPT,
-                    WKUserScriptInjectionTime::AtDocumentStart,
-                ),
-                (
-                    bundle::WORKSPACES_SCRIPT,
-                    WKUserScriptInjectionTime::AtDocumentEnd,
-                ),
-            ] {
+            for (source, time) in scripts {
                 content.addUserScript(
                     &WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
                         WKUserScript::alloc(mtm),
                         &NSString::from_str(source),
-                        time,
+                        *time,
                         true,
                     ),
                 );
             }
             configuration.setUserContentController(&content);
             configuration.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
-            configuration.setURLSchemeHandler_forURLScheme(
-                Some(ProtocolObject::from_ref(&*host)),
-                &NSString::from_str(SCHEME),
-            );
+            for scheme in [SCHEME, glint_renderer::SCHEME] {
+                configuration.setURLSchemeHandler_forURLScheme(
+                    Some(ProtocolObject::from_ref(&*host)),
+                    &NSString::from_str(scheme),
+                );
+            }
         }
 
         // Directly below the menu bar, which the visible frame leaves out.
@@ -337,13 +387,7 @@ impl App {
     }
 
     fn smoke(&self, wallpaper: Option<&str>) -> Result<bool, Failure> {
-        let mut failures = Vec::new();
-        let mut check = |name: &str, passed: bool| {
-            println!("check.{name} = {}", if passed { "pass" } else { "FAIL" });
-            if !passed {
-                failures.push(name.to_owned());
-            }
-        };
+        let mut checks = Checks::default();
         observe(
             "macos",
             NSProcessInfo::processInfo().operatingSystemVersionString(),
@@ -367,8 +411,8 @@ impl App {
             "window",
             format!("{} number {}", rect(frame), self.window.windowNumber()),
         );
-        check("height_44", frame.size.height == f64::from(PANEL_HEIGHT));
-        check(
+        checks.that("height_44", frame.size.height == f64::from(PANEL_HEIGHT));
+        checks.that(
             "takes_no_focus",
             !self.window.isKeyWindow() && !self.application.isActive(),
         );
@@ -394,7 +438,7 @@ impl App {
                     self.window.isVisible()
                 ),
             );
-            check(
+            checks.that(
                 &format!("level.{name}"),
                 self.window.level() == level && self.window.isVisible(),
             );
@@ -403,47 +447,30 @@ impl App {
         // 1. The panel page with the CSP header and no other layer.
         let report = self.probe()?;
         observe("probes.csp", &report);
-        check("page_styled_and_scripted", bundle::panel_works(&report));
-        check("csp_blocks_all", bundle::csp_failures(&report).is_empty());
+        checks.that("page_styled_and_scripted", bundle::panel_works(&report));
+        checks.that("csp_blocks_all", bundle::csp_failures(&report).is_empty());
         observe("secure_context", &report["secureContext"]);
 
         // 2. A page without a policy, to show what the engine does on its own.
-        self.load("control.html")?;
+        self.load(&format!("{ORIGIN}control.html"))?;
         observe("probes.no_policy", self.probe()?);
 
         // 3. The same page with only the content rules.
         self.add_content_rules()?;
-        self.load("control.html")?;
+        self.load(&format!("{ORIGIN}control.html"))?;
         let report = self.probe()?;
         observe("probes.content_rules", &report);
-        check(
+        checks.that(
             "content_rules_block_network",
             bundle::content_rule_failures(&report).is_empty(),
         );
 
         // 4. Navigation attempts from the panel with everything on.
-        self.load("panel.html")?;
-        for (name, script) in NAVIGATIONS {
-            self.seen.blocked.borrow_mut().clear();
-            let failed = self.seen.failed_loads.borrow().len();
-            self.evaluate(script);
-            self.pump(Duration::from_millis(700));
-            let stayed = unsafe { self.view.URL() }
-                .and_then(|url| url.absoluteString())
-                .is_some_and(|url| url.to_string() == format!("{ORIGIN}panel.html"));
-            observe(
-                &format!("navigation.{name}"),
-                format!(
-                    "stayed={stayed} host_refused={:?} engine_refused={:?}",
-                    self.seen.blocked.borrow(),
-                    &self.seen.failed_loads.borrow()[failed..]
-                ),
-            );
-            check(&format!("navigation.{name}"), stayed);
-        }
+        self.load(&format!("{ORIGIN}panel.html"))?;
+        self.navigations(&format!("{ORIGIN}panel.html"), &mut checks);
 
         if let Some(image) = wallpaper {
-            check(
+            checks.that(
                 "wallpaper_set_and_restored",
                 self.wallpaper(Path::new(image))?,
             );
@@ -459,24 +486,68 @@ impl App {
         observe("terminations", self.seen.terminations.get());
         if noticed {
             let restarted = Instant::now();
-            self.load("panel.html")?;
+            self.load(&format!("{ORIGIN}panel.html"))?;
             observe(
                 "reload_after_termination_ms",
                 restarted.elapsed().as_millis(),
             );
         }
-        check("renderer_loss_noticed_and_recovered", noticed);
+        checks.that("renderer_loss_noticed_and_recovered", noticed);
 
         self.window.close();
-        println!(
-            "result = {}",
-            if failures.is_empty() {
-                "PASS".to_owned()
-            } else {
-                format!("FAIL {failures:?}")
-            }
+        Ok(checks.finish())
+    }
+
+    /// The same probes against a theme package under `glint-renderer`.
+    fn smoke_theme(&self, page: &str) -> Result<bool, Failure> {
+        let mut checks = Checks::default();
+        self.pump(Duration::from_secs(1));
+        let report = self.probe()?;
+        observe("probes.theme", &report);
+        checks.that(
+            "theme_shown",
+            report["page"]["text"]
+                .as_str()
+                .is_some_and(|t| !t.is_empty()),
         );
-        Ok(failures.is_empty())
+        checks.that(
+            "own_origin",
+            report["origin"]
+                .as_str()
+                .is_some_and(|o| page.starts_with(&format!("{o}/"))),
+        );
+        checks.that("csp_blocks_all", bundle::csp_failures(&report).is_empty());
+        self.add_content_rules()?;
+        self.navigations(page, &mut checks);
+        if let Some(theme) = self.seen.theme.borrow().as_ref() {
+            observe("theme_refusals", theme.refusals());
+            checks.that("refusals_logged", theme.missing_refusals().is_empty());
+        }
+        // Removes the extracted theme.
+        self.seen.theme.take();
+        Ok(checks.finish())
+    }
+
+    /// Tries to leave `page` in every way of [`NAVIGATIONS`].
+    fn navigations(&self, page: &str, checks: &mut Checks) {
+        for (name, script) in NAVIGATIONS {
+            self.seen.blocked.borrow_mut().clear();
+            let failed = self.seen.failed_loads.borrow().len();
+            self.evaluate(script);
+            self.pump(Duration::from_millis(700));
+            let stayed = unsafe { self.view.URL() }
+                .and_then(|url| url.absoluteString())
+                .is_some_and(|url| url.to_string() == page);
+            observe(
+                &format!("navigation.{name}"),
+                format!(
+                    "stayed={stayed} host_refused={:?} engine_refused={:?}",
+                    self.seen.blocked.borrow(),
+                    &self.seen.failed_loads.borrow()[failed..]
+                ),
+            );
+            checks.that(&format!("navigation.{name}"), stayed);
+        }
     }
 
     /// Sets the wallpaper of the main screen, reads it back and restores the
@@ -557,7 +628,7 @@ impl App {
 
     fn load(&self, page: &str) -> Result<(), Failure> {
         let before = self.seen.finished_loads.get();
-        let url = NSURL::URLWithString(&NSString::from_str(&format!("{ORIGIN}{page}")))
+        let url = NSURL::URLWithString(&NSString::from_str(page))
             .ok_or_else(|| Failure(format!("{page} is no URL")))?;
         unsafe { self.view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
         if self.pump_until(Duration::from_secs(60), || {

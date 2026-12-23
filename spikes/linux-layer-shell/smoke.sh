@@ -76,6 +76,18 @@ grep -v '^script result' "$out/spike.err" | sort | uniq -c | head -40 || true
 check smoke_exit_code "$status" 0
 check usable_after_exit "$(usable HEADLESS-1)" "0,0 1920x1080"
 
+section "the default theme through the glint:// origin"
+theme=$(dirname "$0")/../../themes/default
+status=0
+timeout 300 "$spike" --smoke --theme "$theme" 2> "$out/theme.err" || status=$?
+check theme_exit_code "$status" 0
+"$spike" --theme "$theme" 2>/dev/null & panel=$!
+wait_for panel_shown || true
+sleep 3
+grim -g "0,0 1920x60" "$out/theme.png"
+kill "$panel"; wait "$panel" 2>/dev/null || true
+wait_for panel_gone || true
+
 section "the compositor's view while the panel runs"
 "$spike" 2>/dev/null & panel=$!
 wait_for panel_shown || true

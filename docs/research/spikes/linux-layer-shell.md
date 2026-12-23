@@ -64,7 +64,7 @@ the host, 3 no layer-shell in this session.
 | Fullscreen window | Covers the panel (layer `top` is below fullscreen) |
 | Second output | Panel and reservation on it alone; after the output is removed the process keeps running without a surface |
 | Scale 1.25 | Reservation right (`0,44 1536x820`); a panel *started* at 1.25 is drawn; a *running* panel loses its content, see below |
-| First load | 0.3 to 0.6 s warm, 0.9 to 4.2 s for the first start on a fresh machine |
+| First load | 0.3 to 0.6 s warm, 0.9 to 9.1 s for the first start on a fresh machine |
 | Host process at rest | 3 to 27 clock ticks in 10 s, so at most 2.7 % of one core, the 1 s workspace poll included |
 | `requestAnimationFrame` | 62 per second |
 | Memory (proportional) | host 131 MiB, web process 188 MiB, network process 35 MiB |
@@ -81,6 +81,16 @@ the host, 3 no layer-shell in this session.
 | Remote frame, form submission | blocked, reported | host refuses the navigation | host refuses the navigation |
 | `location` to https, `data:`, `mailto:`; link with `target=_blank` | n/a | n/a | host refuses, page stays |
 | `location` or frame to `file:`, `window.open` | n/a | n/a | engine refuses without asking the host, page stays |
+
+### A theme package through the product's policy
+
+With `--theme themes/default` the spike shows Glint's bundled default theme
+instead of its own page. The package goes through the strict reader, and
+`glint-renderer` serves it at its own `glint://` origin (RND-001, RND-002). The
+probes give the same results, and the refusals are in the policy's log. The macOS
+spike does the same.
+
+![Glint's default theme as a layer-shell panel](native-hosts/linux-default-theme.png)
 
 ## Findings
 

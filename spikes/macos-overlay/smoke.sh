@@ -31,6 +31,15 @@ wait "$smoke" || status=$?
 cat "$out/smoke.txt" "$out/smoke.err"
 echo "smoke exit code = $status"
 
+echo "== the default theme through the glint:// origin =="
+theme=$(cd "$(dirname "$0")/../../themes/default" && pwd)
+"$spike" --smoke --theme "$theme" || status=1
+"$spike" --theme "$theme" 2>/dev/null &
+panel=$!
+sleep 6
+screencapture -x "$out/theme.png" || echo "screencapture is not permitted here"
+kill -9 "$panel"
+
 echo "== screen while the panel runs =="
 "$spike" 2>/dev/null &
 panel=$!

@@ -16,6 +16,8 @@ on:
       - 'spikes/linux-layer-shell/**'
       - 'spikes/macos-overlay/**'
       - 'spikes/windows-appbar/**'
+      # The WebKit spikes also show the default theme through glint-renderer.
+      - 'crates/glint-renderer/**'
   workflow_dispatch:
 
 permissions:

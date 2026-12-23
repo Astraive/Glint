@@ -8,6 +8,7 @@
 - [CLI reference](cli/reference.md)
 - [Development](development.md), [test matrix](quality/test-matrix.md), and [release process](release-process.md)
 - [Test conventions](../tests/README.md) and [fuzzing](security/fuzzing.md)
+- [Theme renderer policy](security/renderer-policy.md)
 - [Dependency policy](dependency-policy.md) and [license policy](legal/license-policy.md)
 
 The existing documentation paths and the frozen project archive are retained so tooling and published links keep working.
