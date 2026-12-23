@@ -286,7 +286,7 @@ number of core warnings. `theme.presented.resolution` explains every surface
 the text output prints one line per surface.
 
 `glint doctor` (`data` shape `doctor`) adds `checks` (`paths`, `database`,
-`recovery`, `core`, `capabilities`, `theme`, each `ok`/`warn`/`fail`) and
+`recovery`, `core`, `capabilities`, `theme` and, on Windows, `renderer`, each `ok`/`warn`/`fail`) and
 `overall`; `system` (OS, family, architecture, session type reduced to a
 fixed vocabulary, desktop/compositor hint, Wayland detection); `versions` (Glint, CLI
 output schema, IPC API range, the core's server name, database, manifest
@@ -297,8 +297,9 @@ and pins, i.e. install locks across all profiles); `installer` recovery state
 (journalled installs and removals, interrupted applies, staging and trash entries);
 `core`; `capabilities` (adapter, generation, advertised, usable, discovery
 error, and `providers`: every provider the adapter advertises by its
-registered name with its state; from the core); `renderer` (the shipped
-core's headless backend); `protocols` (IPC transport and API range; on Linux
+registered name with its state; from the core); `renderer` (`backend`; on Windows
+also the `webview` engine, its `version`, the `minimum` for themes from somebody
+else and the `state` of the two, see [webview runtimes](../security/webview-runtimes.md)); `protocols` (IPC transport and API range; on Linux
 the version of each Wayland protocol a desktop shell needs, see below);
 `theme`; the core's `warnings`; and `privacy`.
 

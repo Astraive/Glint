@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// The crash that ends the restarts.
-pub const CRASH_LIMIT: u32 = 5;
 /// A page that ran this long since its last crash counts as healthy again.
 pub const CRASH_WINDOW: Duration = Duration::from_secs(60);
-/// The wait before the first restart. It doubles with every crash.
+/// The wait before the first restart. It doubles with every crash, up to 32
+/// seconds.
 pub const FIRST_BACKOFF: Duration = Duration::from_millis(250);
+const DOUBLINGS: u32 = 7;
 
 /// What the host does about a crash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,15 +34,20 @@ struct Crashes {
 }
 
 /// Counts the crashes of each surface and ends a crash loop.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct RendererSupervisor {
+    limit: u32,
     crashes: BTreeMap<String, Crashes>,
 }
 
 impl RendererSupervisor {
-    /// Nothing has crashed yet.
-    pub fn new() -> Self {
-        Self::default()
+    /// Nothing has crashed yet. Crash number `limit` ends the restarts
+    /// (`shell.safe_mode_after_crashes`).
+    pub fn new(limit: u32) -> Self {
+        Self {
+            limit,
+            crashes: BTreeMap::new(),
+        }
     }
 
     /// The renderer of `surface` died or was given up as hung. `is_default` says
@@ -57,9 +62,9 @@ impl RendererSupervisor {
         }
         crashes.count += 1;
         crashes.last = now;
-        if crashes.count < CRASH_LIMIT {
+        if crashes.count < self.limit {
             return RecoveryAction::Restart {
-                after: FIRST_BACKOFF * 2_u32.pow(crashes.count - 1),
+                after: FIRST_BACKOFF * 2_u32.pow((crashes.count - 1).min(DOUBLINGS)),
             };
         }
         if is_default {

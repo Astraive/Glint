@@ -76,9 +76,9 @@ first, and a failure or a crash puts it back and names what could not be.
 
 ## Not there yet
 
-- No theme gets a reading: `NativeSystem` is used by tests only until a native
-  host opens the bridge of a theme's page. The capability map says what the
-  system could do.
+- Themes get readings on Windows only, through the bridge of their
+  [pages](surfaces.md#the-windows-host-win-003-win-004-win-005-win-008). On Linux
+  and macOS `NativeSystem` is used by tests only until a host opens a page there.
 - Bluetooth and media players have no topic or method in the SDK either.
 - Profiles and themes cannot name these preferences (`integrations` in a manifest
   is refused until SCH-005, #95), and no command or page offers them. Callers of
@@ -93,5 +93,5 @@ first, and a failure or a crash puts it back and names what could not be.
 | Windows 11 (WIN-006) | `cargo test -p glint-windows --test audio -- --include-ignored --nocapture`; unplug or disable the output when it says so |
 | Windows 11 (WIN-002, WIN-014) | with two monitors: `cargo test -p glint-windows --test wallpaper -- --nocapture --test-threads=1`, and look at both |
 | Windows 11 laptop (WIN-007) | `cargo test -p glint-windows --test power_network -- --nocapture`, on battery and on mains |
-| Windows 11 (WIN-013) | start `glint-daemon`, press Ctrl+Alt+Shift+R while a theme's renderer hangs; needs the native surfaces of WIN-003 and WIN-004 |
+| Windows 11 (WIN-013) | step 12 of the [list for the Windows host](surfaces.md#still-to-be-seen-on-a-real-windows-11-desktop) |
 | GNOME, Plasma, Hyprland (LNX-006) | everything in the Linux column and the three Linux adapters |

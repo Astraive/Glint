@@ -98,6 +98,32 @@ fn closing_stdin_stops_the_daemon() {
     assert!(stdout.contains("glint-daemon: shutdown control-channel-closed"));
 }
 
+/// COR-010. What Windows sends instead is in `e2e/windows-surfaces.ps1`.
+#[cfg(unix)]
+#[test]
+fn a_termination_signal_ends_the_daemon_cleanly_however_often_it_comes() {
+    let home = glint_home();
+    for signal in ["-TERM", "-INT", "-HUP"] {
+        let mut daemon = Daemon::spawn(home.path());
+        // The control channel is watched last.
+        daemon.wait_for("ipc listening");
+        let pid = daemon.pid().to_string();
+        for _ in 0..3 {
+            // The process may be gone after the first one.
+            let _ = std::process::Command::new("kill")
+                .args([signal, &pid])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap();
+        }
+        daemon.wait_for("shutdown session-ending");
+        let (code, out) = daemon.finish();
+        assert_eq!(code, Some(0), "{signal}: {out}");
+        assert!(out.contains("stopping -> stopped"), "{signal}: {out}");
+        // The next round starts on the same data without a stale lock.
+    }
+}
+
 #[test]
 fn unknown_arguments_are_a_usage_error() {
     let home = glint_home();

@@ -228,6 +228,8 @@ pub struct Runtime<D: DaemonService, S: ShellService> {
     /// What the pages of themes read and change of the system.
     system: Option<Arc<dyn SystemBackend>>,
     pages: Option<Pages>,
+    /// `shell.safe_mode_after_crashes`.
+    crash_limit: u32,
 }
 
 impl<D: DaemonService, S: ShellService> fmt::Debug for Runtime<D, S> {
@@ -255,6 +257,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             panic: PanicSwitch::new(),
             system: None,
             pages: None,
+            crash_limit: 1,
         }
     }
 
@@ -506,6 +509,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             );
         }
         let shell = &report.settings.shell;
+        self.crash_limit = shell.safe_mode_after_crashes;
         // Nothing is open yet, so nothing can fail to hide.
         self.shell.set_fullscreen_policy(FullscreenPolicy {
             hide: shell.hide_on_fullscreen,
@@ -735,7 +739,12 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         };
         match Storage::open(&ready.paths) {
             Ok(storage) => {
-                self.pages = Some(Pages::new(system.clone(), storage, &ready.capabilities));
+                self.pages = Some(Pages::new(
+                    system.clone(),
+                    storage,
+                    &ready.capabilities,
+                    self.crash_limit,
+                ));
             }
             Err(error) => self.warn(
                 BootStage::StartShell,

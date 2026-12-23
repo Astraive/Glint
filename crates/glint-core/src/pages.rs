@@ -71,6 +71,7 @@ impl Pages {
         system: Arc<dyn SystemBackend>,
         storage: Storage,
         capabilities: &CapabilityReport,
+        crash_limit: u32,
     ) -> Self {
         let (provider, readings) = NativeSystem::new(system.clone());
         let bus = EventBus::new(provider, QUEUE);
@@ -78,7 +79,7 @@ impl Pages {
             bridge: Bridge::new(bus, SettingsStore::new(storage)),
             readings,
             system,
-            supervisor: RendererSupervisor::new(),
+            supervisor: RendererSupervisor::new(crash_limit),
             windows: BTreeMap::new(),
         };
         pages.set_capabilities(capabilities);

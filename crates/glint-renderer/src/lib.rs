@@ -39,6 +39,4 @@ pub use policy::{
     VIOLATION_REPORTER,
 };
 pub use runtime::{Engine, OutdatedRuntime};
-pub use supervisor::{
-    CRASH_LIMIT, CRASH_WINDOW, FIRST_BACKOFF, RecoveryAction, RendererSupervisor,
-};
+pub use supervisor::{CRASH_WINDOW, FIRST_BACKOFF, RecoveryAction, RendererSupervisor};

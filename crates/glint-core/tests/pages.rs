@@ -219,7 +219,7 @@ fn a_theme_that_keeps_crashing_ends_in_safe_mode() {
 
     let (events, ()) = serve(runtime, backend, move |screen| {
         screen.0.emit(wanted(&page));
-        for crash in 1..=5 {
+        for crash in 1..=3 {
             screen.token(&page, crash);
             screen.0.emit(SurfaceEvent::RendererGone {
                 page: page.clone(),
@@ -232,7 +232,7 @@ fn a_theme_that_keeps_crashing_ends_in_safe_mode() {
         });
         // No restart loop.
         thread::sleep(Duration::from_millis(500));
-        assert_eq!(screen.0.loaded().len(), 5);
+        assert_eq!(screen.0.loaded().len(), 3);
     });
     let failures = support::warnings(&events)
         .into_iter()
@@ -240,7 +240,8 @@ fn a_theme_that_keeps_crashing_ends_in_safe_mode() {
             *code == warnings::SURFACE_FAILED && message.contains("its page stopped (exited)")
         })
         .count();
-    assert_eq!(failures, 5);
+    // `shell.safe_mode_after_crashes` is 3 unless the user changes it.
+    assert_eq!(failures, 3);
     assert!(events.iter().any(|event| matches!(
         event,
         LifecycleEvent::OperationCompleted { operation, summary }
