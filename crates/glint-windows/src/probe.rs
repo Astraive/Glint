@@ -117,6 +117,19 @@ fn probe(family: Family) -> Availability {
         Family::Network => network(),
         Family::Apps => apps(),
         Family::Hotkey => on_desktop(hotkey),
+        Family::Surfaces => on_desktop(surfaces),
+        Family::DesktopLayer => unavailable(
+            UnavailableKind::NotAdvertised,
+            "Windows documents no way to put a window between the wallpaper and the icons",
+        ),
+    }
+}
+
+fn surfaces() -> Availability {
+    match crate::host::runtime_version() {
+        // An old one still shows the default theme (RND-010).
+        Ok(_) => Availability::Supported,
+        Err(error) => unavailable(UnavailableKind::TemporaryUnavailable, error.message),
     }
 }
 

@@ -18,6 +18,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Signal handlers without unsafe code (COR-010).
+signal-hook = "0.4.4"
 socket2 = "0.6"
 
 [dev-dependencies]

@@ -1142,7 +1142,7 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
             OperationFailure::new(error.code().as_str(), OperationErrorKind::InvalidRequest),
             detail.clone(),
         ),
-        DaemonError::OperationUnsupported(_) => (
+        DaemonError::EngineTooOld(_) | DaemonError::OperationUnsupported(_) => (
             OperationFailure::new(error.code().as_str(), OperationErrorKind::Unsupported),
             error.to_string(),
         ),

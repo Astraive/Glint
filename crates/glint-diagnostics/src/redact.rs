@@ -287,7 +287,7 @@ fn machine_value(parent: &str, field: &str, value: &str) -> Machine {
         ("checks", "id") => (
             matches!(
                 value,
-                "paths" | "database" | "recovery" | "core" | "capabilities" | "theme"
+                "paths" | "database" | "recovery" | "core" | "capabilities" | "theme" | "renderer"
             ),
             Display,
         ),
@@ -322,8 +322,21 @@ fn machine_value(parent: &str, field: &str, value: &str) -> Machine {
             matches!(value, "running" | "not-running" | "unreachable"),
             Display,
         ),
-        ("renderer", "backend") => (value == "headless", Display),
-        ("renderer", "webview") => (value == "not-implemented", Display),
+        ("renderer", "backend") => (matches!(value, "headless" | "native"), Display),
+        ("renderer", "webview") => (
+            value == "not-implemented" || value == glint_renderer::Engine::WebView2.name(),
+            Display,
+        ),
+        ("renderer", "version" | "minimum") => (
+            value
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte == b'.'),
+            Display,
+        ),
+        ("renderer", "state") => (
+            matches!(value, "none" | "missing" | "outdated" | "supported"),
+            Display,
+        ),
         ("ipc", "transport") => (matches!(value, "named-pipe" | "unix-socket"), Display),
         ("protocols", "wayland") => (
             matches!(

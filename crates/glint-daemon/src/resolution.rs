@@ -9,6 +9,7 @@
 //! ends in the bundled default theme with a reason.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use glint_installer::{InstallError, InstalledPackage, Installer, ProfileState, store_digest};
 use glint_platform::{
@@ -24,8 +25,11 @@ use glint_schema::{
     Sha256Digest, ThemeManifest, ThemeRef, TokenFile, parse_theme_manifest, parse_tokens,
 };
 use glint_storage::ActiveTheme;
-use glint_surfaces::{PolicyRefusal, SurfaceGrants, check_surface, parse_surface_id};
+use glint_surfaces::{
+    PlacementKind, PolicyRefusal, SurfaceContent, SurfaceGrants, check_surface, parse_surface_id,
+};
 
+use crate::contents;
 use crate::daemon::{BUNDLED_DEFAULT_MANIFEST, read_bounded, read_manifest};
 use crate::error::DaemonError;
 use crate::operations::BUNDLED_DEFAULT_THEME;
@@ -155,7 +159,7 @@ fn active_candidate(
 }
 
 /// The bundled default theme alone.
-fn bundled_default(
+pub(crate) fn bundled_default(
     snapshot: &CapabilitySnapshot,
     reason: FallbackReason,
 ) -> Result<ThemeSelection, DaemonError> {
@@ -170,6 +174,7 @@ fn bundled_default(
     );
     let facts = Facts {
         snapshot,
+        contents: contents::collect(&plan, &default_theme, None, &BTreeMap::new())?,
         grants: BTreeMap::new(),
     };
     let resolution = ProfileResolution {
@@ -227,7 +232,16 @@ pub(crate) fn select(
             grants.insert(digest.to_owned(), granted);
         }
     }
-    let facts = Facts { snapshot, grants };
+    let facts = Facts {
+        snapshot,
+        contents: contents::collect(
+            &plan,
+            &default_theme,
+            Some((installer, &themes.set)),
+            &grants,
+        )?,
+        grants,
+    };
     let resolution = ProfileResolution {
         surfaces: inspect(profile, &plan, &facts),
         diagnostics: plan.diagnostics.clone(),
@@ -353,6 +367,7 @@ fn selection(
     let mut surfaces = Vec::new();
     let mut skipped = Vec::new();
     let mut grants = BTreeMap::new();
+    let mut contents = BTreeMap::new();
     for surface in plan.surfaces.values() {
         let digest = store_digest(&surface.theme.digest);
         // The default theme fills in what the user's theme does not have. Where
@@ -380,6 +395,12 @@ fn selection(
                 .find(|id| id.as_str() == capability),
             _ => surface.definition.capabilities.required.first(),
         };
+        // A host that says it has no desktop layer cannot show it either.
+        let desktop_layer = (surface.definition.placement.kind == PlacementKind::Desktop)
+            .then(|| capability("host.desktop-layer"))
+            .flatten()
+            .filter(|id| snapshot.get(id).is_some());
+        let blocker = blocker.or(desktop_layer.as_ref());
         match blocker.and_then(|id| snapshot.require(id).err().map(|error| (id, error))) {
             // The shell refuses it too. Leaving it out here lets the rest of the
             // theme work, and says what is missing.
@@ -399,6 +420,9 @@ fn selection(
                 }
                 _ => {
                     grants.insert(surface.id.clone(), allowed);
+                    if let Some(content) = facts.contents.get(digest) {
+                        contents.insert(surface.id.clone(), content.clone());
+                    }
                     surfaces.push(surface.definition.clone());
                 }
             },
@@ -417,6 +441,7 @@ fn selection(
         activation,
         surfaces,
         grants,
+        contents,
         skipped,
         resolution,
     })
@@ -494,6 +519,8 @@ struct Facts<'a> {
     snapshot: &'a CapabilitySnapshot,
     /// Granted capabilities by store digest.
     grants: BTreeMap<String, BTreeSet<String>>,
+    /// The releases that supply surfaces, by store digest.
+    contents: BTreeMap<String, Arc<SurfaceContent>>,
 }
 
 impl HostFacts for Facts<'_> {

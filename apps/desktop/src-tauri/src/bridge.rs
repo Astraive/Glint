@@ -502,6 +502,8 @@ impl Bridge {
             options(self.timeout),
             // The manager's window runs on Windows only (ADR 0011).
             None,
+            // It names no adapter; the core's warnings say when it is too old.
+            None,
             false,
         )
     }

@@ -349,6 +349,8 @@ async function main() {
     TEMP: temporary,
     TMP: temporary,
     GLINT_HOME: home,
+    // This is about the manager; apps/daemon/e2e shows the surfaces.
+    GLINT_SURFACES: "off",
     GLINT_DESKTOP_DEBUG_PORT: String(PORT),
   };
   const core = start("glint-daemon", [], { env });
