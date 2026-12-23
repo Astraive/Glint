@@ -574,15 +574,9 @@ mod tests {
             (error.kind, error.code.as_str()),
             (ErrorKind::Usage, codes::MISSING_SUBCOMMAND)
         );
+        // `tests/theme_chooser.rs` runs it on one.
         let error = exec("theme --json", true).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Usage);
-        // On a terminal the chooser is recognised but not built yet.
-        let error = exec("theme", true).unwrap_err();
-        assert_eq!(
-            (error.kind, error.code.as_str()),
-            (ErrorKind::Unsupported, codes::NOT_IMPLEMENTED)
-        );
-        assert_eq!(error.details["plannedIn"], serde_json::Value::Null);
     }
 
     #[test]
