@@ -82,8 +82,11 @@ pub fn dev(invocation: &Invocation, json: bool) -> Result<Success, CliError> {
         }
         load(input)
     };
-    let preview = Preview::start(vec![load()?], fixture).map_err(|error| preview_error(&error))?;
+    // Always taken before a build, so that a change during it is not missed.
     let mut seen = files(&folder);
+    let theme = load()?;
+    saw_built_manifest(&mut seen, &folder, &theme);
+    let preview = Preview::start(vec![theme], fixture).map_err(|error| preview_error(&error))?;
     let ended = announce(&preview, invocation, json);
     while !ended.load(Ordering::SeqCst) {
         thread::sleep(WATCH);
@@ -100,12 +103,10 @@ pub fn dev(invocation: &Invocation, json: bool) -> Result<Success, CliError> {
             }
             now = later;
         }
-        // Taken before the build, so that a change during it is not missed. What
-        // the build itself writes is not watched, except the entries in glint.json.
         seen = now;
-        let manifest = folder.join("glint.json");
         match load() {
             Ok(theme) => {
+                saw_built_manifest(&mut seen, &folder, &theme);
                 let changed = preview.replace(theme);
                 let what = if changed.is_empty() {
                     "nothing that is shown changed".to_owned()
@@ -128,11 +129,20 @@ pub fn dev(invocation: &Invocation, json: bool) -> Result<Success, CliError> {
                 eprintln!("not shown: {} ({code})", error.message);
             }
         }
-        if let Some(stamp) = stamp(&manifest) {
-            seen.insert(manifest, stamp);
-        }
     }
     finish(preview)
+}
+
+/// What a build writes is not watched, except `glint.json`, where it puts the
+/// entries. Its new state is no change when it is the one that `theme` was read
+/// from; anything else in it is an edit that came in meanwhile.
+fn saw_built_manifest(seen: &mut BTreeMap<PathBuf, Stamp>, folder: &Path, theme: &Theme) {
+    let manifest = folder.join("glint.json");
+    let now = stamp(&manifest);
+    let same = fs::read_to_string(&manifest).is_ok_and(|text| text == theme.manifest_text());
+    if let Some(stamp) = now.filter(|_| same) {
+        seen.insert(manifest, stamp);
+    }
 }
 
 /// Says where the preview is and what is made up, at once. The answer turns true
