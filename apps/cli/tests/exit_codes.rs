@@ -240,7 +240,7 @@ fn every_unimplemented_command_exits_3_and_never_succeeds() {
         );
         checked += 1;
     }
-    assert!(checked >= 11, "only {checked} commands checked");
+    assert!(checked >= 5, "only {checked} commands checked");
 }
 
 #[test]

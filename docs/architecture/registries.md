@@ -36,6 +36,14 @@ and `#ref:directory` when `registry.json` is not at the root.
 | no `registry.json`, a valid `glint.json` | one theme (`GLINT_REGISTRY_THEME_SOURCE` when added as a registry) |
 | neither | `GLINT_REGISTRY_NO_INDEX` |
 
+The rules are tested against a server on the same computer
+([`classify.rs`](../../crates/glint-registry/tests/classify.rs)). The ignored test
+there reads two public repositories over the network, neither of them the
+official registry. It passed on Ubuntu and Windows runners in the
+[same run](https://github.com/Astraive/Glint/actions/runs/51279415917) on 2026-12-23:
+`octocat/Hello-World` at `7fd1a60` is neither, and `Astraive/Glint` at `1b6cb4e`,
+directory `themes/default`, is the theme `official.default` 0.1.0.
+
 ## What is downloaded
 
 Single files, from where the host publishes them: `raw.githubusercontent.com`
@@ -93,3 +101,17 @@ Searching reads the index in memory. Every word of the query must be in the name
 or the ID; exact names come first. Previews are never loaded for a list.
 
 `cargo bench -p glint-registry --bench search` measures it on a synthetic index.
+[One run](https://github.com/Astraive/Glint/actions/runs/51279415917) on GitHub-hosted runners (4 logical CPUs, x86_64, Rust 1.95.0, `bench`
+profile) on 2026-12-23, median and slowest of 101 calls in milliseconds. It is a
+baseline to compare with, not a promise, and says nothing about other hardware.
+
+| Entries | `registry.json` | Step | Ubuntu 26.04 (image 20261214.36.1) | Windows Server 2025 (image 20261213.340.1) |
+|---:|---:|---|---:|---:|
+| 1,000 | 311,698 B | read and check the index | 2.712 (3.134) | 3.773 (4.237) |
+| 1,000 | | list the newest | 0.161 (0.223) | 0.143 (0.383) |
+| 1,000 | | search "midnight 7" | 0.191 (0.243) | 0.196 (0.215) |
+| 10,000 | 3,156,511 B | read and check the index | 26.978 (29.178) | 45.102 (49.587) |
+| 10,000 | | list the newest | 2.501 (3.596) | 2.523 (4.442) |
+| 10,000 | | search "midnight 7" | 3.040 (3.120) | 3.075 (3.221) |
+
+Other queries took the same time. Downloading is not included.
