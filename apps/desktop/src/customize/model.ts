@@ -8,6 +8,7 @@
 import type { ActivationReply, Bridge, InstalledTheme, Problem, Profile, ProfileChange, ProfileTheme, Result, ThemeReview } from "../ipc.ts";
 import { surfaceName } from "../integrations/words.ts";
 import { type Notice, Store } from "../store.ts";
+import { EditorModel } from "./editor.ts";
 
 /** An installed theme that can lend its surfaces. */
 export interface Lender {
@@ -39,9 +40,11 @@ export interface CustomizeState {
   problem: Problem | null;
   question: CustomizeQuestion | null;
   notice: Notice | null;
+  /** The profile that is edited, with its draft, in place of the list. */
+  editor: EditorModel | null;
 }
 
-const EMPTY: CustomizeState = { profiles: null, lenders: [], problem: null, question: null, notice: null };
+const EMPTY: CustomizeState = { profiles: null, lenders: [], problem: null, question: null, notice: null, editor: null };
 
 export class CustomizeModel extends Store<CustomizeState> {
   #bridge: Bridge;
@@ -93,6 +96,17 @@ export class CustomizeModel extends Store<CustomizeState> {
 
   dismiss(): void {
     this.set({ question: null });
+  }
+
+  /** Edit a profile. The draft stays here while the user is on other pages. */
+  edit(profile: string): void {
+    this.set({ editor: new EditorModel(this.#bridge, profile), notice: null });
+  }
+
+  /** Back to the list; a draft is gone with it. */
+  async leave(): Promise<void> {
+    this.set({ editor: null });
+    await this.load();
   }
 
   async create(id: string, theme: string): Promise<void> {

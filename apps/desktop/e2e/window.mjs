@@ -678,6 +678,13 @@ async function main() {
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, modifiers: 8 });
   await until("the panel to grow", async () => (await place()).includes("48 high"));
   assert.equal(document().layout, undefined, "a draft stores nothing");
+  // A look at another page, by the sidebar or because a file arrives, keeps the draft.
+  const draft = await place();
+  await page.open("Home");
+  await page.open("Customize");
+  await until("the draft to be there again", async () => (await place()) === draft);
+  await page.waitWords("Panel: along an edge, bottom, 48 high, at the edge. Before: along an edge, top, 40 high, at the edge.");
+  assert.notEqual(await page.run("document.activeElement.tagName"), "H2", "the focus is not taken");
   await fits(page, "Profile editor", mode);
   // Drag it to the left side of the small monitor, held beside the grip in its middle that resizes it.
   const spot = await page.run(`(() => { ${widget}.scrollIntoView({ block: "center" }); const w = ${widget}.getBoundingClientRect(); const m = document.querySelector(".monitor").getBoundingClientRect(); return { x: w.x + w.width / 4, y: w.y + w.height / 2, left: m.x + 4, middle: m.y + m.height / 2 }; })()`);

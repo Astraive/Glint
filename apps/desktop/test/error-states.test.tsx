@@ -112,6 +112,30 @@ describe("a core that refuses this window", () => {
     expect(refusal(null)).toBeNull();
   });
 
+  it("does the same for what Discover would install", () => {
+    const registry = {
+      name: "official",
+      url: "https://github.com/Astraive/glint-library.git",
+      default: true,
+      title: "Fixture library",
+      state: "updated",
+      synced_at: 0,
+      problem: null,
+      themes: [{ id: "official.mono", name: "Mono", version: "1.0.0", platforms: ["windows"], archive: true }],
+    } as const;
+    const discovered = { host: "windows", registries: [{ ...registry, themes: registry.themes.map((theme) => ({ ...theme, platforms: [...theme.platforms] })) }] };
+    const get = (html: string) => /<button[^>]*aria-label="Get Mono 1.0.0"[^>]*>/.exec(html)?.[0] ?? "";
+    const html = main(page({ initialArea: "discover", initialDiscover: { discovered, core: denied } }));
+    const why = /<p class="aside" id="([^"]+)">Changes are off here: the core belongs to another user or session/.exec(html)?.[1];
+    expect(why).toBeDefined();
+    expect(get(html)).toMatch(/disabled=""|aria-disabled="true"/);
+    expect(get(html)).toContain(`aria-describedby="${why}"`);
+    expect(html).toMatch(new RegExp(`<button[^>]*aria-describedby="${why}"[^>]*>Choose a file`));
+    const open = main(page({ initialArea: "discover", initialDiscover: { discovered } }));
+    expect(open).not.toContain("Changes are off here");
+    expect(get(open)).not.toMatch(/disabled=""|aria-disabled="true"/);
+  });
+
   it("leaves them on when it answers", () => {
     const html = main(page({ initialArea: "installed", initialInstalled: { list: LIST } }));
     expect(html).not.toContain("Changes are off here");

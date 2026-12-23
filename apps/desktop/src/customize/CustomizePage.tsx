@@ -6,12 +6,12 @@ import { Button } from "@ui-sdk/react/button";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { type Ask, AskDialog } from "../AskDialog.tsx";
 import { surfaceName } from "../integrations/words.ts";
-import type { Bridge, Profile } from "../ipc.ts";
+import type { Profile } from "../ipc.ts";
 import { Notices, ToneText } from "../parts.tsx";
 import { refusal, SAFE_MODE } from "../states.ts";
 import { UNREACHABLE } from "../status.ts";
 import { DEFAULT_THEME, lenderText, reviewAsk, surfaceAsk, themeText } from "./asks.tsx";
-import { CustomizeModel, type CustomizeQuestion, type CustomizeState, type Lender } from "./model.ts";
+import { type CustomizeModel, type CustomizeQuestion, type CustomizeState, type Lender } from "./model.ts";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 
 /** Every surface the profile has or another installed theme could give it. */
@@ -95,12 +95,10 @@ function ProfilePlate({ profile, lenders, refused, onEdit, onUse, onSurface }: P
   );
 }
 
-export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: Partial<CustomizeState> }) {
-  const [model] = useState(() => new CustomizeModel(bridge, initial));
+export function CustomizePage({ model }: { model: CustomizeModel }) {
   const state = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
   const [name, setName] = useState("");
-  /** The profile that the editor shows in place of the list. */
-  const [editing, setEditing] = useState<string | null>(null);
+  /** The profile that the user came back from. */
   const [edited, setEdited] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -114,7 +112,7 @@ export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: P
     model.ask(question);
   };
 
-  const { question, lenders, profiles, notice } = state;
+  const { question, lenders, profiles, notice, editor } = state;
 
   // The button that was pressed is off once its profile is in use.
   useEffect(() => {
@@ -124,8 +122,8 @@ export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: P
   // Back from the editor: where it was opened from.
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (editing === null && edited !== null) list.current?.querySelector<HTMLElement>(`[aria-label="Edit ${edited}"]`)?.focus();
-  }, [editing, edited]);
+    if (editor === null && edited !== null) list.current?.querySelector<HTMLElement>(`[aria-label="Edit ${edited}"]`)?.focus();
+  }, [editor, edited]);
 
   const refused = refusal(state.problem);
   const refusedId = useId();
@@ -162,15 +160,14 @@ export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: P
               answers: [],
             };
 
-  if (editing !== null) {
+  if (editor !== null) {
     return (
       <ProfileEditor
-        bridge={bridge}
-        profile={editing}
+        model={editor}
         lenders={lenders}
         onLeave={() => {
-          setEditing(null);
-          void model.load();
+          setEdited(editor.profile);
+          void model.leave();
         }}
       />
     );
@@ -217,10 +214,7 @@ export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: P
                 profile={profile}
                 lenders={lenders}
                 refused={refused === null ? undefined : refusedId}
-                onEdit={() => {
-                  setEdited(profile.id);
-                  setEditing(profile.id);
-                }}
+                onEdit={() => model.edit(profile.id)}
                 onUse={(element) => {
                   opener.current = element;
                   return model.use(profile);

@@ -4,16 +4,16 @@
 // stores it and changes the desktop as one step, or not at all.
 
 import { Button } from "@ui-sdk/react/button";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { type Ask, AskDialog } from "../AskDialog.tsx";
 import { surfaceName } from "../integrations/words.ts";
 import { problemText } from "../installed/words.ts";
-import type { Bridge, ProfileInspection } from "../ipc.ts";
+import type { ProfileInspection } from "../ipc.ts";
 import { Notices, ToneText } from "../parts.tsx";
 import { plural, UNREACHABLE } from "../status.ts";
 import { DEFAULT_THEME, lenderText, Reviews, surfaceAsk, themeText } from "./asks.tsx";
 import { withBase, withSurface, withToken } from "./document.ts";
-import { applyObstacle, EditorModel, type EditorQuestion, type EditorState, isChanged } from "./editor.ts";
+import { applyObstacle, type EditorModel, type EditorQuestion, type EditorState, isChanged } from "./editor.ts";
 import { Field, Findings } from "./fields.tsx";
 import { LayoutEditor } from "./LayoutEditor.tsx";
 import type { Lender } from "./model.ts";
@@ -212,15 +212,13 @@ function Changes({ state }: { state: EditorState & { shown: ProfileInspection } 
 }
 
 export interface ProfileEditorProps {
-  bridge: Bridge;
-  profile: string;
+  /** Holds the draft, and outlives this page. */
+  model: EditorModel;
   lenders: readonly Lender[];
   onLeave: () => void;
-  initial?: Partial<EditorState>;
 }
 
-export function ProfileEditor({ bridge, profile, lenders, onLeave, initial }: ProfileEditorProps) {
-  const [model] = useState(() => new EditorModel(bridge, profile, initial));
+export function ProfileEditor({ model, lenders, onLeave }: ProfileEditorProps) {
   const state = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
   const { stored, shown, problem, past, question, notice, system } = state;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -228,11 +226,13 @@ export function ProfileEditor({ bridge, profile, lenders, onLeave, initial }: Pr
   const why = useId();
 
   useEffect(() => {
-    void model.open();
+    // The button that led here is gone. Somebody who comes back with the draft
+    // came by the sidebar, and stays there.
+    if (model.snapshot().stored === null) heading.current?.focus();
+    if (!isChanged(model.snapshot())) void model.open();
+    // A question is not asked again on the way back.
+    return () => model.dismiss();
   }, [model]);
-
-  // The button that led here is gone.
-  useEffect(() => heading.current?.focus(), []);
 
   const ask = (next: EditorQuestion, element: HTMLElement) => {
     opener.current = element;
@@ -270,7 +270,7 @@ export function ProfileEditor({ bridge, profile, lenders, onLeave, initial }: Pr
       </header>
       <section className="status">
         <h2 className="headline" ref={heading} tabIndex={-1}>
-          {stored?.profile.name ?? profile}
+          {stored?.profile.name ?? model.profile}
         </h2>
         <p className="lead" id={why}>
           {stored === null
