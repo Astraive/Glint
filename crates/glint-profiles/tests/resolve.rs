@@ -597,6 +597,50 @@ fn assert_contrast(plan: &ResolvedPlan) {
     }
 }
 
+/// The default theme gives every desktop a launcher, but keeps its own widgets to
+/// itself, and what the host cannot show of it is not missing from another theme.
+#[test]
+fn the_default_theme_fills_in_quietly_and_without_its_widgets() {
+    let default = theme(
+        "official.default",
+        "0.2.0",
+        json!({
+            "panel": { "entry": "panel.html" },
+            "launcher": { "entry": "launcher.html" },
+            "control-center": { "entry": "center.html" },
+            "custom:official.default.clock": {
+                "entry": "clock.html",
+                "placement": { "kind": "desktop" },
+                "behavior": { "focus": "none" }
+            },
+        }),
+        json!({}),
+        Some(tokens(&default_tokens_doc())),
+    );
+    let host = HostEnvironment::new().with_unusable_capability("surface.control-center");
+    let other = resolve(
+        &profile(with_base(json!({}))),
+        &all_themes(),
+        &default,
+        &host,
+    );
+    assert!(other.diagnostics.is_empty(), "{:#?}", other.diagnostics);
+    assert_eq!(
+        other.surfaces.keys().collect::<Vec<_>>(),
+        ["control-center", "dock", "launcher", "panel"]
+    );
+    assert_eq!(other.surfaces["launcher"].layer, Layer::Default);
+    assert!(matches!(
+        other.surfaces["control-center"].status,
+        SurfaceStatus::Blocked { .. }
+    ));
+
+    let own = profile(json!({ "schemaVersion": 1, "id": "default", "name": "Default" }));
+    let own = resolve(&own, &all_themes(), &default, &host);
+    assert!(own.surfaces.contains_key("custom:official.default.clock"));
+    assert_eq!(codes(&own), [(ResolveCode::SurfaceBlocked, String::new())]);
+}
+
 #[test]
 fn an_unusable_required_capability_blocks_the_surface_whatever_the_overrides() {
     let p = profile(with_base(json!({
