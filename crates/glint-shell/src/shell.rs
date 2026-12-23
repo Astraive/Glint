@@ -270,12 +270,13 @@ pub trait ShellService {
 
     /// The renderer of a presented surface died (RND-004). Its window and
     /// reservation are released at once; the surface stays part of the
-    /// presentation until [`reload_surface`](Self::reload_surface).
+    /// presentation until [`reload_surface`](Self::reload_surface). Returns
+    /// `false` when it was lost already: one more report of the same death.
     ///
     /// # Errors
     ///
     /// As [`show_surface`](Self::show_surface).
-    fn renderer_lost(&mut self, id: &str) -> Result<(), BackendError>;
+    fn renderer_lost(&mut self, id: &str) -> Result<bool, BackendError>;
 
     /// Open a surface again whose renderer was [lost](Self::renderer_lost), as
     /// it was wanted then. Does nothing for any other surface.
@@ -825,17 +826,18 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         }
     }
 
-    fn renderer_lost(&mut self, id: &str) -> Result<(), BackendError> {
+    fn renderer_lost(&mut self, id: &str) -> Result<bool, BackendError> {
         let Some(surface) = self.open.iter_mut().find(|surface| surface.id == id) else {
             return Err(undeclared());
         };
-        if !surface.lost {
-            self.backend.destroy(&surface.key)?;
-            surface.lost = true;
-            surface.suspended = true;
-            surface.reserves_work_area = false;
+        if surface.lost {
+            return Ok(false);
         }
-        Ok(())
+        self.backend.destroy(&surface.key)?;
+        surface.lost = true;
+        surface.suspended = true;
+        surface.reserves_work_area = false;
+        Ok(true)
     }
 
     fn reload_surface(&mut self, id: &str) -> Result<(), BackendError> {

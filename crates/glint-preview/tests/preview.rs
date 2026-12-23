@@ -186,6 +186,56 @@ fn monitors_have_their_own_size_and_scale() {
     );
 }
 
+/// The frames of one surface share a process, so each of them reports its death.
+#[test]
+fn a_surface_on_two_monitors_dies_once() {
+    let folder = Folder::new(&["panel", "launcher"]);
+    let theme = folder.edit(
+        "glint.json",
+        "\"width\": 400",
+        "\"monitor\": \"all\", \"width\": 400",
+    );
+    let fixture = CapabilityFixture {
+        monitors: Monitor::parse_list("1920x1080,1920x1080").unwrap(),
+        ..on("windows")
+    };
+    let stage = Stage::open(vec![theme], fixture);
+    let launchers = || -> Vec<Value> {
+        let frames = stage.state()["desktops"][0]["frames"].clone();
+        let mine = |frame: &&Value| frame["surface"] == "launcher";
+        frames
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(mine)
+            .cloned()
+            .collect()
+    };
+    let panel = stage.frame("panel");
+    for death in 1..=5 {
+        let mut frames = launchers();
+        while frames.iter().any(|frame| frame["closed"] == true) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            frames = launchers();
+        }
+        assert_eq!(frames.len(), 2);
+        for frame in &frames {
+            stage.post("crash", json!({ "frame": frame["id"] }));
+        }
+        let state = stage.state();
+        assert_eq!(state["notes"].as_array().unwrap().len(), death);
+        assert_eq!(
+            state["desktops"][0]["safeMode"],
+            death == 5,
+            "death {death}"
+        );
+        if death < 5 {
+            assert!(launchers().iter().all(|frame| frame["closed"] == true));
+            assert_eq!(stage.frame("panel"), panel, "the panel lives on");
+        }
+    }
+}
+
 #[test]
 fn two_versions_stand_side_by_side() {
     let old = Folder::new(&["panel"]);
