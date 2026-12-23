@@ -19,8 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glint_daemon::{
-    ActivationTarget, CapabilityReport, DaemonError, ReviewTarget, ThemeOperation, ThemeOrigin,
-    ThemeOutcome, ThemeReview, ThemeSelection, UserConfig,
+    ActivationTarget, CapabilityReport, DaemonError, ProfileView, ReviewTarget, ThemeOperation,
+    ThemeOrigin, ThemeOutcome, ThemeReview, ThemeSelection, UserConfig,
 };
 use glint_installer::{
     Activated, InstallError, InstalledPackage, Installer, InstallerFailure, RollbackReport,
@@ -31,9 +31,9 @@ use glint_ipc::{
     CapabilityState, CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest,
     GrantInfo, Hub, IpcError, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo,
     PermissionInfo, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
-    ProfileExportArchive, ProfileExportReply, ProfileExportTheme, ProfileInfo, ProfileListReply,
-    ProfileTheme, Publisher, ResponseBody, ServerHandle, ServerOptions, SettingsSummary,
-    SourceSummary, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
+    ProfileExportArchive, ProfileExportReply, ProfileExportTheme, ProfileInfo, ProfileInspectReply,
+    ProfileListReply, ProfileTheme, Publisher, ResponseBody, ServerHandle, ServerOptions,
+    SettingsSummary, SourceSummary, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
     SurfaceResolution, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
     ThemePinReply, ThemeRemoveReply, ThemeReviewReply, ThemeSummary, WarningInfo,
 };
@@ -43,7 +43,7 @@ use glint_platform::{
     CapabilitySnapshot, CheckOutcome, IntegrationEffect, evaluate_manifest, registry,
 };
 use glint_profiles::SurfaceReport;
-use glint_schema::{AppConfig, Startup, ThemeRef};
+use glint_schema::{AppConfig, Profile, Startup, ThemeRef, parse_profile};
 use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths};
 use serde_json::Value;
 
@@ -517,6 +517,14 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
             surface: surface.clone(),
             theme: theme.clone(),
         },
+        GlintRequest::ProfileInspect { profile, document } => ThemeOperation::ProfileInspect {
+            profile: profile.clone(),
+            edited: document.as_ref().map(edited).transpose()?,
+        },
+        GlintRequest::ProfileSave { revision, document } => ThemeOperation::ProfileSave {
+            profile: edited(document)?,
+            revision: *revision,
+        },
         GlintRequest::ProfileUse { profile } => ThemeOperation::ProfileUse {
             profile: profile.clone(),
         },
@@ -587,6 +595,33 @@ fn package_info(package: &InstalledPackage) -> PackageInfo {
         glint_installer::is_bundled(package),
     )
     .with_use(package.pinned, Vec::new())
+}
+
+/// A `profile.json` that a client edited, held to the rules of the file.
+fn edited(document: &Value) -> Result<Box<Profile>, IpcError> {
+    parse_profile(&document.to_string())
+        .map(Box::new)
+        .map_err(|error| {
+            let code = error.code().as_str();
+            IpcError::operation_failed(
+                OperationFailure::new(code, OperationErrorKind::InvalidRequest)
+                    .with_detail("pointer", error.pointer()),
+                error.message(),
+            )
+        })
+}
+
+fn profile_view(view: &ProfileView) -> ProfileInspectReply {
+    // Written by `Profile` itself, so it always parses.
+    let document = serde_json::from_str(&view.profile.profile.to_json_string());
+    let mut reply = ProfileInspectReply::new(
+        profile_info(&view.profile),
+        document.unwrap_or_default(),
+        view.plan.to_json(),
+    );
+    reply.resolution = view.surfaces.iter().map(surface_resolution).collect();
+    reply.offered = view.offered.clone();
+    reply
 }
 
 fn profile_info(stored: &StoredProfile) -> ProfileInfo {
@@ -871,6 +906,9 @@ fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
         ThemeOutcome::ProfilesListed(profiles) => ResponseBody::ProfileList(ProfileListReply::new(
             profiles.iter().map(profile_info).collect(),
         )),
+        ThemeOutcome::ProfileInspected(view) => {
+            ResponseBody::ProfileInspected(Box::new(profile_view(&view)))
+        }
         ThemeOutcome::ProfileChanged { profile, warnings } => {
             ResponseBody::ProfileChanged(ProfileChangeReply::new(profile_info(&profile), warnings))
         }
