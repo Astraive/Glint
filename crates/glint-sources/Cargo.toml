@@ -20,7 +20,7 @@ tempfile = "3.27.0"
 # addresses is in ureq's `unversioned` module. `platform-verifier` checks
 # certificates with the operating system's trust, so no root list is shipped.
 ureq = { version = "=3.6.0", default-features = false, features = ["platform-verifier", "rustls-no-provider"] }
-rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 
 [lints]
 workspace = true
