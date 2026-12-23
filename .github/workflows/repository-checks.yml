@@ -143,6 +143,18 @@ jobs:
       - name: Take new themes from an idea to somebody else's computer
         if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
         run: cargo test --locked -p glint-cli --test theme_build --test creator_roundtrip --test examples_roundtrip -- --ignored
+      # THM-005: once more where there is no network but this computer itself.
+      - name: Hand the example themes over without a network (Linux)
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
+        run: |
+          program=$(cargo test --locked -p glint-cli --test examples_roundtrip --no-run --message-format=json | python3 -c '
+          import json, sys
+          built = map(json.loads, sys.stdin)
+          print(next(b["executable"] for b in built if b.get("executable") and b["target"]["name"] == "examples_roundtrip"))')
+          sudo unshare --net bash -c '
+            ip link set lo up
+            ! curl --silent --max-time 5 https://github.com
+            exec sudo -u "$1" env PATH="$2" "$3" --ignored' _ "$USER" "$PATH" "$program"
       # MGR-002, MGR-004, MGR-012: the binaries the tests just built, run
       # together: a real core and the manager's real WebView2 window, driven by
       # keyboard, mouse and a dropped file. Prints what it sees.

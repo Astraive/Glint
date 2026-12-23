@@ -81,39 +81,56 @@ async function compare(page, before, now) {
 
 const print = (name, data) => console.log(`::group::picture ${name}\nPNG ${name} ${data}\n::endgroup::`);
 
-const expected = new Set();
-for (const folder of THEMES) {
+/** A picture of one surface as its manifest places it. */
+async function draw(folder, id, seen = readings) {
   const theme = here(`../../${folder}`);
   const manifest = JSON.parse(readFileSync(`${theme}/glint.json`, "utf8"));
-  for (const [id, surface] of Object.entries(manifest.surfaces)) {
+  const server = await serve(theme);
+  const mock = createMockHost({
+    capabilities: Object.fromEntries((manifest.optionalCapabilities ?? []).map((it) => [it, "supported"])),
+    readings: seen,
+    surfaces: Object.keys(manifest.surfaces),
+    context: { locale: "en-GB", reducedMotion: true },
+  });
+  const surface = manifest.surfaces[id];
+  const page = await browser.open(`${server.url}/${surface.entry}`, {
+    ...sizeOf(surface, id),
+    // Without motion there is one right picture.
+    media: [
+      { name: "prefers-color-scheme", value: "dark" },
+      { name: "prefers-reduced-motion", value: "reduce" },
+    ],
+    timezone: "UTC",
+    onMessage: connect(mock.bridge),
+  });
+  await page.until("!document.querySelector('#root') || document.querySelector('#root').childElementCount > 0");
+  // The fonts are ready after a frame, and a page without scripts draws none by itself.
+  await page.evaluate(
+    "new Promise(requestAnimationFrame).then(() => document.fonts.ready).then(() => new Promise((done) => setTimeout(done, 500)))",
+  );
+  const started = performance.now();
+  const picture = await page.screenshot();
+  console.log(`${folder} ${id}: ${Math.round(performance.now() - started)} ms to draw`);
+  await page.close();
+  await server.close();
+  return picture;
+}
+
+async function difference(before, now) {
+  const blank = await browser.open("data:text/html,", MONITOR);
+  const found = await compare(blank, before, now);
+  await blank.close();
+  return found;
+}
+
+const expected = new Set();
+for (const folder of THEMES) {
+  const manifest = JSON.parse(readFileSync(here(`../../${folder}/glint.json`), "utf8"));
+  for (const id of Object.keys(manifest.surfaces)) {
     const name = `${basename(folder)}-${id.split(".").at(-1).replace("custom:", "")}`;
     expected.add(`${name}.png`);
     test(name, async () => {
-      const server = await serve(theme);
-      const mock = createMockHost({
-        capabilities: Object.fromEntries((manifest.optionalCapabilities ?? []).map((it) => [it, "supported"])),
-        readings,
-        surfaces: Object.keys(manifest.surfaces),
-        context: { locale: "en-GB", reducedMotion: true },
-      });
-      const page = await browser.open(`${server.url}/${surface.entry}`, {
-        ...sizeOf(surface, id),
-        // Without motion there is one right picture.
-        media: [
-          { name: "prefers-color-scheme", value: "dark" },
-          { name: "prefers-reduced-motion", value: "reduce" },
-        ],
-        timezone: "UTC",
-        onMessage: connect(mock.bridge),
-      });
-      await page.until("!document.querySelector('#root') || document.querySelector('#root').childElementCount > 0");
-      await page.evaluate("document.fonts.ready.then(() => new Promise((done) => setTimeout(done, 500)))");
-      const started = performance.now();
-      const now = await page.screenshot();
-      console.log(`${name}: ${Math.round(performance.now() - started)} ms to draw`);
-      await page.close();
-      await server.close();
-
+      const now = await draw(folder, id);
       const file = here(`baselines/${name}.png`);
       if (process.env.UPDATE_BASELINES) {
         writeFileSync(file, now, "base64");
@@ -123,9 +140,7 @@ for (const folder of THEMES) {
         print(name, now);
         assert.fail(`${name} has no baseline`);
       }
-      const blank = await browser.open("data:text/html,", MONITOR);
-      const { share, picture } = await compare(blank, readFileSync(file, "base64"), now);
-      await blank.close();
+      const { share, picture } = await difference(readFileSync(file, "base64"), now);
       console.log(`${name}: ${(share * 100).toFixed(3)} % differ`);
       if (share > SHARE) {
         print(name, now);
@@ -135,6 +150,16 @@ for (const folder of THEMES) {
     });
   }
 }
+
+test("one minute later is a difference, and the same minute is none", async () => {
+  const clock = ["examples/widget", "custom:example.mercury.clock"];
+  const now = await draw(...clock);
+  const later = readings.map((it) => (it.topic === "clock" ? { ...it, unixSeconds: it.unixSeconds + 60 } : it));
+  assert.ok((await difference(now, await draw(...clock))).share <= SHARE);
+  const { share, picture } = await difference(now, await draw(...clock, later));
+  assert.ok(share > SHARE, `${share}`);
+  assert.ok(picture.length > 0);
+});
 
 test("every baseline is of a surface that exists", () => {
   assert.deepEqual(readdirSync(here("baselines")).filter((file) => file.endsWith(".png") && !expected.has(file)), []);
