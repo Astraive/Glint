@@ -17,7 +17,7 @@ dirs = "7.0.0"
 # amalgamation into the binary, so every host runs the same tested SQLite
 # version and no system library is needed. No default features: no
 # statement cache, no optional type integrations.
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 
 [features]
 # Test-only: lets a test stop `unix_now` on its own thread (QA-001). Enabled by
