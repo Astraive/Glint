@@ -83,7 +83,8 @@ sync` always asks, and fails when a registry could not be refreshed.
 The manager's Discover page (MGR-005) uses the same client in its own process:
 the list on this computer first, then `list`, and `refresh` for "Check again".
 It shows the ID's first part as the author's own claim, since an index names no
-author. A preview is fetched per theme on a press. "Get" downloads the archive
+author. With [`network.offline`](git-sources.md#offline-and-private) it asks
+nobody. A preview is fetched per theme on a press. "Get" downloads the archive
 into a private temporary folder, checks its digest, and hands it to the same
 review and import as a dropped file, with the registry as its origin. The core
 has no network code.

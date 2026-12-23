@@ -63,7 +63,7 @@ export function sourceText({ name, title }: RegistryList): string {
 /** Why a theme cannot be installed from here, or null when it can. */
 export function obstacle(theme: ListedTheme, host: string): string | null {
   if (!theme.platforms.includes(host)) return `It is not made for ${platformName(host)}, the system you are on.`;
-  if (!theme.archive) return "Its registry lists a folder, not a .glint. Glint cannot install that yet.";
+  if (!theme.archive) return "Its registry lists a folder, not a .glint. Only glint theme install can install that yet.";
   return null;
 }
 
