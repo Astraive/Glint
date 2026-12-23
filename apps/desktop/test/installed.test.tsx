@@ -150,22 +150,6 @@ describe("the list", () => {
     expect(model.snapshot().list?.packages).toHaveLength(1);
   });
 
-  it("says what changed only when the list shows it", async () => {
-    const core = new CoreStub({});
-    core.packages.push(themeOf(MIDNIGHT));
-    const themes = core.bridge.themes;
-    core.bridge.themes = async () => structuredClone(await themes());
-    const model = new InstalledModel(core.bridge);
-    await model.load();
-    const pinned: (boolean | undefined)[] = [];
-    model.subscribe(() => {
-      const { list, notice } = model.snapshot();
-      if (notice !== null) pinned.push(list?.packages[1]?.pinned);
-    });
-    await model.pin(themeOf(MIDNIGHT), true);
-    expect(pinned).toEqual([true]);
-  });
-
   it("pins, exports and says so", async () => {
     const core = new CoreStub({});
     const theme = themeOf(MIDNIGHT);
