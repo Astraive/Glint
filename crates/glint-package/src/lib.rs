@@ -42,6 +42,7 @@
 #![warn(missing_docs)]
 
 mod error;
+mod integrity;
 mod limits;
 mod path;
 mod reader;
@@ -52,6 +53,7 @@ mod validate;
 mod writer;
 
 pub use error::{ErrorCode, PackageError, PathRejection};
+pub use integrity::{INTEGRITY_NAME, IntegrityStatus};
 pub use limits::PackageLimits;
 pub use path::{
     EXECUTABLE_EXTENSIONS, MANIFEST_NAME, is_executable_name, is_reserved_device_name,

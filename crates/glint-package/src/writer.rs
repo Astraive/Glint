@@ -18,7 +18,8 @@
 //! The packer applies the reader's rules up front so its output always passes
 //! [`crate::inspect_archive`] under the same limits: names, executables,
 //! sizes, ratios, case-folded collisions, remote references, the manifest
-//! (schema, known capabilities, referenced files) and its tokens file. Symlinks
+//! (schema, known capabilities, referenced files), its tokens file and an
+//! integrity list, which the packer never writes or updates itself. Symlinks
 //! (and Windows junctions) anywhere in the tree are refused, so nothing
 //! outside the theme root can be packed. Development junk and source build
 //! tooling are skipped and reported in [`PackageDigest::excluded`]; see
@@ -36,6 +37,7 @@ use glint_schema::MAX_TOKENS_BYTES;
 use sha2::{Digest, Sha256};
 
 use crate::error::{PackageError, PathRejection};
+use crate::integrity::{INTEGRITY_NAME, check_integrity};
 use crate::limits::PackageLimits;
 use crate::path::{
     MANIFEST_NAME, fold_key, is_executable_magic, is_executable_name, is_scanned_text,
@@ -392,6 +394,14 @@ fn check_file_set(files: &[(String, PathBuf)], limits: &PackageLimits) -> Result
             return Err(tokens_too_large(tokens, size));
         }
         check_tokens(tokens, &read_bounded(path, tokens, size)?)?;
+    }
+    if let Some((_, path)) = files.iter().find(|(rel, _)| rel == INTEGRITY_NAME) {
+        let list = read_bounded(path, INTEGRITY_NAME, limits.max_scanned_text_bytes)?;
+        let mut actual = BTreeMap::new();
+        for (rel, path) in files.iter().filter(|(rel, _)| rel != INTEGRITY_NAME) {
+            actual.insert(rel.as_str(), digest_file(path)?.0);
+        }
+        check_integrity(&list, &actual)?;
     }
     Ok(())
 }

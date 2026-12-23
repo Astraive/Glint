@@ -11,7 +11,7 @@ use std::io;
 use std::path::PathBuf;
 
 use glint_installer::InstallerFailure;
-use glint_package::default_staging_root;
+use glint_package::{IntegrityStatus, PackageError, default_staging_root};
 use glint_schema::Platform;
 use glint_sources::{
     LocalSource, PackageSource, ParseOptions, SourceError, SourceUrlErrorCode, ThemeSource,
@@ -346,11 +346,16 @@ fn theme_validate(input: &str) -> Result<Success, CliError> {
             "files": staged.candidate.files.len(),
             "totalUncompressed": staged.candidate.total_uncompressed,
         },
-        "checked": ["archive-structure", "manifest-schema", "capability-ids", "surface-definitions", "referenced-files", "design-tokens", "surface-entrypoints", "executable-content", "remote-references", "active-content"],
-        "notChecked": ["host-version-compatibility", "surface-build-output", "forbidden-apis"],
+        // Nothing can verify a publisher yet (SEC-005); the package's own
+        // file list does not.
+        "integrity": staged.candidate.integrity.as_str(),
+        "signing": "unsigned",
+        "checked": ["archive-structure", "file-integrity", "manifest-schema", "capability-ids", "surface-definitions", "referenced-files", "design-tokens", "surface-entrypoints", "executable-content", "remote-references", "active-content"],
+        "notChecked": ["publisher", "host-version-compatibility", "surface-build-output", "forbidden-apis"],
     });
     let text = format!(
-        "valid: {} {} ({})\n  source   {} {}\n  sha256   {}\n  files    {} ({} bytes uncompressed)\n\
+        "valid: {} {} ({})\n  source   {} {}\n  sha256   {}\n  files    {} ({} bytes uncompressed)\n  \
+         signing  unsigned: nothing says who published it{}\n\
          Checked package structure, manifest and design tokens only; host compatibility and build output \
          checks are planned in CRT-003.",
         manifest.id,
@@ -361,6 +366,12 @@ fn theme_validate(input: &str) -> Result<Success, CliError> {
         origin.archive_sha256_hex(),
         staged.candidate.files.len(),
         staged.candidate.total_uncompressed,
+        match staged.candidate.integrity {
+            IntegrityStatus::Verified => {
+                "\n  list     every file matches the package's own package-integrity.json"
+            }
+            _ => "",
+        },
     );
     Ok(Success { data, text })
 }
@@ -392,6 +403,9 @@ pub fn source_error(error: &SourceError) -> CliError {
             code = surface.code().as_str().to_owned();
             cli_error_details.push(("surfaceCode", Value::from(code.clone())));
             cli_error_details.push(("pointer", Value::from(surface.pointer())));
+        }
+        if let PackageError::InvalidIntegrity(integrity) = package {
+            cli_error_details.push(("pointer", Value::from(integrity.pointer())));
         }
         if let [first, ..] = package.token_errors() {
             code = first.code().as_str().to_owned();
@@ -426,10 +440,9 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
 
-    use glint_package::PackageError;
     use glint_sources::{SourceError, SourceKind};
 
-    use super::{Terminal, execute, local_source, source_error};
+    use super::{PackageError, Terminal, execute, local_source, source_error};
     use crate::cli::{Action, parse};
     use crate::error::{ErrorKind, codes};
 
