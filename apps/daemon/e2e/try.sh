@@ -22,7 +22,7 @@ try() { # try <name> <change> <VAR=value>...
   n=$((n+1)); local name=$1 change=$2; shift 2
   swaymsg -q 'output HEADLESS-1 mode --custom 1920x1080@60Hz scale 1'
   mkfifo "$XDG_RUNTIME_DIR/in$n"; exec 9<> "$XDG_RUNTIME_DIR/in$n"
-  env GLINT_HOME="$XDG_RUNTIME_DIR/home$n" "$@" "$daemon" < "$XDG_RUNTIME_DIR/in$n" > "$out/try-$name.log" 2>&1 9>&- &
+  env GLINT_HOME="$XDG_RUNTIME_DIR/home$n" "$@" "$daemon" < "$XDG_RUNTIME_DIR/in$n" >> "$out/try-$name.log" 2>&1 9>&- &
   local core=$!
   sleep 4; local a b c; a=$(light "$name-start")
   eval "$change"; sleep 4; b=$(light "$name-after"); sleep 5; c=$(light "$name-later")
@@ -36,9 +36,10 @@ same before
 swaymsg -q 'output HEADLESS-1 scale 1.25'; sleep 1; same after
 swaymsg -q 'output HEADLESS-1 scale 1'; sleep 1; same back
 swaymsg -q '[app_id="foot"] kill'
+try plain "$scale"
 try wdebug "echo CHANGE >> $out/try-wdebug.log; $scale" WAYLAND_DEBUG=1
 sed -n '/^CHANGE/,$p' "$out/try-wdebug.log" > "$out/after.txt"
 wc -l "$out/after.txt"
-grep -v "wl_buffer\|wl_shm\|delete_id\|damage\|wl_region" "$out/after.txt" | cut -c1-170 | head -260
+grep -v "wl_buffer\|wl_shm\|delete_id\|damage\|wl_region" "$out/after.txt" | cut -c1-170 | head -300
 echo LAST; grep -v "wl_shm" "$out/after.txt" | tail -40 | cut -c1-170
 kill %1
