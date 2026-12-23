@@ -144,8 +144,9 @@ function notices(modules) {
   const packages = new Map();
   for (const module of modules) {
     const found = packageOf(module);
+    // Vite writes paths with a slash on Windows too.
     // Installed packages only; the theme and the SDK beside it are not third parties.
-    if (!found?.folder.split(sep).includes("node_modules")) continue;
+    if (!found?.folder.split(/[\\/]/).includes("node_modules")) continue;
     packages.set(`${found.name} ${found.version}`, found);
   }
   if (packages.size === 0) return undefined;
@@ -285,7 +286,7 @@ export async function buildTheme(folder, out) {
     };
   }
   files.set("entrypoints.json", `${JSON.stringify({ version: 1, entrypoints }, null, 2)}\n`);
-  const thirdParty = notices([...chunks.values()].flatMap((chunk) => chunk.moduleIds).filter((id) => !id.startsWith(tokensFile)));
+  const thirdParty = notices([...chunks.values()].flatMap((chunk) => chunk.moduleIds).filter((id) => !id.startsWith(slashes(tokensFile))));
   if (thirdParty) files.set("THIRD-PARTY.txt", thirdParty);
 
   rmSync(target, { recursive: true, force: true });
