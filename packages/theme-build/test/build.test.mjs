@@ -26,11 +26,17 @@ const TOKENS = readFileSync(
 const page = (script) =>
   `<!doctype html><html lang="en"><head><title>T</title></head><body><script type="module" src="${script}"></script></body></html>`;
 
+const ABOUT = `"schemaVersion": 1, "kind": "theme", "id": "dev.example.build", "name": "Build", "version": "1.0.0",
+  "author": { "name": "Fixture Author" }, "license": "MIT",
+  "compatibility": { "glint": ">=0.0.0", "platforms": ["windows"] },
+  "renderer": { "kind": "glint-web", "entrypointVersion": 1 },`;
+
 let count = 0;
 function theme(files) {
   const folder = join(work, `theme-${++count}`);
   const all = {
     "glint.json": `{
+  ${ABOUT}
   "tokens": "theme/tokens.json",
   "surfaces": {
     "panel": { "entry": "src/panel/index.html" },
@@ -121,9 +127,15 @@ for (const [what, files, code] of [
     "GLINT_BUILD_REMOTE_IMPORT",
   ],
   ["a package that is not installed", { "src/shared.ts": 'export { name } from "left-pad";' }],
-  ["a surface without a page", { "glint.json": '{"surfaces":{"dock":{"entry":"src/dock/index.html"}}}' }, "GLINT_BUILD_NO_ENTRY"],
+  ["a surface without a page", { "glint.json": `{${ABOUT} "surfaces":{"dock":{"entry":"src/dock/index.html"}}}` }, "GLINT_BUILD_NO_ENTRY"],
   ["a manifest that is not JSON", { "glint.json": "{" }, "GLINT_BUILD_INVALID_JSON"],
-  ["a theme without surfaces", { "glint.json": "{}" }, "GLINT_BUILD_NOTHING_TO_BUILD"],
+  ["a theme without surfaces", { "glint.json": `{${ABOUT} "surfaces":{}}` }, "GLINT_BUILD_NOTHING_TO_BUILD"],
+  ["a manifest the host refuses", { "glint.json": "{}" }, "GLINT_MANIFEST_MISSING_SCHEMA_VERSION"],
+  [
+    "a surface the host refuses",
+    { "glint.json": `{${ABOUT} "surfaces":{"panel":{"entry":"src/panel/index.html","placement":{"kind":"popup"}}}}` },
+    "GLINT_SURFACE_UNSUPPORTED_PLACEMENT",
+  ],
 ]) {
   test(`refused: ${what}`, async () => {
     const folder = theme(files);
