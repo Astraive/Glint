@@ -194,9 +194,11 @@ export class InstalledModel {
 
   async #act<T>(action: Promise<Result<T>>, failed: string, done: (value: T) => string): Promise<void> {
     const answer = await action;
+    // The list first: a notice next to the old list invites a question about
+    // a theme that is not as it looks (a pinned one that seems removable).
+    await this.load();
     if (answer.ok) this.#set({ notice: { kind: "done", text: done(answer.value) } });
     else this.#fail(failed, answer.problem);
-    await this.load();
   }
 
   #fail(text: string, problem: Problem): void {
