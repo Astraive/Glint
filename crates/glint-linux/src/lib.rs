@@ -11,6 +11,7 @@
 
 mod adapter;
 mod capabilities;
+mod credentials;
 mod session;
 
 pub mod compositors;
@@ -19,6 +20,7 @@ pub mod wayland;
 
 pub use adapter::{SessionAdapter, platform_adapter};
 pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};
+pub use credentials::git_credentials;
 pub use session::{
     Compositor, DesktopEnvironment, SessionDiscovery, SessionEnvironment, SessionKind,
 };
