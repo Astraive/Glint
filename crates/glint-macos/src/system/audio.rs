@@ -54,7 +54,7 @@ unsafe extern "C" {
     ) -> i32;
 }
 
-/// It adds the main volume of a device to Core Audio.
+// It adds the main volume of a device to Core Audio.
 #[link(name = "AudioToolbox", kind = "framework")]
 unsafe extern "C" {}
 
