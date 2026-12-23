@@ -486,6 +486,11 @@
               "locator": {
                 "type": "string",
                 "minLength": 1
+              },
+              "commit": {
+                "description": "The pinned commit of a theme from Git.",
+                "type": "string",
+                "minLength": 40
               }
             }
           },
@@ -3053,6 +3058,118 @@
             "description": "The preview image, in Glint's cache.",
             "type": "string",
             "minLength": 1
+          }
+        }
+      },
+      "themeUpdateCheck": {
+        "description": "`glint theme update --check [THEME]` (CLI-005): the newest installed version of each theme and what its source has. When a source cannot be asked the command fails, and `error.details.themes` has this list with `failed` entries.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "themes",
+          "route"
+        ],
+        "properties": {
+          "themes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "installed",
+                "state"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "installed": {
+                  "description": "The newest installed version.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "state": {
+                  "description": "`changed`: the source has other content under the installed version, which is never replaced. `no-source`: imported from a file.",
+                  "enum": [
+                    "available",
+                    "current",
+                    "changed",
+                    "no-source"
+                  ]
+                },
+                "available": {
+                  "description": "The newer version, for `available`.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "source": {
+                  "description": "What `glint theme install` takes to install it.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "permissions": {
+                  "description": "How the newer version's permissions differ from the installed one's.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "added",
+                    "removed"
+                  ],
+                  "properties": {
+                    "added": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "role",
+                          "access",
+                          "sensitivity",
+                          "reason"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "role": {
+                            "enum": [
+                              "required",
+                              "optional"
+                            ]
+                          },
+                          "access": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "sensitivity": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "reason": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    },
+                    "removed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "route": {
+            "$ref": "#/$defs/data/route"
           }
         }
       }
