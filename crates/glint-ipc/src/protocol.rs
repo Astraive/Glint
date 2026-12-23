@@ -17,8 +17,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::IpcError;
 use crate::operations::{
-    ApplyRecoveryReply, ReviewTarget, ThemeActivationReply, ThemeExportReply, ThemeImportReply,
-    ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
+    ApplyRecoveryReply, ProfileChangeReply, ProfileListReply, ReviewTarget, ThemeActivationReply,
+    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply,
+    ThemeReviewReply,
 };
 use crate::snapshot::{
     CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, StateSummary, ThemeSummary,
@@ -201,6 +202,35 @@ pub enum GlintRequest {
     /// Roll back an apply that was interrupted (INS-005): restore the native
     /// preferences it changed, as far as possible, and clear its journal.
     RecoverApply,
+    /// Every stored profile with its composition and lock (PRF-004).
+    ProfileList,
+    /// Create a profile without activating it; an existing one is refused.
+    ProfileCreate {
+        /// The new profile's ID.
+        profile: String,
+        /// Its base theme: `ID`, `ID@VERSION`, a digest or `default`, which
+        /// is also the meaning of an absent one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        theme: Option<String>,
+    },
+    /// Give one surface of a profile to another theme and lock the profile
+    /// again; every other surface stays. The active profile is applied as
+    /// one transaction.
+    ProfileSetSurface {
+        /// The profile's ID.
+        profile: String,
+        /// The surface ID.
+        surface: String,
+        /// `ID`, `ID@VERSION`, a digest or `default`; absent gives the
+        /// surface back to the profile's base theme.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        theme: Option<String>,
+    },
+    /// Activate a stored profile.
+    ProfileUse {
+        /// The profile's ID.
+        profile: String,
+    },
 }
 
 impl GlintRequest {
@@ -225,6 +255,10 @@ impl GlintRequest {
         "theme-export",
         "safe-mode",
         "recover-apply",
+        "profile-list",
+        "profile-create",
+        "profile-set-surface",
+        "profile-use",
     ];
 
     /// The stable `type` name.
@@ -248,6 +282,10 @@ impl GlintRequest {
             GlintRequest::ThemeExport { .. } => "theme-export",
             GlintRequest::SafeMode => "safe-mode",
             GlintRequest::RecoverApply => "recover-apply",
+            GlintRequest::ProfileList => "profile-list",
+            GlintRequest::ProfileCreate { .. } => "profile-create",
+            GlintRequest::ProfileSetSurface { .. } => "profile-set-surface",
+            GlintRequest::ProfileUse { .. } => "profile-use",
         }
     }
 
@@ -265,11 +303,15 @@ impl GlintRequest {
                 | GlintRequest::ThemeExport { .. }
                 | GlintRequest::SafeMode
                 | GlintRequest::RecoverApply
+                | GlintRequest::ProfileList
+                | GlintRequest::ProfileCreate { .. }
+                | GlintRequest::ProfileSetSurface { .. }
+                | GlintRequest::ProfileUse { .. }
         )
     }
 
     /// True for the operations that change state (everything but
-    /// `theme-list`, `theme-review` and `theme-export`).
+    /// `theme-list`, `theme-review`, `theme-export` and `profile-list`).
     pub const fn changes_state(&self) -> bool {
         matches!(
             self,
@@ -279,6 +321,9 @@ impl GlintRequest {
                 | GlintRequest::ThemeRemove { .. }
                 | GlintRequest::SafeMode
                 | GlintRequest::RecoverApply
+                | GlintRequest::ProfileCreate { .. }
+                | GlintRequest::ProfileSetSurface { .. }
+                | GlintRequest::ProfileUse { .. }
         )
     }
 }
@@ -404,7 +449,8 @@ pub enum ResponseBody {
     ThemeReviewed(Box<ThemeReviewReply>),
     /// For [`GlintRequest::ThemePin`].
     ThemePinned(ThemePinReply),
-    /// For [`GlintRequest::ThemeUse`] and [`GlintRequest::SafeMode`].
+    /// For [`GlintRequest::ThemeUse`], [`GlintRequest::SafeMode`] and
+    /// [`GlintRequest::ProfileUse`].
     ThemeActivated(Box<ThemeActivationReply>),
     /// For [`GlintRequest::ThemeRemove`].
     ThemeRemoved(ThemeRemoveReply),
@@ -412,6 +458,11 @@ pub enum ResponseBody {
     ThemeExported(ThemeExportReply),
     /// For [`GlintRequest::RecoverApply`].
     ApplyRecovered(ApplyRecoveryReply),
+    /// For [`GlintRequest::ProfileList`].
+    ProfileList(ProfileListReply),
+    /// For [`GlintRequest::ProfileCreate`] and
+    /// [`GlintRequest::ProfileSetSurface`].
+    ProfileChanged(ProfileChangeReply),
 }
 
 /// The core's status.

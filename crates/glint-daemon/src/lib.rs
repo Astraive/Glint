@@ -53,6 +53,7 @@ mod apply;
 mod daemon;
 mod error;
 mod operations;
+mod profiles;
 mod resolution;
 mod service;
 
@@ -63,6 +64,7 @@ pub use operations::{
     ActivationTarget, BUNDLED_DEFAULT_THEME, ReviewTarget, ThemeOperation, ThemeOutcome,
     ThemeReview, recover_apply,
 };
+pub use profiles::offline_operation;
 pub use resolution::{LockChange, LockMigration, ProfileResolution, ProfileWarning};
 pub use service::{
     CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FallbackReason, FlushReport,

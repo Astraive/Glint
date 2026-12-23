@@ -90,9 +90,9 @@ ALLOW_OS_CFG: dict[str, tuple[frozenset[str], str]] = {
         (FAMILY, "SRC-001: private mode of the scratch directory"),
     "crates/glint-storage/src/paths.rs":
         (FAMILY | {"target_os"}, "INS-001: picks the base directory layout of the host"),
-    "apps/cli/src/commands/doctor.rs":
+    "crates/glint-diagnostics/src/report.rs":
         (FAMILY | {"target_os"}, "CLI-003: names the desktop session in diagnostics"),
-    "apps/cli/src/redact.rs":
+    "crates/glint-diagnostics/src/redact.rs":
         (FAMILY, "CLI-003: recognises drive-letter paths"),
     "apps/desktop/src-tauri/build.rs":
         (FAMILY, "MGR-001: tauri is a Windows-only dependency (ADR 0011)"),

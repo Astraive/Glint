@@ -24,20 +24,24 @@ use glint_daemon::{
 };
 use glint_installer::{
     Activated, InstallError, InstalledPackage, Installer, InstallerFailure, RollbackReport,
+    StoredProfile, store_digest,
 };
 use glint_ipc::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
-    CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest, Hub, IpcError,
-    OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo, Publisher, ResponseBody,
-    ServerHandle, ServerOptions, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
-    SurfaceResolution, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
-    ThemePinReply, ThemeRemoveReply, ThemeReviewReply, ThemeSummary, WarningInfo,
+    CapabilityState, CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest,
+    Hub, IpcError, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo,
+    ProfileChangeReply, ProfileInfo, ProfileListReply, ProfileTheme, Publisher, ResponseBody,
+    ServerHandle, ServerOptions, SettingsSummary, SourceSummary, StateSummary, StatusReply,
+    SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeActivationReply, ThemeExportReply,
+    ThemeImportReply, ThemeListReply, ThemePinReply, ThemeRemoveReply, ThemeReviewReply,
+    ThemeSummary, WarningInfo,
 };
 use glint_platform::{
-    ActivationRefusal, ActivationReport, Availability, CapabilityCheck, CapabilityRole,
+    ActivationRefusal, ActivationReport, Availability, Capability, CapabilityCheck, CapabilityRole,
     CapabilitySnapshot, CheckOutcome, IntegrationEffect, evaluate_manifest, registry,
 };
 use glint_profiles::SurfaceReport;
+use glint_schema::{AppConfig, Startup, ThemeRef};
 use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths};
 use serde_json::Value;
 
@@ -259,12 +263,13 @@ fn booted(report: &ReadyReport) -> Delta {
         UserConfig::Rejected { .. } => "rejected",
         _ => "unknown",
     };
-    let config = ConfigSummary::new(
+    let mut config = ConfigSummary::new(
         user_config,
         count(report.config.diagnostics.len()),
         report.config.use_default_fallback,
     );
-    let capabilities = CapabilitySummary::new(
+    config.settings = Some(Box::new(settings_summary(&report.config.settings)));
+    let mut capabilities = CapabilitySummary::new(
         report.capabilities.adapter.clone(),
         report.capabilities.generation,
         count(report.capabilities.advertised),
@@ -275,11 +280,55 @@ fn booted(report: &ReadyReport) -> Delta {
             .as_ref()
             .map(|error| error.code().as_str().to_owned()),
     );
+    capabilities.states = report
+        .capabilities
+        .capabilities
+        .iter()
+        .map(capability_state)
+        .collect();
     Delta::Booted {
         state,
         config,
         capabilities,
         theme: Box::new(theme_summary(&report.theme)),
+    }
+}
+
+fn settings_summary(config: &AppConfig) -> SettingsSummary {
+    SettingsSummary {
+        startup: match config.app.startup {
+            Startup::Manual => "manual",
+            _ => "user-session",
+        }
+        .to_owned(),
+        auto_sync: config.registry.auto_sync,
+        cache_ttl_seconds: config.registry.cache_ttl.as_secs(),
+        sources: config
+            .registries
+            .iter()
+            .map(|(name, registry)| SourceSummary {
+                name: name.clone(),
+                url: registry.url.clone(),
+                branch: registry.branch.clone(),
+                default: *name == config.registry.default,
+            })
+            .collect(),
+    }
+}
+
+/// Its state as a stable name. The adapter's own words stay in the core.
+fn capability_state(capability: &Capability) -> CapabilityState {
+    let state = match &capability.availability {
+        Availability::Supported => "supported",
+        Availability::ReadOnly => "read-only",
+        Availability::Experimental => "experimental",
+        Availability::PermissionRequired => "permission-required",
+        Availability::Unavailable { reason } => reason.kind().code().as_str(),
+        _ => "unknown-capability",
+    };
+    CapabilityState {
+        id: capability.id.as_str().to_owned(),
+        state: state.to_owned(),
     }
 }
 
@@ -407,6 +456,23 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
         },
         GlintRequest::SafeMode => ThemeOperation::SafeMode,
         GlintRequest::RecoverApply => ThemeOperation::RecoverApply,
+        GlintRequest::ProfileList => ThemeOperation::ProfileList,
+        GlintRequest::ProfileCreate { profile, theme } => ThemeOperation::ProfileCreate {
+            profile: profile.clone(),
+            theme: theme.clone(),
+        },
+        GlintRequest::ProfileSetSurface {
+            profile,
+            surface,
+            theme,
+        } => ThemeOperation::ProfileSetSurface {
+            profile: profile.clone(),
+            surface: surface.clone(),
+            theme: theme.clone(),
+        },
+        GlintRequest::ProfileUse { profile } => ThemeOperation::ProfileUse {
+            profile: profile.clone(),
+        },
         other => {
             return Err(IpcError::new(
                 glint_ipc::ErrorCode::UnknownRequest,
@@ -453,6 +519,36 @@ fn package_info(package: &InstalledPackage) -> PackageInfo {
     .with_use(package.pinned, Vec::new())
 }
 
+fn profile_info(stored: &StoredProfile) -> ProfileInfo {
+    let theme = |theme: &ThemeRef| ProfileTheme {
+        id: theme.key.id().to_owned(),
+        version: theme.version.to_string(),
+    };
+    let profile = &stored.profile;
+    let mut info = ProfileInfo::new(
+        profile.id.clone(),
+        profile.name.clone(),
+        stored.active,
+        stored.revision,
+    );
+    info.base_theme = profile.base_theme.as_ref().map(theme);
+    info.surfaces = profile
+        .surfaces
+        .iter()
+        .map(|(surface, reference)| (surface.clone(), theme(reference)))
+        .collect();
+    info.locked = stored
+        .locked
+        .iter()
+        .map(|release| LockedTheme {
+            id: release.key.id().to_owned(),
+            version: release.version.to_string(),
+            digest: store_digest(&release.digest).to_owned(),
+        })
+        .collect();
+    info
+}
+
 fn review_reply(review: ThemeReview) -> ThemeReviewReply {
     let declared = |ids: &[String], role: CapabilityNoticeRole| {
         ids.iter()
@@ -471,6 +567,7 @@ fn review_reply(review: ThemeReview) -> ThemeReviewReply {
     let mut permissions = declared(&review.required, CapabilityNoticeRole::Required);
     permissions.extend(declared(&review.optional, CapabilityNoticeRole::Optional));
     ThemeReviewReply {
+        surfaces: review.surfaces,
         permissions,
         capability_notices: advisory_notices(&review.advisory),
         platforms: review
@@ -522,6 +619,21 @@ pub fn offline_activation(
         matches!(target, ActivationTarget::SafeMode),
         &report,
     ))
+}
+
+/// Answer a profile request offline on the caller's locked installer, as the
+/// serving core would (PRF-004).
+///
+/// # Errors
+///
+/// The operation's typed failure.
+pub fn offline_operation(
+    installer: &mut Installer,
+    request: &GlintRequest,
+) -> Result<ResponseBody, IpcError> {
+    let outcome = glint_daemon::offline_operation(installer, to_operation(request)?)
+        .map_err(|error| operation_error(&error))?;
+    response_body(outcome)
 }
 
 /// Roll back an interrupted apply offline on the caller's locked installer.
@@ -685,6 +797,12 @@ fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
         }
         ThemeOutcome::Recovered { rollback, active } => {
             ResponseBody::ApplyRecovered(recovery_reply(rollback.as_ref(), active.as_ref()))
+        }
+        ThemeOutcome::ProfilesListed(profiles) => ResponseBody::ProfileList(ProfileListReply::new(
+            profiles.iter().map(profile_info).collect(),
+        )),
+        ThemeOutcome::ProfileChanged { profile, warnings } => {
+            ResponseBody::ProfileChanged(ProfileChangeReply::new(profile_info(&profile), warnings))
         }
         // `ThemeOutcome` is non-exhaustive: a new outcome without a wire
         // reply is an internal error, never a fake success.
@@ -880,10 +998,13 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
 fn install_failure(error: &InstallError) -> (OperationFailure, String) {
     let install_code = error.code().as_str();
     let kind = match install_code {
-        "GLINT_INSTALL_NOT_INSTALLED" => OperationErrorKind::NotFound,
-        "GLINT_INSTALL_AMBIGUOUS" | "GLINT_INSTALL_EXPORT_DESTINATION_INVALID" => {
-            OperationErrorKind::InvalidRequest
+        "GLINT_INSTALL_NOT_INSTALLED" | "GLINT_INSTALL_PROFILE_NOT_FOUND" => {
+            OperationErrorKind::NotFound
         }
+        "GLINT_INSTALL_PROFILE_INVALID"
+        | "GLINT_INSTALL_PROFILE_EXISTS"
+        | "GLINT_INSTALL_AMBIGUOUS"
+        | "GLINT_INSTALL_EXPORT_DESTINATION_INVALID" => OperationErrorKind::InvalidRequest,
         _ => match error.category() {
             ErrorCategory::PermissionDenied => OperationErrorKind::PermissionDenied,
             _ => OperationErrorKind::Failure,

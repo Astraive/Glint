@@ -17,7 +17,7 @@ struct NoShutdown;
 
 impl Control for NoShutdown {
     fn shutdown(&self) -> Result<bool, IpcError> {
-        panic!("the manager never sends shutdown");
+        panic!("only on the user's word");
     }
 }
 
@@ -116,7 +116,7 @@ struct Refusing;
 
 impl Control for Refusing {
     fn shutdown(&self) -> Result<bool, IpcError> {
-        panic!("the manager never sends shutdown");
+        panic!("only on the user's word");
     }
 
     fn operate(&self, request: &GlintRequest) -> Result<ResponseBody, IpcError> {
@@ -163,4 +163,65 @@ fn a_refused_operation_keeps_its_code_class_and_profiles() {
     assert_eq!(gone.category, "unavailable");
     let json = serde_json::to_value(&gone).unwrap();
     assert!(json.get("failure").is_none() && json.get("profiles").is_none());
+}
+
+/// The report behind the Integrations, Settings and welcome pages is the
+/// redacted one of `glint doctor`, also while no core runs.
+#[test]
+fn the_system_report_is_redacted_and_needs_no_core() {
+    let (tmp, paths) = root();
+    std::fs::create_dir(paths.cache_dir().join("below")).unwrap();
+    std::fs::write(paths.cache_dir().join("below/a"), "12345").unwrap();
+    let private = tmp.path().file_name().unwrap().to_str().unwrap().to_owned();
+    let bridge = Bridge::new(paths).with_timeout(Duration::from_millis(500));
+
+    let shown = bridge.system_report(None);
+    assert_eq!(shown.report["redacted"], true);
+    assert_eq!(shown.report["system"]["os"], std::env::consts::OS);
+    assert_eq!(shown.report["core"]["state"], "not-running");
+    assert_eq!(shown.report["capabilities"], serde_json::Value::Null);
+    assert_eq!(shown.report["paths"]["data"]["path"], "<glint-data>");
+    assert!(!shown.report.to_string().contains(&private));
+    let cache = shown.cache.unwrap();
+    assert_eq!((cache.files, cache.bytes), (1, 5));
+    assert!(shown.monitors.is_none(), "not known is not none connected");
+
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["glint-diagnostics.json", "glint-diagnostics (2).json"] {
+        let saved = bridge.save_report(folder.path()).unwrap();
+        assert!(saved.path.ends_with(name), "{}", saved.path);
+        let bundle = std::fs::read_to_string(&saved.path).unwrap();
+        assert!(!bundle.contains(&private), "{bundle}");
+        let bundle: serde_json::Value = serde_json::from_str(&bundle).unwrap();
+        assert_eq!(bundle["kind"], "glint-support-bundle");
+        assert_eq!(bundle["report"]["redacted"], true);
+    }
+}
+
+struct Stopping;
+
+impl Control for Stopping {
+    fn shutdown(&self) -> Result<bool, IpcError> {
+        Ok(true)
+    }
+}
+
+#[test]
+fn the_core_is_asked_to_stop_and_nothing_else() {
+    let (_tmp, paths) = root();
+    let hub = Arc::new(Hub::new(CoreSnapshot::new(1)));
+    let server = serve(
+        &paths,
+        hub,
+        Arc::new(Stopping),
+        ServerOptions::named("glint-test/0"),
+    )
+    .unwrap();
+    let bridge = Bridge::new(paths);
+    assert!(bridge.stop_core().unwrap());
+    // This core performs no operations, and the manager says so.
+    let problem = bridge.safe_mode().unwrap_err();
+    assert_eq!(problem.category, "unsupported");
+    server.stop();
+    assert_eq!(bridge.stop_core().unwrap_err().category, "unavailable");
 }

@@ -55,7 +55,8 @@ pub use error::{ErrorCategory, ErrorCode, IpcError};
 pub use hub::{DEFAULT_QUEUE_CAPACITY, Hub, Next, Subscriber};
 pub use operations::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
-    OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo, Publisher, ReviewTarget,
+    LockedTheme, OperationErrorKind, OperationFailure, PackageInfo, PermissionInfo,
+    ProfileChangeReply, ProfileInfo, ProfileListReply, ProfileTheme, Publisher, ReviewTarget,
     ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply,
     ThemeRemoveReply, ThemeReviewReply,
 };
@@ -66,8 +67,9 @@ pub use protocol::{
 };
 pub use server::{Control, ServerHandle, ServerOptions, serve};
 pub use snapshot::{
-    CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, MAX_SNAPSHOT_WARNINGS, StateSummary,
-    SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeSummary, WarningInfo,
+    CapabilityState, CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, MAX_SNAPSHOT_WARNINGS,
+    SettingsSummary, SourceSummary, StateSummary, SurfaceFallback, SurfacePermission,
+    SurfaceResolution, ThemeSummary, WarningInfo,
 };
 
 /// A raw byte stream to an endpoint, without the handshake or the check who

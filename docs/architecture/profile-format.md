@@ -189,6 +189,11 @@ surface host's (SRF-003); the resolved tokens, wallpaper and per-monitor
 overrides are computed but no renderer consumes them yet; widget instances
 and layouts are not in the v1 profile.
 
+`glint profile create` and `set-surface`, and the manager's Customize page,
+write these documents (PRF-004, `crates/glint-daemon/src/profiles.rs`). They
+change the base theme and the per-surface `surfaces` entries only; token
+overrides, the wallpaper and monitors in a profile are kept as they are.
+
 ## Locking and fallback
 
 Status: **proposed** (PRF-002). The ticket proposed
