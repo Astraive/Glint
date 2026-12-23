@@ -113,6 +113,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Package paths are ASCII only, without an opt-out: `PackageLimits::ascii_paths_only` is removed, because the opt-in mode did not detect NFC/NFD or full case-fold collisions (`[PKG-008]`).
 - `glint theme export` refuses an installed theme whose tokens file does not pass validation (`GLINT_INSTALL_EXPORT_FAILED`), because the packer checks tokens too (`[PKG-009]`). This affects only themes installed before the check existed; they still work and can be removed.
 - Registries are read through one index and one prebuilt `.glint` per install (`[SPK-011]`, [ADR 0019](docs/adr/0019-registry-index-and-prebuilt-artifact.md)); signing, trust words and revocation are proposed (`[SEC-005]`, [ADR 0020](docs/adr/0020-package-and-registry-signing.md)). Neither is implemented.
+- Dependency updates (`[REL-009]`): rusqlite 0.44 (bundled SQLite 3.55.0), windows-sys 0.101 and TypeScript 7.1.
 
 ### Fixed
 
