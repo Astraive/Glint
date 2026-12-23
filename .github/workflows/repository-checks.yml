@@ -249,11 +249,12 @@ jobs:
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --locked -p glint-cli --test hostile_import --test theme_validate_tokens --test theme_validate_integrity -- --nocapture
 
-      # WIN-001, RND-002: again with their output, so that the log shows what
-      # this machine offers and what WebView2 refused.
-      - name: Show the Windows capability map and the WebView2 policy log
+      # WIN-001, RND-002, WIN-002, WIN-006, WIN-007, WIN-013, WIN-014: again
+      # with their output, so that the log shows what this machine offers, what
+      # WebView2 refused and what the providers read and changed.
+      - name: Show the Windows capability map, the providers and the WebView2 policy log
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
-        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test panic_shortcut -- --nocapture --test-threads=1
+        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test panic_shortcut --test audio --test power_network --test wallpaper --test recovery -- --nocapture --test-threads=1
 
       # PRJ-003: a green job here is hosted-runner evidence only. It never marks
       # a platform supported; see docs/quality/test-matrix.md.

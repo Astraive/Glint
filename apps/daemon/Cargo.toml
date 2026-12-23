@@ -16,6 +16,7 @@ path = "src/main.rs"
 glint-core = { path = "../../crates/glint-core" }
 glint-linux = { path = "../../crates/glint-linux" }
 glint-macos = { path = "../../crates/glint-macos" }
+glint-system = { path = "../../crates/glint-system" }
 glint-windows = { path = "../../crates/glint-windows" }
 
 [dev-dependencies]
