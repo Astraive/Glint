@@ -30,9 +30,10 @@ use glint_ipc::{
     ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
     CapabilityState, CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest,
     GrantInfo, Hub, IpcError, LockedTheme, OperationErrorKind, OperationFailure, PackageInfo,
-    PermissionInfo, PermissionListReply, PermissionRevokeReply, ProfileChangeReply, ProfileInfo,
-    ProfileListReply, ProfileTheme, Publisher, ResponseBody, ServerHandle, ServerOptions,
-    SettingsSummary, SourceSummary, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
+    PermissionInfo, PermissionListReply, PermissionRevokeReply, ProfileChangeReply,
+    ProfileExportArchive, ProfileExportReply, ProfileExportTheme, ProfileInfo, ProfileListReply,
+    ProfileTheme, Publisher, ResponseBody, ServerHandle, ServerOptions, SettingsSummary,
+    SourceSummary, StateSummary, StatusReply, SurfaceFallback, SurfacePermission,
     SurfaceResolution, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
     ThemePinReply, ThemeRemoveReply, ThemeReviewReply, ThemeSummary, WarningInfo,
 };
@@ -474,6 +475,18 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
         GlintRequest::ProfileUse { profile } => ThemeOperation::ProfileUse {
             profile: profile.clone(),
         },
+        GlintRequest::ProfileExport {
+            profile,
+            embed,
+            destination,
+        } => ThemeOperation::ProfileExport {
+            profile: profile.clone(),
+            embed: embed.clone(),
+            destination: destination
+                .as_deref()
+                .map(|destination| path(destination, "the export destination"))
+                .transpose()?,
+        },
         GlintRequest::ThemeRevert => ThemeOperation::Revert,
         GlintRequest::PermissionList => ThemeOperation::PermissionList,
         GlintRequest::PermissionRevoke {
@@ -816,6 +829,38 @@ fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
         ThemeOutcome::ProfileChanged { profile, warnings } => {
             ResponseBody::ProfileChanged(ProfileChangeReply::new(profile_info(&profile), warnings))
         }
+        ThemeOutcome::ProfileExported(export) => {
+            let themes = export
+                .themes
+                .into_iter()
+                .map(|theme| {
+                    ProfileExportTheme::new(
+                        LockedTheme {
+                            id: theme.id,
+                            version: theme.version,
+                            digest: theme.digest,
+                        },
+                        theme.license,
+                        theme.redistributable,
+                        theme.bundled,
+                        theme.embedded,
+                    )
+                })
+                .collect();
+            let archive = export.archive.map(|archive| {
+                ProfileExportArchive::new(
+                    archive.path.display().to_string(),
+                    archive.sha256,
+                    archive.size,
+                )
+            });
+            ResponseBody::ProfileExported(ProfileExportReply::new(
+                export.profile_id,
+                themes,
+                export.removed,
+                archive,
+            ))
+        }
         ThemeOutcome::PermissionsListed(grants) => {
             ResponseBody::PermissionList(PermissionListReply::new(
                 grants
@@ -1051,6 +1096,7 @@ fn install_failure(error: &InstallError) -> (OperationFailure, String) {
         | "GLINT_INSTALL_NO_PREVIOUS_THEME" => OperationErrorKind::NotFound,
         "GLINT_INSTALL_PROFILE_INVALID"
         | "GLINT_INSTALL_PROFILE_EXISTS"
+        | "GLINT_INSTALL_EMBED_REFUSED"
         | "GLINT_INSTALL_AMBIGUOUS"
         | "GLINT_INSTALL_EXPORT_DESTINATION_INVALID" => OperationErrorKind::InvalidRequest,
         _ => match error.category() {

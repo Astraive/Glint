@@ -61,7 +61,7 @@ fn open_with(
 
 /// Make `path` absolute against the CLI's working directory: the core's
 /// working directory is not the caller's.
-fn absolute(path: &Path) -> Result<PathBuf, CliError> {
+pub(super) fn absolute(path: &Path) -> Result<PathBuf, CliError> {
     std::path::absolute(path).map_err(|error| {
         CliError::new(
             ErrorKind::Failure,

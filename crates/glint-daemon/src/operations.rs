@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use glint_installer::{
     Activated, ApplyError, BundledTheme, ExportedPackage, Grant, Imported, InstallError,
-    InstalledPackage, Installer, NativeAdapter, Removed, RollbackReport, StoredProfile,
-    package_origin, signing_name,
+    InstalledPackage, Installer, NativeAdapter, ProfileExport, Removed, RollbackReport,
+    StoredProfile, package_origin, signing_name,
 };
 use glint_platform::{
     ActivationRefusal, ActivationReport, CapabilitySnapshot, evaluate_manifest, gate_activation,
@@ -110,6 +110,16 @@ pub enum ThemeOperation {
         /// The profile.
         profile: String,
     },
+    /// Write a profile to a package for somebody else (PRF-006).
+    ProfileExport {
+        /// The profile.
+        profile: String,
+        /// Store digests of the themes the user agreed to embed.
+        embed: Vec<String>,
+        /// Absolute path of the package to write; `None` only says what it
+        /// would be.
+        destination: Option<PathBuf>,
+    },
     /// Go back to the theme that was active before the present one
     /// (CLI-004).
     Revert,
@@ -199,6 +209,7 @@ impl ThemeOperation {
             ThemeOperation::ProfileCreate { .. } => "profile-create",
             ThemeOperation::ProfileSetSurface { .. } => "profile-set-surface",
             ThemeOperation::ProfileUse { .. } => "profile-use",
+            ThemeOperation::ProfileExport { .. } => "profile-export",
             ThemeOperation::Revert => "theme-revert",
             ThemeOperation::PermissionList => "permission-list",
             ThemeOperation::PermissionRevoke { .. } => "permission-revoke",
@@ -286,6 +297,8 @@ pub enum ThemeOutcome {
         /// Files that could not be written, or that were kept aside.
         warnings: Vec<String>,
     },
+    /// For [`ThemeOperation::ProfileExport`].
+    ProfileExported(ProfileExport),
     /// For [`ThemeOperation::PermissionList`].
     PermissionsListed(Vec<Grant>),
     /// For [`ThemeOperation::PermissionRevoke`].
@@ -594,6 +607,15 @@ pub(crate) fn run(
         // Needs the shell: the core applies it as a transaction
         // (`ApplyTarget::Stored`).
         ThemeOperation::ProfileUse { .. } => Err(DaemonError::OperationUnsupported("profile-use")),
+        ThemeOperation::ProfileExport {
+            profile,
+            embed,
+            destination,
+        } => Ok(ThemeOutcome::ProfileExported(installer.export_profile(
+            &profile,
+            &embed,
+            destination.as_deref(),
+        )?)),
         ThemeOperation::Revert => Err(DaemonError::OperationUnsupported("theme-revert")),
         ThemeOperation::PermissionList => Ok(ThemeOutcome::PermissionsListed(installer.grants()?)),
         ThemeOperation::PermissionRevoke {

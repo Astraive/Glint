@@ -370,6 +370,19 @@ pub const COMMANDS: &[Command] = &[
         status: Status::Implemented,
     },
     Command {
+        path: &["profile", "export"],
+        summary: "Write a profile to a .glint package for somebody else",
+        args: &[ID],
+        options: &[OUTPUT],
+        flags: &[
+            Flag {
+                long: "embed-themes",
+            },
+            Flag { long: "yes" },
+        ],
+        status: Status::Implemented,
+    },
+    Command {
         path: &["registry", "list"],
         summary: "List configured registries",
         args: &[],

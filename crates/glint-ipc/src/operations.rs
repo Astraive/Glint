@@ -451,6 +451,96 @@ impl PermissionListReply {
     }
 }
 
+/// A theme of an exported profile (PRF-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileExportTheme {
+    /// The release.
+    pub theme: LockedTheme,
+    /// The license its manifest names.
+    pub license: String,
+    /// Whether that license lets it be embedded.
+    pub redistributable: bool,
+    /// It is the default theme, which is part of Glint.
+    pub bundled: bool,
+    /// The package has a full copy of it.
+    pub embedded: bool,
+}
+
+impl ProfileExportTheme {
+    /// A theme.
+    pub fn new(
+        theme: LockedTheme,
+        license: impl Into<String>,
+        redistributable: bool,
+        bundled: bool,
+        embedded: bool,
+    ) -> Self {
+        Self {
+            theme,
+            license: license.into(),
+            redistributable,
+            bundled,
+            embedded,
+        }
+    }
+}
+
+/// The package `profile-export` wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileExportArchive {
+    /// Where it is (the absolute destination asked for).
+    pub path: String,
+    /// Its lowercase hex SHA-256.
+    pub digest: String,
+    /// Its size in bytes.
+    pub size: u64,
+}
+
+impl ProfileExportArchive {
+    /// An archive.
+    pub fn new(path: impl Into<String>, digest: impl Into<String>, size: u64) -> Self {
+        Self {
+            path: path.into(),
+            digest: digest.into(),
+            size,
+        }
+    }
+}
+
+/// The answer to `profile-export`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileExportReply {
+    /// The profile's ID.
+    pub profile: String,
+    /// Every theme it uses.
+    pub themes: Vec<ProfileExportTheme>,
+    /// JSON Pointers of the values of `profile.json` that were left out.
+    pub removed: Vec<String>,
+    /// The package; absent when nothing was to be written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<ProfileExportArchive>,
+}
+
+impl ProfileExportReply {
+    /// A reply.
+    pub fn new(
+        profile: impl Into<String>,
+        themes: Vec<ProfileExportTheme>,
+        removed: Vec<String>,
+        archive: Option<ProfileExportArchive>,
+    ) -> Self {
+        Self {
+            profile: profile.into(),
+            themes,
+            removed,
+            archive,
+        }
+    }
+}
+
 /// The answer to `permission-revoke`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]

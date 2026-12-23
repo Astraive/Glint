@@ -58,6 +58,7 @@ success. `details.plannedIn` names the owning ticket.
 | `glint profile create [--theme THEME] ID` | implemented | - |
 | `glint profile set-surface [--clear] ID SURFACE [THEME]` | implemented | - |
 | `glint profile use ID` | implemented | - |
+| `glint profile export [--embed-themes [--yes]] [-o PATH] ID` | implemented | - |
 | `glint registry list` | not implemented | CLI-005 |
 | `glint registry add NAME URL` | not implemented | CLI-005 |
 | `glint registry sync` | not implemented | CLI-005 |
@@ -142,7 +143,7 @@ Every result reports where it ran: `data.route` (`daemon` or `offline`) on
 success, `error.details.route` on failure.
 
 The IPC requests are `theme-list`, `theme-import`, `theme-use`,
-`theme-remove`, `theme-export`, `theme-review`, `theme-revert`, `safe-mode`,
+`theme-remove`, `theme-export`, `profile-export`, `theme-review`, `theme-revert`, `safe-mode`,
 `recover-apply` and the `profile-*` and `permission-*` requests. Paths are made absolute
 against the CLI's working directory before they are sent (the core's working
 directory differs). `theme export` without `-o` asks the core to write a
@@ -209,6 +210,7 @@ theme is a no-op.
 | `glint profile create ID` | Creates a profile with `THEME` (or the bundled default theme) as its base theme and locks it. It does not become active. A profile that exists is never replaced (`GLINT_INSTALL_PROFILE_EXISTS`, exit 2) | `profileChange` |
 | `glint profile set-surface ID SURFACE THEME` | Takes that one surface from `THEME`, which must have it, and locks the profile again; everything else in it stays. `--clear` in place of `THEME` gives the surface back to the base theme. The active profile changes in one step with what is shown, or not at all. A `profile.json` you edited is kept beside the new one, and `warnings` says where | `profileChange` |
 | `glint profile use ID` | Activates the profile, locked to what is installed now. An unknown one is `GLINT_INSTALL_PROFILE_NOT_FOUND` (exit 7) | `themeActivation` |
+| `glint profile export ID` | Writes the profile to a [profile package](../architecture/profile-format.md#profile-packages) (default `./<id>.profile.glint`; PRF-006). Values that are only valid on this computer are left out and listed in `removed`. Its themes are named, not copied. `--embed-themes` copies them, after a yes on the terminal or `--yes`, which JSON output needs (`GLINT_CLI_CONFIRMATION_REQUIRED`, exit 2, lists them with their licenses). A theme whose license does not let anyone pass it on is refused as `GLINT_INSTALL_EMBED_REFUSED` (exit 2) and nothing is written | `profileExport` |
 
 A theme update never changes a profile: it stays locked to the version it
 names until `set-surface` or `theme use` names another one.

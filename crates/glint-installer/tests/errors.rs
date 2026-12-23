@@ -295,6 +295,7 @@ fn installer_codes_without_a_class_are_listed() {
         ErrorCode::CandidateOutsideStaging,
         ErrorCode::OriginMismatch,
         ErrorCode::InvalidOrigin,
+        ErrorCode::EmbedRefused,
         ErrorCode::ProfileInvalid,
         // Name the profile differently.
         ErrorCode::ProfileNotFound,
