@@ -38,7 +38,7 @@ function Workspaces() {
 function Panel() {
   const glint = useGlint();
   return (
-    <nav className="panel" aria-label="Panel">
+    <main className="panel" aria-label="Panel">
       <Workspaces />
       <Clock />
       <button
@@ -48,7 +48,7 @@ function Panel() {
       >
         Search
       </button>
-    </nav>
+    </main>
   );
 }
 

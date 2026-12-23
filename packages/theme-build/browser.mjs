@@ -39,6 +39,11 @@ export function contentSecurityPolicy() {
 export async function serve(folder) {
   const csp = contentSecurityPolicy();
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      // Only a browser window asks for it.
+      response.writeHead(204).end();
+      return;
+    }
     const path = normalize(join(folder, decodeURIComponent(request.url.split("?")[0])));
     const found = path.startsWith(folder + sep) && existsSync(path) && extname(path) !== "";
     response.writeHead(found ? 200 : 404, {
@@ -167,7 +172,8 @@ export async function launch() {
       problems,
       evaluate,
       text: () => evaluate("document.body.innerText"),
-      until: (expression) => until(() => evaluate(expression), expression),
+      // `Boolean`, because an element cannot be handed over.
+      until: (expression) => until(() => evaluate(`Boolean(${expression})`), expression),
       /** A real key press, as the window would get it. */
       async key(key, { shift = false, text } = {}) {
         const code = { Tab: 9, Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowRight: 39 };
