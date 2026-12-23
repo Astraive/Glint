@@ -210,7 +210,6 @@ fn interactive_chooser_needs_a_terminal() {
 #[test]
 fn every_unimplemented_command_exits_3_and_never_succeeds() {
     let help = json(&["--help"], OK);
-    let mut checked = 0;
     for command in help["data"]["commands"].as_array().unwrap() {
         if command["status"] == "implemented" || command["name"] == "theme" {
             continue;
@@ -238,9 +237,13 @@ fn every_unimplemented_command_exits_3_and_never_succeeds() {
             envelope["error"]["details"]["plannedIn"],
             command["plannedIn"]
         );
-        checked += 1;
     }
-    assert!(checked >= 1, "no command checked");
+    // Every command works now, but this one only looks for updates (INS-008).
+    let envelope = json(&["theme", "update"], UNSUPPORTED);
+    assert_eq!(error_kind(&envelope), "unsupported");
+    assert_eq!(envelope["error"]["code"], "GLINT_CLI_NOT_IMPLEMENTED");
+    assert_eq!(envelope["command"], "theme update");
+    assert_eq!(envelope["error"]["details"]["plannedIn"], "INS-008");
 }
 
 #[test]
