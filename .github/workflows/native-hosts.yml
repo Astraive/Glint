@@ -28,7 +28,11 @@ concurrency:
 jobs:
   macos:
     name: macOS surface host (hosted, virtual Mac)
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - name: Check out repository
