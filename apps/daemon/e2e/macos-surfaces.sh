@@ -56,7 +56,7 @@ start_core() {
 }
 core_ended() { ! kill -0 "$core" 2> /dev/null; }
 # WebKit's processes belong to launchd, so other applications' ones count too.
-pages() { pgrep -f com.apple.WebKit.WebContent | wc -l | tr -d ' '; }
+pages() { { pgrep -f com.apple.WebKit.WebContent || true; } | wc -l | tr -d ' '; }
 more_pages() { [ "$(pages)" -gt "$before" ]; }
 stopped() { # stopped <reason>
   wait_for "the core has ended" core_ended
