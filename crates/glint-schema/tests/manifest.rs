@@ -579,6 +579,10 @@ fn error_codes_are_stable() {
             ErrorCode::UnsupportedRenderer,
             "GLINT_MANIFEST_UNSUPPORTED_RENDERER",
         ),
+        (
+            ErrorCode::VariantEscalates,
+            "GLINT_MANIFEST_VARIANT_ESCALATES",
+        ),
     ];
     assert_eq!(expected.len(), ErrorCode::ALL.len());
     for (code, text) in expected {
