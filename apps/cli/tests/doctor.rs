@@ -525,7 +525,18 @@ fn doctor_and_status_read_a_running_core_over_ipc() {
     let host = panel["host"].as_str().unwrap();
     assert!(host.starts_with(std::env::consts::OS), "{host}");
     assert_eq!(panel["capability"], "unknown-capability");
-    assert_eq!(panel["permissions"], serde_json::json!([]));
+    // The default theme asks like any other, and nobody has said yes here.
+    let permissions = panel["permissions"].as_array().unwrap();
+    assert!(
+        permissions
+            .iter()
+            .all(|permission| permission["granted"] == false)
+    );
+    assert!(
+        permissions
+            .iter()
+            .any(|permission| permission["id"] == "system.audio.read")
+    );
     assert_eq!(panel["fallback"], Value::Null);
     assert_eq!(status["data"]["packages"]["installed"], 1);
 
