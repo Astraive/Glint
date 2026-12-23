@@ -118,10 +118,7 @@ fn clients_see_capability_states_and_the_settings_in_effect() {
         panic!("one source by default: {:?}", settings.sources);
     };
     assert!(source.default);
-    assert_eq!(
-        source.url,
-        "https://github.com/Astraive/glint-library.git"
-    );
+    assert_eq!(source.url, "https://github.com/Astraive/glint-library.git");
 }
 
 #[test]
