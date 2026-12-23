@@ -136,7 +136,7 @@ jobs:
       # Includes glint-surfaces surface_manifest (same SRF-006 corpus as theme-schema).
       - name: Run workspace tests
         if: steps.workspace.outputs.present == 'true'
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       # CRT-001, CRT-002, CRT-004: create, build, check and pack themes with
       # Node.js, then import them without it and look at them in a browser.
       - name: Take new themes from an idea to somebody else's computer

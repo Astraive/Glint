@@ -23,7 +23,9 @@ fn each_template_is_a_theme_with_a_name_of_its_own() {
         assert_eq!(manifest["name"], "Night Owl", "{template}");
         assert_eq!(manifest["version"], "0.1.0", "{template}");
         for file in files(&project.path()) {
-            assert!(!project.read(&file).contains("__"), "{template}: {file}");
+            // `__proto__` is the build tool's own word.
+            let text = project.read(&file).replace("__proto__", "");
+            assert!(!text.contains("__"), "{template}: {file}");
         }
         for surface in manifest["surfaces"].as_object().unwrap().values() {
             let entry = surface["entry"].as_str().unwrap();
