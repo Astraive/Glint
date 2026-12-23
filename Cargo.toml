@@ -26,6 +26,8 @@ members = [
     "crates/glint-storage",
     "crates/glint-surfaces",
     "crates/glint-system",
+    "spikes/linux-layer-shell",
+    "spikes/macos-overlay",
     "spikes/registry-perf",
     "spikes/windows-appbar",
     "spikes/package-security",
