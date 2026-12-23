@@ -300,7 +300,7 @@ function Wait-End([string] $Reason, [int] $Code = 0) {
         Check 'its exit code' ($core.Process.ExitCode -eq $Code) $core.Process.ExitCode
     }
     Wait-For 'the work area is what it was' { "$([Desk]::WorkArea())" -eq $before } 15 | Out-Null
-    Check 'no window is left' ((Surfaces -Hidden).Count -eq 0)
+    Check 'no window is left' (@(Surfaces -Hidden).Count -eq 0)
 }
 
 function Stop-Pages {
@@ -325,7 +325,7 @@ try {
     Check 'it did not take the keyboard' ([Desk]::GetForegroundWindow() -ne $panel.Handle)
     $taskbar = [Desk]::Windows() | Where-Object Class -EQ 'Shell_TrayWnd'
     Check "Explorer's taskbar is still there" ($taskbar.Visible) $taskbar.Area
-    Check 'nothing else is open' ((Surfaces).Count -eq 1)
+    Check 'nothing else is open' (@(Surfaces).Count -eq 1)
     Log | Select-String -Pattern '(?m)^.*(surface|host|display|error|warning).*$' -AllMatches |
         ForEach-Object { $_.Matches.Value.Trim() } | ForEach-Object { Write-Host "       $_" }
 

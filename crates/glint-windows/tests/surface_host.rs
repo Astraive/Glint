@@ -420,7 +420,8 @@ fn only_a_popup_takes_the_keyboard_and_escape_closes_it() {
          addEventListener('keydown', (event) => event.stopImmediatePropagation(), true);",
     );
 
-    // Somebody is typing somewhere.
+    // Somebody is typing somewhere. This process stays in front from here on.
+    support::allow_foreground();
     // SAFETY: a plain window of a system class on this thread.
     let editor = unsafe {
         let editor = CreateWindowExW(
@@ -439,7 +440,6 @@ fn only_a_popup_takes_the_keyboard_and_escape_closes_it() {
         )
         .unwrap();
         let _ = ShowWindow(editor, SW_SHOW);
-        support::allow_foreground();
         let _ = SetForegroundWindow(editor);
         editor
     };
@@ -481,7 +481,6 @@ fn only_a_popup_takes_the_keyboard_and_escape_closes_it() {
     let dismissed = |event: &SurfaceEvent| {
         matches!(event, SurfaceEvent::Dismissed { page } if page == "control-center").then_some(())
     };
-    support::allow_foreground();
     pages.host.show("control-center").unwrap();
     until("the popup is in front", || in_front() != editor);
     thread::sleep(Duration::from_millis(500));
@@ -490,7 +489,6 @@ fn only_a_popup_takes_the_keyboard_and_escape_closes_it() {
     pages.host.hide("control-center").unwrap();
 
     // A click beside it, here on the editor.
-    support::allow_foreground();
     pages.host.show("control-center").unwrap();
     until("the popup is in front again", || in_front() != editor);
     // SAFETY: the window of this thread.

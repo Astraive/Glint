@@ -13,8 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use glint_core::{
-    Daemon, Runtime, RuntimeOptions, Shell, ShutdownReason, ShutdownSignal, ThemeOperation,
-    operation_channel,
+    Daemon, PlatformSession, Runtime, RuntimeOptions, Shell, ShutdownReason, ShutdownSignal,
+    ThemeOperation, operation_channel,
 };
 use glint_platform::mock::MockAdapter;
 use glint_platform::{Availability, Capability, CapabilityId, IntegrationEffect};
@@ -161,7 +161,8 @@ fn with_theme(script: &str, user: impl FnOnce(&Path) + Send + 'static) -> Vec<St
         Daemon::new(adapter),
         Shell::new(WindowsHost::start(data.path()).unwrap()),
         RuntimeOptions::with_paths(paths),
-    );
+    )
+    .with_system(glint_windows::system_backend(&PlatformSession::current()).unwrap());
     runtime.start().unwrap();
     assert!(only("Glint Default"), "{:?}", shown());
     runtime

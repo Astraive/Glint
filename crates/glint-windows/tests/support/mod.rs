@@ -25,9 +25,11 @@ pub fn escape() {
 }
 
 /// Windows lets a program come to the front only after input of the user. The
-/// Alt key counts as such for every program.
+/// Alt key counts as such for every program. Not for a window of the test: Alt
+/// opens its menu, and its thread stays there.
 pub fn allow_foreground() {
     keys(&[VK_MENU]);
+    std::thread::sleep(std::time::Duration::from_millis(200));
 }
 
 fn keys(keys: &[VIRTUAL_KEY]) {
