@@ -142,12 +142,13 @@ fn one_picture_is_downloaded_when_it_is_asked_for() {
     lists(&fixture, DiscoverMode::Current);
     fixture.internet.requests();
     let preview = |id| fixture.bridge.registry_image("official", id, "1.0.0");
-    assert_eq!(preview("official.mono").unwrap(), png(3));
+    let drawn = glint_desktop::picture::redraw(&png(3)).unwrap();
+    assert_eq!(preview("official.mono").unwrap(), drawn);
     assert_eq!(
         fixture.internet.requests(),
         [format!("{LIBRARY}/previews/official.mono.png")]
     );
-    assert_eq!(preview("official.mono").unwrap(), png(3));
+    assert_eq!(preview("official.mono").unwrap(), drawn);
     assert!(fixture.internet.requests().is_empty(), "it is cached");
 
     let missing = preview("official.carbon").unwrap_err();
