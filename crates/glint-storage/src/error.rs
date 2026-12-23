@@ -4,6 +4,8 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
+use crate::paths::{HOME_OVERRIDE_ENV, MAX_DATABASE_PATH_BYTES};
+
 /// Stable, machine-readable storage error codes.
 ///
 /// The string form returned by [`ErrorCode::as_str`] (`GLINT_STORAGE_*`) is
@@ -128,6 +130,13 @@ pub enum StorageError {
         /// The underlying error.
         source: rusqlite::Error,
     },
+    /// The path of the database is longer than SQLite can open. Nothing was
+    /// opened or changed.
+    DatabasePathTooLong {
+        /// Its length in UTF-8 bytes; the limit is
+        /// [`MAX_DATABASE_PATH_BYTES`].
+        length: usize,
+    },
     /// A migration failed and was rolled back.
     MigrationFailed {
         /// The migration's version.
@@ -164,7 +173,9 @@ impl StorageError {
             StorageError::PathNotAbsolute { .. } => ErrorCode::PathNotAbsolute,
             StorageError::PathNotDirectory(_) => ErrorCode::PathNotDirectory,
             StorageError::PathOutsideRoots(_) => ErrorCode::PathOutsideRoots,
-            StorageError::Database { .. } => ErrorCode::Database,
+            StorageError::Database { .. } | StorageError::DatabasePathTooLong { .. } => {
+                ErrorCode::Database
+            }
             StorageError::MigrationFailed { .. } => ErrorCode::MigrationFailed,
             StorageError::SchemaTooNew { .. } => ErrorCode::SchemaTooNew,
             StorageError::DatabaseCorrupt(_) => ErrorCode::DatabaseCorrupt,
@@ -181,7 +192,9 @@ impl StorageError {
             | StorageError::DatabaseCorrupt(_) => ErrorCategory::Unavailable,
             StorageError::Database { source, .. }
             | StorageError::MigrationFailed { source, .. } => sqlite_category(source),
-            StorageError::SchemaTooNew { .. } => ErrorCategory::Unsupported,
+            StorageError::SchemaTooNew { .. } | StorageError::DatabasePathTooLong { .. } => {
+                ErrorCategory::Unsupported
+            }
             StorageError::PathNotAbsolute { .. }
             | StorageError::PathOutsideRoots(_)
             | StorageError::InvalidValue { .. } => ErrorCategory::Failure,
@@ -266,6 +279,11 @@ impl fmt::Display for StorageError {
                 write!(f, "{} is outside Glint's directories", path.display())
             }
             StorageError::Database { context, source } => write!(f, "{context}: {source}"),
+            StorageError::DatabasePathTooLong { length } => write!(
+                f,
+                "the path of the state database is {length} bytes long and SQLite opens at most \
+                 {MAX_DATABASE_PATH_BYTES}: use a shorter data directory ({HOME_OVERRIDE_ENV})"
+            ),
             StorageError::MigrationFailed {
                 version,
                 name,
