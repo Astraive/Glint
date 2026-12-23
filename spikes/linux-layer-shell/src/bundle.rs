@@ -77,7 +77,7 @@ pub struct Theme {
     pub entry: String,
     // Both delete what they hold, in this order.
     _staged: StagedPackage,
-    staging: tempfile::TempDir,
+    _staging: tempfile::TempDir,
 }
 
 impl Theme {
@@ -108,7 +108,7 @@ impl Theme {
             policy: RendererPolicy::new(origin),
             entry,
             _staged: staged,
-            staging,
+            _staging: staging,
         })
     }
 
@@ -334,7 +334,7 @@ mod tests {
             assert!(theme.policy.check(kind, url).is_err());
         }
         assert_eq!(theme.missing_refusals(), ["CspViolation csp"]);
-        let staging = theme.staging.path().to_owned();
+        let staging = theme._staging.path().to_owned();
         drop(theme);
         assert!(!staging.exists());
     }
