@@ -182,8 +182,7 @@ impl SurfacePanel {
         definition: &SurfaceDefinition,
         layer: SurfaceLayer,
         release: &SurfaceContent,
-        display: &Display,
-        area: LogicalRect,
+        (display, area): (&Display, LogicalRect),
         page: &NSView,
         events: Rc<dyn WindowEvents>,
     ) -> Retained<Self> {

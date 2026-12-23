@@ -421,8 +421,7 @@ impl Ui {
                 definition,
                 surface.layer,
                 &surface.content,
-                display,
-                place.bounds,
+                (display, place.bounds),
                 &document.view,
                 reporter.clone(),
             );

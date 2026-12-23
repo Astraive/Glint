@@ -43,14 +43,14 @@ const ESCAPES: &str = r#"(() => {
 
 type Host = Box<dyn SurfaceBackend>;
 
+/// Handed over as the bundled theme, since the host may refuse everybody else's
+/// with the engine of this computer.
 fn content(package: &InstalledPackage) -> Arc<SurfaceContent> {
+    let archive = std::fs::read(&package.archive_path).unwrap();
     Arc::new(SurfaceContent {
         release: package.release().unwrap(),
         name: "Fixture".to_owned(),
-        source: ContentSource::Installed {
-            archive: package.archive_path.clone(),
-            root: package.path.clone(),
-        },
+        source: ContentSource::Bundled(archive.leak()),
         surfaces: ["panel".to_owned()].into(),
         declared: Default::default(),
         granted: Default::default(),
