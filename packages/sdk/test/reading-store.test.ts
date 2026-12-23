@@ -41,7 +41,7 @@ test("readings come from the current port; reconnect clears data and ignores the
       return port(request, { sequence: 1, values: initial }, () => entry.closed++);
     },
   };
-  const store = createReadingStore(createGlintClient(bridge), "audio", "read-only");
+  const store = createReadingStore(createGlintClient(bridge), "audio");
   assert.deepEqual(store.getSnapshot(), { state: "loading" });
   const removeFirst = store.subscribe(() => {});
   const removeSecond = store.subscribe(() => {});
@@ -49,7 +49,7 @@ test("readings come from the current port; reconnect clears data and ignores the
   const old = observed[0];
   if (!old) assert.fail("first host subscription missing");
   assert.equal(observed.length, 1);
-  assert.deepEqual(store.getSnapshot(), { state: "read-only", value: audio });
+  assert.deepEqual(store.getSnapshot(), { state: "ready", value: audio });
 
   removeFirst();
   assert.equal(old.closed, 0);
@@ -76,7 +76,7 @@ test("readings come from the current port; reconnect clears data and ignores the
     event: { ...audio, percent: 71 },
   });
   assert.deepEqual(store.getSnapshot(), {
-    state: "read-only",
+    state: "ready",
     value: { ...audio, percent: 71 },
   });
   current.deliver({ version: 1, requestId: current.request.requestId, type: "closed" });
@@ -103,7 +103,7 @@ test("typed permission denial never supplies a fake reading", async () => {
       close: () => {},
     }),
   });
-  const store = createReadingStore(sdk, "battery", "ready");
+  const store = createReadingStore(sdk, "battery");
   const remove = store.subscribe(() => {});
   await flush();
   assert.deepEqual(store.getSnapshot(), {
@@ -133,7 +133,7 @@ test("unsubscribe retires a port whose handshake arrives after the component lea
           );
       }),
   });
-  const store = createReadingStore(sdk, "clock", "ready");
+  const store = createReadingStore(sdk, "clock");
   const remove = store.subscribe(() => renders++);
   await flush();
   if (!deliverHandshake) assert.fail("host port was not opened");
