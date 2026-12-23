@@ -5,7 +5,8 @@
 // so the page never shows a change that did not happen.
 
 import type { Bridge, FileEvent, InstalledTheme, Offer, Problem, Result, ThemeList, ThemeReview } from "../ipc.ts";
-import { type Notice, Store } from "../store.ts";
+import { invalidPackageFacts, isInvalidPackage } from "../states.ts";
+import { type Notice, reportNotice, Store } from "../store.ts";
 import { movedText } from "./words.ts";
 
 /** The question a dialog asks before anything changes. */
@@ -107,6 +108,7 @@ export class InstalledModel extends Store<InstalledState> {
     this.set({ reading: null });
     void this.#bridge.forgetFile(offer.id);
     this.#fail(`${offer.name} was not installed. Nothing changed.`, answer.problem);
+    if (isInvalidPackage(answer.problem)) void this.#lookAfter(answer.problem);
     await this.#reviewNext();
   }
 
@@ -181,6 +183,21 @@ export class InstalledModel extends Store<InstalledState> {
     // First the list, so that nothing on the page contradicts the notice.
     await this.load();
     this.report(answer, failed, done);
+  }
+
+  /** Write the redacted diagnostics to the downloads folder. */
+  async saveReport(): Promise<void> {
+    this.note(reportNotice(await this.#bridge.saveReport()));
+  }
+
+  /** Add what is still as it was to the notice about an invalid package. */
+  async #lookAfter(problem: Problem): Promise<void> {
+    const system = await this.#bridge.systemReport();
+    if (this.snapshot().list === null) await this.load();
+    const { notice, list } = this.snapshot();
+    // Something else has happened since; that stays.
+    if (notice?.kind !== "failed" || notice.problem !== problem) return;
+    this.note({ ...notice, facts: invalidPackageFacts(list, system.ok ? system.value : null) });
   }
 
   #fail(text: string, problem: Problem): void {

@@ -46,3 +46,32 @@ export const Search = () => (
     <path d="m12.6 12.6 4 4" />
   </Icon>
 );
+
+export const Center = () => (
+  <Icon>
+    <path d="M3 6.5h8M15 6.5h2M3 13.5h2M9 13.5h8" />
+    <circle cx="13" cy="6.5" r="2" />
+    <circle cx="7" cy="13.5" r="2" />
+  </Icon>
+);
+
+export const Calendar = () => (
+  <Icon>
+    <rect x="3" y="4.5" width="14" height="12.5" rx="2.4" />
+    <path d="M3 8.6h14M7 2.8v3M13 2.8v3" />
+  </Icon>
+);
+
+export const Spaces = () => (
+  <Icon>
+    <rect x="2.8" y="5" width="9" height="7" rx="1.8" />
+    <path d="M14.5 8h.9a1.8 1.8 0 0 1 1.8 1.8v3.4a1.8 1.8 0 0 1-1.8 1.8H10a1.8 1.8 0 0 1-1.8-1.8" />
+  </Icon>
+);
+
+export const Power = () => (
+  <Icon>
+    <path d="M10 3v6.5" />
+    <path d="M6.2 5.4a6.6 6.6 0 1 0 7.6 0" />
+  </Icon>
+);

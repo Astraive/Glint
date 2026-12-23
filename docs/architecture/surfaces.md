@@ -172,6 +172,25 @@ immediately restart itself. Every outcome is returned as a typed crash
 diagnostic. The caller still owns renderer event routing, package loading,
 and presentation state; the helpers do not wire themselves into a desktop.
 
+### A renderer that dies (RND-004)
+
+A host tells the running core which surface lost its renderer
+(`Runtime::crash_reports`). `glint_renderer::RendererSupervisor` counts the crashes
+of each surface and says what happens next:
+
+| Crash in a row | What happens |
+|---|---|
+| 1st to 4th | The surface comes back after 0.5 s, 1 s, 2 s, 4 s. The other surfaces stay |
+| 5th (`shell.safe_mode_after_crashes`) | Safe mode: the default theme replaces the theme |
+| 5th in safe mode | The surface stays closed. Nothing restarts it by itself |
+
+A surface that ran for ten minutes counts from the start again. The newest crash of
+each surface is a `GLINT_CORE_WARN_RENDERER_CRASHED` warning in the core's snapshot,
+until another theme is presented. There is no native
+host yet, so only the in-memory one and the preview report crashes today
+(`crates/glint-core/tests/renderer_crash.rs`, `crates/glint-renderer/tests/supervisor.rs`).
+The limits on memory and processor time are SEC-004.
+
 `cargo test -p glint-surfaces --test fallback` covers the portable matrix
 with synthetic definitions and a headless backend, not native windows.
 
@@ -266,7 +285,7 @@ neither a theme nor a native host can skip them.
 | While the session is locked, nothing of Glint is shown. No surface kind and no capability has to do with signing in or unlocking | `Shell::desktop_changed` |
 | While another application fills the screen, surfaces hide and give their work area back. `shell.hide_on_fullscreen`, `shell.fullscreen_keep_over_apps` and `shell.fullscreen_keep_on_workspaces` in the [configuration](application-config.md) change that | `FullscreenPolicy` |
 | The emergency switch closes every surface and opens none until it is pressed again. An operation that is running, such as an import, is finished first; pressing again before the core could act changes nothing. Themes, profiles and safe mode can be changed meanwhile, and only the new choice opens at the next press. On Windows it is **Ctrl+Alt+Shift+G** | `PanicSwitch`, `glint-windows` |
-| The recovery switch turns safe mode on and lets surfaces open again, so the default theme comes back even when the emergency switch was used. It acts on the core's own thread, so a hung renderer does not stop it. On Windows it is **Ctrl+Alt+Shift+R**; a combination that another program holds is reported at the start | `PanicSwitch::recover`, `glint-windows` |
+| The recovery switch turns safe mode on and lets surfaces open again, so the default theme comes back even when the emergency switch was used, and tells every client, such as the manager. It acts on the core's own thread, so a hung renderer does not stop it. On Windows it is **Ctrl+Alt+Shift+R**; a combination that another program holds is reported at the start | `PanicSwitch::recover`, `glint-windows` |
 | The system's taskbar, dock or panel is hidden only by a native change to `taskbar.visibility`. It needs the user's approval, a theme cannot ask for it, and an adapter that cannot undo it is refused | [apply](core-runtime.md#applying-a-profile) |
 
 What is missing: no adapter reports a full-screen application, a locked session or

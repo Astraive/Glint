@@ -273,6 +273,44 @@ fn installer_failures_have_a_class() {
     assert_eq!(database.failure(), Some(InstallerFailure::FilesystemFull));
 }
 
+/// A theme that needs another package is refused before anything of it is stored
+/// (SCH-005). Installed themes do not count: only packages of assets do.
+#[test]
+fn a_theme_with_an_unmet_dependency_is_not_installed() {
+    let home = Home::new();
+    let mut installer = home.open();
+    let other = "dev.example.other";
+    let installed = home.stage(&installer, other, "1.0.0");
+    installer
+        .install(installed.candidate, installed.origin)
+        .unwrap();
+    for (needs, code) in [
+        ("dev.example.icons", "GLINT_DEPENDENCY_MISSING"),
+        (other, "GLINT_DEPENDENCY_NOT_ASSETS"),
+    ] {
+        let dir = home.sources.join(format!("needs-{needs}"));
+        write_theme(&dir, ID, "1.0.0");
+        let path = dir.join("glint.json");
+        let manifest = fs::read_to_string(&path).unwrap();
+        let dependencies = format!(r#"{{ "dependencies": {{ "{needs}": "^1" }},"#);
+        fs::write(&path, manifest.replacen('{', &dependencies, 1)).unwrap();
+        let archive = home.sources.join(format!("needs-{needs}.glint"));
+        glint_package::pack_directory(&dir, &archive).unwrap();
+
+        let staged = home.stage_path(&installer, archive);
+        let error = installer
+            .install(staged.candidate, staged.origin)
+            .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::DependenciesUnmet);
+        assert_eq!(error.dependency_error().unwrap().code.as_str(), code);
+        assert_eq!(error.failure(), Some(InstallerFailure::DependencyConflict));
+        assert!(error.to_string().contains(needs), "{error}");
+        assert_eq!(installer.installed().unwrap().len(), 1);
+        assert_eq!(home.store_entries().len(), 1);
+        assert!(home.staging_entries().is_empty());
+    }
+}
+
 /// The installer codes without a class, each because its own code and message
 /// say all there is. A new code must be added here or get a class.
 #[test]
@@ -285,6 +323,7 @@ fn installer_codes_without_a_class_are_listed() {
         ErrorCode::NotAsReviewed,
         ErrorCode::IdentityConflict,
         ErrorCode::ReservedId,
+        ErrorCode::DependenciesUnmet,
         ErrorCode::FilesystemFull,
         ErrorCode::PathTooLong,
     ];

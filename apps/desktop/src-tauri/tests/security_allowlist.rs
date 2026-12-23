@@ -63,6 +63,11 @@ fn cases() -> Vec<(&'static str, Value, &'static str)> {
             "writes a new file to the downloads folder; the page cannot choose the path",
         ),
         (
+            "theme_revert",
+            json!({}),
+            "activates the theme that was active before",
+        ),
+        (
             "safe_mode",
             json!({}),
             "activates the bundled default theme in its own profile",
@@ -89,6 +94,31 @@ fn cases() -> Vec<(&'static str, Value, &'static str)> {
             "activates a stored profile",
         ),
         (
+            "profile_inspect",
+            json!({ "profile": "work", "document": null }),
+            "reads what a stored or edited profile gives; stores nothing",
+        ),
+        (
+            "profile_save",
+            json!({ "revision": 1, "document": { "schemaVersion": 1, "id": "work", "name": "Work" } }),
+            "replaces a stored profile that nobody else changed",
+        ),
+        (
+            "discover_list",
+            json!({ "mode": "cached" }),
+            "reads what the configured registries list; the page cannot name an address",
+        ),
+        (
+            "discover_preview",
+            json!({ "registry": "none", "id": "a.b", "version": "1.0.0" }),
+            "reads the preview image of a listed theme",
+        ),
+        (
+            "discover_get",
+            json!({ "registry": "none", "id": "a.b", "version": "1.0.0" }),
+            "downloads a listed theme into a private temporary folder; installs nothing",
+        ),
+        (
             "core_stop",
             json!({}),
             "asks the user's own core to stop cleanly",
@@ -103,6 +133,28 @@ fn cases() -> Vec<(&'static str, Value, &'static str)> {
             json!({}),
             "writes the redacted diagnostics as a new file to the downloads folder",
         ),
+        (
+            "preview_open",
+            json!({ "themes": [digest], "platform": "windows" }),
+            "shows installed releases on a simulated desktop, in a window without commands",
+        ),
+        ("preview_state", json!({}), "reads what the preview shows"),
+        (
+            "preview_toggle",
+            json!({ "surface": "launcher" }),
+            "shows or hides a surface of the simulated desktop",
+        ),
+        (
+            "preview_place",
+            json!({ "place": { "x": 0.0, "y": 0.0, "width": 100.0, "height": 50.0 } }),
+            "moves the preview's window over the page, or out of sight",
+        ),
+        (
+            "preview_focus",
+            json!({}),
+            "gives the keyboard to the preview's window",
+        ),
+        ("preview_close", json!({}), "ends the preview"),
     ]
 }
 

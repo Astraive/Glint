@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "kind": "theme",
+  "id": "dev.example.variants",
+  "name": "Variants",
+  "version": "1.0.0",
+  "author": {
+    "name": "Example"
+  },
+  "license": "MIT",
+  "compatibility": {
+    "glint": ">=0.1.0",
+    "platforms": [
+      "windows",
+      "linux",
+      "macos"
+    ]
+  },
+  "renderer": {
+    "kind": "glint-web",
+    "entrypointVersion": 1
+  },
+  "requiredCapabilities": [
+    "surface.panel"
+  ],
+  "tokens": "theme/tokens.json",
+  "assets": {
+    "wallpaper": "assets/wallpaper.png"
+  },
+  "surfaces": {
+    "panel": {
+      "entry": "dist/panel/index.html"
+    }
+  },
+  "variants": {
+    "dark": {
+      "tokens": {
+        "accent.default": "url(http://x)"
+      }
+    }
+  }
+}

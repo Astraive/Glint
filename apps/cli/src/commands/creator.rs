@@ -100,7 +100,7 @@ pub fn create(name: &str, template: Option<&str>) -> Result<Success, CliError> {
 
 /// A theme that is built has its sources and a `package.json` beside its
 /// `glint.json`.
-fn is_project(folder: &Path) -> bool {
+pub(super) fn is_project(folder: &Path) -> bool {
     folder.join("package.json").is_file() && folder.join("src").is_dir()
 }
 
@@ -160,7 +160,8 @@ pub fn build(input: &str) -> Result<Success, CliError> {
         };
         return Err(
             CliError::new(ErrorKind::Failure, codes::BUILD_FAILED, message)
-                .with_detail("buildCode", error["code"].clone()),
+                .with_detail("buildCode", error["code"].clone())
+                .with_detail("pointer", error["pointer"].clone()),
         );
     }
     let surfaces: Vec<&str> = strings(&report["surfaces"]);
@@ -330,6 +331,15 @@ fn check(source: &ThemeSource) -> Result<(StagedPackage, Vec<Finding>), CliError
         findings.extend(lint_sources(&path.join("src")));
     }
     Ok((staged, findings))
+}
+
+/// The checked package of a theme without errors, for `glint theme preview`.
+pub(super) fn checked(source: &ThemeSource) -> Result<StagedPackage, CliError> {
+    let (staged, findings) = check(source)?;
+    match first_error(&findings) {
+        Some(error) => Err(error),
+        None => Ok(staged),
+    }
 }
 
 fn line(finding: &Finding) -> String {

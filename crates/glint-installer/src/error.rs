@@ -71,6 +71,9 @@ pub enum ErrorCode {
     /// The package uses the reserved ID of the bundled default theme but
     /// is not the bundled release; nothing may shadow the fallback theme.
     ReservedId,
+    /// The theme depends on a package that is not installed, does not fit, or
+    /// cannot be depended on; see [`InstallError::dependency_error`].
+    DependenciesUnmet,
     /// A theme lookup matched several installed releases; name a version or
     /// digest.
     Ambiguous,
@@ -109,6 +112,7 @@ impl ErrorCode {
         ErrorCode::ExportDestinationInvalid,
         ErrorCode::BundledInvalid,
         ErrorCode::ReservedId,
+        ErrorCode::DependenciesUnmet,
         ErrorCode::Ambiguous,
         ErrorCode::ProfileInvalid,
         ErrorCode::ProfileNotFound,
@@ -140,6 +144,7 @@ impl ErrorCode {
             ErrorCode::ExportDestinationInvalid => "GLINT_INSTALL_EXPORT_DESTINATION_INVALID",
             ErrorCode::BundledInvalid => "GLINT_INSTALL_BUNDLED_INVALID",
             ErrorCode::ReservedId => "GLINT_INSTALL_RESERVED_ID",
+            ErrorCode::DependenciesUnmet => "GLINT_INSTALL_DEPENDENCIES_UNMET",
             ErrorCode::Ambiguous => "GLINT_INSTALL_AMBIGUOUS",
             ErrorCode::ProfileInvalid => "GLINT_INSTALL_PROFILE_INVALID",
             ErrorCode::ProfileNotFound => "GLINT_INSTALL_PROFILE_NOT_FOUND",
@@ -234,6 +239,8 @@ pub enum InstallError {
     Bundled(glint_sources::SourceError),
     /// A package claims the reserved default theme ID.
     ReservedId(String),
+    /// What the theme depends on cannot be used.
+    Dependencies(glint_schema::DependencyError),
     /// A lookup matched several releases.
     Ambiguous {
         /// What was looked up.
@@ -287,6 +294,7 @@ impl InstallError {
             InstallError::ExportDestinationInvalid(_) => ErrorCode::ExportDestinationInvalid,
             InstallError::Bundled(_) => ErrorCode::BundledInvalid,
             InstallError::ReservedId(_) => ErrorCode::ReservedId,
+            InstallError::Dependencies(_) => ErrorCode::DependenciesUnmet,
             InstallError::Ambiguous { .. } => ErrorCode::Ambiguous,
             InstallError::ProfileInvalid(_) => ErrorCode::ProfileInvalid,
             InstallError::ProfileNotFound(_) => ErrorCode::ProfileNotFound,
@@ -344,6 +352,14 @@ impl InstallError {
     pub fn source_error(&self) -> Option<&glint_sources::SourceError> {
         match self {
             InstallError::Bundled(error) => Some(error),
+            _ => None,
+        }
+    }
+
+    /// The dependency behind [`ErrorCode::DependenciesUnmet`].
+    pub fn dependency_error(&self) -> Option<&glint_schema::DependencyError> {
+        match self {
+            InstallError::Dependencies(error) => Some(error),
             _ => None,
         }
     }
@@ -493,6 +509,7 @@ impl fmt::Display for InstallError {
                 f,
                 "{id} is reserved for the bundled default theme; this package is not it"
             ),
+            InstallError::Dependencies(error) => write!(f, "{error} ({})", error.code.as_str()),
             InstallError::Ambiguous { query, candidates } => write!(
                 f,
                 "{query} matches several installed releases ({}); name one as ID@VERSION",
@@ -519,6 +536,7 @@ impl std::error::Error for InstallError {
             InstallError::Io { source, .. } => Some(source),
             InstallError::Export(error) | InstallError::PathTooLong(error) => Some(error),
             InstallError::Bundled(error) => Some(error),
+            InstallError::Dependencies(error) => Some(error),
             InstallError::NotRemoved { source, .. } => Some(source.as_ref()),
             _ => None,
         }
