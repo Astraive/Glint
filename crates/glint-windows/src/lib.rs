@@ -5,33 +5,74 @@
 //! setting, and no family is assumed from the Windows version. A probe that
 //! does not answer in time is reported as such.
 //!
-//! What the host offers is not yet what Glint can use. No provider is wired in
-//! this build, so the [`CapabilityAdapter`] view never reports a registered
-//! capability as usable: it passes on why the host lacks one (for example no
-//! battery) and otherwise says that the provider is missing. The WIN tickets
-//! that add providers change that per family.
+//! What the host offers is not yet what Glint can use. The [`CapabilityAdapter`]
+//! view reports a registered capability as usable only when this build has a
+//! provider for it: `WindowsSystem` for audio, power and network,
+//! `WindowsWallpaper` for the wallpaper ([`native_adapters`]). It passes on why
+//! the host lacks one (for example no battery) and otherwise says that the
+//! provider is missing.
 
 #![warn(missing_docs)]
 
 mod capabilities;
+mod credentials;
 #[cfg(windows)]
 mod probe;
 mod shortcut;
+#[cfg(windows)]
+mod system;
+#[cfg(windows)]
+mod wallpaper;
 
 pub use capabilities::{WindowsCapabilityFamily, WindowsCapabilityMap};
-pub use shortcut::{PANIC_SHORTCUT, PanicShortcut};
+pub use credentials::git_credentials;
+pub use shortcut::{GlobalShortcut, KeyCombination, PANIC_SHORTCUT, RECOVERY_SHORTCUT};
 
+#[cfg(windows)]
+pub use system::{NetworkLabel, NetworkState, WindowsSystem};
+#[cfg(windows)]
+pub use wallpaper::WindowsWallpaper;
+
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use glint_installer::NativeAdapter;
 use glint_platform::{
     Capability, CapabilityAdapter, CapabilityError, PlatformAdapter, PlatformSession,
 };
+
+use glint_system::wallpaper::SlideshowControl;
+#[cfg(windows)]
+use glint_system::wallpaper::WallpaperAdapter;
 
 /// The adapter for a Windows session, for a
 /// [`PlatformRegistry`](glint_platform::PlatformRegistry).
 pub fn platform_adapter(session: &PlatformSession) -> Option<Arc<dyn PlatformAdapter>> {
     (session.os() == "windows")
         .then(|| -> Arc<dyn PlatformAdapter> { Arc::new(WindowsAdapter::new()) })
+}
+
+/// ID of the wallpaper adapter.
+pub const WALLPAPER_ADAPTER: &str = "windows.wallpaper";
+
+/// The preferences of a Windows desktop that the core can change and put back,
+/// and the control of its slideshows. `record` is the file that remembers the
+/// slideshows over a restart. Empty for another system's session.
+pub fn native_adapters(
+    session: &PlatformSession,
+    record: Option<PathBuf>,
+) -> (Vec<Box<dyn NativeAdapter>>, Option<SlideshowControl>) {
+    #[cfg(windows)]
+    if session.os() == "windows"
+        && let Ok(adapter) =
+            WallpaperAdapter::new(WALLPAPER_ADAPTER, WindowsWallpaper).with_slideshows(record)
+    {
+        let slideshows = adapter.slideshows();
+        return (vec![Box::new(adapter)], slideshows);
+    }
+    #[cfg(not(windows))]
+    let _ = (session, record);
+    (Vec::new(), None)
 }
 
 /// The Windows discovery adapter.

@@ -181,7 +181,7 @@ fn wallpaper() -> Availability {
     }
 }
 
-fn policy_is_set() -> bool {
+pub(crate) fn policy_is_set() -> bool {
     let mut value = 0u32;
     let mut size = size_of::<u32>() as u32;
     // SAFETY: a DWORD buffer with its size, as RRF_RT_REG_DWORD requires.

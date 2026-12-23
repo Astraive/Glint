@@ -228,24 +228,29 @@ impl InstallerFailure {
             return Self::of_package(package);
         }
         match error.code() {
-            SourceErrorCode::NotFound | SourceErrorCode::RemoteNotFound => {
-                Some(InstallerFailure::SourceNotFound)
-            }
+            SourceErrorCode::NotFound
+            | SourceErrorCode::RemoteNotFound
+            | SourceErrorCode::GitRefNotFound
+            | SourceErrorCode::GitPathNotFound => Some(InstallerFailure::SourceNotFound),
             SourceErrorCode::AuthRequired => Some(InstallerFailure::AuthRequired),
             SourceErrorCode::AddressRefused
             | SourceErrorCode::ProxyUnusable
             | SourceErrorCode::Offline
             | SourceErrorCode::Timeout
             | SourceErrorCode::TooLarge
-            | SourceErrorCode::DownloadFailed => Some(InstallerFailure::DownloadFailed),
+            | SourceErrorCode::DownloadFailed
+            | SourceErrorCode::GitProtocol => Some(InstallerFailure::DownloadFailed),
             SourceErrorCode::HashMismatch => Some(InstallerFailure::HashMismatch),
             SourceErrorCode::PermissionDenied | SourceErrorCode::StagingRootInvalid => {
                 Some(InstallerFailure::PermissionDenied)
             }
             SourceErrorCode::Unsupported => Some(InstallerFailure::UnsupportedPlatform),
-            SourceErrorCode::NotAFile | SourceErrorCode::NotADirectory => {
-                Some(InstallerFailure::InvalidArchive)
-            }
+            SourceErrorCode::NotAFile
+            | SourceErrorCode::NotADirectory
+            | SourceErrorCode::GitRegistry
+            | SourceErrorCode::GitSubmodule
+            | SourceErrorCode::GitSymlink
+            | SourceErrorCode::GitLfsPointer => Some(InstallerFailure::InvalidArchive),
             _ => of_cause(error),
         }
     }
