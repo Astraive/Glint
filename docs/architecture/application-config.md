@@ -74,7 +74,7 @@ not part of v1.
 | `security.confirm_new_permissions` | boolean | `true` | yes (`true`) |
 | `security.untrusted_network_default` | `"deny"`, `"ask"` or `"allow"` | `"deny"` | yes (`deny` safest) |
 | `shell.use_default_fallback` | boolean | `true` | yes (`true`) |
-| `shell.safe_mode_after_crashes` | integer 1 to 100 | `3` | yes (lower) |
+| `shell.safe_mode_after_crashes` | integer 1 to 100 | `5` | yes (lower) |
 | `shell.hide_on_fullscreen` | boolean | `true` | |
 | `shell.fullscreen_keep_over_apps` | up to 64 names | `[]` | |
 | `shell.fullscreen_keep_on_workspaces` | up to 64 names | `[]` | |
