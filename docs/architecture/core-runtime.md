@@ -72,15 +72,21 @@ across the contract (`GLINT_DAEMON_*`, `GLINT_SHELL_*`, and the wrapped
 
 Degraded outcomes are `LifecycleEvent::Warning`s with stable
 `GLINT_CORE_WARN_*` codes (recovered database, recovery work, journalled
-apply, rejected config, config diagnostics, capabilities unavailable, theme
+apply, incomplete rollback, rejected config, config diagnostics, capabilities unavailable, theme
 fallback, profile finding, profile resolution, lock migration offered, lock
 repinned, activation files, applied partially, surface skipped, surface failed). A failed stage closes the shell
 and the daemon, sets `failed:<stage>` and returns a `CoreError` with the
 stage, a category (unsupported, permission-denied, unavailable, timeout,
 failure) and the component's own code. An interrupted apply found at
 startup is rolled back when every preference it may have changed has its
-native adapter registered; otherwise it stays journalled, because only the
-adapters that made the change can undo it.
+native adapter registered. A preference that could not be put back is named in
+`GLINT_CORE_WARN_ROLLBACK_INCOMPLETE`. Without the adapters the apply stays
+journalled, `GLINT_CORE_WARN_PENDING_APPLY` names what may have been changed
+and offers the recovery, and every other apply but safe mode is refused with
+`GLINT_APPLY_RECOVERY_REQUIRED` until the user accepts it with `glint recover`
+(the `recover-apply` request). Accepting it restores what it can, reports the
+rest as `GLINT_APPLY_ROLLBACK_INCOMPLETE` and ends the interrupted apply either
+way.
 
 The runtime never modifies the OS shell. Only a native `SurfaceBackend`
 could, and the headless backend used today opens no window and reserves no
@@ -117,9 +123,10 @@ made while the question is open is kept aside.
 A failure in 4 to 6, up to the commit itself, discards the new surfaces, shows the old ones as before
 and restores the preferences in reverse order
 (`GLINT_DAEMON_APPLY_FAILED`, wrapping the `GLINT_APPLY_*` code and the
-rollback report). When Glint's own state could not be written, the error is
-the storage error, or `GLINT_APPLY_ROLLBACK_INCOMPLETE` when a preference
-could not be restored either. A crash leaves the old profile active and the journal for
+rollback report, whose `restored` and `notRestored` settings IPC clients get
+too). When Glint's own state could not be written, the error is the storage
+error, or `GLINT_APPLY_ROLLBACK_INCOMPLETE` when a preference could not be
+restored either. A crash leaves the old profile active and the journal for
 the next boot.
 
 `ApplyRequest::allow_partial` is the explicit partial mode: missing hard
@@ -208,11 +215,12 @@ Once `Runtime::start` returns, the host serves the core over local IPC
   requests are a closed set: `ping`, `get-status`, `get-snapshot`,
   `get-state`, `get-config`, `get-capabilities`, `get-theme`, `subscribe`,
   `shutdown`, and the typed theme operations `theme-list`, `theme-import`,
-  `theme-use`, `theme-remove`, `theme-export`, `safe-mode` (CLI-006, added
-  to version 1 as new request types, which ADR 0010's evolution rule
-  allows; a core without them answers `GLINT_IPC_UNKNOWN_REQUEST`, one that
-  does not perform operations `GLINT_IPC_OPERATION_UNSUPPORTED`). Anything
-  else is `GLINT_IPC_UNKNOWN_REQUEST`. Golden fixtures:
+  `theme-use`, `theme-remove`, `theme-export`, `safe-mode` (CLI-006) and
+  `recover-apply` (INS-005). Those were added to version 1 as new request
+  types, which ADR 0010's evolution rule allows; a core without them answers
+  `GLINT_IPC_UNKNOWN_REQUEST`, one that does not perform operations
+  `GLINT_IPC_OPERATION_UNSUPPORTED`. Anything else is
+  `GLINT_IPC_UNKNOWN_REQUEST`. Golden fixtures:
   `crates/glint-ipc/tests/fixtures/`.
 - **Single writer kept.** `CoreIpc` feeds a `Hub` from the runtime's
   observer (lifecycle changes, warnings, shutdown steps) and from the boot
@@ -237,8 +245,10 @@ Once `Runtime::start` returns, the host serves the core over local IPC
   operation is `GLINT_IPC_OPERATION_FAILED` with an `operation` object
   carrying the component's code (`GLINT_INSTALL_*`, `GLINT_SOURCE_*`,
   `GLINT_PACKAGE_*`, ...), a kind (`not-found`, `invalid-request`,
-  `invalid-package`, `permission-denied`, `unsupported`, `failure`) and the
-  code chain; it never becomes a success body. Paths in `theme-import` and
+  `invalid-package`, `permission-denied`, `unsupported`, `failure`), the code
+  chain and, for an installer failure, its `taxonomy` class (INS-006); it never
+  becomes a success body. The theme summary and warnings carry the class as an
+  optional `failure`. Paths in `theme-import` and
   `theme-export` must be absolute; nothing is executed. The CLI routes
   through this whenever a core runs ([CLI reference](../cli/reference.md#routing-through-the-core-cli-006)),
   so it never contends for the installer lock with the core.

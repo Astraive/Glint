@@ -438,7 +438,8 @@ fn theme_operations_run_on_the_daemons_installer() {
         panic!("export outcome");
     };
     assert!(out.is_file());
-    assert!(exported.is_canonical());
+    let installed = daemon.installer().unwrap().find("dev.example.ops").unwrap();
+    assert_eq!(exported.digest, installed.digest);
 
     let ThemeOutcome::Activated { safe_mode, .. } =
         daemon.theme_operation(ThemeOperation::SafeMode).unwrap()

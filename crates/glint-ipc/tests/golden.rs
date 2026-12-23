@@ -298,6 +298,7 @@ fn every_request_type_is_listed_and_round_trips() {
             destination: "/fixtures/out.glint".into(),
         },
         GlintRequest::SafeMode,
+        GlintRequest::RecoverApply,
     ];
     assert_eq!(all.len(), GlintRequest::TYPES.len());
     for request in all {
@@ -308,7 +309,8 @@ fn every_request_type_is_listed_and_round_trips() {
         assert_eq!(back, request);
         assert_eq!(
             request.is_operation(),
-            request.type_name().starts_with("theme-") || request.type_name() == "safe-mode",
+            request.type_name().starts_with("theme-")
+                || matches!(request.type_name(), "safe-mode" | "recover-apply"),
             "{}",
             request.type_name()
         );
@@ -371,6 +373,28 @@ fn capability_advice_is_an_optional_v1_response_extension() {
         serde_json::from_slice::<ThemeImportReply>(&i).unwrap(),
         import
     );
+}
+
+/// The taxonomy class (INS-006) is optional too: older cores omit it, and it
+/// is only sent when there is one.
+#[test]
+fn the_failure_class_is_optional() {
+    let old = ThemeSummary::bundled("official.default", "1.0.0", "integrity-failed");
+    let wire = serde_json::to_value(&old).unwrap();
+    assert!(wire.get("failure").is_none());
+    assert_eq!(serde_json::from_value::<ThemeSummary>(wire).unwrap(), old);
+    let theme = old.with_failure(Some("hash-mismatch"));
+    let wire = serde_json::to_value(&theme).unwrap();
+    assert_eq!(wire["failure"], "hash-mismatch");
+    assert_eq!(serde_json::from_value::<ThemeSummary>(wire).unwrap(), theme);
+
+    let old = WarningInfo::new("open-state", "GLINT_CORE_WARN_PENDING_APPLY", "x");
+    let wire = serde_json::to_value(&old).unwrap();
+    assert!(wire.get("failure").is_none());
+    assert_eq!(serde_json::from_value::<WarningInfo>(wire).unwrap(), old);
+    let warning = old.with_failure(Some("rollback-incomplete"));
+    let wire = serde_json::to_value(&warning).unwrap();
+    assert_eq!(wire["failure"], "rollback-incomplete");
 }
 
 /// Per-surface diagnostics (PRF-003) are an optional field: a frame without

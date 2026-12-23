@@ -39,8 +39,10 @@
 //! - Non-ASCII hosts (homographs; use the `xn--` form), percent signs in
 //!   hosts, dot segments, empty segments, backslashes and encoded `/`, `\`
 //!   or control bytes in URL paths, raw non-ASCII in URLs.
-//! - Network paths (`\\server\share`, `//server`, `\\?\` device paths), which
-//!   would make Windows authenticate to a remote host.
+//! - Network and device paths (`\\server\share`, `//server`, `\\?\`, `\??\`),
+//!   which would make Windows authenticate to a remote host.
+//! - A rooted or drive path after `~/` (`~//etc`, `~/C:\`), which would
+//!   replace the home directory instead of extending it.
 //! - C0/C1 control characters anywhere, invisible and bidirectional
 //!   formatting characters anywhere (they can make an input display as
 //!   something it is not), surrounding whitespace, input longer than
@@ -118,7 +120,8 @@ pub enum SourceUrlErrorCode {
     InvalidVersion,
     /// A UNC, `//server` or device path.
     NetworkPath,
-    /// A local path form that is not supported (`C:relative`, `~user/`).
+    /// A local path form that is not supported (`C:relative`, `~user/`,
+    /// `~//rooted`).
     InvalidLocalPath,
     /// `~` was used but no home directory was provided.
     HomeUnavailable,
@@ -304,8 +307,10 @@ pub fn parse_theme_source_with(
     }
 
     let bytes = input.as_bytes();
-    let is_sep = |b: u8| b == b'/' || b == b'\\';
-    if bytes.len() >= 2 && is_sep(bytes[0]) && is_sep(bytes[1]) {
+    // `\??\` is the object-manager spelling of `\\?\`: devices and shares.
+    if matches!(bytes, [a, b, ..] if is_sep(*a) && is_sep(*b))
+        || matches!(bytes, [a, b'?', b'?', b, ..] if is_sep(*a) && is_sep(*b))
+    {
         return Err(SourceUrlError::new(
             C::NetworkPath,
             "network and device paths are not allowed",
@@ -363,6 +368,10 @@ pub fn parse_theme_source_with(
     parse_registry(input)
 }
 
+fn is_sep(byte: u8) -> bool {
+    byte == b'/' || byte == b'\\'
+}
+
 fn local(path: PathBuf, text: &str) -> ThemeSource {
     let lower = text.to_ascii_lowercase();
     if lower.ends_with(".glint") {
@@ -388,6 +397,17 @@ fn home_path(
             "only ~ and ~/ are supported, not ~user",
         ));
     };
+    // Joining a rooted or drive path would replace the home directory, and
+    // on Windows `~/\\server\share` would reach the network.
+    let bytes = relative.as_bytes();
+    if matches!(bytes, [first, ..] if is_sep(*first))
+        || matches!(bytes, [drive, b':', ..] if drive.is_ascii_alphabetic())
+    {
+        return Err(SourceUrlError::new(
+            C::InvalidLocalPath,
+            "the path after ~/ must be relative to the home directory",
+        ));
+    }
     let Some(home) = options.home_dir.as_deref() else {
         return Err(SourceUrlError::new(
             C::HomeUnavailable,

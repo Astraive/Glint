@@ -8,7 +8,7 @@ mod support;
 
 use std::fs;
 
-use glint_core::{Daemon, HeadlessBackend, ShutdownReason, warnings};
+use glint_core::{CoreIpc, Daemon, HeadlessBackend, ShutdownReason, warnings};
 use support::*;
 
 #[test]
@@ -46,6 +46,11 @@ fn a_tampered_package_triggers_the_default_theme_with_a_diagnostic() {
         entries(&ready.theme)
     );
     assert!(entries(&ready.theme).contains(&("panel", "surfaces/panel/index.html")));
+    // Clients are told what that means (INS-006).
+    let ipc = CoreIpc::new();
+    ipc.publish_ready(ready);
+    let theme = ipc.hub().snapshot().1.theme.unwrap();
+    assert_eq!(theme.failure.as_deref(), Some("hash-mismatch"));
     let found = support::warnings(runtime.events());
     let fallback = found
         .iter()
@@ -67,6 +72,7 @@ fn a_missing_package_triggers_the_default_theme_with_a_diagnostic() {
     let (mono, _) = home.activate_mix();
     // Someone emptied the store entry.
     let entry = home.paths.store_dir().join(&mono);
+    glint_package::unseal_package_dir(&entry).unwrap();
     fs::rename(&entry, home.tmp.path().join("moved-away")).unwrap();
 
     let backend = HeadlessBackend::new();

@@ -1,6 +1,6 @@
 # `glint` CLI reference
 
-Status: **proposed** (CLI-001, CLI-002, CLI-003, CLI-006). Command and flag names follow
+Status: **proposed** (CLI-001, CLI-002, CLI-003, CLI-006, INS-005, INS-006). Command and flag names follow
 [CLI and developer experience](../plan/06-engineering/cli-and-developer-experience.md#user-cli-proposed)
 and stay proposed until this page marks them stable. The exit codes and the
 JSON envelope below are the contract scripts may rely on; they only ever
@@ -35,6 +35,7 @@ success. `details.plannedIn` names the owning ticket.
 | `glint doctor [-o PATH] [--include-sensitive] [--yes]` | implemented (redacted by default) | - |
 | `glint status [--include-sensitive] [--yes]` | implemented (redacted by default) | - |
 | `glint safe-mode` | implemented | - |
+| `glint recover` | implemented | - |
 | `glint theme` | interactive chooser, terminal only; not implemented | not scheduled |
 | `glint theme browse` | not implemented | CLI-005 |
 | `glint theme search QUERY` | not implemented | CLI-005 |
@@ -66,9 +67,23 @@ and stdout are terminals and `--json` is absent. Otherwise it is a usage
 error (exit 2, `GLINT_CLI_MISSING_SUBCOMMAND`), so scripts never block on a
 prompt. On a terminal the chooser is recognised but not built yet (exit 3).
 
+### Path arguments (SRC-002)
+
+`theme import PATH` and `theme validate PATH` read `PATH` with the grammar of
+theme sources (`glint_sources::parse_theme_source`), so a pasted source is
+never mistaken for a file:
+
+| `PATH` | Result |
+|---|---|
+| `./a.glint`, `/themes/a.glint`, `C:\themes\a.glint`, `a.glint`, `themes/a` | That file or directory. A plain name needs no `./` here |
+| `~/a.glint`, `~\a.glint` | Below the home directory, also where the shell does not expand `~` |
+| `file:`, `http:`, `ssh:`, `ext::`, `javascript:`, `user@host:path`, a URL with credentials | Usage error (exit 2) with the `GLINT_SOURCE_URL_*` code |
+| `\\server\share`, `//server/share`, `\\?\` and other network or device paths | Usage error (exit 2, `GLINT_SOURCE_URL_NETWORK_PATH`), before Windows could sign in to the server. Copy the file first |
+| `https://host/repo.git`, `https://host/a.glint` | `GLINT_SOURCE_UNSUPPORTED` (exit 3): these commands fetch nothing |
+
 ### Theme state commands (CLI-002, CLI-006)
 
-`theme import`, `list`, `export`, `remove`, `use` and `safe-mode` work on
+`theme import`, `list`, `export`, `remove`, `use`, `safe-mode` and `recover` work on
 Glint's own state: the content-addressed store, the state database and the
 active-theme record under the Glint home (`GLINT_HOME` when set, otherwise
 the OS directories; see `glint-storage`). They never change a native OS
@@ -108,7 +123,7 @@ Every result reports where it ran: `data.route` (`daemon` or `offline`) on
 success, `error.details.route` on failure.
 
 The IPC requests are `theme-list`, `theme-import`, `theme-use`,
-`theme-remove`, `theme-export` and `safe-mode`. Paths are made absolute
+`theme-remove`, `theme-export`, `safe-mode` and `recover-apply`. Paths are made absolute
 against the CLI's working directory before they are sent (the core's working
 directory differs). `theme export` without `-o` asks the core to write a
 temporary file in the working directory and renames it to
@@ -137,7 +152,7 @@ unknown one is `GLINT_INSTALL_NOT_INSTALLED` (exit 7).
 **Activation checks.** The running core checks the requested theme against
 the capabilities it discovered. Offline, no capability is assumed available.
 If a required capability is unusable, `GLINT_DAEMON_THEME_INCOMPATIBLE`
-keeps the active profile, digest and revision unchanged; `details.refusal`
+(exit 13, or 5 when the system refuses all of what is missing) keeps the active profile, digest and revision unchanged; `details.refusal`
 contains bounded capability IDs, roles, statuses and stable reason codes
 (such as `permission-required`), not raw adapter details. Human-readable
 `theme import` reports the same requirements as advice: the package may
@@ -153,17 +168,18 @@ pack). `theme use default` and `safe-mode` install it from those bytes when
 it is missing and repair its store entry when it is damaged, so they work on
 an empty store, a damaged entry and a recovered database. Its ID is
 reserved: importing another package named `official.default` is
-`GLINT_INSTALL_RESERVED_ID` (exit 1); re-importing the exported default
+`GLINT_INSTALL_RESERVED_ID` (exit 14); re-importing the exported default
 theme is a no-op.
 
 | Command | Does | `data` shape (`$defs/data/...`) |
 |---|---|---|
-| `glint theme import PATH` | Stages a `.glint` (or a theme directory, packed deterministically) through the strict reader and installs it **without activating**. A rejected package changes nothing: the inventory and the active theme are kept and staging is cleaned. Importing an installed digest is a no-op (`alreadyInstalled: true`) | `themeImport` |
+| `glint theme import PATH` | Stages a `.glint` (or a theme directory, packed deterministically) through the strict reader and installs it **without activating**. A rejected package changes nothing: the inventory and the active theme are kept and staging is cleaned. Importing an installed digest is a no-op (`alreadyInstalled: true`), unless its stored files are damaged or missing: they are replaced (`alreadyInstalled: false`), and profiles that use the release keep it | `themeImport` |
 | `glint theme list` | Every installed release (sorted by ID, version, digest) and the active profile | `themeList` |
-| `glint theme export [-o PATH] ID` | Writes the release to `PATH` (default `./<id>-<version>.glint`) without local data (PKG-005): only the package's own files, re-packed deterministically; no provenance, paths, timestamps, profiles or grants. `canonical: true` means byte-identical to the installed archive, so re-importing it yields the same digest | `themeExport` |
-| `glint theme remove ID` | Removes a release no profile uses; one in use is `GLINT_INSTALL_IN_USE` (exit 1) with `details.profiles` | `themeRemove` |
+| `glint theme export [-o PATH] ID` | Writes the release to `PATH` (default `./<id>-<version>.glint`) without local data (PKG-005): the archive it was installed from, byte for byte, whichever ZIP tool wrote it; no provenance, local paths, profiles or grants. Re-importing it yields the same digest and changes nothing (`canonical` is always `true`) | `themeExport` |
+| `glint theme remove ID` | Removes a release no profile uses; one in use is `GLINT_INSTALL_IN_USE` (exit 14) with `details.profiles` | `themeRemove` |
 | `glint theme use ID` | Makes the release the base theme of the active profile, or of the `default` profile when none is active or safe mode is on | `themeActivation` |
-| `glint safe-mode` | Activates the bundled default theme in the separate `safe-mode` profile; other profiles keep their themes | `themeActivation` |
+| `glint safe-mode` | Activates the bundled default theme in the separate `safe-mode` profile; other profiles keep their themes. Always works: a database that a newer Glint wrote or that cannot be migrated is kept, unchanged, next to a new one, and `databaseReplaced` (`reason`, `keptAs`) and the text output say where. They also name package entries that this version cannot read, which are moved next to the old database (`keptEntries`), and the settings that an interrupted change in the old database may have touched (`interruptedChange`). A cause that can go away (a full disk, a read-only or busy file) is an error instead | `themeActivation` |
+| `glint recover` | Undoes a theme change that a crash interrupted (INS-005): restores the native settings it had changed and lets themes be changed again. `recovered: false` when there is nothing to undo. If a setting cannot be restored, the command names it in `details.notRestored` (`adapter`, `setting`, `reason`) and exits 18; the interrupted change is over then too. A running core offers this in a `GLINT_CORE_WARN_PENDING_APPLY` warning and `glint doctor` in its `recovery` check. No native adapter exists yet, so no change can reach a native setting today | `applyRecovery` |
 
 Every shape also has `route` (`daemon` or `offline`).
 `themePackage` (in `themeImport`, `themeList` and `themeActivation`) has
@@ -176,9 +192,11 @@ revision}` or `null`.
 Installer failures report the installer code in `details.installCode` and
 the most specific code in `error.code` (`GLINT_IDENTITY_*` for identity
 conflicts, `GLINT_PACKAGE_*` for export failures, `GLINT_STORAGE_*` for the
-database). Exit codes: not installed 7, ambiguous ID or unusable `-o` path
-2, permission denied 5, everything else 1. Package verdicts from `import`
-use the same codes as `theme validate`.
+database). An ambiguous ID or unusable `-o` path is exit 2. The other installer
+failures have the exit code of their class in the
+[error taxonomy](#installer-failures-ins-006), or 1 when it has none (another
+installer is at work, a disk error). Package verdicts from `import` use the
+same codes as `theme validate`.
 
 ### `glint doctor` and `glint status` (CLI-003)
 
@@ -187,7 +205,8 @@ with reads (`get-snapshot`, `get-status`), the state database is opened read-onl
 only when it exists (`PRAGMA quick_check`, `user_version`, row counts), and
 the installer is never opened, so no recovery runs and the installer lock is
 never taken. Both exit 0 whatever they find (a broken installation is what
-they report); exit 2 for usage, 1 when the support bundle cannot be written.
+they report); exit 2 for usage, 1 when the support bundle cannot be written
+(5 when access is refused, 15 when the disk is full).
 
 `glint status` (`data` shape `status`): the core (`core.state` is `running`,
 `not-running` or `unreachable`, with pid, lifecycle, sequence, server and
@@ -303,14 +322,41 @@ same error for the same package, offline and through a running core.
 | 1 | `failure` | Anything else: I/O error, internal error, unusable staging directory |
 | 2 | `usage` | Unknown command or option, missing or extra argument, interactive mode without a terminal |
 | 3 | `unsupported` | Recognised but not implemented or not supported here |
-| 4 | `invalid-package` | A theme package or manifest failed validation |
+| 4 | `invalid-package` | A theme package failed validation |
 | 5 | `permission-denied` | The operating system refused access |
 | 6 | `daemon-unavailable` | A Glint core runs (or is shutting down) but cannot be asked: not serving IPC yet, busy, incompatible; nothing was changed |
 | 7 | `not-found` | A named file, directory, theme or profile does not exist |
 | 8 | `timeout` | The core did not answer in time (`GLINT_IPC_TIMEOUT`) |
+| 9 | `auth-required` | The theme's source needs a sign-in |
+| 10 | `download-failed` | The theme could not be downloaded |
+| 11 | `hash-mismatch` | Stored files no longer match their digest |
+| 12 | `invalid-manifest` | `glint.json` is missing or invalid |
+| 13 | `missing-capability` | The theme requires something this system does not offer now |
+| 14 | `dependency-conflict` | The change conflicts with an installed release or a profile that uses it |
+| 15 | `filesystem-full` | The disk is full |
+| 16 | `renderer-start-failed` | The theme's surfaces could not be opened; the previous theme is kept |
+| 17 | `native-apply-failed` | A native setting could not be changed; everything was put back |
+| 18 | `rollback-incomplete` | Native settings may still carry a value that was to be undone, or an interrupted change waits for `glint recover` |
 
 `glint --help` prints this table and `glint --help --json` returns it as
 `data.exitCodes`.
+
+### Installer failures (INS-006)
+
+Codes 9 to 18, together with `unsupported` (3), `invalid-package` (4),
+`permission-denied` (5) and `not-found` (7), are the classes of the installer
+[error taxonomy](../plan/05-distribution/installer-lifecycle-and-updates.md#error-taxonomy):
+`unsupported-platform`, `invalid-archive`, `permission-denied` and
+`source-not-found` in its words. Such an error has two more fields:
+
+- `details.taxonomy`: the class's name in the taxonomy.
+- `details.hint`: what to do about it, for a person. Without `--json` it is the
+  second line of the error (`  hint: ...`).
+
+`error.code` stays the exact cause. The table is `InstallerFailure` in
+`crates/glint-installer`; the manager shows the same messages and hints.
+Nothing reports `auth-required` and `download-failed` until remote sources
+exist (M4).
 
 ## JSON output
 
@@ -354,7 +400,7 @@ CLI-level codes: `GLINT_CLI_USAGE`, `GLINT_CLI_UNKNOWN_COMMAND`,
 
 The schema also defines the documented per-command `data` shapes under
 `$defs/data` (`themeImport`, `themeList`, `themeExport`, `themeRemove`,
-`themeActivation`, `status`, `doctor`, with the shared `coreState` and
+`themeActivation`, `applyRecovery`, `status`, `doctor`, with the shared `coreState` and
 `presentedTheme`); the envelope's `data` stays a plain object, and tests
 validate each command's `data` against its shape.
 
@@ -363,16 +409,20 @@ validate each command's `data` against its shape.
 - `cargo test -p glint-cli --test exit_codes` checks usage, unsupported,
   invalid-package and not-found exits through the binary, including
   non-Unicode usage errors in JSON mode on Unix. It validates each JSON
-  document against the schema and checks all eight documented failure
-  kind/exit code pairs.
+  document against the schema and checks every documented failure
+  kind/exit code pair, and that dangerous sources are refused as path
+  arguments.
 - Unit tests in `apps/cli/src` cover the parser, the interactive-mode rule
   and the mapping of typed source and installer errors (including
   `permission-denied`) to exit codes.
 - `cargo test -p glint-cli --test cli_roundtrip` runs import, list, export,
   re-import, remove, `theme use` and `safe-mode` with a temporary
   `GLINT_HOME` (including an invalid archive that must leave the active
-  theme unchanged, a damaged store entry and a corrupt database) and
-  validates every `--json` document and its `data` shape.
+  theme unchanged, a damaged store entry, a corrupt database and one this
+  build cannot use, and an archive from another ZIP tool) and validates every
+  `--json` document and its `data` shape.
+- `cargo test -p glint-cli --test recovery` interrupts a theme change in the
+  real installer and runs `glint recover`, offline and through a running core.
 - `cargo test -p glint-cli --test ipc_client` starts a real `glint-daemon`
   with a temporary `GLINT_HOME` (building it once if the workspace has not)
   and checks that import, use, list, export, remove and safe mode go

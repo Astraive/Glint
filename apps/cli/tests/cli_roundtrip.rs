@@ -7,20 +7,26 @@
 //! Run with `cargo test -p glint-cli --test cli_roundtrip`.
 
 mod support;
+#[path = "../../../crates/glint-package/tests/support/mod.rs"]
+mod zip;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde_json::Value;
+use glint_storage::rusqlite::Connection;
+use serde_json::{Value, json};
 use support::remove_packages::remove_packages;
 use support::schema;
+use zip::{RawEntry, build_zip, good_entries};
 
 const OK: i32 = 0;
+const FAILURE: i32 = 1;
 const USAGE: i32 = 2;
 const INVALID_PACKAGE: i32 = 4;
-const FAILURE: i32 = 1;
 const NOT_FOUND: i32 = 7;
+const MISSING_CAPABILITY: i32 = 13;
+const DEPENDENCY_CONFLICT: i32 = 14;
 
 const TOKENS: &str = include_str!("../../../tests/package-fixtures/tokens/base.json");
 
@@ -252,7 +258,12 @@ fn import_list_export_reimport_preserves_manifest_and_hash() {
     assert_eq!(used["data"]["previous"], Value::Null);
     assert_eq!(used["data"]["safeMode"], false);
 
-    let refused = env.json(&["theme", "remove", "dev.example.midnight"], FAILURE, None);
+    let refused = env.json(
+        &["theme", "remove", "dev.example.midnight"],
+        DEPENDENCY_CONFLICT,
+        None,
+    );
+    assert_eq!(refused["error"]["kind"], "dependency-conflict");
     assert_eq!(refused["error"]["code"], "GLINT_INSTALL_IN_USE");
     assert_eq!(refused["error"]["details"]["profiles"][0], "default");
 
@@ -304,7 +315,7 @@ fn invalid_archive_leaves_the_active_package_unchanged() {
     let impostor = env.theme_archive("official.default", "9.9.9");
     let error = env.json(
         &["theme", "import", impostor.to_str().unwrap()],
-        FAILURE,
+        DEPENDENCY_CONFLICT,
         None,
     );
     assert_eq!(error["error"]["code"], "GLINT_INSTALL_RESERVED_ID");
@@ -368,6 +379,7 @@ fn safe_mode_always_selects_the_bundled_default_theme() {
     .unwrap();
     let safe = env.json(&["safe-mode"], OK, Some("themeActivation"));
     assert_eq!(safe["data"]["active"]["digest"], bundled.as_str());
+    assert!(safe["data"]["databaseReplaced"]["keptAs"].is_string());
 
     // Exporting the default theme and re-importing it is a no-op.
     let out = env.work().join("default.glint");
@@ -384,6 +396,122 @@ fn safe_mode_always_selects_the_bundled_default_theme() {
     );
     assert_eq!(again["data"]["alreadyInstalled"], true);
     assert_eq!(again["data"]["package"]["bundled"], true);
+}
+
+/// A database that a newer Glint wrote, or that cannot be migrated, stops
+/// every other command, but not safe mode: it keeps that database aside and
+/// says where.
+#[test]
+fn safe_mode_works_when_the_database_cannot_be_used() {
+    for (version, code) in [
+        (99, "GLINT_STORAGE_SCHEMA_TOO_NEW"),
+        // The next migration finds its tables already there.
+        (5, "GLINT_STORAGE_MIGRATION_FAILED"),
+    ] {
+        let env = Env::new();
+        let archive = env.theme_archive("dev.example.user", "1.0.0");
+        env.json(&["theme", "import", archive.to_str().unwrap()], OK, None);
+        let used = env.json(&["theme", "use", "dev.example.user"], OK, None);
+        let db = env.home().join("data").join("glint.sqlite3");
+        let set_version = |version: i64| {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch(&format!("PRAGMA user_version = {version};"))
+                .unwrap();
+        };
+        // An apply that never finished, which leaves with the old database.
+        Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO apply_journal
+                   SELECT 1, NULL, NULL, NULL, 'default', digest, 0 FROM packages LIMIT 1;
+                 INSERT INTO apply_native VALUES
+                   (1, 'test', 'accent', 'blue', 'red', 1, 1, 'applied');",
+            )
+            .unwrap();
+        set_version(version);
+
+        let refused = env.json(&["theme", "list"], FAILURE, None);
+        assert_eq!(refused["error"]["code"], code);
+
+        let safe = env.json(&["safe-mode"], OK, Some("themeActivation"));
+        assert_eq!(safe["data"]["package"]["id"], "official.default");
+        assert_eq!(safe["data"]["active"]["profile"], "safe-mode");
+        assert_eq!(
+            safe["data"]["previous"]["digest"],
+            used["data"]["active"]["digest"]
+        );
+        let replaced = &safe["data"]["databaseReplaced"];
+        assert!(replaced["reason"].as_str().unwrap().starts_with(code));
+        assert_eq!(replaced["interruptedChange"], json!(["test/accent"]));
+        assert!(replaced.get("keptEntries").is_none());
+        let kept = Connection::open(replaced["keptAs"].as_str().unwrap()).unwrap();
+        let kept: i64 = kept
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, version, "kept as it was");
+
+        // Everything works again, and the installed themes are still there.
+        let list = env.json(&["theme", "list"], OK, Some("themeList"));
+        assert_eq!(list["data"]["packages"].as_array().unwrap().len(), 2);
+        env.json(&["theme", "use", "dev.example.user"], OK, None);
+        let safe = env.json(&["safe-mode"], OK, Some("themeActivation"));
+        assert!(safe["data"].get("databaseReplaced").is_none());
+
+        set_version(version);
+        let (exit, text, _) = env.plain(&["safe-mode"]);
+        assert_eq!(exit, OK);
+        assert!(text.contains("It was kept as "), "{text}");
+        assert!(!text.contains("was interrupted"), "{text}");
+    }
+}
+
+/// An archive that another ZIP tool wrote comes back out byte for byte, so
+/// importing the export again finds the same release.
+#[test]
+fn a_foreign_archive_survives_export_and_reimport() {
+    let env = Env::new();
+    let foreign = env.work().join("foreign.glint");
+    let entries: Vec<RawEntry> = good_entries()
+        .into_iter()
+        .filter(|entry| !entry.name.ends_with(b"/"))
+        .map(|entry| entry.unix_mode(0o100_600))
+        .collect();
+    fs::write(&foreign, build_zip(&entries)).unwrap();
+    let imported = env.json(
+        &["theme", "import", foreign.to_str().unwrap()],
+        OK,
+        Some("themeImport"),
+    );
+    let package = &imported["data"]["package"];
+    let id = package["id"].as_str().unwrap();
+
+    let out = env.work().join("out.glint");
+    let exported = env.json(
+        &["theme", "export", "-o", out.to_str().unwrap(), id],
+        OK,
+        Some("themeExport"),
+    );
+    assert_eq!(exported["data"]["archive"]["sha256"], package["digest"]);
+    assert_eq!(fs::read(&out).unwrap(), fs::read(&foreign).unwrap());
+
+    // Not what Glint's own packer makes of the same files.
+    let unpacked = env.work().join("unpacked");
+    for entry in entries {
+        let path = unpacked.join(String::from_utf8(entry.name).unwrap());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, entry.data).unwrap();
+    }
+    let canonical = env.work().join("canonical.glint");
+    glint_package::pack_directory(&unpacked, &canonical).unwrap();
+    assert_ne!(fs::read(&canonical).unwrap(), fs::read(&foreign).unwrap());
+
+    let again = env.json(
+        &["theme", "import", out.to_str().unwrap()],
+        OK,
+        Some("themeImport"),
+    );
+    assert_eq!(again["data"]["alreadyInstalled"], true);
+    assert_eq!(again["data"]["package"]["digest"], package["digest"]);
 }
 
 #[test]
@@ -444,6 +572,7 @@ fn human_output_and_errors() {
     assert_eq!(code, NOT_FOUND);
     assert!(stdout.is_empty());
     assert!(stderr.starts_with("error[not-found]:"), "{stderr}");
+    assert!(stderr.contains("\n  hint: Check the spelling"), "{stderr}");
 }
 
 #[test]
@@ -467,7 +596,11 @@ fn capability_preflight_preserves_active_and_reports_optional_degradation() {
     let imported = env.json(&import_args, OK, Some("themeImport"));
     assert!(imported["data"].get("capabilityNotices").is_none());
     assert_eq!(imported["data"]["active"], initial["data"]["active"]);
-    let denied = env.json(&["theme", "use", "dev.example.required"], 3, None);
+    let denied = env.json(
+        &["theme", "use", "dev.example.required"],
+        MISSING_CAPABILITY,
+        None,
+    );
     assert_eq!(denied["error"]["code"], "GLINT_DAEMON_THEME_INCOMPATIBLE");
     let refusal = &denied["error"]["details"]["refusal"];
     assert_eq!(refusal["code"], "theme-incompatible");

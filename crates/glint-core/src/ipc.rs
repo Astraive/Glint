@@ -22,14 +22,16 @@ use glint_daemon::{
     ActivationTarget, DaemonError, ThemeOperation, ThemeOrigin, ThemeOutcome, ThemeSelection,
     UserConfig,
 };
-use glint_installer::{Activated, InstallError, InstalledPackage, Installer};
+use glint_installer::{
+    Activated, InstallError, InstalledPackage, Installer, InstallerFailure, RollbackReport,
+};
 use glint_ipc::{
-    ActiveInfo, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus, CapabilitySummary,
-    ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest, Hub, IpcError, OperationErrorKind,
-    OperationFailure, PackageInfo, ResponseBody, ServerHandle, ServerOptions, StateSummary,
-    StatusReply, SurfaceFallback, SurfacePermission, SurfaceResolution, ThemeActivationReply,
-    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply, ThemeSummary,
-    WarningInfo,
+    ActiveInfo, ApplyRecoveryReply, CapabilityNotice, CapabilityNoticeRole, CapabilityNoticeStatus,
+    CapabilitySummary, ConfigSummary, Control, CoreSnapshot, Delta, GlintRequest, Hub, IpcError,
+    OperationErrorKind, OperationFailure, PackageInfo, ResponseBody, ServerHandle, ServerOptions,
+    StateSummary, StatusReply, SurfaceFallback, SurfacePermission, SurfaceResolution,
+    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
+    ThemeSummary, WarningInfo,
 };
 use glint_platform::{
     ActivationRefusal, ActivationReport, Availability, CapabilityCheck, CapabilityRole,
@@ -40,7 +42,7 @@ use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths};
 use serde_json::Value;
 
 use crate::error::{CoreError, ErrorCode};
-use crate::lifecycle::{LifecycleEvent, ShutdownReason, ShutdownStage};
+use crate::lifecycle::{LifecycleEvent, ShutdownReason, ShutdownStage, warnings};
 use crate::operations::{OperationError, OperationReport, OperationSender, Undelivered};
 use crate::runtime::ReadyReport;
 use crate::signal::ShutdownSignal;
@@ -139,7 +141,8 @@ impl CoreIpc {
                 message,
             } => {
                 self.hub.publish(Delta::Warning {
-                    warning: WarningInfo::new(stage.as_str(), *code, message.clone()),
+                    warning: WarningInfo::new(stage.as_str(), *code, message.clone())
+                        .with_failure(warning_failure(code)),
                 });
             }
             LifecycleEvent::ShutdownStarted { reason } => {
@@ -276,6 +279,17 @@ fn booted(report: &ReadyReport) -> Delta {
     }
 }
 
+/// The installer failure a warning is about (INS-006), if it is about one.
+fn warning_failure(code: &str) -> Option<InstallerFailure> {
+    match code {
+        warnings::PENDING_APPLY | warnings::ROLLBACK_INCOMPLETE => {
+            Some(InstallerFailure::RollbackIncomplete)
+        }
+        warnings::SURFACE_FAILED => Some(InstallerFailure::RendererStartFailed),
+        _ => None,
+    }
+}
+
 fn theme_summary(selection: &ThemeSelection) -> ThemeSummary {
     match &selection.origin {
         ThemeOrigin::Installed {
@@ -294,7 +308,8 @@ fn theme_summary(selection: &ThemeSelection) -> ThemeSummary {
             selection.theme_id.clone(),
             selection.version.clone(),
             reason.as_str(),
-        ),
+        )
+        .with_failure(reason.failure()),
         _ => ThemeSummary::bundled(
             selection.theme_id.clone(),
             selection.version.clone(),
@@ -372,6 +387,7 @@ fn to_operation(request: &GlintRequest) -> Result<ThemeOperation, IpcError> {
             destination: path(destination, "the export destination")?,
         },
         GlintRequest::SafeMode => ThemeOperation::SafeMode,
+        GlintRequest::RecoverApply => ThemeOperation::RecoverApply,
         other => {
             return Err(IpcError::new(
                 glint_ipc::ErrorCode::UnknownRequest,
@@ -435,6 +451,33 @@ pub fn offline_activation(
         matches!(target, ActivationTarget::SafeMode),
         &report,
     ))
+}
+
+/// Roll back an interrupted apply offline on the caller's locked installer.
+/// The CLI has no native adapters, so a change that got as far as a native
+/// preference is reported as not restored.
+pub fn offline_recovery(
+    installer: &mut Installer,
+) -> Result<ApplyRecoveryReply, (OperationFailure, String)> {
+    let rollback = glint_daemon::recover_apply(installer, &mut [])
+        .map_err(|error| operation_failure(&error))?;
+    let active = installer
+        .active_theme()
+        .map_err(|error| operation_failure(&DaemonError::Operation(error)))?;
+    Ok(recovery_reply(rollback.as_ref(), active.as_ref()))
+}
+
+fn recovery_reply(
+    rollback: Option<&RollbackReport>,
+    active: Option<&ActiveTheme>,
+) -> ApplyRecoveryReply {
+    ApplyRecoveryReply::new(
+        rollback.is_some(),
+        rollback.map_or_else(Vec::new, |rollback| {
+            rollback.restored.iter().map(ToString::to_string).collect()
+        }),
+        active.map(active_info),
+    )
 }
 
 fn activation_reply(
@@ -545,16 +588,19 @@ fn response_body(outcome: ThemeOutcome) -> Result<ResponseBody, IpcError> {
             package.digest,
         )),
         ThemeOutcome::Exported { exported } => {
-            let canonical_path = exported.path.display().to_string();
+            let path = exported.path.display().to_string();
             ResponseBody::ThemeExported(ThemeExportReply::new(
                 exported.id,
                 exported.version,
-                exported.installed_digest,
-                canonical_path,
+                exported.digest.clone(),
+                path,
                 exported.digest,
                 exported.size,
                 count(exported.files),
             ))
+        }
+        ThemeOutcome::Recovered { rollback, active } => {
+            ResponseBody::ApplyRecovered(recovery_reply(rollback.as_ref(), active.as_ref()))
         }
         // `ThemeOutcome` is non-exhaustive: a new outcome without a wire
         // reply is an internal error, never a fake success.
@@ -600,6 +646,14 @@ fn operation_error(error: &DaemonError) -> IpcError {
 }
 
 fn operation_failure(error: &DaemonError) -> (OperationFailure, String) {
+    let (mut failure, message) = component_failure(error);
+    if let Some(class) = error.failure() {
+        failure = failure.with_detail("taxonomy", class.as_str());
+    }
+    (failure, message)
+}
+
+fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
     match error {
         DaemonError::ActivationRefused(refusal) => {
             let kind = if error.category() == ErrorCategory::PermissionDenied {
@@ -704,7 +758,23 @@ fn operation_failure(error: &DaemonError) -> (OperationFailure, String) {
             let code = apply.code().as_str();
             let mut failure = OperationFailure::new(code, kind);
             if let Some(rollback) = apply.rollback() {
-                failure = failure.with_detail("rollbackComplete", rollback.is_complete());
+                let not_restored: Vec<Value> = rollback
+                    .not_restored
+                    .iter()
+                    .map(|left| {
+                        serde_json::json!({
+                            "adapter": left.setting.adapter,
+                            "setting": left.setting.setting,
+                            "reason": left.reason.as_str(),
+                        })
+                    })
+                    .collect();
+                let restored: Vec<String> =
+                    rollback.restored.iter().map(ToString::to_string).collect();
+                failure = failure
+                    .with_detail("rollbackComplete", rollback.is_complete())
+                    .with_detail("restored", restored)
+                    .with_detail("notRestored", not_restored);
             }
             (failure, without_code(&apply.to_string(), code))
         }
@@ -826,5 +896,82 @@ mod capability_wire_tests {
             decoded.message(),
             "theme-incompatible: the requested theme cannot be activated; surface.panel (permission-required)"
         );
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use glint_installer::{ApplyError, NativeError, NativeErrorKind, SettingRef, Unrestored};
+    use glint_installer::{RollbackReport, UnrestoredReason};
+    use serde_json::json;
+
+    use super::*;
+    use crate::lifecycle::BootStage;
+
+    fn failure(error: &DaemonError) -> OperationFailure {
+        operation_error(error).operation().unwrap().clone()
+    }
+
+    #[test]
+    fn a_failed_operation_carries_its_taxonomy_class() {
+        let in_use = failure(&DaemonError::Operation(InstallError::InUse {
+            digest: "d".into(),
+            profiles: vec!["default".into()],
+        }));
+        assert_eq!(in_use.details["taxonomy"], "dependency-conflict");
+        let invalid = failure(&DaemonError::InvalidRequest("x".into()));
+        assert!(!invalid.details.contains_key("taxonomy"));
+    }
+
+    #[test]
+    fn an_incomplete_rollback_names_what_is_left() {
+        let setting = |name: &str| SettingRef {
+            adapter: "windows.theme".into(),
+            setting: name.into(),
+        };
+        let mut rollback = RollbackReport::default();
+        rollback.restored.push(setting("accent"));
+        rollback.not_restored.push(Unrestored {
+            setting: setting("wallpaper"),
+            reason: UnrestoredReason::CannotRestore,
+        });
+        let failure = failure(&DaemonError::Apply(Box::new(
+            ApplyError::NativeApplyFailed {
+                setting: setting("cursor"),
+                error: NativeError::new(NativeErrorKind::Failure, "x"),
+                rollback: Box::new(rollback),
+            },
+        )));
+        assert_eq!(failure.code, "GLINT_APPLY_ROLLBACK_INCOMPLETE");
+        assert_eq!(failure.details["taxonomy"], "rollback-incomplete");
+        assert_eq!(failure.details["rollbackComplete"], false);
+        assert_eq!(failure.details["restored"], json!(["windows.theme/accent"]));
+        assert_eq!(
+            failure.details["notRestored"],
+            json!([{
+                "adapter": "windows.theme",
+                "setting": "wallpaper",
+                "reason": "cannot-restore"
+            }])
+        );
+    }
+
+    #[test]
+    fn warnings_about_installer_failures_carry_their_class() {
+        let ipc = CoreIpc::new();
+        for code in [warnings::PENDING_APPLY, warnings::CONFIG_REJECTED] {
+            ipc.observe(&LifecycleEvent::Warning {
+                stage: BootStage::OpenState,
+                code,
+                message: "x".into(),
+            });
+        }
+        let (_, snapshot) = ipc.hub().snapshot();
+        let classes: Vec<_> = snapshot
+            .warnings
+            .iter()
+            .map(|warning| warning.failure.as_deref())
+            .collect();
+        assert_eq!(classes, [Some("rollback-incomplete"), None]);
     }
 }

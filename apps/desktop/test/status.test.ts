@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BRIDGE_UNAVAILABLE, commandBridge, type DaemonStatus, type ProblemCategory } from "../src/ipc.ts";
-import { describeStatus } from "../src/status.ts";
+import { INSTALLER_FAILURES } from "@glint/types/installer-failures";
+import { describeStatus, failureText } from "../src/status.ts";
 
 const connected: DaemonStatus = {
   state: "connected",
@@ -76,6 +77,36 @@ describe("describeStatus", () => {
     expect(view.tone).toBe("attention");
     expect(view.headline).toBe("Core starting:open-state");
     expect(view.rows).toContainEqual({ label: "Active theme", value: "not selected yet" });
+  });
+
+  it("says what an installer failure means and what to do about it", () => {
+    const failed = structuredClone(connected);
+    if (failed.state !== "connected" || !failed.snapshot.theme) throw new Error("fixture");
+    failed.snapshot.theme.fallback_reason = "integrity-failed";
+    failed.snapshot.theme.failure = "hash-mismatch";
+    failed.snapshot.warnings.push(
+      {
+        stage: "open-state",
+        code: "GLINT_CORE_WARN_PENDING_APPLY",
+        message: "a change was interrupted",
+        failure: "rollback-incomplete",
+      },
+      { stage: "open-state", code: "GLINT_CORE_WARN_NEW", message: "x", failure: "from-a-newer-core" },
+    );
+    const view = describeStatus(failed);
+    const { message, hint } = INSTALLER_FAILURES["hash-mismatch"];
+    expect(view.rows).toContainEqual({ label: "What to do", value: `${message} ${hint}` });
+    expect(view.warnings[0]?.message).toContain("a change was interrupted. ");
+    expect(view.warnings[0]?.message).toContain(INSTALLER_FAILURES["rollback-incomplete"].hint);
+    expect(view.warnings[1]?.message).toBe("x");
+  });
+
+  it("has its own text for every class of the taxonomy", () => {
+    const classes = Object.keys(INSTALLER_FAILURES);
+    expect(classes).toHaveLength(14);
+    expect(new Set(classes.map(failureText)).size).toBe(14);
+    expect(failureText("toString")).toBeUndefined();
+    expect(failureText(undefined)).toBeUndefined();
   });
 
   it("keeps every failure category distinct and shows no state for it", () => {

@@ -249,6 +249,23 @@ fn inert_extra_fields_do_not_change_the_result() {
     assert_accepted("no extra field", &good_plus(vec![note()]), &extra);
 }
 
+/// Free text next to an entry says nothing about the package and would travel
+/// with every export of it, so it is refused like an archive comment.
+#[test]
+fn entry_comments_are_refused() {
+    let mut bytes = good_plus(vec![note()]);
+    let comment = b"packed in /home/someone/themes";
+    let eocd = eocd_offset(&bytes);
+    let last = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    let len = u16::try_from(comment.len()).unwrap();
+    bytes[last + 32..last + 34].copy_from_slice(&len.to_le_bytes());
+    let size = u32::from_le_bytes(bytes[eocd + 12..eocd + 16].try_into().unwrap());
+    let size = (size + u32::from(len)).to_le_bytes();
+    bytes[eocd + 12..eocd + 16].copy_from_slice(&size);
+    bytes.splice(eocd..eocd, comment.iter().copied());
+    assert_refused("entry comment", &bytes, C::UnsupportedArchiveFeature);
+}
+
 /// Package paths are ASCII, so no two spellings of a Unicode name can ever
 /// meet: neither alone nor next to the name it would collide with.
 #[test]

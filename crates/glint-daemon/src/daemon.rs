@@ -324,7 +324,13 @@ impl DaemonService for Daemon {
             step: "theme_operation",
             requires: "open_state",
         })?;
-        operations::run(installer, self.capabilities.snapshot(), operation).map_err(as_operation)
+        operations::run(
+            installer,
+            self.capabilities.snapshot(),
+            &mut self.native,
+            operation,
+        )
+        .map_err(as_operation)
     }
 
     fn plan_apply(&mut self, request: ApplyRequest) -> Result<DesiredState, DaemonError> {

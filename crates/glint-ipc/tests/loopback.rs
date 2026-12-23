@@ -413,6 +413,7 @@ fn operations_are_refused_by_a_host_without_state() {
             theme: "default".into(),
         },
         GlintRequest::SafeMode,
+        GlintRequest::RecoverApply,
     ] {
         let error = client.request(request).unwrap_err();
         assert_eq!(error.code(), ErrorCode::OperationUnsupported);

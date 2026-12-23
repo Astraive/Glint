@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::IpcError;
 use crate::operations::{
-    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
+    ApplyRecoveryReply, ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply,
+    ThemeRemoveReply,
 };
 use crate::snapshot::{
     CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, StateSummary, ThemeSummary,
@@ -177,6 +178,9 @@ pub enum GlintRequest {
     },
     /// Activate the bundled default theme in the `safe-mode` profile.
     SafeMode,
+    /// Roll back an apply that was interrupted (INS-005): restore the native
+    /// preferences it changed, as far as possible, and clear its journal.
+    RecoverApply,
 }
 
 impl GlintRequest {
@@ -198,6 +202,7 @@ impl GlintRequest {
         "theme-remove",
         "theme-export",
         "safe-mode",
+        "recover-apply",
     ];
 
     /// The stable `type` name.
@@ -218,6 +223,7 @@ impl GlintRequest {
             GlintRequest::ThemeRemove { .. } => "theme-remove",
             GlintRequest::ThemeExport { .. } => "theme-export",
             GlintRequest::SafeMode => "safe-mode",
+            GlintRequest::RecoverApply => "recover-apply",
         }
     }
 
@@ -232,6 +238,7 @@ impl GlintRequest {
                 | GlintRequest::ThemeRemove { .. }
                 | GlintRequest::ThemeExport { .. }
                 | GlintRequest::SafeMode
+                | GlintRequest::RecoverApply
         )
     }
 
@@ -244,6 +251,7 @@ impl GlintRequest {
                 | GlintRequest::ThemeUse { .. }
                 | GlintRequest::ThemeRemove { .. }
                 | GlintRequest::SafeMode
+                | GlintRequest::RecoverApply
         )
     }
 }
@@ -371,6 +379,8 @@ pub enum ResponseBody {
     ThemeRemoved(ThemeRemoveReply),
     /// For [`GlintRequest::ThemeExport`].
     ThemeExported(ThemeExportReply),
+    /// For [`GlintRequest::RecoverApply`].
+    ApplyRecovered(ApplyRecoveryReply),
 }
 
 /// The core's status.
