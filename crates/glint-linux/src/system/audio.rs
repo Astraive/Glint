@@ -2,8 +2,9 @@
 //! neither has a D-Bus interface for the volume that a normal setup offers.
 
 use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
 use std::process::Child;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -12,30 +13,62 @@ use glint_platform::{CapabilityError, CapabilityErrorCode};
 use glint_system::native::{Changed, Watch, check_percent, join};
 
 use super::failure;
+use crate::environment::Environment;
 use glint_system::tool::Tool;
 
 const OUTPUT: &str = "@DEFAULT_SINK@";
 /// What both servers can put in place of an output device when there is none.
 const NO_DEVICE: &str = "auto_null";
 
-/// How soon a stopped server is asked for again.
+/// How soon a stopped server is looked for again.
 const RESTART: Duration = Duration::from_secs(2);
 
-/// `pactl` says "failure" when no server answers it.
-fn no_server(error: CapabilityError) -> CapabilityError {
-    if error.code() == CapabilityErrorCode::AdapterFailure {
-        failure(
-            CapabilityErrorCode::TemporaryUnavailable,
-            "no PulseAudio or PipeWire server answers",
-        )
-    } else {
-        error
+/// The local audio server, and the tool that talks to it.
+#[derive(Debug, Clone)]
+pub(super) struct Server {
+    socket: Option<PathBuf>,
+    pactl: Tool,
+}
+
+impl Server {
+    pub(super) fn new(environment: &Environment) -> Self {
+        Self {
+            socket: environment.audio_socket.clone(),
+            pactl: environment.tool("pactl"),
+        }
+    }
+
+    /// The tool, while there is a server for it.
+    fn tool(&self) -> Result<&Tool, CapabilityError> {
+        if self.socket.as_ref().is_some_and(|socket| socket.exists()) {
+            Ok(&self.pactl)
+        } else {
+            Err(no_server())
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> Result<String, CapabilityError> {
+        self.tool()?.run(args).map_err(|error| {
+            // `pactl` just fails when nobody answers it.
+            if error.code() == CapabilityErrorCode::AdapterFailure {
+                no_server()
+            } else {
+                error
+            }
+        })
     }
 }
 
+fn no_server() -> CapabilityError {
+    failure(
+        CapabilityErrorCode::TemporaryUnavailable,
+        "no PulseAudio or PipeWire server answers",
+    )
+}
+
 /// Whether there is an output device.
-pub(super) fn output(pactl: &Tool) -> Result<(), CapabilityError> {
-    let output = pactl.run(&["get-default-sink"]).map_err(no_server)?;
+pub(super) fn output(server: &Server) -> Result<(), CapabilityError> {
+    let output = server.run(&["get-default-sink"])?;
     if matches!(output.trim(), "" | "(null)" | NO_DEVICE) {
         return Err(failure(
             CapabilityErrorCode::HardwareUnavailable,
@@ -45,10 +78,10 @@ pub(super) fn output(pactl: &Tool) -> Result<(), CapabilityError> {
     Ok(())
 }
 
-pub(super) fn volume(pactl: &Tool) -> Result<Volume, CapabilityError> {
-    output(pactl)?;
-    let level = pactl.run(&["get-sink-volume", OUTPUT]).map_err(no_server)?;
-    let mute = pactl.run(&["get-sink-mute", OUTPUT]).map_err(no_server)?;
+pub(super) fn volume(server: &Server) -> Result<Volume, CapabilityError> {
+    output(server)?;
+    let level = server.run(&["get-sink-volume", OUTPUT])?;
+    let mute = server.run(&["get-sink-mute", OUTPUT])?;
     parse(&level, &mute).ok_or_else(|| {
         failure(
             CapabilityErrorCode::AdapterFailure,
@@ -72,29 +105,25 @@ fn parse(level: &str, mute: &str) -> Option<Volume> {
 }
 
 pub(super) fn set_volume(
-    pactl: &Tool,
+    server: &Server,
     percent: Option<u8>,
     muted: Option<bool>,
 ) -> Result<Volume, CapabilityError> {
     check_percent(percent)?;
     // Without a device this is where it ends.
-    volume(pactl)?;
+    volume(server)?;
     if let Some(percent) = percent {
-        pactl
-            .run(&["set-sink-volume", OUTPUT, &format!("{percent}%")])
-            .map_err(no_server)?;
+        server.run(&["set-sink-volume", OUTPUT, &format!("{percent}%")])?;
     }
     if let Some(muted) = muted {
         let muted = if muted { "1" } else { "0" };
-        pactl
-            .run(&["set-sink-mute", OUTPUT, muted])
-            .map_err(no_server)?;
+        server.run(&["set-sink-mute", OUTPUT, muted])?;
     }
-    volume(pactl)
+    volume(server)
 }
 
 struct AudioWatch {
-    listener: Arc<Mutex<Listener>>,
+    listener: Arc<(Mutex<Listener>, Condvar)>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -104,21 +133,25 @@ struct Listener {
 }
 
 /// `pactl subscribe` prints a line per event and ends with the server.
-pub(super) fn watch(pactl: &Tool, changed: Changed) -> Result<Watch, CapabilityError> {
-    let start = |pactl: &Tool| {
+pub(super) fn watch(server: &Server, changed: Changed) -> Result<Watch, CapabilityError> {
+    let start = |server: &Server| {
+        let pactl = server.tool()?;
         pactl
             .command(&["subscribe"])
             .spawn()
             .map_err(|error| pactl.start_error(&error))
     };
-    let mut child = start(pactl)?;
+    let mut child = start(server)?;
     let output = child.stdout.take().expect("the output is piped");
-    let listener = Arc::new(Mutex::new(Listener {
-        child,
-        stopped: false,
-    }));
+    let listener = Arc::new((
+        Mutex::new(Listener {
+            child,
+            stopped: false,
+        }),
+        Condvar::new(),
+    ));
     let worker = {
-        let (listener, pactl) = (listener.clone(), pactl.clone());
+        let (listener, server) = (listener.clone(), server.clone());
         thread::Builder::new()
             .name("glint-audio-watch".to_owned())
             .spawn(move || {
@@ -131,9 +164,9 @@ pub(super) fn watch(pactl: &Tool, changed: Changed) -> Result<Watch, CapabilityE
                             changed();
                         }
                     }
-                    // The server ended. A new one starts by itself when it is
-                    // asked, or with the session.
-                    let mut now = lock(&listener);
+                    // The server ended.
+                    let (listener, stop) = &*listener;
+                    let mut now = lock(listener);
                     let _ = now.child.wait();
                     if now.stopped {
                         return;
@@ -143,13 +176,17 @@ pub(super) fn watch(pactl: &Tool, changed: Changed) -> Result<Watch, CapabilityE
                     if started.elapsed() > RESTART {
                         changed();
                     }
-                    thread::sleep(RESTART);
-                    let mut now = lock(&listener);
-                    if now.stopped {
-                        return;
-                    }
-                    let Ok(mut child) = start(&pactl) else {
-                        return;
+                    let mut now = lock(listener);
+                    let mut child = loop {
+                        now = stop
+                            .wait_timeout_while(now, RESTART, |listener| !listener.stopped)
+                            .map_or_else(|broken| broken.into_inner().0, |(now, _)| now);
+                        if now.stopped {
+                            return;
+                        }
+                        if let Ok(child) = start(&server) {
+                            break child;
+                        }
                     };
                     output = child.stdout.take().expect("the output is piped");
                     now.child = child;
@@ -171,10 +208,11 @@ fn lock(listener: &Mutex<Listener>) -> std::sync::MutexGuard<'_, Listener> {
 
 impl Drop for AudioWatch {
     fn drop(&mut self) {
-        let mut listener = lock(&self.listener);
+        let mut listener = lock(&self.listener.0);
         listener.stopped = true;
         let _ = listener.child.kill();
         drop(listener);
+        self.listener.1.notify_all();
         join(&mut self.worker);
     }
 }

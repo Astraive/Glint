@@ -20,8 +20,6 @@ use glint_system::native::{AudioBackend, Changed, SystemBackend, Watch};
 pub use bluetooth::Bluetooth;
 pub use media::{Media, MediaControl, Playback};
 
-use glint_system::tool::Tool;
-
 use crate::dbus::{Connection, DbusError};
 use crate::environment::Environment;
 
@@ -30,7 +28,7 @@ use crate::environment::Environment;
 pub struct LinuxSystem {
     system_bus: String,
     session_bus: Option<String>,
-    pactl: Tool,
+    audio: audio::Server,
 }
 
 impl LinuxSystem {
@@ -42,7 +40,7 @@ impl LinuxSystem {
                 .clone()
                 .unwrap_or_else(|| "unix:path=/run/dbus/system_bus_socket".to_owned()),
             session_bus: environment.session_bus.clone(),
-            pactl: environment.tool("pactl"),
+            audio: audio::Server::new(environment),
         }
     }
 
@@ -121,7 +119,7 @@ impl LinuxSystem {
 
     /// One availability for each capability the providers serve, asked now.
     pub fn availability(&self) -> Vec<(&'static str, Availability)> {
-        let audio = audio::output(&self.pactl);
+        let audio = audio::output(&self.audio);
         let writable = |result: &Result<(), CapabilityError>| match result {
             Ok(()) => Availability::Supported,
             Err(error) => unavailable(error),
@@ -161,7 +159,7 @@ impl LinuxSystem {
 
 impl AudioBackend for LinuxSystem {
     fn volume(&self) -> Result<Volume, CapabilityError> {
-        audio::volume(&self.pactl)
+        audio::volume(&self.audio)
     }
 
     fn set_volume(
@@ -169,7 +167,7 @@ impl AudioBackend for LinuxSystem {
         percent: Option<u8>,
         muted: Option<bool>,
     ) -> Result<Volume, CapabilityError> {
-        audio::set_volume(&self.pactl, percent, muted)
+        audio::set_volume(&self.audio, percent, muted)
     }
 }
 
@@ -187,7 +185,7 @@ impl SystemBackend for LinuxSystem {
 
     fn watch(&self, topic: Topic, changed: Changed) -> Result<Watch, CapabilityError> {
         match topic {
-            Topic::Audio => audio::watch(&self.pactl, changed),
+            Topic::Audio => audio::watch(&self.audio, changed),
             Topic::Battery => watch::service(&self.system_bus, power::SERVICE, changed),
             Topic::Network => watch::service(&self.system_bus, network::SERVICE, changed),
             Topic::Clock | Topic::Workspaces => Err(no_provider(topic)),
