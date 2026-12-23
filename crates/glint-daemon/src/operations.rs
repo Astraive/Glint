@@ -38,7 +38,7 @@ pub const BUNDLED_DEFAULT_THEME: BundledTheme = BundledTheme::new(include_bytes!
 )));
 
 /// One theme operation a client asked the core for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ThemeOperation {
     /// Every installed release and the active profile.
