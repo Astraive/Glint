@@ -62,6 +62,11 @@ those controls disabled. The first placement listed is the default.
 | `media-overlay` | `surface.media-overlay` | `system.media.read`, `system.media.control` | overlay, popup, floating | top-right | on-demand | escape, outside-click |
 | `custom:<namespace>.<name>` | `surface.custom` | none | any | must declare `placement.kind` | must declare `behavior.focus` | none |
 
+A surface with a dismiss trigger waits: when a theme starts, the shell creates it
+but does not show it. `toggle_surface` shows or hides it, which is what
+`surfaces.toggle` of `@glint/sdk` asks for, and closing it hides it again. Every
+other surface is shown at once.
+
 Custom IDs use the package ID rule after `custom:`: at least two
 dot-separated lowercase segments (`custom:dev.example.clock`). An
 unnamespaced ID such as `custom:clock` is refused
