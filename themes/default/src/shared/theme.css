@@ -1,0 +1,181 @@
+/* Graphite and polished silver. All colors come from theme/tokens.json, so the
+   user's own tokens reach everything here, the metal included. */
+
+@import "virtual:glint/tokens.css";
+
+:root {
+  /* Text on it (text.on-accent) has to be readable at every stop. */
+  --metal-edge: color-mix(in srgb, var(--glint-accent-default) 82%, var(--glint-background-default));
+  --metal-shine: var(--glint-text-primary);
+  --metal: linear-gradient(
+    105deg,
+    var(--metal-edge),
+    var(--metal-shine) 34%,
+    var(--glint-accent-default) 52%,
+    var(--metal-edge)
+  );
+  /* A ring of chrome: light that runs around an edge. */
+  --chrome: conic-gradient(
+    from var(--turn, 40deg),
+    var(--metal-edge),
+    var(--glint-accent-subtle),
+    var(--metal-shine),
+    var(--glint-accent-subtle),
+    var(--metal-edge),
+    var(--metal-shine),
+    var(--metal-edge)
+  );
+}
+
+@property --turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 40deg;
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  color: var(--glint-text-primary);
+  font: var(--glint-font-weight-regular) var(--glint-font-size-base) /
+    var(--glint-font-line-height-base) var(--glint-font-family-base);
+  user-select: none;
+}
+
+button,
+input {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--glint-space-sm);
+  min-height: 28px;
+  padding: 0 var(--glint-space-sm);
+  border: var(--glint-border-width) solid transparent;
+  border-radius: var(--glint-radius-md);
+  background: none;
+  transition: background var(--glint-motion-duration-fast) var(--glint-motion-easing-standard);
+}
+
+button:disabled {
+  color: var(--glint-text-muted);
+}
+
+button:hover:not(:disabled) {
+  background: var(--glint-surface-overlay);
+}
+
+:focus-visible {
+  outline: var(--glint-focus-width) solid var(--glint-focus-ring);
+  outline-offset: var(--glint-focus-offset);
+}
+
+[aria-current="true"],
+[aria-pressed="true"] {
+  background: var(--metal);
+  color: var(--glint-text-on-accent);
+}
+
+[aria-current="true"]:disabled {
+  color: var(--glint-text-on-accent);
+}
+
+[aria-current="true"]:hover:not(:disabled),
+[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--metal);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h2 {
+  color: var(--glint-text-secondary);
+  font-size: var(--glint-font-size-small);
+  font-weight: var(--glint-font-weight-strong);
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon .fill {
+  fill: currentColor;
+  stroke: none;
+}
+
+.muted {
+  color: var(--glint-text-muted);
+}
+
+.ring {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--chrome);
+}
+
+/* The light only moves where somebody is looking: in a surface that is open for
+   a moment, and under the pointer. The panel and the clock stay still, because
+   they are always there and motion costs power. */
+.dialog .ring,
+button:hover .ring {
+  animation: turn 24s linear infinite;
+}
+
+@keyframes turn {
+  to {
+    --turn: 400deg;
+  }
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border: var(--glint-border-width) solid var(--glint-border-default);
+  border-radius: var(--glint-radius-lg);
+  background: var(--glint-surface-default);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog .ring,
+  button:hover .ring {
+    animation: none;
+  }
+}
+
+:root[data-glint-reduced-motion="true"] .ring.ring {
+  animation: none;
+}
+
+@media (forced-colors: active) {
+  [aria-current="true"],
+  [aria-pressed="true"],
+  [aria-selected="true"] {
+    outline: 2px solid Highlight;
+  }
+}

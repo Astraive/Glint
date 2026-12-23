@@ -2,6 +2,7 @@
 
 use std::{collections::BTreeMap, fmt};
 
+use crate::policy::MAX_COVERED;
 use crate::{
     Anchor, BackendErrorKind, MAX_LOGICAL_PX, MAX_MARGIN_PX, MonitorTarget, PlacementKind,
     SurfacePlacement,
@@ -571,6 +572,7 @@ impl PlacementLayout {
                 trigger,
             } => {
                 let (horizontal, vertical) = align(anchor);
+                let (width, height) = uncover(display_bounds, safe_bounds, width, height);
                 let (x, width) = fit(
                     safe_bounds.x,
                     safe_bounds.width,
@@ -607,6 +609,27 @@ impl PlacementLayout {
             safe_bounds,
             bounds,
         })
+    }
+}
+
+/// Shrinks a surface that would cover the whole display to [`MAX_COVERED`] of
+/// it (SEC-003): an edge in its thickness, anything else in its height.
+fn uncover(
+    display: LogicalRect,
+    safe: LogicalRect,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> (Option<f64>, Option<f64>) {
+    let limit = |extent: f64| extent * MAX_COVERED;
+    let covers = |size: Option<f64>, usable: f64, extent: f64| {
+        size.unwrap_or(usable).min(usable) > limit(extent)
+    };
+    if !covers(width, safe.width, display.width) || !covers(height, safe.height, display.height) {
+        (width, height)
+    } else if height.is_some() {
+        (width, Some(limit(display.height)))
+    } else {
+        (Some(limit(display.width)), height)
     }
 }
 

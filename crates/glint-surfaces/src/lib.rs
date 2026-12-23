@@ -122,6 +122,7 @@ mod fallback;
 mod json;
 mod layout;
 mod placement;
+mod policy;
 mod typegen;
 
 pub use backend::{
@@ -154,7 +155,11 @@ pub use layout::{
 };
 pub use placement::{
     Anchor, MAX_LOGICAL_PX, MAX_MARGIN_PX, MonitorTarget, PLACEMENT_FIELDS, PlacementKind,
-    SurfacePlacement,
+    SurfacePlacement, is_placement_value,
+};
+pub use policy::{
+    ABOVE_WINDOWS_CAPABILITY, DesktopContext, FullscreenApp, FullscreenPolicy, MAX_COVERED,
+    MAX_SURFACES, PolicyRefusal, SurfaceGrants, SurfaceLayer, check_surface,
 };
 pub use typegen::{TYPESCRIPT_PATH, typescript_module};
 

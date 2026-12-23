@@ -13,7 +13,17 @@ pub use capabilities::{MacosCapabilityFamily, MacosCapabilityMap};
 #[cfg(target_os = "macos")]
 pub use status_bar::StatusItemBackend;
 
-use glint_platform::{Capability, CapabilityAdapter, CapabilityError};
+use std::sync::Arc;
+
+use glint_platform::{
+    Capability, CapabilityAdapter, CapabilityError, PlatformAdapter, PlatformSession,
+};
+
+/// The adapter for a macOS session, for a
+/// [`PlatformRegistry`](glint_platform::PlatformRegistry).
+pub fn platform_adapter(session: &PlatformSession) -> Option<Arc<dyn PlatformAdapter>> {
+    (session.os() == "macos").then(|| -> Arc<dyn PlatformAdapter> { Arc::new(MacosAdapter::new()) })
+}
 
 /// A macOS discovery adapter with no native providers wired.
 #[derive(Debug, Default)]

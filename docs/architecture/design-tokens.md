@@ -85,7 +85,7 @@ Colours in a pair must be opaque (alpha `ff`); a translucent one is `GLINT_TOKEN
 
 ## CSS custom property mapping
 
-`TokenFile::to_css()` is the reference mapping; the renderer injects its output (RND) and the SDK reads the same names.
+`TokenFile::to_css()` is the reference mapping; the SDK reads the same names. A theme that is built takes them with `import "virtual:glint/tokens.css"` (CRT-002), which `glint theme build` turns into the same rules. A page that is written by hand states the ones it uses.
 
 1. **Name:** `--glint-` plus the token name with every `.` replaced by `-`: `background.default` becomes `--glint-background-default`, `text.on-accent` becomes `--glint-text-on-accent`, `font.line-height.base` becomes `--glint-font-line-height-base`. A test proves the mapping is collision free across the registry.
 2. **Values:** emitted verbatim as normalised by the parser (colours lowercase, numbers shortest form). No `calc()`, no `var()`.

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::{PlacementKind, ReservationObservation, SurfaceDefinition};
+use crate::{PlacementKind, ReservationObservation, SurfaceDefinition, SurfaceLayer};
 
 /// The broad class of a backend failure, matching Glint's error
 /// distinctions.
@@ -106,6 +106,14 @@ pub trait SurfaceBackend {
         }
     }
 
+    /// Whether this host draws Glint's mark on its surfaces: a strip with the
+    /// Glint name and the theme's name, outside the renderer, where theme code
+    /// can neither draw nor remove it. Without it the shell opens no surface
+    /// that stays above others or takes the keyboard (SEC-003).
+    fn marks_surfaces(&self) -> bool {
+        false
+    }
+
     /// Read the availability of a requested work-area reservation without
     /// creating, moving or displaying any surface. Backends that do not
     /// observe reservations must leave the default `Unknown` in place.
@@ -125,11 +133,15 @@ pub trait SurfaceBackend {
     /// `definition.id` is the allocation key the other calls use. While a
     /// new presentation is staged beside the current one the shell passes a
     /// second key (`panel#2`) for the same surface; `definition.kind` says
-    /// what to render.
+    /// what to render. `layer` is the highest the host may ever keep it.
     ///
     /// # Errors
     /// Reject unsupported placement before mutation; never overwrite a live ID.
-    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError>;
+    fn create(
+        &mut self,
+        definition: &SurfaceDefinition,
+        layer: SurfaceLayer,
+    ) -> Result<(), BackendError>;
 
     /// Make an allocated surface visible, returning its current reservation.
     /// Showing an already visible surface does not create another reservation.
@@ -155,6 +167,7 @@ pub trait SurfaceBackend {
 
 #[derive(Debug)]
 struct HeadlessSurface {
+    layer: SurfaceLayer,
     reserve_work_area: bool,
     visible: bool,
 }
@@ -170,6 +183,7 @@ struct HeadlessState {
     open: BTreeMap<String, HeadlessSurface>,
     fail_open: BTreeMap<String, BackendError>,
     fail_show: BTreeMap<String, BackendError>,
+    fail_hide: BTreeMap<String, BackendError>,
     fail_close: BTreeMap<String, BackendError>,
     opened_total: usize,
 }
@@ -211,6 +225,21 @@ impl HeadlessBackend {
         self.state().open.keys().cloned().collect()
     }
 
+    /// Surface IDs that are shown, sorted.
+    pub fn visible_surfaces(&self) -> Vec<String> {
+        self.state()
+            .open
+            .iter()
+            .filter(|(_, surface)| surface.visible)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// The layer an allocated surface was given.
+    pub fn layer(&self, id: &str) -> Option<SurfaceLayer> {
+        self.state().open.get(id).map(|surface| surface.layer)
+    }
+
     /// Logical reservations: one per visible edge that opted in. No OS mutation.
     pub fn reservations(&self) -> usize {
         self.state()
@@ -233,6 +262,15 @@ impl HeadlessBackend {
     /// Simulate a show failure for this ID.
     pub fn fail_show(&self, id: &str, error: BackendError) {
         self.state().fail_show.insert(id.to_owned(), error);
+    }
+
+    /// Simulate a hide failure for this ID, or with `None` let it hide again.
+    pub fn fail_hide(&self, id: &str, error: Option<BackendError>) {
+        let mut state = self.state();
+        match error {
+            Some(error) => state.fail_hide.insert(id.to_owned(), error),
+            None => state.fail_hide.remove(id),
+        };
     }
 
     /// Simulate a destroy failure for this ID.
@@ -266,7 +304,16 @@ impl SurfaceBackend for HeadlessBackend {
         Ok(ReservationObservation::Free)
     }
 
-    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
+    // Simulated, like the placements: it draws nothing.
+    fn marks_surfaces(&self) -> bool {
+        true
+    }
+
+    fn create(
+        &mut self,
+        definition: &SurfaceDefinition,
+        layer: SurfaceLayer,
+    ) -> Result<(), BackendError> {
         let placement = definition.placement.kind;
         self.check_placement(placement)?;
         let mut state = self.state();
@@ -282,6 +329,7 @@ impl SurfaceBackend for HeadlessBackend {
         state.open.insert(
             definition.id.clone(),
             HeadlessSurface {
+                layer,
                 reserve_work_area: placement == PlacementKind::Edge
                     && definition.behavior.reserve_work_area,
                 visible: false,
@@ -303,6 +351,9 @@ impl SurfaceBackend for HeadlessBackend {
 
     fn hide(&mut self, id: &str) -> Result<(), BackendError> {
         let mut state = self.state();
+        if let Some(error) = state.fail_hide.get(id) {
+            return Err(error.clone());
+        }
         let surface = state.open.get_mut(id).ok_or_else(|| unknown(id))?;
         surface.visible = false;
         Ok(())

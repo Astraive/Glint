@@ -2,15 +2,8 @@
 // before it is installed or used (MGR-004), and what removing a theme does to
 // the profiles that use it (INS-009).
 
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@ui-sdk/react/dialog";
-import { type ReactNode, useRef } from "react";
+import type { ReactNode } from "react";
+import { AskDialog } from "../AskDialog.tsx";
 import type { InstalledTheme, ThemeReview } from "../ipc.ts";
 import type { Question } from "./model.ts";
 import { nameWarning, permissionViews, platformWarning, removalOf, reviewFacts, revokeText } from "./words.ts";
@@ -133,40 +126,17 @@ export interface QuestionDialogProps {
 }
 
 export function QuestionDialog({ question, onConfirm, onDismiss, finalFocus }: QuestionDialogProps) {
-  // The last question stays readable while the dialog closes.
-  const last = useRef<Question | null>(null);
-  if (question !== null) last.current = question;
-  const shown = question ?? last.current;
-  const texts = shown === null ? null : questionTexts(shown);
+  const texts = question === null ? null : questionTexts(question);
   return (
-    <Dialog
-      open={question !== null}
-      onOpenChange={(open, details) => {
-        // An answer closes the question itself, once it is carried out.
-        if (!open && details.reason !== "action") onDismiss();
-      }}
-      pendingAnnouncement="Working"
-    >
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog" initialFocus="content" finalFocus={finalFocus}>
-        {texts && (
-          <>
-            <header>
-              <DialogTitle className="dialog-title">{texts.title}</DialogTitle>
-              <DialogDescription className="dialog-lead">{texts.description}</DialogDescription>
-            </header>
-            {texts.details && <div className="dialog-body">{texts.details}</div>}
-            <footer className="dialog-answers">
-              <DialogClose className="button">{texts.answers.length === 0 ? "Close" : "Cancel"}</DialogClose>
-              {texts.answers.map(({ text, fallback }) => (
-                <DialogClose className="button metal" key={text} action={() => onConfirm(fallback ?? false)}>
-                  {text}
-                </DialogClose>
-              ))}
-            </footer>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+    <AskDialog
+      ask={
+        texts && {
+          ...texts,
+          answers: texts.answers.map(({ text, fallback }) => ({ text, act: () => onConfirm(fallback ?? false) })),
+        }
+      }
+      onDismiss={onDismiss}
+      finalFocus={finalFocus}
+    />
   );
 }

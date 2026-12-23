@@ -2,17 +2,18 @@
 //! the lifecycle state and shuts both down cleanly.
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use glint_daemon::{
     ApplyRequest, ApplyTarget, CapabilityReport, ConfigReport, DaemonService, DesiredState,
     FlushReport, LockChange, StateReport, ThemeOperation, ThemeOrigin, ThemeOutcome,
     ThemeSelection, UserConfig,
 };
-use glint_installer::SurfaceHost;
+use glint_installer::{StoredProfile, SurfaceHost};
 use glint_profiles::{ResolveCode, Severity};
 use glint_shell::{
-    CloseReport, PresentReport, PresentRequest, ShellError, ShellService, SurfaceFailure,
+    CloseReport, DesktopContext, FullscreenPolicy, PresentReport, PresentRequest, ShellError,
+    ShellService, ShellStatus, SurfaceFailure,
 };
 use glint_storage::GlintPaths;
 
@@ -22,11 +23,16 @@ use crate::lifecycle::{
     BootStage, LifecycleEvent, LifecycleState, ShutdownReason, ShutdownStage, warnings,
 };
 use crate::operations::{OperationError, OperationInbox, OperationReport};
-use crate::signal::ShutdownSignal;
+use crate::signal::{PanicSwitch, ShutdownSignal};
 
 /// How often [`Runtime::run_serving`] checks the shutdown signal while no
 /// operation is queued.
 const SERVE_POLL: Duration = Duration::from_millis(25);
+
+/// How often a serving core asks the capability adapter again (CAP-007). The
+/// adapters have no change events yet, so this bounds how long a lost device
+/// or permission can still look usable.
+pub const CAPABILITY_REFRESH: Duration = Duration::from_secs(15);
 
 /// How the runtime finds its paths.
 #[derive(Debug, Clone)]
@@ -35,6 +41,8 @@ pub struct RuntimeOptions {
     /// Explicit paths; `None` resolves them from `GLINT_HOME` or the OS
     /// ([`GlintPaths::resolve`]).
     pub paths: Option<GlintPaths>,
+    /// Time between two capability refreshes ([`CAPABILITY_REFRESH`]).
+    pub capability_refresh: Duration,
 }
 
 impl Default for RuntimeOptions {
@@ -46,12 +54,18 @@ impl Default for RuntimeOptions {
 impl RuntimeOptions {
     /// Resolve paths from `GLINT_HOME` or the OS.
     pub fn resolve() -> Self {
-        Self { paths: None }
+        Self {
+            paths: None,
+            capability_refresh: CAPABILITY_REFRESH,
+        }
     }
 
     /// Use these paths (tests, portable runs).
     pub fn with_paths(paths: GlintPaths) -> Self {
-        Self { paths: Some(paths) }
+        Self {
+            paths: Some(paths),
+            ..Self::resolve()
+        }
     }
 }
 
@@ -104,6 +118,7 @@ fn present_request(selection: &ThemeSelection) -> PresentRequest {
         selection.version.clone(),
         selection.surfaces.clone(),
     )
+    .with_grants(selection.grants.clone())
 }
 
 /// `id@version sha256:... -> sha256:...` per changed pin.
@@ -204,6 +219,7 @@ pub struct Runtime<D: DaemonService, S: ShellService> {
     observer: Option<Observer>,
     ready: Option<ReadyReport>,
     instance: Option<InstanceLock>,
+    panic: PanicSwitch,
 }
 
 impl<D: DaemonService, S: ShellService> fmt::Debug for Runtime<D, S> {
@@ -228,7 +244,14 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             observer: None,
             ready: None,
             instance: None,
+            panic: PanicSwitch::new(),
         }
+    }
+
+    /// The user's emergency switch (SRF-005), for the host's shortcut.
+    /// [`run_serving`](Self::run_serving) follows it.
+    pub fn panic_switch(&self) -> PanicSwitch {
+        self.panic.clone()
     }
 
     /// Call `observer` with every lifecycle event as it happens.
@@ -464,6 +487,17 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 format!("{} at {}", diagnostic.code.as_str(), diagnostic.pointer),
             );
         }
+        let shell = &report.settings.shell;
+        // Nothing is open yet, so nothing can fail to hide.
+        self.shell.set_fullscreen_policy(FullscreenPolicy {
+            hide: shell.hide_on_fullscreen,
+            keep_over_apps: shell.fullscreen_keep_over_apps.iter().cloned().collect(),
+            keep_on_workspaces: shell
+                .fullscreen_keep_on_workspaces
+                .iter()
+                .cloned()
+                .collect(),
+        });
         let summary = match report.user_config {
             UserConfig::Absent => "bundled defaults",
             UserConfig::Applied => "user config applied",
@@ -644,9 +678,17 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 self.state
             )));
         }
+        let mut refreshed = Instant::now();
         let reason = loop {
             if let Some(reason) = signal.reason() {
                 break reason;
+            }
+            if self.panic.take() {
+                self.toggle_surfaces();
+            }
+            if refreshed.elapsed() >= self.options.capability_refresh {
+                self.refresh_capabilities();
+                refreshed = Instant::now();
             }
             if let Some(job) = inbox.next(SERVE_POLL) {
                 let result = self.perform(job.operation);
@@ -659,6 +701,85 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             "the core is shutting down; nothing was changed",
         ));
         self.shutdown(reason)
+    }
+
+    /// Close every surface at once and keep them closed, or present the theme
+    /// again (SRF-005).
+    pub fn toggle_surfaces(&mut self) {
+        if self.shell.status() != ShellStatus::Disabled {
+            let closed = self.shell.disable();
+            self.warn_surfaces(&closed.failed);
+            self.warn(
+                BootStage::StartShell,
+                warnings::SURFACES_DISABLED,
+                format!(
+                    "{} surface(s) closed; nothing opens until the shortcut is pressed again",
+                    closed.closed.len()
+                ),
+            );
+            return;
+        }
+        self.shell.resume();
+        let Some(theme) = self.ready.as_ref().map(|ready| ready.theme.clone()) else {
+            return;
+        };
+        match self.shell.present(present_request(&theme)) {
+            Ok(report) => {
+                self.warn_surfaces(&report.failed);
+                self.emit(LifecycleEvent::OperationCompleted {
+                    operation: "surfaces-enable",
+                    summary: format!("{} surface(s) open again", report.opened.len()),
+                });
+                if let Some(ready) = self.ready.as_mut() {
+                    ready.shell = report;
+                }
+            }
+            Err(error) => self.warn(
+                BootStage::StartShell,
+                warnings::SURFACE_FAILED,
+                format!("presenting {}: {error}", theme.theme_id),
+            ),
+        }
+    }
+
+    /// The host saw the desktop change: another application fills the screen,
+    /// or the session was locked. The shell hides or shows its surfaces.
+    pub fn desktop_changed(&mut self, desktop: DesktopContext) {
+        let failed = self.shell.desktop_changed(desktop);
+        self.warn_surfaces(&failed);
+    }
+
+    /// Ask the capability adapter again (CAP-007). When something changed, the
+    /// theme is selected again on the new map, the shell re-presents it if it
+    /// differs, and [`LifecycleEvent::CapabilitiesChanged`] carries both.
+    /// Returns whether something changed. [`run_serving`](Self::run_serving)
+    /// calls it regularly.
+    pub fn refresh_capabilities(&mut self) -> bool {
+        if self.state != LifecycleState::Ready {
+            return false;
+        }
+        let Ok(Some(report)) = self.daemon.refresh_capabilities() else {
+            return false;
+        };
+        if let Some(error) = &report.adapter_error {
+            self.warn(
+                BootStage::DiscoverCapabilities,
+                warnings::CAPABILITIES_UNAVAILABLE,
+                format!("{}: {}", error.code().as_str(), error.message()),
+            );
+        }
+        if let Some(ready) = self.ready.as_mut() {
+            ready.capabilities = report.clone();
+        }
+        let theme = self.reselect_theme().map(Box::new);
+        // Only the last one is kept: a flapping device must not fill memory.
+        self.events
+            .retain(|event| !matches!(event, LifecycleEvent::CapabilitiesChanged { .. }));
+        self.emit(LifecycleEvent::CapabilitiesChanged {
+            report: Box::new(report),
+            theme,
+        });
+        true
     }
 
     /// Perform one theme operation on the daemon (CLI-006). After an
@@ -697,6 +818,36 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 let request = ApplyRequest::new(ApplyTarget::SafeMode).allow_partial();
                 return self.run_apply(name, request, &mut |_| false);
             }
+            ThemeOperation::ProfileUse { profile } => {
+                let request = ApplyRequest::new(ApplyTarget::Stored(profile));
+                return self.run_apply(name, request, &mut |_| false);
+            }
+            ThemeOperation::Revert => {
+                let request = ApplyRequest::new(ApplyTarget::Previous);
+                return self.run_apply(name, request, &mut |_| false);
+            }
+            // The active profile is what the shell shows.
+            ThemeOperation::ProfileSetSurface {
+                profile,
+                surface,
+                theme,
+            } if self.stored_profile(&profile).is_some_and(|p| p.active) => {
+                let request = ApplyRequest::new(ApplyTarget::Surface {
+                    profile: profile.clone(),
+                    surface,
+                    theme,
+                });
+                let mut report = self.run_apply(name, request, &mut |_| false)?;
+                if let ThemeOutcome::Activated { activated, .. } = &report.outcome
+                    && let Some(stored) = self.stored_profile(&profile)
+                {
+                    report.outcome = ThemeOutcome::ProfileChanged {
+                        warnings: activated.warnings.clone(),
+                        profile: Box::new(stored),
+                    };
+                }
+                return Ok(report);
+            }
             _ => {}
         }
         let changes_state = operation.changes_state();
@@ -726,6 +877,15 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         }
         let theme = self.reselect_theme();
         Ok(self.operation_report(name, outcome, theme))
+    }
+
+    fn stored_profile(&mut self, profile: &str) -> Option<StoredProfile> {
+        match self.daemon.theme_operation(ThemeOperation::ProfileList) {
+            Ok(ThemeOutcome::ProfilesListed(profiles)) => profiles
+                .into_iter()
+                .find(|stored| stored.profile.id == profile),
+            _ => None,
+        }
     }
 
     /// Apply a profile as one transaction (COR-006): the daemon plans the

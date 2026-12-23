@@ -182,6 +182,39 @@ fn private_wallpaper_is_flagged_local_only_and_stripped_on_export() {
     assert_eq!(exported.token_overrides, profile.token_overrides);
 }
 
+/// The user's layout is kept as written, travels on export and is held to the
+/// same surface IDs as `monitors`.
+#[test]
+fn the_layout_round_trips_and_is_portable() {
+    let doc = with(
+        minimal(),
+        "/layout",
+        json!({ "panel": { "anchor": "bottom" }, "custom:dev.example.clock": {} }),
+    );
+    let profile = parse_profile(&doc.to_string()).unwrap();
+    assert_eq!(profile.layout["panel"]["anchor"], json!("bottom"));
+    assert_eq!(parse_profile(&profile.to_json_string()).unwrap(), profile);
+    assert!(profile.local_only_refs().is_empty());
+    assert_eq!(profile.without_local_only(), profile);
+
+    for (layout, pointer, code) in [
+        (
+            json!({ "Panel": {} }),
+            "/layout/Panel",
+            ProfileErrorCode::InvalidSurface,
+        ),
+        (
+            json!({ "panel": 44 }),
+            "/layout/panel",
+            ProfileErrorCode::InvalidType,
+        ),
+    ] {
+        let doc = with(minimal(), "/layout", layout);
+        let error = parse_profile(&doc.to_string()).unwrap_err();
+        assert_eq!((error.pointer(), error.code()), (pointer, code));
+    }
+}
+
 #[test]
 fn theme_asset_wallpaper_is_portable() {
     let doc = with(minimal(), "/wallpaper", json!({ "asset": "wallpaper" }));
@@ -773,6 +806,7 @@ fn profile_schema_matches_the_parser() {
             "baseTheme",
             "surfaces",
             "wallpaper",
+            "layout",
             "monitors",
             "tokenOverrides"
         ])

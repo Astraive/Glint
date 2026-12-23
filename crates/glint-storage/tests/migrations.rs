@@ -276,7 +276,7 @@ fn a_busy_database_is_not_set_aside() {
     drop(Storage::open(&paths).unwrap());
     let holder = Connection::open(paths.database_file()).unwrap();
     holder
-        .execute_batch("ALTER TABLE packages DROP COLUMN pinned; DROP TABLE profile_documents; PRAGMA user_version = 5; BEGIN IMMEDIATE;")
+        .execute_batch("DROP TRIGGER theme_settings_follow_package; DROP TABLE theme_settings; ALTER TABLE packages DROP COLUMN pinned; DROP TABLE profile_documents; DROP TABLE previous_theme; PRAGMA user_version = 5; BEGIN IMMEDIATE;")
         .unwrap();
     let error = Storage::open_or_set_aside(&paths).unwrap_err();
     assert_eq!(error.category(), ErrorCategory::Timeout, "{error}");
@@ -292,7 +292,7 @@ fn a_read_only_database_is_not_set_aside() {
     let theme = storage.active_theme().unwrap();
     storage
         .connection()
-        .execute_batch("ALTER TABLE packages DROP COLUMN pinned; DROP TABLE profile_documents; PRAGMA user_version = 5;")
+        .execute_batch("DROP TRIGGER theme_settings_follow_package; DROP TABLE theme_settings; ALTER TABLE packages DROP COLUMN pinned; DROP TABLE profile_documents; DROP TABLE previous_theme; PRAGMA user_version = 5;")
         .unwrap();
     drop(storage);
     let original = fs::metadata(paths.database_file()).unwrap().permissions();
@@ -489,4 +489,45 @@ fn profile_grants_start_empty_on_upgrade_from_digest_only_rows() {
             .unwrap();
         assert_eq!(actual, count);
     }
+}
+
+/// SDK-005: a theme's settings outlive an update and go with the package.
+#[test]
+fn theme_settings_go_with_the_last_release_of_their_package() {
+    let (_tmp, paths) = temp_paths();
+    let storage = Storage::open(&paths).unwrap();
+    let db = storage.connection();
+    let install = |digest: char, id: &str| {
+        let digest: String = std::iter::repeat_n(digest, 64).collect();
+        db.execute(
+            "INSERT INTO packages (digest, kind, package_id, version, store_name, archive_size,
+                                   source_kind, source_locator, installed_at)
+             VALUES (?1, 'theme', ?2, '1.0.0', ?1, 1, 'local-archive', 'x', 0)",
+            [&digest, id],
+        )
+        .unwrap();
+        digest
+    };
+    let old = install('a', "dev.example.a");
+    let new = install('b', "dev.example.a");
+    install('c', "dev.example.b");
+    for id in ["dev.example.a", "dev.example.b"] {
+        db.execute(
+            "INSERT INTO theme_settings VALUES ('theme', ?1, 'local', 'format', '\"24h\"')",
+            [id],
+        )
+        .unwrap();
+    }
+    let settings = || -> i64 {
+        db.query_row("SELECT count(*) FROM theme_settings", [], |row| row.get(0))
+            .unwrap()
+    };
+    let remove = |digest: &str| {
+        db.execute("DELETE FROM packages WHERE digest = ?1", [digest])
+            .unwrap();
+    };
+    remove(&old);
+    assert_eq!(settings(), 2);
+    remove(&new);
+    assert_eq!(settings(), 1);
 }

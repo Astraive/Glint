@@ -36,9 +36,10 @@ pub const PLACEMENT_FIELDS: &[&str] = &[
 
 vocab! {
     /// How a surface is placed, from the plan's placement semantics. The
-    /// layer is implied: `desktop` below normal windows, `edge`/`floating`
-    /// with normal or topmost windows as the host allows, `overlay` and
-    /// `popup` above normal windows as allowed.
+    /// layer is implied ([`SurfaceLayer`](crate::SurfaceLayer)): `desktop`
+    /// below normal windows, `overlay` and `popup` above them, which needs
+    /// the user's consent. `edge` and `floating` are ordinary windows; with
+    /// that consent the host may keep them on top too.
     PlacementKind {
         /// `edge`: attached to one monitor edge; may reserve work area.
         Edge => "edge",
@@ -144,6 +145,26 @@ pub struct SurfacePlacement {
     pub max_height: Option<u32>,
     /// Gap between the surface and its anchor edge(s).
     pub margin: u32,
+}
+
+/// Whether some surface can have `value` under the `placement` key `key`: a
+/// key of [`PLACEMENT_FIELDS`] with one of its words or a number in its
+/// range. Such a value can say nothing but a placement, so a profile that
+/// leaves the computer may keep it.
+pub fn is_placement_value(key: &str, value: &Value) -> bool {
+    let word = |known: fn(&str) -> bool| value.as_str().is_some_and(known);
+    let number = |min: u64, max: u32| {
+        value
+            .as_u64()
+            .is_some_and(|n| (min..=u64::from(max)).contains(&n))
+    };
+    match key {
+        "kind" => word(|text| PlacementKind::from_name(text).is_some()),
+        "anchor" => word(|text| Anchor::from_name(text).is_some()),
+        "monitor" => word(|text| MonitorTarget::from_name(text).is_some()),
+        "margin" => number(0, MAX_MARGIN_PX),
+        _ => PLACEMENT_FIELDS.contains(&key) && number(1, MAX_LOGICAL_PX),
+    }
 }
 
 /// Parses `placement` (absent means "all defaults") for a surface of `kind`.

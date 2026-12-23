@@ -7,7 +7,8 @@ use glint_shell::{
     ShellService, ShellStatus, SurfaceBackend,
 };
 use glint_surfaces::{
-    PlacementKind, ReservationObservation, SurfaceDefinition, surface_definitions,
+    PlacementKind, ReservationObservation, SurfaceDefinition, SurfaceGrants, SurfaceLayer,
+    surface_definitions,
 };
 
 /// A panel (edge placement, reserves work area) and a floating calendar.
@@ -26,7 +27,7 @@ fn definitions() -> Vec<SurfaceDefinition> {
   "optionalCapabilities": ["surface.panel", "surface.calendar"],
   "surfaces": {
     "panel": { "entry": "panel/index.html", "behavior": { "reserveWorkArea": true } },
-    "calendar": { "entry": "calendar/index.html" }
+    "calendar": { "entry": "calendar/index.html", "behavior": { "dismissOn": [] } }
   }
 }"#,
     )
@@ -34,8 +35,17 @@ fn definitions() -> Vec<SurfaceDefinition> {
     surface_definitions(&manifest).unwrap()
 }
 
+/// Every surface may do all it asks for; the rules have their own tests.
+fn allowed(theme: &str, version: &str, surfaces: Vec<SurfaceDefinition>) -> PresentRequest {
+    let grants = surfaces
+        .iter()
+        .map(|surface| (surface.id.clone(), SurfaceGrants::ALL))
+        .collect();
+    PresentRequest::new(theme, version, surfaces).with_grants(grants)
+}
+
 fn request() -> PresentRequest {
-    PresentRequest::new("fixture.shell", "1.0.0", definitions())
+    allowed("fixture.shell", "1.0.0", definitions())
 }
 
 #[test]
@@ -126,7 +136,7 @@ fn an_empty_presentation_opens_nothing() {
     let backend = HeadlessBackend::new();
     let mut shell = Shell::new(backend.clone());
     let report = shell
-        .present(PresentRequest::new("official.default", "0.1.0", Vec::new()))
+        .present(allowed("official.default", "0.1.0", Vec::new()))
         .unwrap();
     assert!(report.opened.is_empty());
     assert_eq!(backend.opened_total(), 0);
@@ -239,6 +249,10 @@ impl SurfaceBackend for ObservedBackend {
         self.inner.supports_placement(kind)
     }
 
+    fn marks_surfaces(&self) -> bool {
+        self.inner.marks_surfaces()
+    }
+
     fn observe_reservation(
         &self,
         _definition: &SurfaceDefinition,
@@ -247,9 +261,13 @@ impl SurfaceBackend for ObservedBackend {
         self.observation.clone()
     }
 
-    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
+    fn create(
+        &mut self,
+        definition: &SurfaceDefinition,
+        layer: SurfaceLayer,
+    ) -> Result<(), BackendError> {
         self.attempts.push((definition.id.clone(), "create"));
-        self.inner.create(definition)
+        self.inner.create(definition, layer)
     }
 
     fn show(&mut self, id: &str) -> Result<glint_shell::BackendSurface, BackendError> {
@@ -277,7 +295,7 @@ fn a_witnessed_conflict_is_offered_before_allocating_or_showing_the_panel() {
     ];
     let mut shell = Shell::new(ObservedBackend::new(ReservationObservation::Conflict));
     let report = shell
-        .present(PresentRequest::new("fixture.shell", "0.0.0", definitions))
+        .present(allowed("fixture.shell", "0.0.0", definitions))
         .unwrap();
 
     assert_eq!(report.opened, ["calendar"]);
@@ -335,7 +353,7 @@ fn edge_reservation_counts_and_preflight_follow_the_explicit_opt_in() {
     for (value, expected) in [(None, 0), (Some(false), 0), (Some(true), 1)] {
         let mut shell = Shell::new(ObservedBackend::new(ReservationObservation::Free));
         let report = shell
-            .present(PresentRequest::new(
+            .present(allowed(
                 "fixture.shell",
                 "0.0.0",
                 vec![edge_with_reservation("panel", value)],
@@ -381,7 +399,7 @@ fn an_unknown_or_failed_observation_never_reaches_create_or_show() {
         backend.observation = observation;
         let mut shell = Shell::new(backend);
         let report = shell
-            .present(PresentRequest::new(
+            .present(allowed(
                 "fixture.shell",
                 "0.0.0",
                 vec![reserving_edge("panel")],
@@ -403,7 +421,7 @@ fn conflict_without_a_supported_alternative_is_not_retried_as_free() {
     backend.inner = HeadlessBackend::with_placements([PlacementKind::Edge]);
     let mut shell = Shell::new(backend);
     let report = shell
-        .present(PresentRequest::new(
+        .present(allowed(
             "fixture.shell",
             "0.0.0",
             vec![reserving_edge("panel")],
@@ -417,11 +435,14 @@ fn conflict_without_a_supported_alternative_is_not_retried_as_free() {
 #[test]
 fn an_overlay_offer_does_not_change_an_existing_owned_reservation() {
     let mut backend = ObservedBackend::new(ReservationObservation::Conflict);
-    backend.inner.create(&reserving_edge("panel")).unwrap();
+    backend
+        .inner
+        .create(&reserving_edge("panel"), SurfaceLayer::WithWindows)
+        .unwrap();
     backend.inner.show("panel").unwrap();
     let mut shell = Shell::new(backend);
     let report = shell
-        .present(PresentRequest::new(
+        .present(allowed(
             "fixture.shell",
             "0.0.0",
             vec![reserving_edge("custom:fixture.clock")],
@@ -445,7 +466,7 @@ fn free_observation_still_requires_backend_placement_support() {
     backend.inner = HeadlessBackend::with_placements([PlacementKind::Floating]);
     let mut shell = Shell::new(backend);
     let report = shell
-        .present(PresentRequest::new(
+        .present(allowed(
             "fixture.shell",
             "0.0.0",
             vec![reserving_edge("panel")],
@@ -460,7 +481,7 @@ fn free_observation_still_requires_backend_placement_support() {
 fn free_observation_permits_the_normal_backend_lifecycle() {
     let mut shell = Shell::new(ObservedBackend::new(ReservationObservation::Free));
     let report = shell
-        .present(PresentRequest::new(
+        .present(allowed(
             "fixture.shell",
             "0.0.0",
             vec![reserving_edge("panel")],
@@ -604,6 +625,10 @@ impl SurfaceBackend for OneEdge {
         "one-edge"
     }
 
+    fn marks_surfaces(&self) -> bool {
+        self.0.marks_surfaces()
+    }
+
     fn supports_placement(&self, kind: PlacementKind) -> bool {
         self.0.supports_placement(kind)
     }
@@ -619,8 +644,12 @@ impl SurfaceBackend for OneEdge {
         })
     }
 
-    fn create(&mut self, definition: &SurfaceDefinition) -> Result<(), BackendError> {
-        self.0.create(definition)
+    fn create(
+        &mut self,
+        definition: &SurfaceDefinition,
+        layer: SurfaceLayer,
+    ) -> Result<(), BackendError> {
+        self.0.create(definition, layer)
     }
 
     fn show(&mut self, id: &str) -> Result<glint_shell::BackendSurface, BackendError> {
@@ -640,7 +669,7 @@ impl SurfaceBackend for OneEdge {
 fn a_staged_panel_takes_over_the_edge_and_gives_it_back() {
     let backend = HeadlessBackend::new();
     let mut shell = Shell::new(OneEdge(backend.clone()));
-    let panel = || PresentRequest::new("fixture.shell", "0.0.0", vec![reserving_edge("panel")]);
+    let panel = || allowed("fixture.shell", "0.0.0", vec![reserving_edge("panel")]);
     assert_eq!(shell.present(panel()).unwrap().reservations, 1);
     let report = shell.stage(panel(), false).unwrap();
     assert_eq!(report.opened, ["panel"]);

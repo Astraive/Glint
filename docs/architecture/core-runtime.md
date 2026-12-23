@@ -51,10 +51,11 @@ across the contract (`GLINT_DAEMON_*`, `GLINT_SHELL_*`, and the wrapped
    the database, so the warning says that nothing is pinned any more.
 4. `resolve-config`: bundled defaults plus the user `config.toml`. A
    rejected user config is a warning and the defaults apply.
-5. `discover-capabilities`: through the daemon's `CapabilityAdapter`. Until
-   the native adapters exist the headless adapter advertises nothing, so
-   nothing is claimed that the host cannot provide. A failed discovery is a
-   warning and every capability is unusable (fail closed).
+5. `discover-capabilities`: through the `CapabilityAdapter` that
+   `glint-daemon` selected for this session ([below](#platform-adapter-cap-007)).
+   No adapter has a provider yet, so nothing is usable and every surface is
+   skipped with its reason. A failed discovery is a warning and every
+   capability is unusable (fail closed).
 6. `select-theme`: the active profile through its lock (COR-005, COR-011).
    Every release it names is verified against its content address and passed
    through the capability gate (`evaluate_manifest`) before the shell hears
@@ -218,8 +219,10 @@ Once `Runtime::start` returns, the host serves the core over local IPC
   `get-state`, `get-config`, `get-capabilities`, `get-theme`, `subscribe`,
   `shutdown`, and the typed theme operations `theme-list`, `theme-import`,
   `theme-use`, `theme-remove`, `theme-export`, `safe-mode` (CLI-006),
-  `recover-apply` (INS-005), `theme-review` (MGR-004) and `theme-pin`
-  (INS-009). Those were added to version 1 as new request
+  `recover-apply` (INS-005), `theme-review` (MGR-004), `theme-pin`
+  (INS-009), `profile-list`, `profile-create`, `profile-set-surface` and
+  `profile-use` (PRF-004), `profile-export` (PRF-006), and `theme-revert`, `permission-list` and
+  `permission-revoke` (CLI-004). Those were added to version 1 as new request
   types, which ADR 0010's evolution rule allows; a core without them answers
   `GLINT_IPC_UNKNOWN_REQUEST`, one that does not perform operations
   `GLINT_IPC_OPERATION_UNSUPPORTED`. Anything else is
@@ -284,6 +287,66 @@ installer), `apps/daemon/tests/ipc.rs` (the real binary: requests, a
 subscription snapshot followed by ordered shutdown deltas, reconnect, an
 unknown request refused, the second launch) and
 `apps/cli/tests/ipc_client.rs` (the CLI against the real binary).
+
+## Platform adapter (CAP-007)
+
+`glint_platform::PlatformRegistry` holds one factory per adapter crate.
+`select(&PlatformSession)` returns the `Arc<dyn PlatformAdapter>` of the first
+that takes the session, which is the operating system plus nine desktop
+environment variables.
+
+| Session | Adapter | What it can say today |
+|---|---|---|
+| Windows | `windows` | asks Windows for nine families (WIN-001) |
+| Linux | `linux-hyprland`, `-sway`, `-niri`, `-kde`, `-gnome`, `-x11`, `-wayland` or `linux` | which window mechanisms the desktop lacks; GNOME and X11 have no layer shell |
+| macOS | `macos` | that its providers are missing |
+| anything else | `unsupported` | that Glint has no adapter there, for every capability |
+
+The variables identify a desktop; they do not prove that something works. A
+capability without a provider is never reported usable.
+
+While it serves, the core asks the adapter again every 15 s
+(`CAPABILITY_REFRESH`), on the thread that runs operations. A change selects the
+theme again, closes or opens the surfaces it affects and publishes a
+`capabilities` delta, and a `theme` delta when the selection changed. The
+adapters have no change events yet, so a pulled monitor can take up to 15 s to be
+noticed. The manager's Integrations page puts each state into words;
+`glint doctor` counts them.
+
+`cargo test -p glint-tests --test platform_capabilities` runs the session matrix,
+a monitor that is unplugged and a permission that is denied, on mocks.
+
+## A second launch (COR-012)
+
+A launch of `glint-daemon` may carry one intent. Exactly these are accepted;
+everything else is `GLINT_CORE_INTENT_REJECTED`, exit code 2, before a core is
+started or contacted.
+
+| Argument | Request to the core |
+|---|---|
+| a local `PACKAGE.glint`, read by the strict source parser and made absolute | `theme-import`; never activates |
+| `--manager`, or the link `glint-app:manager` | `manager-open` |
+| `--use THEME` | `theme-use` |
+
+A link can come from any web page, so the one accepted link only opens the
+manager. No installer registers it, or the `.glint` file type, for
+`glint-daemon` yet.
+
+`glint_core::hand_over` sends the request over the local endpoint of the user
+([ADR 0010](../adr/0010-interprocess-for-local-ipc.md)). The core checks it as it
+checks the CLI's, the launch prints the answer and ends with 0, or with 1 and the
+core's error. While the core boots or is busy the launch tries again for 15 s,
+then fails with `GLINT_CORE_HANDOFF_UNREACHABLE`; it repeats a request only when
+the core said that it did nothing. With no core, the launch becomes the core and
+sends itself the intent. The instance lock decides, so there is never a second
+core on one data root.
+
+For `manager-open` the core starts `glint-desktop` from its own directory,
+without arguments, and not again while the one it started runs. It does not see a
+manager that was opened another way, and it cannot bring a window to the front.
+
+Tests: `cargo test -p glint-core --test second_launch_handoff` and
+`cargo test -p glint-daemon-app --test handoff`, which uses the real program.
 
 ## Trust trade-off of the combined process
 
