@@ -43,13 +43,17 @@ fn a_subscriber_gets_the_snapshot_then_every_shutdown_delta_in_order() {
     else {
         panic!("capabilities");
     };
-    // The adapter for this session (CAP-007). No provider is wired yet.
+    // The adapter for this session (CAP-007). What is usable depends on the
+    // machine; the providers have their own tests.
     assert!(
         capabilities.adapter.starts_with(std::env::consts::OS),
         "{capabilities:?}"
     );
     assert!(capabilities.advertised > 0);
-    assert_eq!(capabilities.usable, 0);
+    println!(
+        "{} usable of {}",
+        capabilities.usable, capabilities.advertised
+    );
     assert_eq!(capabilities.discovery_error, None);
 
     // Subscription: the snapshot first.

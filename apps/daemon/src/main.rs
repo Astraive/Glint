@@ -50,7 +50,7 @@ use std::process::ExitCode;
 use glint_core::{
     CoreError, CoreIpc, ErrorCode, GlintPaths, HANDOFF_WAIT, HandoffError, LaunchIntent,
     ManagerProgram, PlatformRegistry, PlatformSession, RuntimeOptions, ShutdownReason,
-    ShutdownSignal, describe, hand_over, operation_channel, platform_runtime, probe_ipc,
+    ShutdownSignal, describe, hand_over, native_runtime, operation_channel, probe_ipc,
 };
 use glint_windows::{PANIC_SHORTCUT, PanicShortcut};
 
@@ -177,19 +177,21 @@ fn main() -> ExitCode {
 /// Becomes the core, or hands the intent to the one that runs. `None` when
 /// that one stopped meanwhile.
 fn run(args: &Args) -> Option<ExitCode> {
+    let session = PlatformSession::current();
     let adapter = PlatformRegistry::new()
         .with(glint_windows::platform_adapter)
         .with(glint_linux::platform_adapter)
         .with(glint_macos::platform_adapter)
-        .select(&PlatformSession::current());
+        .select(&session);
+    let preferences = glint_linux::native_adapters(&session);
 
     let ipc = match manager() {
         Some(manager) => CoreIpc::new().with_manager(manager),
         None => CoreIpc::new(),
     };
     let observer = ipc.clone();
-    let mut runtime =
-        platform_runtime(adapter, RuntimeOptions::resolve()).with_observer(move |event| {
+    let mut runtime = native_runtime(adapter, preferences, RuntimeOptions::resolve())
+        .with_observer(move |event| {
             say(event);
             observer.observe(event);
         });

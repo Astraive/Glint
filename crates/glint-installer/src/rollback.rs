@@ -136,6 +136,28 @@ pub trait NativeAdapter: Send {
     fn restore(&mut self, setting: &str, snapshot: &str) -> Result<(), NativeError>;
 }
 
+impl<T: NativeAdapter + ?Sized> NativeAdapter for Box<T> {
+    fn id(&self) -> &str {
+        (**self).id()
+    }
+
+    fn semantics(&self) -> RestoreSemantics {
+        (**self).semantics()
+    }
+
+    fn snapshot(&mut self, setting: &str) -> Result<String, NativeError> {
+        (**self).snapshot(setting)
+    }
+
+    fn apply(&mut self, setting: &str, value: &str) -> Result<(), NativeError> {
+        (**self).apply(setting, value)
+    }
+
+    fn restore(&mut self, setting: &str, snapshot: &str) -> Result<(), NativeError> {
+        (**self).restore(setting, snapshot)
+    }
+}
+
 /// The surface host, which opens theme surfaces (implemented by the shell).
 pub trait SurfaceHost {
     /// Open the target's surfaces beside the current ones, without closing
