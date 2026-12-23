@@ -428,7 +428,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | zlib-rs | 0.6.8 | Zlib |
 | zmij | 1.0.23 | MIT |
 
-## npm packages (62)
+## npm packages (70)
 
 Source: `pnpm licenses list --json`. "Scope" is `production` for packages reachable from a production dependency and `development` otherwise. `production` packages are the manager UI's runtime dependencies (`@glint/desktop`, bundled into the `glint-desktop` binary, [ADR 0011](../adr/0011-manager-ui-stack-tauri-react-ui-sdk.md)); everything else is build, lint or test tooling that does not ship. Per-OS native binary packages (Biome, Rolldown, Lightning CSS, TypeScript) are collapsed into one row per family and the optional `fsevents` (macOS only) and `napi-windows-process-start-time` (Windows only) are left out, so the file is identical on every OS.
 
@@ -441,18 +441,20 @@ Source: `pnpm licenses list --json`. "Scope" is `production` for packages reacha
 | @jridgewell/sourcemap-codec | 1.6.0 | MIT | development |
 | @jridgewell/trace-mapping | 0.3.31 | MIT | development |
 | @jsdevtools/ono | 7.1.3 | MIT | development |
-| @oxc-project/types | 0.163.0 | MIT | development |
-| @rolldown/binding-<platform> | 1.5.1 | MIT | development |
-| @rolldown/pluginutils | 1.1.2 | MIT | development |
+| @oxc-project/types | 0.163.0 | MIT | production |
+| @rolldown/binding-<platform> | 1.5.1 | MIT | production |
+| @rolldown/pluginutils | 1.1.2 | MIT | production |
 | @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT | production |
 | @types/chai | 5.2.3 | MIT | development |
 | @types/deep-eql | 4.0.2 | MIT | development |
 | @types/estree | 1.0.11 | MIT | development |
 | @types/json-schema | 7.0.15 | MIT | development |
 | @types/lodash | 4.17.27 | MIT | development |
-| @types/node | 24.19.2 | MIT | development |
+| @types/node | 24.19.2 | MIT | production |
 | @types/react | 19.3.4 | MIT | production |
 | @types/react-dom | 19.3.0 | MIT | development |
+| @types/whatwg-mimetype | 3.0.2 | MIT | development |
+| @types/ws | 8.18.2 | MIT | development |
 | @typescript/typescript-<platform> | 7.0.2 | Apache-2.0 | development |
 | @ui-sdk/core | 0.1.0-beta.13 | Apache-2.0 | production |
 | @ui-sdk/react | 0.1.0-beta.13 | Apache-2.0 | production |
@@ -461,40 +463,46 @@ Source: `pnpm licenses list --json`. "Scope" is `production` for packages reacha
 | @vitest/spy | 5.1.2 | MIT | development |
 | argparse | 2.0.1 | Python-2.0 | development |
 | assertion-error | 2.0.1 | MIT | development |
+| axe-core | 4.14.1 | MPL-2.0 | development |
+| buffer-image-size | 0.6.4 | MIT | development |
 | chai | 6.3.0 | MIT | development |
 | csstype | 3.2.4 | MIT | production |
-| detect-libc | 2.1.2 | Apache-2.0 | development |
+| detect-libc | 2.1.2 | Apache-2.0 | production |
+| entities | 7.0.1 | BSD-2-Clause | development |
 | es-module-lexer | 2.3.2 | MIT | development |
 | estree-walker | 3.0.3 | MIT | development |
 | expect-type | 1.4.0 | Apache-2.0 | development |
-| fdir | 6.5.0 | MIT | development |
+| fdir | 6.5.0 | MIT | production |
+| happy-dom | 21.0.4 | MIT | development |
 | js-yaml | 4.3.2 | MIT | development |
 | js-yaml | 5.4.3 | MIT | development |
 | json-schema-to-typescript | 16.0.0 | MIT | development |
-| lightningcss | 1.33.0 | MPL-2.0 | development |
-| lightningcss-<platform> | 1.33.0 | MPL-2.0 | development |
+| lightningcss | 1.33.0 | MPL-2.0 | production |
+| lightningcss-<platform> | 1.33.0 | MPL-2.0 | production |
 | lodash | 4.18.1 | MIT | development |
 | magic-string | 1.5.1 | MIT | development |
 | minimist | 1.2.8 | MIT | development |
-| nanoid | 3.3.20 | MIT | development |
+| nanoid | 3.3.20 | MIT | production |
 | obug | 3.0.0 | MIT | development |
-| picocolors | 1.1.1 | ISC | development |
-| picomatch | 4.0.7 | MIT | development |
-| postcss | 8.5.35 | MIT | development |
+| picocolors | 1.1.1 | ISC | production |
+| picomatch | 4.0.7 | MIT | production |
+| postcss | 8.5.35 | MIT | production |
 | prettier | 3.10.1 | MIT | development |
 | react | 19.3.1 | MIT | production |
 | react-dom | 19.3.1 | MIT | production |
-| rolldown | 1.5.1 | MIT | development |
+| rolldown | 1.5.1 | MIT | production |
 | scheduler | 0.28.0 | MIT | production |
-| source-map-js | 1.3.0 | BSD-3-Clause | development |
+| source-map-js | 1.3.0 | BSD-3-Clause | production |
 | std-env | 4.3.0 | MIT | development |
 | tinybench | 6.2.5 | MIT | development |
 | tinyexec | 1.5.1 | MIT | development |
-| tinyglobby | 0.2.17 | MIT | development |
+| tinyglobby | 0.2.17 | MIT | production |
 | typescript | 7.0.2 | Apache-2.0 | development |
-| undici-types | 7.24.6 | MIT | development |
-| vite | 8.4.4 | MIT | development |
+| undici-types | 7.24.6 | MIT | production |
+| vite | 8.4.4 | MIT | production |
 | vitest | 5.1.2 | MIT | development |
+| whatwg-mimetype | 3.0.0 | MIT | development |
 | why-is-node-running | 3.2.1 | MIT | development |
+| ws | 8.23.4 | MIT | development |
 
 Apache-2.0 requires shipping the license text and any upstream NOTICE file with a redistribution. UI SDK (`@ui-sdk/react`, `@ui-sdk/core`) ships no NOTICE file; its license and copyright notice are reproduced in [apps/desktop/NOTICE](../../apps/desktop/NOTICE) and [apps/desktop/licenses/ui-sdk-LICENSE.txt](../../apps/desktop/licenses/ui-sdk-LICENSE.txt). See [license-policy.md](license-policy.md#apache-20-notice-and-attribution).
