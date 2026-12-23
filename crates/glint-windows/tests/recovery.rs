@@ -114,3 +114,37 @@ fn the_shortcut_turns_safe_mode_on_while_a_window_hangs() {
     println!("{recovered:?}");
     assert!(recovered.is_some(), "{events:#?}");
 }
+#[test]
+fn diag_hotkeys() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let t0 = std::time::Instant::now();
+    let shot = |note: &str| unsafe {
+        let f = GetForegroundWindow();
+        let state: Vec<i16> = [VK_CONTROL, VK_MENU, VK_SHIFT, VIRTUAL_KEY(b'G'.into()), VIRTUAL_KEY(b'R'.into())].iter().map(|k| GetAsyncKeyState(k.0.into())).collect();
+        println!("{:?} {note}: front {:?} hung {} keys {state:?}", t0.elapsed(), f, IsHungAppWindow(f).as_bool());
+    };
+    // plain registration, with and without NOREPEAT, F-key
+    let (ready, wait) = mpsc::channel();
+    thread::spawn(move || unsafe {
+        for (id, m, k) in [(1, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, b'G'), (2, MOD_CONTROL | MOD_ALT | MOD_SHIFT, b'R')] {
+            RegisterHotKey(None, id, m, k.into()).unwrap();
+        }
+        ready.send(()).unwrap();
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).0 > 0 { if m.message == WM_HOTKEY { println!("{:?} got {}", t0.elapsed(), m.wParam.0); } }
+    });
+    wait.recv().unwrap();
+    for round in 0..3 {
+        println!("--- round {round}");
+        hanging_window();
+        for l in [b'G', b'R', b'G', b'R'] {
+            shot("before");
+            println!("press {}", l as char);
+            support::press(l);
+            thread::sleep(Duration::from_millis(500));
+            shot("after");
+            thread::sleep(Duration::from_millis(1500));
+        }
+    }
+}
