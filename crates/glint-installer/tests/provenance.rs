@@ -3,10 +3,9 @@
 //! (*Proposed*) with the original left intact.
 //!
 //! The ADR's test table is reproduced against the real installed inventory
-//! (row numbers in the test names). Only local sources can be staged today,
-//! so "installed from Git" is simulated by rewriting the recorded origin of
-//! an installed release in the state database; the classification then runs
-//! against that inventory exactly as it would for a real Git install.
+//! (row numbers in the test names). "Installed from Git" is simulated by
+//! rewriting the recorded origin of an installed release in the state
+//! database; `source_agnostic.rs` installs from a real repository.
 //!
 //! Run with `cargo test -p glint-installer --test provenance`.
 

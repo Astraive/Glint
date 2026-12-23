@@ -11,7 +11,7 @@
 //!
 //! | Input | Variant |
 //! |---|---|
-//! | `registry/package` or `registry/package@1.2.3` (lowercase names, exact SemVer) | [`ThemeSource::Registry`] |
+//! | `registry/package` or `registry/package@1.2.3` (lowercase; the package's ID or the last part of it; exact SemVer) | [`ThemeSource::Registry`] |
 //! | `https://host/path.git`, optionally `#ref` or `#ref:subpath` | [`ThemeSource::Git`] |
 //! | `git+https://host/path`, same fragment rules (no `.git` suffix needed) | [`ThemeSource::Git`] |
 //! | `https://host/path.glint`, optionally `?query` | [`ThemeSource::ArtifactUrl`] |
@@ -33,9 +33,9 @@
 //!   the input, so a pasted token does not reach logs.
 //! - IP-literal hosts (IPv4 in any notation, IPv6) and local names
 //!   (`localhost`, `*.localhost`, `*.local`, `*.internal`, `*.home.arpa`,
-//!   single-label hosts). This is a syntactic guard only: the fetcher must
-//!   still refuse private and loopback addresses after DNS resolution
-//!   (SRC-005), which also covers DNS rebinding.
+//!   single-label hosts). This is a syntactic guard only: the
+//!   [HTTPS client](crate::http) also refuses private and loopback addresses
+//!   after DNS resolution, which covers DNS rebinding too.
 //! - Non-ASCII hosts (homographs; use the `xn--` form), percent signs in
 //!   hosts, dot segments, empty segments, backslashes and encoded `/`, `\`
 //!   or control bytes in URL paths, raw non-ASCII in URLs.
@@ -59,9 +59,13 @@ use crate::ThemeSource;
 /// Longest accepted source string, in bytes.
 pub const MAX_SOURCE_LEN: usize = 2048;
 
+/// Longest address a server may redirect to, in bytes: signed download URLs
+/// are longer than what anybody types.
+const MAX_LOCATION_LEN: usize = 8192;
 const MAX_HOST_LEN: usize = 253;
 const MAX_LABEL_LEN: usize = 63;
 const MAX_NAME_LEN: usize = 64;
+const MAX_PACKAGE_LEN: usize = 128;
 const MAX_REF_LEN: usize = 255;
 const MAX_SUBPATH_LEN: usize = 512;
 const MAX_SUBPATH_DEPTH: usize = 32;
@@ -482,10 +486,13 @@ fn parse_registry(input: &str) -> Result<ThemeSource, SourceUrlError> {
         Some((package, version)) => (package, Some(version)),
         None => (rest, None),
     };
-    if !is_registry_name(registry) || !is_registry_name(package) {
+    // A package is named by its ID or by the last part of it.
+    let is_package = package.len() <= MAX_PACKAGE_LEN && package.split('.').all(is_registry_name);
+    if !is_registry_name(registry) || !is_package {
         return Err(SourceUrlError::new(
             C::InvalidRegistryName,
-            "registry and package names are 1-64 lowercase letters, digits and inner hyphens",
+            "registry names and the dot-separated parts of a package ID are 1-64 lowercase \
+             letters, digits and inner hyphens",
         ));
     }
     let version = match version {
@@ -523,7 +530,44 @@ fn is_registry_name(name: &str) -> bool {
 // https:// and git+https:// URLs
 // ---------------------------------------------------------------------------
 
-fn parse_https(rest: &str, force_git: bool) -> Result<ThemeSource, SourceUrlError> {
+/// The canonical form of `input` when it is an `https` URL that keeps the rules
+/// of this module, whatever it points to: for addresses that a server or a
+/// registry gave, where nobody types a source string.
+pub(crate) fn https_url(input: &str) -> Result<String, SourceUrlError> {
+    use SourceUrlErrorCode as C;
+    if input.len() > MAX_LOCATION_LEN {
+        return Err(SourceUrlError::new(
+            C::TooLong,
+            "the URL is longer than 8192 bytes",
+        ));
+    }
+    let rest = input
+        .split_once(':')
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("https"))
+        .map(|(_, rest)| rest)
+        .ok_or_else(|| {
+            SourceUrlError::new(C::DisallowedScheme, "only https:// URLs are allowed")
+        })?;
+    let UrlParts { mut url, query, .. } = split_https(rest)?;
+    if let Some(query) = query {
+        url.push('?');
+        url.push_str(&query);
+    }
+    Ok(url)
+}
+
+/// A checked and normalized `https` URL.
+struct UrlParts<'a> {
+    /// `https://host[:port]/path`, without query and fragment.
+    url: String,
+    /// The last path segment, in lowercase.
+    last: Option<String>,
+    query: Option<String>,
+    fragment: Option<&'a str>,
+}
+
+/// Split and check what follows `https:`.
+fn split_https(rest: &str) -> Result<UrlParts<'_>, SourceUrlError> {
     use SourceUrlErrorCode as C;
     let Some(after) = rest.strip_prefix("//") else {
         return Err(SourceUrlError::new(
@@ -564,7 +608,27 @@ fn parse_https(rest: &str, force_git: bool) -> Result<ThemeSource, SourceUrlErro
             None => None,
         };
 
-    let last = segments.last().map(|s| s.to_ascii_lowercase());
+    let mut url = format!("https://{host}");
+    if let Some(port) = port.filter(|port| *port != 443) {
+        url.push_str(&format!(":{port}"));
+    }
+    url.push_str(&path);
+    Ok(UrlParts {
+        last: segments.last().map(|s| s.to_ascii_lowercase()),
+        url,
+        query,
+        fragment,
+    })
+}
+
+fn parse_https(rest: &str, force_git: bool) -> Result<ThemeSource, SourceUrlError> {
+    use SourceUrlErrorCode as C;
+    let UrlParts {
+        mut url,
+        last,
+        query,
+        fragment,
+    } = split_https(rest)?;
     let is_git_suffix = last
         .as_deref()
         .is_some_and(|s| s.len() > 4 && s.ends_with(".git"));
@@ -572,14 +636,8 @@ fn parse_https(rest: &str, force_git: bool) -> Result<ThemeSource, SourceUrlErro
         .as_deref()
         .is_some_and(|s| s.len() > 6 && s.ends_with(".glint"));
 
-    let mut url = format!("https://{host}");
-    if let Some(port) = port.filter(|port| *port != 443) {
-        url.push_str(&format!(":{port}"));
-    }
-    url.push_str(&path);
-
     if force_git || is_git_suffix {
-        if segments.is_empty() {
+        if last.is_none() {
             return Err(invalid_path("a Git URL needs a repository path"));
         }
         if query.is_some() {

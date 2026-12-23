@@ -6,6 +6,7 @@
 - [Architecture decisions](adr/README.md)
 - [Core runtime](architecture/core-runtime.md) and [module boundaries](architecture/module-boundaries.md)
 - [Native providers and desktop preferences](architecture/native-providers.md)
+- [Registries](architecture/registries.md) and [themes from Git](architecture/git-sources.md)
 - [CLI reference](cli/reference.md)
 - [Development](development.md), [test matrix](quality/test-matrix.md), and [release process](release-process.md)
 - [Test conventions](../tests/README.md) and [fuzzing](security/fuzzing.md)

@@ -38,6 +38,9 @@ pub struct PackageInfo {
     pub source_kind: String,
     /// Canonical source location recorded at install.
     pub source_locator: String,
+    /// The commit of a theme from Git, in lowercase hexadecimal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
     /// Archive size in bytes.
     pub size: u64,
     /// Unix time of installation.
@@ -62,6 +65,13 @@ impl PackageInfo {
         self
     }
 
+    /// With the commit it was read from.
+    #[must_use]
+    pub fn with_commit(mut self, commit: Option<String>) -> Self {
+        self.commit = commit;
+        self
+    }
+
     /// A package description.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -82,6 +92,7 @@ impl PackageInfo {
             origin: origin.into(),
             source_kind: source_kind.into(),
             source_locator: source_locator.into(),
+            commit: None,
             size,
             installed_at,
             bundled,
@@ -129,6 +140,37 @@ impl ThemeListReply {
     pub fn new(packages: Vec<PackageInfo>, active: Option<ActiveInfo>) -> Self {
         Self { packages, active }
     }
+}
+
+/// Where a package that the client downloaded came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum ImportOrigin {
+    /// A direct link.
+    ArtifactUrl {
+        /// The `https` URL.
+        url: String,
+    },
+    /// An entry of a registry.
+    Registry {
+        /// The registry's name on this computer.
+        name: String,
+        /// The registry's `https` URL.
+        url: String,
+    },
+    /// A directory of a Git repository.
+    Git {
+        /// The repository's `https` URL.
+        url: String,
+        /// The branch, tag or commit that was asked for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<String>,
+        /// The directory; without one it is the root.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subpath: Option<String>,
+        /// The commit that was read.
+        commit: String,
+    },
 }
 
 /// The answer to `theme-import`.

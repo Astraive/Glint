@@ -60,6 +60,7 @@ fn bundled_defaults_are_complete_safe_and_quiet() {
 
     assert_eq!(config.app.startup, Startup::UserSession);
     assert_eq!(config.app.locale, "system");
+    assert!(!config.network.offline);
     assert_eq!(config.registry.default, "official");
     assert!(config.registry.auto_sync);
     assert_eq!(config.registry.cache_ttl, Duration::from_secs(24 * 3600));
@@ -83,8 +84,11 @@ fn bundled_defaults_are_complete_safe_and_quiet() {
     let official = &config.registries["official"];
     assert_eq!(official.kind, RegistryKind::Git);
     assert_eq!(official.branch.as_deref(), Some("main"));
-    // The placeholder can never resolve (RFC 2606 reserved TLD).
-    assert!(official.url.contains(".invalid/"));
+    assert_eq!(
+        official.url,
+        "https://github.com/Astraive/glint-library.git"
+    );
+    assert_eq!(official.path, None);
     assert_eq!(
         official.origin(),
         PackageOrigin::registry(&official.url).unwrap()
@@ -159,7 +163,7 @@ fn registry_entries_merge_field_by_field() {
     assert_eq!(official.branch.as_deref(), Some("stable"));
     assert_eq!(
         official.url,
-        "https://glint-library.invalid/glint-library.git"
+        "https://github.com/Astraive/glint-library.git"
     );
 }
 
@@ -428,6 +432,11 @@ fn unknown_keys_in_security_sections_are_rejected() {
         "/security/allow_everything",
     );
     assert_err(
+        &user_err("[network]\nofline = true\n"),
+        ConfigErrorCode::UnknownField,
+        "/network/ofline",
+    );
+    assert_err(
         &user_err(
             "[registries.friends]\ntype = \"git\"\nurl = \"https://g.example/r\"\ntoken = \"x\"\n",
         ),
@@ -577,6 +586,22 @@ fn values_are_checked() {
             "[registries.friends]\nbranch = \"\"\n",
             "/registries/friends/branch",
         ),
+        (
+            "[registries.friends]\npath = \"../themes\"\n",
+            "/registries/friends/path",
+        ),
+        (
+            "[registries.friends]\npath = \"/themes\"\n",
+            "/registries/friends/path",
+        ),
+        (
+            "[registries.friends]\npath = \"themes/\"\n",
+            "/registries/friends/path",
+        ),
+        (
+            "[registries.friends]\npath = \"a\\\\b\"\n",
+            "/registries/friends/path",
+        ),
     ] {
         assert_err(&user_err(text), ConfigErrorCode::InvalidValue, pointer);
     }
@@ -589,6 +614,7 @@ fn values_are_checked() {
         "[registry]\ncache_ttl = \"365d\"\n",
         "[registry]\ncache_ttl = \"90m\"\n",
         "[registries.friends]\nbranch = \"release/1.x\"\n",
+        "[registries.friends]\npath = \"catalog/v1.0/themes\"\n",
     ] {
         user(good);
     }
@@ -687,7 +713,7 @@ fn config_schema_matches_the_parser() {
         for key in spec["properties"].as_object().unwrap().keys() {
             pointers.insert(format!("/{table}/{key}"));
         }
-        let strict = table == "packages" || table == "security";
+        let strict = ["network", "packages", "security"].contains(&table.as_str());
         assert_eq!(
             spec["additionalProperties"],
             json!(!strict),
@@ -706,7 +732,7 @@ fn config_schema_matches_the_parser() {
             .unwrap()
             .keys()
             .collect::<Vec<_>>(),
-        ["branch", "type", "url"]
+        ["branch", "path", "type", "url"]
     );
     let security: BTreeSet<String> = schema["x-glint-security-settings"]
         .as_array()
