@@ -184,7 +184,7 @@ fn the_theme_can_be_left_while_the_emergency_switch_is_on() {
         });
         let safe = run(GlintRequest::SafeMode);
         switch.press();
-        let opened = wait(&["panel"]);
+        let opened = wait(&["dock", "panel"]);
         stop.trigger(ShutdownReason::Requested);
         (closed, other, safe, opened)
     });
@@ -195,7 +195,7 @@ fn the_theme_can_be_left_while_the_emergency_switch_is_on() {
     assert!(closed);
     assert_eq!(other.unwrap(), [""; 0]);
     assert_eq!(safe.unwrap(), [""; 0]);
-    assert!(opened, "only the default theme's panel is back");
+    assert!(opened, "only the default theme's dock and panel are back");
 }
 
 fn hide_taskbar(adapter: &str) -> ApplyRequest {
