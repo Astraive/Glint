@@ -113,6 +113,18 @@ fn scaffold(templates: &Path, repository: &Path) -> Files {
             "A whole shell, started from Glint's default theme.",
         );
     assert!(!manifest.contains("Default") && !manifest.contains("Bundled"));
+    let version = |line: &str| line.starts_with("  \"version\":");
+    let manifest: String = manifest
+        .lines()
+        .map(|line| {
+            if version(line) {
+                "  \"version\": \"0.1.0\","
+            } else {
+                line
+            }
+        })
+        .flat_map(|line| [line, "\n"])
+        .collect();
     files.push((shell.into(), "glint.json".into(), manifest));
 
     // The SDK with its types in one package, so that npm has nothing to look up.

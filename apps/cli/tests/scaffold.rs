@@ -21,6 +21,7 @@ fn each_template_is_a_theme_with_a_name_of_its_own() {
         let manifest = project.json_file("glint.json");
         assert_eq!(manifest["id"], "local.night-owl", "{template}");
         assert_eq!(manifest["name"], "Night Owl", "{template}");
+        assert_eq!(manifest["version"], "0.1.0", "{template}");
         for file in files(&project.path()) {
             assert!(!project.read(&file).contains("__"), "{template}: {file}");
         }
