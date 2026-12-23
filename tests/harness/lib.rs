@@ -91,10 +91,34 @@ impl Sandbox {
         if cfg!(windows) {
             // Windows itself makes this folder for a process that asks its
             // shell something, as capability discovery does (CAP-007). A real
-            // profile always has it.
+            // profile always has it. Nothing of Glint belongs there, and above
+            // all nothing that Windows would start.
             user.retain(|name| name != "Microsoft");
+            assert_foreign(&self.user().join("Microsoft"));
         }
         assert_eq!(user, [""; 0], "files in the user's home");
+    }
+}
+
+/// Panics if anything below `dir` is in the Start menu, which holds the folder
+/// of programs started at sign-in, or is named after Glint.
+fn assert_foreign(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries {
+        let entry = entry.unwrap();
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        assert!(
+            !["start menu", "startup", "glint"]
+                .iter()
+                .any(|word| name.contains(word)),
+            "{} in the user's home",
+            entry.path().display()
+        );
+        if entry.file_type().unwrap().is_dir() {
+            assert_foreign(&entry.path());
+        }
     }
 }
 
