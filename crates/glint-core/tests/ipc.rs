@@ -121,6 +121,7 @@ fn operations_run_on_the_runtime_and_reach_a_second_client() {
             .request(GlintRequest::ThemeImport {
                 path: "relative.glint".into(),
                 reviewed: None,
+                origin: None,
             })
             .unwrap_err();
         assert_eq!(

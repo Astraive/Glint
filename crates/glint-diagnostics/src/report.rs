@@ -283,6 +283,8 @@ struct DbInspection {
     active_profile_locks: ActiveProfileLocks,
     pending_installs: Option<u64>,
     pending_applies: Option<u64>,
+    /// SQLite cannot open the path at all; `error` says why.
+    path_too_long: bool,
     error: Option<String>,
 }
 
@@ -337,7 +339,17 @@ fn inspect_active_profile_locks(conn: &Connection) -> ActiveProfileLocks {
 }
 
 fn inspect_database(paths: &GlintPaths, include_active_profile_locks: bool) -> DbInspection {
-    let path = paths.database_file();
+    let path = match paths.sqlite_file() {
+        Ok(path) => path,
+        Err(error) => {
+            return DbInspection {
+                present: paths.database_file().is_file(),
+                path_too_long: true,
+                error: Some(error.to_string()),
+                ..DbInspection::default()
+            };
+        }
+    };
     let mut found = DbInspection {
         present: path.is_file(),
         ..DbInspection::default()
@@ -561,6 +573,7 @@ pub fn doctor(
     let db = inspect_database(paths, true);
     let latest = glint_storage::latest_schema_version();
     let mut database_check = match (&db.error, db.present, db.schema_version) {
+        (Some(error), _, _) if db.path_too_long => check("database", "fail", error.clone()),
         (Some(error), _, _) => check(
             "database",
             "fail",

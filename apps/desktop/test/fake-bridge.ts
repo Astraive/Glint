@@ -138,7 +138,7 @@ export function running(change: Partial<CoreSnapshot> = {}): Extract<DaemonStatu
           startup: "user-session",
           auto_sync: true,
           cache_ttl_seconds: 86_400,
-          sources: [{ name: "official", url: "https://glint-library.invalid/glint-library.git", branch: "main", default: true }],
+          sources: [{ name: "official", url: "https://github.com/Astraive/glint-library.git", branch: "main", default: true }],
         },
       },
       capabilities: { adapter: "headless", generation: 1, advertised: 0, usable: 0, discovery_error: null },
