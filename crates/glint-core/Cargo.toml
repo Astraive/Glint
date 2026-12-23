@@ -20,6 +20,8 @@ glint-daemon = { path = "../glint-daemon" }
 glint-installer = { path = "../glint-installer" }
 glint-ipc = { path = "../glint-ipc" }
 glint-shell = { path = "../glint-shell" }
+# The strict parser for a package that a launch wants opened (COR-012).
+glint-sources = { path = "../glint-sources" }
 glint-storage = { path = "../glint-storage" }
 serde_json = "1.0.154"
 

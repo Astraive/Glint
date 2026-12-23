@@ -46,6 +46,7 @@ use glint_storage::{ActiveTheme, ErrorCategory, GlintPaths};
 use serde_json::Value;
 
 use crate::error::{CoreError, ErrorCode};
+use crate::handoff::ManagerProgram;
 use crate::lifecycle::{LifecycleEvent, ShutdownReason, ShutdownStage, warnings};
 use crate::operations::{OperationError, OperationReport, OperationSender, Undelivered};
 use crate::runtime::ReadyReport;
@@ -60,6 +61,7 @@ pub const OPERATION_DEADLINE: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone)]
 pub struct CoreIpc {
     hub: Arc<Hub>,
+    manager: Option<Arc<ManagerProgram>>,
 }
 
 impl Default for CoreIpc {
@@ -72,6 +74,7 @@ struct SignalControl {
     signal: ShutdownSignal,
     hub: Arc<Hub>,
     operations: Option<OperationSender>,
+    manager: Option<Arc<ManagerProgram>>,
 }
 
 impl Control for SignalControl {
@@ -80,6 +83,9 @@ impl Control for SignalControl {
     }
 
     fn operate(&self, request: &GlintRequest) -> Result<ResponseBody, IpcError> {
+        if *request == GlintRequest::ManagerOpen {
+            return self.open_manager();
+        }
         let Some(operations) = &self.operations else {
             return Err(IpcError::new(
                 glint_ipc::ErrorCode::OperationUnsupported,
@@ -124,12 +130,44 @@ impl Control for SignalControl {
     }
 }
 
+impl SignalControl {
+    fn open_manager(&self) -> Result<ResponseBody, IpcError> {
+        let opened = match &self.manager {
+            Some(manager) => manager.open(),
+            None => Err(std::io::ErrorKind::NotFound.into()),
+        };
+        match opened {
+            Ok(started) => Ok(ResponseBody::ManagerOpened { started }),
+            Err(error) => Err(IpcError::operation_failed(
+                OperationFailure::new(
+                    ErrorCode::ManagerUnavailable.as_str(),
+                    if error.kind() == std::io::ErrorKind::NotFound {
+                        OperationErrorKind::NotFound
+                    } else {
+                        OperationErrorKind::Failure
+                    },
+                ),
+                "this installation has no manager that can be started",
+            )),
+        }
+    }
+}
+
 impl CoreIpc {
     /// A hub for this process, at lifecycle `created`.
     pub fn new() -> Self {
         Self {
             hub: Arc::new(Hub::new(CoreSnapshot::new(std::process::id()))),
+            manager: None,
         }
+    }
+
+    /// Lets clients open this manager (`manager-open`, COR-012). Without one
+    /// the request is refused.
+    #[must_use]
+    pub fn with_manager(mut self, manager: ManagerProgram) -> Self {
+        self.manager = Some(Arc::new(manager));
+        self
     }
 
     /// The hub.
@@ -233,6 +271,7 @@ impl CoreIpc {
             signal: signal.clone(),
             hub: Arc::clone(&self.hub),
             operations,
+            manager: self.manager.clone(),
         };
         glint_ipc::serve(paths, Arc::clone(&self.hub), Arc::new(control), options)
             .map_err(|error| CoreError::ipc(&error))

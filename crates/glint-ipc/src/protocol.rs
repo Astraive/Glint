@@ -123,7 +123,8 @@ impl RequestEnvelope {
 /// reported, the subscription, shutdown and the typed theme operations
 /// (CLI-006, added to version 1 as new request types, which ADR 0010
 /// allows). There is deliberately no generic command, path-taking
-/// execution or shell request (threat model B7.3); a new operation is a new
+/// execution or shell request (threat model B7.3), and `manager-open` names no
+/// program; a new operation is a new
 /// variant and a protocol change. The path-carrying operations take
 /// absolute paths only and never execute anything: `theme-import` and
 /// `theme-review` read a package through the strict reader, `theme-export`
@@ -231,6 +232,10 @@ pub enum GlintRequest {
         /// The profile's ID.
         profile: String,
     },
+    /// Open the manager that is installed with this core (COR-012). The
+    /// request carries nothing: the core knows the program, and starts it
+    /// without arguments.
+    ManagerOpen,
 }
 
 impl GlintRequest {
@@ -259,6 +264,7 @@ impl GlintRequest {
         "profile-create",
         "profile-set-surface",
         "profile-use",
+        "manager-open",
     ];
 
     /// The stable `type` name.
@@ -286,6 +292,7 @@ impl GlintRequest {
             GlintRequest::ProfileCreate { .. } => "profile-create",
             GlintRequest::ProfileSetSurface { .. } => "profile-set-surface",
             GlintRequest::ProfileUse { .. } => "profile-use",
+            GlintRequest::ManagerOpen => "manager-open",
         }
     }
 
@@ -324,6 +331,7 @@ impl GlintRequest {
                 | GlintRequest::ProfileCreate { .. }
                 | GlintRequest::ProfileSetSurface { .. }
                 | GlintRequest::ProfileUse { .. }
+                | GlintRequest::ManagerOpen
         )
     }
 }
@@ -463,6 +471,12 @@ pub enum ResponseBody {
     /// For [`GlintRequest::ProfileCreate`] and
     /// [`GlintRequest::ProfileSetSurface`].
     ProfileChanged(ProfileChangeReply),
+    /// For [`GlintRequest::ManagerOpen`].
+    ManagerOpened {
+        /// The core started it; `false` when the one it started before is
+        /// still open.
+        started: bool,
+    },
 }
 
 /// The core's status.

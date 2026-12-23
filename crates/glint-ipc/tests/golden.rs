@@ -321,6 +321,7 @@ fn every_request_type_is_listed_and_round_trips() {
         GlintRequest::ProfileUse {
             profile: "work".into(),
         },
+        GlintRequest::ManagerOpen,
     ];
     assert_eq!(all.len(), GlintRequest::TYPES.len());
     for request in all {
@@ -333,7 +334,10 @@ fn every_request_type_is_listed_and_round_trips() {
             request.is_operation(),
             request.type_name().starts_with("theme-")
                 || request.type_name().starts_with("profile-")
-                || matches!(request.type_name(), "safe-mode" | "recover-apply"),
+                || matches!(
+                    request.type_name(),
+                    "safe-mode" | "recover-apply" | "manager-open"
+                ),
             "{}",
             request.type_name()
         );

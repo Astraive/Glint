@@ -71,6 +71,7 @@
 #![warn(missing_docs)]
 
 mod error;
+mod handoff;
 mod instance;
 mod ipc;
 mod lifecycle;
@@ -89,6 +90,10 @@ pub use glint_ipc::{IpcError, ServerHandle as IpcServer, StatusReply as IpcStatu
 pub use glint_platform::{PlatformAdapter, PlatformRegistry, PlatformSession};
 pub use glint_shell::{HeadlessBackend, Shell, ShellService};
 pub use glint_storage::GlintPaths;
+pub use handoff::{
+    HANDOFF_WAIT, HandoffError, IntentError, LaunchIntent, MANAGER_LINK, ManagerProgram, describe,
+    hand_over,
+};
 pub use instance::{InstanceError, InstanceLock, InstanceOwner, InstanceProbe, probe_instance};
 pub use ipc::{
     CoreIpc, offline_activation, offline_import_notices, offline_operation, offline_recovery,
