@@ -30,6 +30,15 @@ pub struct ActiveTheme {
     pub revision: u64,
 }
 
+/// What was active before the present theme (`glint theme revert`, CLI-004).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PreviousTheme {
+    /// The profile that was active.
+    pub profile_id: String,
+    /// The release its base theme used then.
+    pub package_digest: String,
+}
+
 /// Check a profile ID: 1 to 128 bytes, no control characters.
 ///
 /// # Errors
@@ -90,9 +99,25 @@ pub(crate) fn query_active(conn: &Connection) -> rusqlite::Result<Option<ActiveT
     .optional()
 }
 
+/// Read what was active before the present theme.
+pub(crate) fn query_previous(conn: &Connection) -> rusqlite::Result<Option<PreviousTheme>> {
+    conn.query_row(
+        "SELECT profile_id, base_digest FROM previous_theme WHERE singleton = 1",
+        [],
+        |row| {
+            Ok(PreviousTheme {
+                profile_id: row.get(0)?,
+                package_digest: row.get(1)?,
+            })
+        },
+    )
+    .optional()
+}
+
 /// Make `profile_id` (with base release `digest`) the active profile inside
 /// the caller's transaction, creating the profile if needed and bumping its
-/// revision. The caller commits, then calls
+/// revision. When that changes the active profile or its base release, the
+/// one before is remembered ([`PreviousTheme`]). The caller commits, then calls
 /// [`Storage::write_active_record`](crate::Storage::write_active_record).
 ///
 /// # Errors
@@ -106,6 +131,14 @@ pub fn activate_in(
 ) -> Result<ActiveTheme, StorageError> {
     validate_profile_id(profile_id)?;
     validate_digest(digest)?;
+    conn.execute(
+        "INSERT OR REPLACE INTO previous_theme (singleton, profile_id, base_digest)
+              SELECT 1, p.profile_id, p.base_digest
+                FROM active_profile a JOIN profiles p ON p.profile_id = a.profile_id
+               WHERE a.singleton = 1 AND (p.profile_id <> ?1 OR p.base_digest <> ?2)",
+        params![profile_id, digest],
+    )
+    .map_err(StorageError::db("remember the previous theme"))?;
     let now = crate::unix_now();
     conn.execute(
         "INSERT INTO profiles (profile_id, display_name, base_digest, revision, updated_at)

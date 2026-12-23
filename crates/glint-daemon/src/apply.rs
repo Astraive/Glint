@@ -13,7 +13,7 @@ use glint_installer::{
     SettingRef, SurfaceHost, store_digest,
 };
 use glint_platform::{ActivationRefusal, CapabilitySnapshot, evaluate_manifest};
-use glint_schema::{Profile, parse_theme_manifest};
+use glint_schema::{Profile, ThemeRef, parse_theme_manifest};
 
 use crate::daemon::BUNDLED_DEFAULT_MANIFEST;
 use crate::error::DaemonError;
@@ -35,6 +35,9 @@ pub enum ApplyTarget {
     Profile(Box<Profile>),
     /// The stored profile with this ID.
     Stored(String),
+    /// The profile and base theme that were active before the present ones
+    /// (CLI-004).
+    Previous,
     /// A stored profile with one surface from another theme (PRF-004).
     Surface {
         /// The profile.
@@ -165,6 +168,25 @@ fn base_of(
     }
 }
 
+/// What to activate to go back: the base release of before, in the profile
+/// that was active then. The rest of that profile is as it is now.
+fn previous(installer: &Installer) -> Result<ApplyTarget, DaemonError> {
+    let before = installer.previous_theme()?;
+    if before.profile_id == SAFE_MODE_PROFILE {
+        return Ok(ApplyTarget::SafeMode);
+    }
+    let package = installer.find(&before.package_digest)?;
+    let mut profile = installer.editable_profile(&before.profile_id)?;
+    let release = package
+        .release()
+        .ok_or_else(|| InstallError::StoreCorrupt {
+            digest: package.digest.clone(),
+            reason: "its index entry does not name a valid release",
+        })?;
+    profile.base_theme = Some(ThemeRef::new(release.key, release.version));
+    Ok(ApplyTarget::Profile(Box::new(profile)))
+}
+
 /// Plan `request` against the current state.
 pub(crate) fn plan(
     installer: &mut Installer,
@@ -174,6 +196,7 @@ pub(crate) fn plan(
 ) -> Result<DesiredState, DaemonError> {
     let mut whole_profile = None;
     let target = match request.target {
+        ApplyTarget::Previous => previous(installer)?,
         ApplyTarget::Stored(id) => ApplyTarget::Profile(Box::new(installer.editable_profile(&id)?)),
         ApplyTarget::Surface {
             profile,
@@ -203,7 +226,7 @@ pub(crate) fn plan(
             whole_profile = Some(*profile);
             (id, package)
         }
-        ApplyTarget::Stored(_) | ApplyTarget::Surface { .. } => {
+        ApplyTarget::Stored(_) | ApplyTarget::Surface { .. } | ApplyTarget::Previous => {
             unreachable!("turned into a whole profile above")
         }
     };

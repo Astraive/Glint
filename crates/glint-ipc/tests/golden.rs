@@ -321,6 +321,18 @@ fn every_request_type_is_listed_and_round_trips() {
         GlintRequest::ProfileUse {
             profile: "work".into(),
         },
+        GlintRequest::ProfileExport {
+            profile: "work".into(),
+            embed: Vec::new(),
+            destination: None,
+        },
+        GlintRequest::ThemeRevert,
+        GlintRequest::PermissionList,
+        GlintRequest::PermissionRevoke {
+            theme: "dev.example.midnight".into(),
+            capability: "system.audio.write".into(),
+            profile: None,
+        },
     ];
     assert_eq!(all.len(), GlintRequest::TYPES.len());
     for request in all {
@@ -333,6 +345,7 @@ fn every_request_type_is_listed_and_round_trips() {
             request.is_operation(),
             request.type_name().starts_with("theme-")
                 || request.type_name().starts_with("profile-")
+                || request.type_name().starts_with("permission-")
                 || matches!(request.type_name(), "safe-mode" | "recover-apply"),
             "{}",
             request.type_name()

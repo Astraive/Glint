@@ -154,7 +154,7 @@ pub use layout::{
 };
 pub use placement::{
     Anchor, MAX_LOGICAL_PX, MAX_MARGIN_PX, MonitorTarget, PLACEMENT_FIELDS, PlacementKind,
-    SurfacePlacement,
+    SurfacePlacement, is_placement_value,
 };
 pub use typegen::{TYPESCRIPT_PATH, typescript_module};
 

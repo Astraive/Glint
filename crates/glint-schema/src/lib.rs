@@ -102,6 +102,9 @@
 //!   merge policy (SCH-007): bundled defaults < user config, registries
 //!   merged by name, package requests never applied (ignored with a
 //!   diagnostic), stable `GLINT_CONFIG_*` codes.
+//! - **Package integrity** ([`parse_package_integrity`]) follows the
+//!   *proposed* `package-integrity.json` v1 format (PKG-006): the digest of
+//!   every file of a package. It is not a signature.
 //! - **Limits**: documents over [`MAX_MANIFEST_BYTES`] are refused; duplicate
 //!   object keys are refused; a single leading UTF-8 byte-order mark is
 //!   tolerated.
@@ -113,6 +116,8 @@ mod compat;
 mod config;
 mod error;
 mod identity;
+mod integrity;
+mod license;
 mod manifest;
 mod parse;
 mod profile;
@@ -136,15 +141,20 @@ pub use identity::{
     IdentityError, IdentityErrorKind, InstallOutcome, OriginKind, PackageKey, PackageOrigin,
     PackageRelease, Sha256Digest, classify_install,
 };
+pub use integrity::{
+    IntegrityError, MAX_PACKAGE_INTEGRITY_BYTES, PackageIntegrity,
+    SUPPORTED_PACKAGE_INTEGRITY_SCHEMA_VERSION, parse_package_integrity,
+};
+pub use license::{REDISTRIBUTABLE_LICENSES, is_redistributable};
 pub use manifest::{
     Author, Compatibility, PackageKind, ParsedManifest, Platform, Renderer, RendererKind, Surface,
     ThemeManifest,
 };
 pub use profile::{
     LocalOnlyReason, LocalOnlyRef, LockProblem, LockProblemCode, MAX_PROFILE_BYTES,
-    PORTABLE_MONITOR_KEYS, Profile, ProfileError, ProfileErrorCode, ProfileLock,
+    PORTABLE_MONITOR_KEYS, Profile, ProfileError, ProfileErrorCode, ProfileLock, ProfilePackage,
     SUPPORTED_PROFILE_SCHEMA_VERSION, ThemeRef, TokenValue, Wallpaper, parse_profile,
-    parse_profile_lock, verify_profile_lock,
+    parse_profile_lock, parse_profile_package, verify_profile_lock,
 };
 
 pub use tokens::{

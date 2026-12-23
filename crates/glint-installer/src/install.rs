@@ -34,7 +34,9 @@
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 
-use glint_package::{PackageCandidate, remove_package_dir, seal_entry, unseal_entry};
+use glint_package::{
+    PackageCandidate, check_path_len, remove_package_dir, seal_entry, unseal_entry,
+};
 use glint_sources::SourceOrigin;
 use glint_storage::rusqlite::{OptionalExtension, Row, TransactionBehavior, params};
 use glint_storage::{ActiveTheme, GlintPaths, Storage, StorageError, activate_in, unix_now};
@@ -718,6 +720,11 @@ impl Installer {
         }
         if origin.package_version != candidate.manifest.version.to_string() {
             return Err(InstallError::OriginMismatch("package version"));
+        }
+        // The store's directory names are longer than those of staging.
+        let entry = self.paths.store_dir().join(candidate.sha256_hex());
+        for file in &candidate.files {
+            check_path_len(&entry.join(ROOT_DIR), &file.path).map_err(InstallError::PathTooLong)?;
         }
         Ok(())
     }
