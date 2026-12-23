@@ -1,17 +1,26 @@
-//! macOS capability discovery and Glint-owned native status item lifecycle.
-//! Discovery is portable and does not call AppKit, report device state,
-//! infer permissions, or advertise any native capability as usable.
+//! macOS capability discovery, the surface host and Glint-owned native status
+//! item lifecycle.
+//!
+//! Discovery is portable and does not call AppKit, report device state or infer
+//! permissions. It advertises the surfaces while [`surface_host`] shows them in
+//! this process, and nothing else as usable.
 
-#![forbid(unsafe_code)]
+// The host calls AppKit and WebKit, whose bindings cannot check everything.
+#![deny(unsafe_code)]
 #![warn(missing_docs)]
 
 mod capabilities;
 mod credentials;
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod host;
 #[cfg(any(target_os = "macos", test))]
 mod status_bar;
 
 pub use capabilities::{MacosCapabilityFamily, MacosCapabilityMap};
 pub use credentials::git_credentials;
+#[cfg(target_os = "macos")]
+pub use host::MacosSurfaces;
 #[cfg(target_os = "macos")]
 pub use status_bar::StatusItemBackend;
 
@@ -20,6 +29,7 @@ use std::sync::Arc;
 use glint_platform::{
     Capability, CapabilityAdapter, CapabilityError, PlatformAdapter, PlatformSession,
 };
+use glint_surfaces::{BackendError, SurfaceBackend};
 
 /// The adapter for a macOS session, for a
 /// [`PlatformRegistry`](glint_platform::PlatformRegistry).
@@ -27,7 +37,41 @@ pub fn platform_adapter(session: &PlatformSession) -> Option<Arc<dyn PlatformAda
     (session.os() == "macos").then(|| -> Arc<dyn PlatformAdapter> { Arc::new(MacosAdapter::new()) })
 }
 
-/// A macOS discovery adapter with no native providers wired.
+/// Runs `core` and returns what it returns. On macOS, windows belong to the main
+/// thread of a process, so there `core` gets a thread of its own and has to be
+/// called through this for [`surface_host`] to work. On other systems, and
+/// outside a login session, `core` simply runs.
+pub fn with_application<T: Send + 'static>(core: impl FnOnce() -> T + Send + 'static) -> T {
+    #[cfg(target_os = "macos")]
+    {
+        host::with_application(core)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        core()
+    }
+}
+
+/// What shows the surfaces of themes on a Mac. `None` for another system's
+/// session.
+///
+/// # Errors
+///
+/// Why this session cannot show any.
+pub fn surface_host(
+    session: &PlatformSession,
+) -> Option<Result<Box<dyn SurfaceBackend>, BackendError>> {
+    #[cfg(target_os = "macos")]
+    if session.os() == "macos" {
+        let host = MacosSurfaces::start();
+        return Some(host.map(|host| -> Box<dyn SurfaceBackend> { Box::new(host) }));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = session;
+    None
+}
+
+/// A macOS discovery adapter. Its only provider is the surface host.
 #[derive(Debug, Default)]
 pub struct MacosAdapter;
 
@@ -39,11 +83,17 @@ impl MacosAdapter {
 
     /// Reports the availability of all seven adapter-local families.
     ///
-    /// Each is unavailable until a corresponding provider is wired.
+    /// Each is unavailable until a corresponding provider is wired. Glint's own
+    /// windows are available while [`surface_host`] shows them in this process.
     /// This inventory can be serialized for internal diagnostics; it is not
     /// an SDK or IPC contract and does not report native observations.
     pub fn discover(&self) -> MacosCapabilityMap {
-        MacosCapabilityMap::without_providers()
+        let map = MacosCapabilityMap::without_providers();
+        #[cfg(target_os = "macos")]
+        if host::is_started() {
+            return map.with_host();
+        }
+        map
     }
 }
 
