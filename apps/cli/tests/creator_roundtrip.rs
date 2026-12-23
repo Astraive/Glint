@@ -233,6 +233,8 @@ fn a_package_is_the_same_each_time_and_only_a_good_theme_gets_one() {
     let checked = project.theme(&["validate", "plain.glint"], None, 0);
     assert_eq!(checked["data"]["archive"]["sha256"], first["sha256"]);
 
+    project.theme(&["pack", "-o", "theme.zip"], None, 2);
+
     let page = project.read("surfaces/panel.html");
     project.write(
         "surfaces/panel.html",
@@ -241,5 +243,4 @@ fn a_package_is_the_same_each_time_and_only_a_good_theme_gets_one() {
     let refused = &project.theme(&["pack", "-o", "bad.glint"], None, 4)["error"];
     assert_eq!(refused["code"], "GLINT_LINT_INLINE_SCRIPT");
     assert!(!Path::new(&project.path().join("bad.glint")).exists());
-    project.theme(&["pack", "-o", "theme.zip"], None, 2);
 }

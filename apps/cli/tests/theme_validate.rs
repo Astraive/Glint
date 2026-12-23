@@ -67,14 +67,14 @@ fn each_seeded_defect_has_a_diagnostic_of_its_own() {
         (
             "a capability that does not exist",
             manifest("\"surface.panel\"", "\"surface.pannel\""),
-            4,
+            12,
             "GLINT_PACKAGE_UNKNOWN_CAPABILITY",
             "surface.pannel",
         ),
         (
             "a surface without a width",
             manifest("\"width\": 480", "\"width\": 0"),
-            4,
+            12,
             "GLINT_SURFACE_OUT_OF_RANGE",
             "width",
         ),
@@ -188,7 +188,7 @@ fn each_seeded_defect_has_a_diagnostic_of_its_own() {
             "GLINT_LINT_MISSING_FILE",
             "more.js",
         ),
-        // Versions: another Glint may fit, so these are warnings.
+        // Versions. Another Glint may fit the last two, so they are warnings.
         (
             "a newer Glint",
             manifest("\"glint\": \">=0.0.0\"", "\"glint\": \">=99.0.0\""),
@@ -199,9 +199,19 @@ fn each_seeded_defect_has_a_diagnostic_of_its_own() {
         (
             "a newer renderer",
             manifest("\"entrypointVersion\": 1", "\"entrypointVersion\": 9"),
-            0,
-            "GLINT_COMPAT_ENTRYPOINT_VERSION",
+            12,
+            "GLINT_MANIFEST_UNSUPPORTED_RENDERER",
             "9",
+        ),
+        (
+            "a newer SDK",
+            manifest(
+                "\"glint\": \">=0.0.0\"",
+                "\"glint\": \">=0.0.0\", \"sdk\": \">=99.0.0\"",
+            ),
+            0,
+            "GLINT_COMPAT_SDK_VERSION",
+            "99.0.0",
         ),
     ];
     let mut wrong = Vec::new();
@@ -259,12 +269,7 @@ fn a_clean_theme_passes_and_the_report_says_what_was_checked() {
 #[test]
 fn a_finding_says_where_it_is() {
     let error = seeded(
-        &|project| {
-            script(
-                project,
-                "const a = 1;\neval(a);\nnew WebSocket('ws://x');\n",
-            )
-        },
+        &|project| script(project, "const a = 1;\neval(a);\nnew WebSocket(a);\n"),
         4,
     );
     let findings = error["details"]["findings"].as_array().unwrap();
