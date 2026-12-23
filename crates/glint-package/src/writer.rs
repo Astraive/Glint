@@ -223,18 +223,39 @@ pub fn pack_directory_with_limits(
     dest: &Path,
     limits: &PackageLimits,
 ) -> Result<PackageDigest, PackageError> {
-    let invalid_dest = || PackageError::PackDestinationInvalid(dest.to_path_buf());
-    let file_name = dest.file_name().ok_or_else(invalid_dest)?;
-    let parent = match dest.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
-    if is_inside(parent, src)? {
-        return Err(invalid_dest());
+    if is_inside(parent_of(dest), src)? {
+        return Err(PackageError::PackDestinationInvalid(dest.to_path_buf()));
     }
     let (files, excluded) = files_to_pack(src, limits)?;
+    let (sha256, size) = write_package(&files, dest, limits, |_| Ok(()))?;
+    Ok(PackageDigest {
+        sha256,
+        size,
+        entries: files.len(),
+        excluded,
+    })
+}
 
-    let temp = parent.join(format!(
+fn parent_of(dest: &Path) -> &Path {
+    match dest.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    }
+}
+
+/// Write `files` to a temporary archive beside `dest`, let `check` look at it,
+/// and move it into place. On an error `dest` is untouched and no temporary
+/// file remains.
+pub(crate) fn write_package(
+    files: &[(String, Source)],
+    dest: &Path,
+    limits: &PackageLimits,
+    check: impl FnOnce(&Path) -> Result<(), PackageError>,
+) -> Result<([u8; 32], u64), PackageError> {
+    let file_name = dest
+        .file_name()
+        .ok_or_else(|| PackageError::PackDestinationInvalid(dest.to_path_buf()))?;
+    let temp = parent_of(dest).join(format!(
         ".{}.tmp-{}-{}",
         file_name.to_string_lossy(),
         std::process::id(),
@@ -245,24 +266,17 @@ pub fn pack_directory_with_limits(
         .create_new(true)
         .open(&temp)
         .map_err(PackageError::io("create temporary package"))
-        .and_then(|file| write_archive(file, &files, limits))
-        .and_then(|_| digest_file(&temp))
+        .and_then(|file| write_archive(file, files, limits))
+        .and_then(|_| check(&temp))
+        .and_then(|()| digest_file(&temp))
         .and_then(|digest| {
             fs::rename(&temp, dest).map_err(PackageError::io("move package into place"))?;
             Ok(digest)
         });
-    match written {
-        Ok((sha256, size)) => Ok(PackageDigest {
-            sha256,
-            size,
-            entries: files.len(),
-            excluded,
-        }),
-        Err(error) => {
-            let _ = fs::remove_file(&temp);
-            Err(error)
-        }
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
     }
+    written
 }
 
 /// Pack `src` into the new file `out` of the staging root `staging_root`, by
@@ -291,7 +305,24 @@ fn is_inside(dir: &Path, src: &Path) -> Result<bool, PackageError> {
     Ok(dir.starts_with(src))
 }
 
-type PackList = (Vec<(String, PathBuf)>, Vec<String>);
+/// Where an entry's content comes from.
+pub(crate) enum Source {
+    /// A file on disk.
+    File(PathBuf),
+    /// Text made for this package.
+    Text(String),
+}
+
+impl Source {
+    fn read(&self, rel: &str, limit: u64) -> Result<Vec<u8>, PackageError> {
+        match self {
+            Source::File(path) => read_bounded(path, rel, limit),
+            Source::Text(text) => Ok(text.clone().into_bytes()),
+        }
+    }
+}
+
+type PackList = (Vec<(String, Source)>, Vec<String>);
 
 /// Every file of `src` that is packed, checked and in archive order, and what
 /// is left out.
@@ -305,6 +336,10 @@ fn files_to_pack(src: &Path, limits: &PackageLimits) -> Result<PackList, Package
     files.sort_by(|a, b| a.0.cmp(&b.0));
     excluded.sort();
     check_file_set(&files, limits)?;
+    let files = files
+        .into_iter()
+        .map(|(rel, path)| (rel, Source::File(path)))
+        .collect();
     Ok((files, excluded))
 }
 
@@ -493,15 +528,15 @@ fn fits_u16(value: usize, rel: &str) -> Result<u16, PackageError> {
 /// Write the archive to the new file `file` and flush it to disk.
 fn write_archive(
     file: File,
-    files: &[(String, PathBuf)],
+    files: &[(String, Source)],
     limits: &PackageLimits,
 ) -> Result<File, PackageError> {
     let mut out = BufWriter::new(file);
     let mut central = Vec::new();
     let mut offset: u64 = 0;
     let mut total: u64 = 0;
-    for (rel, path) in files {
-        let data = read_bounded(path, rel, limits.max_file_uncompressed)?;
+    for (rel, source) in files {
+        let data = source.read(rel, limits.max_file_uncompressed)?;
         let size = data.len() as u64;
         if is_executable_magic(&data) {
             return Err(PackageError::ExecutableContent { name: rel.clone() });

@@ -327,17 +327,74 @@ pub fn archive_files(
 ) -> Result<Vec<PackageFile>, PackageError> {
     let mut archive = open_archive(open_source(path, limits)?)?;
     let metas = check_structure(&mut archive, limits)?;
+    Ok(hash_entries(&mut archive, &metas, limits, &[])?.files)
+}
+
+/// The files of an archive, and the content of some.
+pub(crate) struct Entries {
+    /// Every regular file.
+    pub(crate) files: Vec<PackageFile>,
+    /// The content of the files asked for that are there.
+    pub(crate) texts: BTreeMap<String, Vec<u8>>,
+}
+
+/// Check the envelope, directory and structure of an archive that nobody has
+/// checked before, hash every file and keep the content of those in `keep`,
+/// which count as text. Writes nothing.
+pub(crate) fn read_entries(
+    path: &Path,
+    limits: &PackageLimits,
+    keep: &[&str],
+) -> Result<Entries, PackageError> {
+    let mut file = open_source(path, limits)?;
+    let size = file
+        .metadata()
+        .map_err(PackageError::io("inspect source archive"))?
+        .len();
+    precheck_directory(&mut file, size, limits)?;
+    let mut archive = open_archive(
+        file.try_clone()
+            .map_err(PackageError::io("open source archive"))?,
+    )?;
+    let metas = check_structure(&mut archive, limits)?;
+    check_local_extra_fields(&mut file, &metas)?;
+    for meta in metas
+        .iter()
+        .filter(|meta| keep.contains(&meta.path.as_str()))
+    {
+        if meta.declared_size > limits.max_scanned_text_bytes {
+            return Err(PackageError::TextTooLarge {
+                name: meta.path.clone(),
+                size: meta.declared_size,
+                limit: limits.max_scanned_text_bytes,
+            });
+        }
+    }
+    hash_entries(&mut archive, &metas, limits, keep)
+}
+
+fn hash_entries<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    metas: &[EntryMeta],
+    limits: &PackageLimits,
+    keep: &[&str],
+) -> Result<Entries, PackageError> {
     let mut files = Vec::with_capacity(metas.len());
+    let mut texts = BTreeMap::new();
     for meta in metas.iter().filter(|meta| !meta.is_dir) {
+        let mut text = keep.contains(&meta.path.as_str()).then(Vec::new);
         let entry = archive.by_index(meta.index).map_err(malformed)?;
-        let (size, sha256) = bounded_copy(entry, meta, limits, None, &mut io::sink())?;
+        let (size, sha256) = bounded_copy(entry, meta, limits, text.as_mut(), &mut io::sink())?;
         files.push(PackageFile {
             path: meta.path.clone(),
             size,
             sha256,
         });
+        if let Some(text) = text {
+            texts.insert(meta.path.clone(), text);
+        }
     }
-    Ok(files)
+    Ok(Entries { files, texts })
 }
 
 fn open_archive(file: File) -> Result<ZipArchive<BufReader<File>>, PackageError> {

@@ -45,6 +45,7 @@ mod error;
 mod integrity;
 mod limits;
 mod path;
+mod profile;
 mod reader;
 mod scan;
 mod seal;
@@ -59,6 +60,7 @@ pub use path::{
     EXECUTABLE_EXTENSIONS, MANIFEST_NAME, is_executable_name, is_reserved_device_name,
     validate_entry_name,
 };
+pub use profile::{ProfileArchive, pack_profile, read_profile_archive};
 pub use reader::{
     PackageCandidate, PackageFile, VerifiedPackageMetadata, archive_files, default_staging_root,
     inspect_archive, inspect_archive_in, inspect_directory_in,

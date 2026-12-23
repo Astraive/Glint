@@ -316,6 +316,35 @@ snapshot's `theme.resolution`, in `glint status` and in
 | `permissions` | The other capabilities the supplying release declares, each `{ id, granted }` for exactly that release in this profile |
 | `fallback` | `{ from, reason, to }` when the surface does not come from the release asked for, or `null`; `to` is `null` when it is not shown |
 
+## Profile packages
+
+`glint profile export` writes a profile for somebody else (PRF-006) as a
+`.glint` archive with `kind: "profile"`. *Proposed* v1 format; writer and reader:
+[`glint-package` `profile.rs`](../../crates/glint-package/src/profile.rs).
+
+| File | Content |
+|---|---|
+| `glint.json` | `schemaVersion: 1`, `kind: "profile"`, and the profile's `id` and `name`; no other field |
+| `profile.json` | The profile without its [local-only values](#local-only-values-and-export) |
+| `profile.lock` | The exact release of every theme the profile uses |
+| `themes/<sha256>.glint` | Only for an embedded theme: the archive of that release, byte for byte, so its author, license and notices stay with it |
+
+No other file is allowed, and an embedded theme must be a release of the lock
+with the digest its name says.
+
+- **Themes are referenced by default.** The lock names them; a theme imported
+  from a file has the origin `local`, without its path.
+- **Embedding needs the user's yes to exactly the themes it copies**, and a
+  license that lets anyone pass them on
+  ([license policy](../legal/license-policy.md#themes-inside-profile-packages)).
+  Otherwise the export is refused and nothing is written.
+- The bundled default theme is part of Glint and is never embedded.
+
+The archive is held to the archive rules of the theme reader and read back
+before it is moved into place. It is not a theme: `glint theme import` refuses
+it as `GLINT_MANIFEST_WRONG_KIND`. Importing a profile package is not part of
+PRF-006 and does not exist yet.
+
 ## Error codes
 
 All `GLINT_PROFILE_*` codes are listed by `ProfileErrorCode::ALL`. They share

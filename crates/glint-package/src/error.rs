@@ -115,6 +115,8 @@ pub enum ErrorCode {
     /// A file's full path in staging or in the store would be longer than
     /// [`MAX_PACKAGE_PATH_LEN`](crate::MAX_PACKAGE_PATH_LEN).
     PathTooLong,
+    /// Not a valid profile package.
+    InvalidProfile,
 }
 
 impl ErrorCode {
@@ -159,6 +161,7 @@ impl ErrorCode {
         ErrorCode::HashMismatch,
         ErrorCode::FileSetMismatch,
         ErrorCode::PathTooLong,
+        ErrorCode::InvalidProfile,
     ];
 
     /// The stable string form, e.g. `GLINT_PACKAGE_UNSAFE_PATH`.
@@ -203,6 +206,7 @@ impl ErrorCode {
             ErrorCode::HashMismatch => "GLINT_PACKAGE_HASH_MISMATCH",
             ErrorCode::FileSetMismatch => "GLINT_PACKAGE_FILE_SET_MISMATCH",
             ErrorCode::PathTooLong => "GLINT_PACKAGE_PATH_TOO_LONG",
+            ErrorCode::InvalidProfile => "GLINT_PACKAGE_INVALID_PROFILE",
         }
     }
 }
@@ -440,6 +444,8 @@ pub enum PackageError {
         /// The first difference.
         detail: String,
     },
+    /// A profile package breaks its format.
+    InvalidProfile(String),
     /// A file does not fit below Glint's own directory.
     PathTooLong {
         /// The directory the package's files go to.
@@ -496,6 +502,7 @@ impl PackageError {
             PackageError::HashMismatch { .. } => ErrorCode::HashMismatch,
             PackageError::FileSetMismatch { .. } => ErrorCode::FileSetMismatch,
             PackageError::PathTooLong { .. } => ErrorCode::PathTooLong,
+            PackageError::InvalidProfile(_) => ErrorCode::InvalidProfile,
         }
     }
 
@@ -652,6 +659,9 @@ impl fmt::Display for PackageError {
             }
             PackageError::FileSetMismatch { detail } => {
                 write!(f, "{INTEGRITY_NAME} does not fit the package: {detail}")
+            }
+            PackageError::InvalidProfile(detail) => {
+                write!(f, "invalid profile package: {detail}")
             }
             PackageError::PathTooLong {
                 root,

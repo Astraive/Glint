@@ -7,7 +7,7 @@ mod profile;
 mod theme;
 
 use std::fs;
-use std::io;
+use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 use glint_installer::InstallerFailure;
@@ -80,6 +80,7 @@ fn dispatch(invocation: &Invocation, json: bool, terminal: Terminal) -> Result<S
             invocation.flag("clear"),
         ),
         ["profile", "use"] => profile::use_profile(&invocation.args[0]),
+        ["profile", "export"] => profile::export(invocation, json, terminal),
         ["safe-mode"] => theme::safe_mode(),
         ["recover"] => theme::recover(),
         ["doctor"] => doctor::doctor(invocation, json, terminal),
@@ -374,6 +375,35 @@ fn theme_validate(input: &str) -> Result<Success, CliError> {
         },
     );
     Ok(Success { data, text })
+}
+
+/// Ask `question` on the terminal; only a yes counts. `--json` and a call
+/// without a terminal cannot ask, so there `needs_yes` says what `--yes` would
+/// confirm.
+fn confirm(
+    question: &str,
+    needs_yes: &str,
+    json: bool,
+    terminal: Terminal,
+) -> Result<bool, CliError> {
+    if json || !terminal.interactive {
+        return Err(CliError::new(
+            ErrorKind::Usage,
+            codes::CONFIRMATION_REQUIRED,
+            format!(
+                "{needs_yes}; confirm with `--yes` (required with --json or without a terminal)"
+            ),
+        ));
+    }
+    let mut stderr = io::stderr();
+    let _ = write!(stderr, "{question} [y/N] ");
+    let _ = stderr.flush();
+    let mut answer = String::new();
+    io::stdin()
+        .lock()
+        .read_line(&mut answer)
+        .map_err(|error| io_error(&error, "read the confirmation"))?;
+    Ok(matches!(answer.trim(), "y" | "Y" | "yes" | "YES" | "Yes"))
 }
 
 fn io_error(error: &io::Error, what: &str) -> CliError {

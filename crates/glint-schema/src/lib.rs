@@ -117,6 +117,7 @@ mod config;
 mod error;
 mod identity;
 mod integrity;
+mod license;
 mod manifest;
 mod parse;
 mod profile;
@@ -144,15 +145,16 @@ pub use integrity::{
     IntegrityError, MAX_PACKAGE_INTEGRITY_BYTES, PackageIntegrity,
     SUPPORTED_PACKAGE_INTEGRITY_SCHEMA_VERSION, parse_package_integrity,
 };
+pub use license::{REDISTRIBUTABLE_LICENSES, is_redistributable};
 pub use manifest::{
     Author, Compatibility, PackageKind, ParsedManifest, Platform, Renderer, RendererKind, Surface,
     ThemeManifest,
 };
 pub use profile::{
     LocalOnlyReason, LocalOnlyRef, LockProblem, LockProblemCode, MAX_PROFILE_BYTES,
-    PORTABLE_MONITOR_KEYS, Profile, ProfileError, ProfileErrorCode, ProfileLock,
+    PORTABLE_MONITOR_KEYS, Profile, ProfileError, ProfileErrorCode, ProfileLock, ProfilePackage,
     SUPPORTED_PROFILE_SCHEMA_VERSION, ThemeRef, TokenValue, Wallpaper, parse_profile,
-    parse_profile_lock, verify_profile_lock,
+    parse_profile_lock, parse_profile_package, verify_profile_lock,
 };
 
 pub use tokens::{

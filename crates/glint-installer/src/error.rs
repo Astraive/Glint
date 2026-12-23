@@ -59,6 +59,9 @@ pub enum ErrorCode {
     /// `glint_package::MAX_PACKAGE_PATH_LEN`; see
     /// [`InstallError::package_error`].
     PathTooLong,
+    /// A theme may not be embedded in a profile package: its license does not
+    /// allow it, or it is part of Glint.
+    EmbedRefused,
     /// The export destination is not a file path (a directory, or no file
     /// name).
     ExportDestinationInvalid,
@@ -102,6 +105,7 @@ impl ErrorCode {
         ErrorCode::StoreCorrupt,
         ErrorCode::ExportFailed,
         ErrorCode::PathTooLong,
+        ErrorCode::EmbedRefused,
         ErrorCode::ExportDestinationInvalid,
         ErrorCode::BundledInvalid,
         ErrorCode::ReservedId,
@@ -132,6 +136,7 @@ impl ErrorCode {
             ErrorCode::StoreCorrupt => "GLINT_INSTALL_STORE_CORRUPT",
             ErrorCode::ExportFailed => "GLINT_INSTALL_EXPORT_FAILED",
             ErrorCode::PathTooLong => "GLINT_INSTALL_PATH_TOO_LONG",
+            ErrorCode::EmbedRefused => "GLINT_INSTALL_EMBED_REFUSED",
             ErrorCode::ExportDestinationInvalid => "GLINT_INSTALL_EXPORT_DESTINATION_INVALID",
             ErrorCode::BundledInvalid => "GLINT_INSTALL_BUNDLED_INVALID",
             ErrorCode::ReservedId => "GLINT_INSTALL_RESERVED_ID",
@@ -216,6 +221,13 @@ pub enum InstallError {
     Export(glint_package::PackageError),
     /// The package does not fit in the store.
     PathTooLong(glint_package::PackageError),
+    /// A theme must not go into a profile package.
+    EmbedRefused {
+        /// Its ID and version.
+        theme: String,
+        /// Its license; `None` for the bundled default theme.
+        license: Option<String>,
+    },
     /// The export destination is unusable.
     ExportDestinationInvalid(PathBuf),
     /// The embedded default theme archive could not be staged.
@@ -271,6 +283,7 @@ impl InstallError {
             InstallError::StoreCorrupt { .. } => ErrorCode::StoreCorrupt,
             InstallError::Export(_) => ErrorCode::ExportFailed,
             InstallError::PathTooLong(_) => ErrorCode::PathTooLong,
+            InstallError::EmbedRefused { .. } => ErrorCode::EmbedRefused,
             InstallError::ExportDestinationInvalid(_) => ErrorCode::ExportDestinationInvalid,
             InstallError::Bundled(_) => ErrorCode::BundledInvalid,
             InstallError::ReservedId(_) => ErrorCode::ReservedId,
@@ -452,6 +465,22 @@ impl fmt::Display for InstallError {
             ),
             InstallError::Export(error) => write!(f, "export failed: {error}"),
             InstallError::PathTooLong(error) => write!(f, "{error}"),
+            InstallError::EmbedRefused {
+                theme,
+                license: Some(license),
+            } => write!(
+                f,
+                "{theme} cannot be put into the package: its license {license:?} is not one that \
+                 lets anyone pass it on. Export the profile without it; the package names the \
+                 theme, and the other person gets it from its author"
+            ),
+            InstallError::EmbedRefused {
+                theme,
+                license: None,
+            } => write!(
+                f,
+                "{theme} is part of Glint and is never put into a package"
+            ),
             InstallError::ExportDestinationInvalid(path) => write!(
                 f,
                 "export destination {} is not a file path",

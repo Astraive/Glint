@@ -3,7 +3,6 @@
 //! the support bundle file.
 
 use std::fs;
-use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 use glint_diagnostics::{Findings, support_bundle};
@@ -12,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::Terminal;
 use crate::cli::Invocation;
-use crate::error::{CliError, ErrorKind, codes};
+use crate::error::CliError;
 use crate::ipc;
 use crate::output::Success;
 
@@ -36,26 +35,12 @@ fn include_sensitive(
     if confirmed {
         return Ok(true);
     }
-    if json || !terminal.interactive {
-        return Err(CliError::new(
-            ErrorKind::Usage,
-            codes::CONFIRMATION_REQUIRED,
-            "`--include-sensitive` shows your user name, home and Glint paths and the \
-             computer name; confirm with `--yes` (required with --json or without a terminal)",
-        ));
-    }
-    let mut stderr = io::stderr();
-    let _ = write!(
-        stderr,
-        "Include your user name, home and Glint paths and the computer name in the output? [y/N] "
-    );
-    let _ = stderr.flush();
-    let mut answer = String::new();
-    io::stdin()
-        .lock()
-        .read_line(&mut answer)
-        .map_err(|error| super::io_error(&error, "read the confirmation"))?;
-    Ok(matches!(answer.trim(), "y" | "Y" | "yes" | "YES" | "Yes"))
+    super::confirm(
+        "Include your user name, home and Glint paths and the computer name in the output?",
+        "`--include-sensitive` shows your user name, home and Glint paths and the computer name",
+        json,
+        terminal,
+    )
 }
 
 /// `glint doctor [-o PATH] [--include-sensitive [--yes]]`.

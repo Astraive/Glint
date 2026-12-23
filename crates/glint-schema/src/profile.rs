@@ -582,7 +582,70 @@ impl ProfileLock {
     }
 }
 
+/// The `glint.json` of a profile package (PRF-006): `kind: "profile"` and
+/// which profile it is. The profile, its lock and any embedded themes are
+/// files beside it, always under the same names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ProfilePackage {
+    /// The profile's ID.
+    pub id: String,
+    /// Its display name.
+    pub name: String,
+}
+
+impl ProfilePackage {
+    /// The value of `kind`.
+    pub const KIND: &'static str = "profile";
+
+    /// The package manifest for `profile`.
+    pub fn of(profile: &Profile) -> Self {
+        Self {
+            id: profile.id.clone(),
+            name: profile.name.clone(),
+        }
+    }
+
+    /// The canonical `glint.json` text, which [`parse_profile_package`] reads
+    /// back.
+    pub fn to_json_string(&self) -> String {
+        let quote = |text: &str| Value::String(text.to_owned()).to_string();
+        format!(
+            "{{\n  \"schemaVersion\": {SUPPORTED_PROFILE_SCHEMA_VERSION},\n  \"kind\": {},\n  \
+             \"id\": {},\n  \"name\": {}\n}}\n",
+            quote(Self::KIND),
+            quote(&self.id),
+            quote(&self.name)
+        )
+    }
+}
+
 // ------------------------------------------------------------- parsing
+
+/// Parse and validate the `glint.json` of a profile package.
+///
+/// # Errors
+///
+/// A [`ProfileError`] for the first problem, e.g.
+/// [`ProfileErrorCode::InvalidValue`] at `/kind` for a theme.
+pub fn parse_profile_package(text: &str) -> Result<ProfilePackage> {
+    let document = load_json_object(text, MAX_PROFILE_BYTES, "profile package manifest")?;
+    let root = Obj::root(&document);
+    schema_version(&root)?;
+    let kind = root.required("kind")?;
+    if kind.as_str() != Some(ProfilePackage::KIND) {
+        return Err(ProfileError::new(
+            ProfileErrorCode::InvalidValue,
+            "/kind",
+            format!("must be {:?}, not {kind}", ProfilePackage::KIND),
+        ));
+    }
+    root.deny_unknown(&["schemaVersion", "kind", "id", "name"])?;
+    Ok(ProfilePackage {
+        id: profile_id(root.required("id")?, "/id")?,
+        name: text_value(root.required("name")?, "/name", MAX_NAME_LEN)?,
+    })
+}
 
 /// Parse and validate a `profile.json`.
 ///
