@@ -156,6 +156,49 @@ fn one_picture_is_downloaded_when_it_is_asked_for() {
     assert_eq!(unlisted.code, "GLINT_REGISTRY_PACKAGE_NOT_FOUND");
 }
 
+/// SRC-007: what was listed stays, and no list, picture or theme is asked for.
+#[test]
+fn with_network_offline_no_server_is_asked() {
+    let fixture = fixture();
+    lists(&fixture, DiscoverMode::Current);
+    fixture.internet.requests();
+    std::fs::write(fixture.paths.config_file(), "[network]\noffline = true\n").unwrap();
+
+    let refreshed = lists(&fixture, DiscoverMode::Refresh);
+    assert_eq!(refreshed[0].state, Some("stale"));
+    assert_eq!(ids(&refreshed[0]), ["official.carbon", "official.mono"]);
+    let problem = refreshed[0].problem.as_ref().unwrap();
+    assert_eq!(problem.code, "GLINT_REGISTRY_OFFLINE");
+    assert!(problem.message.contains("network.offline"), "{problem:?}");
+    let picture = fixture
+        .bridge
+        .registry_image("official", "official.mono", "1.0.0")
+        .unwrap_err();
+    assert_eq!(picture.code, "GLINT_REGISTRY_OFFLINE");
+
+    let server = serve(
+        &fixture.paths,
+        Arc::new(Hub::new(CoreSnapshot::new(1))),
+        Arc::new(Recording(Mutex::default())),
+        ServerOptions::named("glint-test/0"),
+    )
+    .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let get = || {
+        fixture
+            .bridge
+            .download("official", "official.mono", "1.0.0", folder.path())
+    };
+    assert_eq!(get().unwrap_err().code, "GLINT_SOURCE_OFFLINE");
+    assert!(fixture.internet.requests().is_empty());
+
+    // The setting counts from the next click on.
+    std::fs::write(fixture.paths.config_file(), "").unwrap();
+    assert!(get().is_ok());
+    assert_eq!(fixture.internet.requests().len(), 1);
+    server.stop();
+}
+
 /// A core that calls every file Mono 1.0.0 and records the imports.
 struct Recording(Mutex<Vec<GlintRequest>>);
 

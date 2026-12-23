@@ -18,6 +18,7 @@ use glint_registry::{
     RegistryErrorCode as C, Repository, find, newest,
 };
 use glint_schema::PackageOrigin;
+use glint_sources::http::HttpClient;
 use glint_sources::{ArtifactSource, SourceError, SourceErrorCode, SourceKind};
 use serde::{Deserialize, Serialize};
 
@@ -134,14 +135,25 @@ impl Listed {
 struct Registries {
     config: RegistryConfig,
     client: RegistryClient,
+    http: HttpClient,
 }
 
 impl Bridge {
     fn registries(&self) -> Result<Registries, Problem> {
         let paths = self.paths()?;
         let config = RegistryConfig::load(paths).map_err(|error| registry_problem(&error))?;
-        let client = RegistryClient::new(self.http().clone(), paths, &config);
-        Ok(Registries { config, client })
+        // `network.offline` is read each time, like the rest of the file.
+        let http = if config.offline {
+            config.http()
+        } else {
+            self.http().clone()
+        };
+        let client = RegistryClient::new(http.clone(), paths, &config);
+        Ok(Registries {
+            config,
+            client,
+            http,
+        })
     }
 
     /// What every registry lists. One that cannot be read says why, next to
@@ -151,7 +163,7 @@ impl Bridge {
     ///
     /// When `config.toml` cannot be read.
     pub fn discover(&self, mode: DiscoverMode) -> Result<Discovered, Problem> {
-        let Registries { config, client } = self.registries()?;
+        let Registries { config, client, .. } = self.registries()?;
         // One registry that does not answer must not hold up the others.
         let mut registries = thread::scope(|scope| {
             let client = &client;
@@ -224,14 +236,14 @@ impl Bridge {
             return Err(source_problem(&SourceError::Unsupported {
                 kind: SourceKind::Git,
                 note: "the registry lists a directory of its repository, not a .glint; \
-                       reading one needs a Git client (SRC-003)",
+                       `glint theme install` can read one, the manager cannot yet",
             }));
         }
         let url = Repository::from(configured)
             .file_url(&entry.path)
             .map_err(|error| registry_problem(&error))?;
         let digest = entry.integrity.as_str().trim_start_matches("sha256:");
-        let download = ArtifactSource::new(self.http().clone())
+        let download = ArtifactSource::new(registries.http.clone())
             .download(&url, Some(digest), folder)
             .map_err(|error| source_problem(&error))?;
         let path = folder.join(format!("{}-{}.glint", entry.id, entry.version));
