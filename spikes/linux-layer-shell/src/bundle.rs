@@ -75,21 +75,20 @@ pub fn asset_for_url(url: &str) -> Option<Asset> {
 pub struct Theme {
     pub policy: RendererPolicy,
     pub entry: String,
-    staging: PathBuf,
-    // Deletes the extracted package when dropped.
-    staged: Option<StagedPackage>,
+    // Both delete what they hold, in this order.
+    _staged: StagedPackage,
+    staging: tempfile::TempDir,
 }
 
 impl Theme {
     /// Opens the theme's `panel` surface.
     pub fn open(path: &Path) -> Result<Self, String> {
-        let staging =
-            std::env::temp_dir().join(format!("glint-spike-theme-{}", std::process::id()));
+        let staging = tempfile::tempdir().map_err(|e| e.to_string())?;
         let source = ThemeSource::LocalDirectory {
             path: path.to_owned(),
         };
         let staged = LocalSource::new()
-            .stage(&source, &staging)
+            .stage(&source, staging.path())
             .map_err(|e| e.to_string())?;
         let package = &staged.candidate;
         let origin = AssetOrigin::open(
@@ -108,8 +107,8 @@ impl Theme {
         Ok(Self {
             policy: RendererPolicy::new(origin),
             entry,
+            _staged: staged,
             staging,
-            staged: Some(staged),
         })
     }
 
@@ -139,13 +138,6 @@ impl Theme {
             .map(|e| format!("{:?} {} {} x{}", e.kind, e.reason, e.target, e.count))
             .collect();
         lines.join("; ")
-    }
-}
-
-impl Drop for Theme {
-    fn drop(&mut self) {
-        self.staged.take();
-        let _ = std::fs::remove_dir(&self.staging);
     }
 }
 
@@ -342,7 +334,7 @@ mod tests {
             assert!(theme.policy.check(kind, url).is_err());
         }
         assert_eq!(theme.missing_refusals(), ["CspViolation csp"]);
-        let staging = theme.staging.clone();
+        let staging = theme.staging.path().to_owned();
         drop(theme);
         assert!(!staging.exists());
     }
