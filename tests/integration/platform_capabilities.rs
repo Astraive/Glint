@@ -91,10 +91,22 @@ fn every_session_gets_its_adapter_and_nothing_is_offered_without_a_provider() {
         service.refresh().unwrap();
         assert!(service.snapshot().iter().count() > 0, "{name}");
         for capability in service.snapshot().iter() {
-            let Availability::Unavailable { reason } = &capability.availability else {
-                panic!("{name}: {capability:?} without a provider");
-            };
-            assert!(!reason.detail().trim().is_empty(), "{name}: {capability:?}");
+            match &capability.availability {
+                Availability::Unavailable { reason } => {
+                    assert!(!reason.detail().trim().is_empty(), "{name}: {capability:?}");
+                }
+                // Whatever the machine that runs this test has. Only the
+                // adapter of its own system can offer anything.
+                usable => {
+                    let provided = ["system.", "native.", "desktop.windows."]
+                        .iter()
+                        .any(|start| capability.id.as_str().starts_with(start));
+                    assert!(
+                        provided && session.os() == std::env::consts::OS,
+                        "{name}: {usable:?} {capability:?} without a provider"
+                    );
+                }
+            }
         }
     }
 }

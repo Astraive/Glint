@@ -686,6 +686,9 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             if self.panic.take() {
                 self.toggle_surfaces();
             }
+            if self.panic.take_recover() {
+                self.recover();
+            }
             if refreshed.elapsed() >= self.options.capability_refresh {
                 self.refresh_capabilities();
                 refreshed = Instant::now();
@@ -739,6 +742,22 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 warnings::SURFACE_FAILED,
                 format!("presenting {}: {error}", theme.theme_id),
             ),
+        }
+    }
+
+    /// Turn safe mode on, whatever is shown now (WIN-013). Surfaces that the
+    /// emergency switch keeps closed are allowed again, so that the default
+    /// theme comes back.
+    pub fn recover(&mut self) {
+        if self.shell.status() == ShellStatus::Disabled {
+            self.shell.resume();
+        }
+        if let Err(error) = self.perform(ThemeOperation::SafeMode) {
+            self.warn(
+                BootStage::SelectTheme,
+                warnings::RECOVERY_FAILED,
+                format!("safe mode is not on: {error}"),
+            );
         }
     }
 
