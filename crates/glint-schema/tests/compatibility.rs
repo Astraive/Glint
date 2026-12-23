@@ -411,10 +411,13 @@ fn ignored_fields_still_obey_document_level_rules() {
 
 #[test]
 fn warning_codes_are_stable() {
-    assert_eq!(WarningCode::ALL, &[WarningCode::UnknownField]);
+    let codes: Vec<&str> = WarningCode::ALL.iter().map(|code| code.as_str()).collect();
     assert_eq!(
-        WarningCode::UnknownField.as_str(),
-        "GLINT_MANIFEST_WARN_UNKNOWN_FIELD"
+        codes,
+        [
+            "GLINT_MANIFEST_WARN_UNKNOWN_FIELD",
+            "GLINT_MANIFEST_WARN_UNKNOWN_INTEGRATION",
+        ]
     );
 }
 
@@ -429,6 +432,8 @@ fn json_schema_mirrors_the_sensitivity_table() {
         "/properties/compatibility/additionalProperties",
         "/properties/renderer/additionalProperties",
         "/$defs/surface/additionalProperties",
+        "/$defs/variant/additionalProperties",
+        "/$defs/variantSurface/additionalProperties",
     ];
     for pointer in closed {
         assert_eq!(schema.pointer(pointer), Some(&json!(false)), "{pointer}");
