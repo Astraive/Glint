@@ -1,6 +1,6 @@
 [package]
 name = "glint-renderer"
-description = "What a theme renderer may load: the per-package glint:// asset origin, its CSP and the navigation policy."
+description = "What a theme renderer may load and ask for: the per-package glint:// asset origin, its CSP, the navigation policy and the permission-checked bridge."
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,16 @@ publish.workspace = true
 # No webview or OS binding here: the native adapters hand every request of
 # their engine to this crate and send back its answer (ADR 0017).
 [dependencies]
+glint-events = { path = "../glint-events" }
 glint-package = { path = "../glint-package" }
+glint-platform = { path = "../glint-platform" }
+glint-schema = { path = "../glint-schema" }
+glint-storage = { path = "../glint-storage" }
+glint-surfaces = { path = "../glint-surfaces" }
+# Random page tokens of the bridge.
+getrandom = "0.4.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 # The same version glint-package uses; checks every file before it is served.
 sha2 = "0.11.1"
 
@@ -19,7 +28,6 @@ sha2 = "0.11.1"
 # Tests serve packages that really went through the installer.
 glint-installer = { path = "../glint-installer" }
 glint-sources = { path = "../glint-sources" }
-glint-storage = { path = "../glint-storage" }
 tempfile = "3.27.0"
 
 [lints]

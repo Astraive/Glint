@@ -180,7 +180,9 @@ fn a_running_core_shows_a_revoked_permission_at_once() {
     // What the core itself presents, not what the database says.
     let presented = || {
         let status = home.data(&["status"], "status");
-        status["theme"]["presented"]["resolution"][0]["permissions"].clone()
+        let surfaces = status["theme"]["presented"]["resolution"].as_array();
+        let panel = surfaces.unwrap().iter().find(|r| r["surface"] == "panel");
+        panel.unwrap()["permissions"].clone()
     };
     assert_eq!(
         presented(),

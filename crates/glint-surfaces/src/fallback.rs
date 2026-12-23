@@ -4,7 +4,7 @@ use std::fmt;
 
 use crate::{
     BackendError, BackendErrorKind, BackendSurface, ReservationDecision, ReservationDeferral,
-    SurfaceBackend, SurfaceDefinition, plan_reservation,
+    SurfaceBackend, SurfaceDefinition, SurfaceGrants, check_surface, plan_reservation,
 };
 
 /// The package supplying a selected surface, kept separate from its entry path.
@@ -168,14 +168,19 @@ fn recover(
     let Some(default) = by_id(id, defaults) else {
         return RecoveryOutcome::NoCompatibleDefault(None);
     };
-    if let Err(error) = backend
-        .check_placement(default.placement.kind)
-        .and_then(|()| compatible(SurfaceSource::Default, default))
-        .and_then(|()| check_recovery_reservation(backend, default))
-    {
-        return RecoveryOutcome::NoCompatibleDefault(Some(error));
-    }
-    if let Err(error) = backend.create(default) {
+    // The default theme is part of Glint, so the user need not allow it.
+    let layer = match check_surface(default, SurfaceGrants::ALL, backend.marks_surfaces())
+        .map_err(|refusal| BackendError::new(refusal.kind(), refusal.to_string()))
+        .and_then(|layer| {
+            backend.check_placement(default.placement.kind)?;
+            compatible(SurfaceSource::Default, default)?;
+            check_recovery_reservation(backend, default)?;
+            Ok(layer)
+        }) {
+        Ok(layer) => layer,
+        Err(error) => return RecoveryOutcome::NoCompatibleDefault(Some(error)),
+    };
+    if let Err(error) = backend.create(default, layer) {
         return RecoveryOutcome::RecoveryFailed {
             error,
             cleanup_error: None,

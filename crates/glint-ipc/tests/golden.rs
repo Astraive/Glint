@@ -321,6 +321,7 @@ fn every_request_type_is_listed_and_round_trips() {
         GlintRequest::ProfileUse {
             profile: "work".into(),
         },
+        GlintRequest::ManagerOpen,
         GlintRequest::ProfileExport {
             profile: "work".into(),
             embed: Vec::new(),
@@ -346,7 +347,10 @@ fn every_request_type_is_listed_and_round_trips() {
             request.type_name().starts_with("theme-")
                 || request.type_name().starts_with("profile-")
                 || request.type_name().starts_with("permission-")
-                || matches!(request.type_name(), "safe-mode" | "recover-apply"),
+                || matches!(
+                    request.type_name(),
+                    "safe-mode" | "recover-apply" | "manager-open"
+                ),
             "{}",
             request.type_name()
         );

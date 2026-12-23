@@ -45,7 +45,7 @@ fn a_tampered_package_triggers_the_default_theme_with_a_diagnostic() {
         "{:?}",
         entries(&ready.theme)
     );
-    assert!(entries(&ready.theme).contains(&("panel", "surfaces/panel/index.html")));
+    assert!(entries(&ready.theme).contains(&("panel", "dist/panel/index.html")));
     // Clients are told what that means (INS-006).
     let ipc = CoreIpc::new();
     ipc.publish_ready(ready);

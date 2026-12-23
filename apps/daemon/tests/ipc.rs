@@ -43,7 +43,14 @@ fn a_subscriber_gets_the_snapshot_then_every_shutdown_delta_in_order() {
     else {
         panic!("capabilities");
     };
-    assert_eq!(capabilities.adapter, "headless");
+    // The adapter for this session (CAP-007). No provider is wired yet.
+    assert!(
+        capabilities.adapter.starts_with(std::env::consts::OS),
+        "{capabilities:?}"
+    );
+    assert!(capabilities.advertised > 0);
+    assert_eq!(capabilities.usable, 0);
+    assert_eq!(capabilities.discovery_error, None);
 
     // Subscription: the snapshot first.
     let mut subscription = Client::connect(&paths).unwrap().subscribe().unwrap();

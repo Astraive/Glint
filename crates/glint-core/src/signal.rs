@@ -1,5 +1,6 @@
 //! [`ShutdownSignal`]: one place every shutdown trigger converges (COR-002).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -84,5 +85,30 @@ impl ShutdownSignal {
             .wait_timeout_while(slot, timeout, |reason| reason.is_none())
             .unwrap_or_else(PoisonError::into_inner);
         slot.clone()
+    }
+}
+
+/// The user's emergency switch (SRF-005). A shortcut presses it from any thread;
+/// the runtime closes every surface at the first press and opens them again at
+/// the next. It acts between two operations, so one that is running is finished
+/// first.
+#[derive(Debug, Clone, Default)]
+pub struct PanicSwitch {
+    pressed: Arc<AtomicBool>,
+}
+
+impl PanicSwitch {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// The shortcut was pressed.
+    pub fn press(&self) {
+        // Pressing again before the runtime could act asks for the same thing.
+        self.pressed.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn take(&self) -> bool {
+        self.pressed.swap(false, Ordering::SeqCst)
     }
 }

@@ -8,6 +8,7 @@
 //! changes. Every value crossing the contract is owned data: no handle to
 //! the database or the installer ever leaves the daemon.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -17,7 +18,7 @@ use glint_platform::{
 };
 use glint_schema::{AppConfig, ConfigDiagnostic, ConfigErrorCode};
 use glint_storage::{ActiveTheme, GlintPaths};
-use glint_surfaces::SurfaceDefinition;
+use glint_surfaces::{SurfaceDefinition, SurfaceGrants};
 
 use crate::apply::{ApplyRequest, DesiredState};
 use crate::error::{DaemonError, refusal_failure};
@@ -54,6 +55,17 @@ pub trait DaemonService {
     /// [`ErrorCode::InvalidState`](crate::ErrorCode::InvalidState) before
     /// [`resolve_config`](Self::resolve_config).
     fn discover_capabilities(&mut self) -> Result<CapabilityReport, DaemonError>;
+
+    /// Ask the adapter again while serving. Returns the new report when the
+    /// availability of anything changed, `None` when all is as before. A
+    /// service without live capabilities keeps the default.
+    ///
+    /// # Errors
+    ///
+    /// [`DaemonError::InvalidState`] before discovery.
+    fn refresh_capabilities(&mut self) -> Result<Option<CapabilityReport>, DaemonError> {
+        Ok(None)
+    }
 
     /// Load the active profile and its lock, verify every release it names
     /// against its content address, and resolve what each surface presents.
@@ -218,7 +230,8 @@ pub struct ConfigReport {
     pub settings: AppConfig,
 }
 
-/// What [`DaemonService::discover_capabilities`] found.
+/// What [`DaemonService::discover_capabilities`] or
+/// [`refresh_capabilities`](DaemonService::refresh_capabilities) found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CapabilityReport {
@@ -403,6 +416,9 @@ pub struct ThemeSelection {
     /// comes from the release its report in
     /// [`resolution`](Self::resolution) names.
     pub surfaces: Vec<SurfaceDefinition>,
+    /// What the user allowed each of them beyond an ordinary window, by
+    /// surface ID (SEC-003).
+    pub grants: BTreeMap<String, SurfaceGrants>,
     /// Resolved surfaces left out because their capability is unusable.
     pub skipped: Vec<SkippedSurface>,
     /// Per-surface diagnostics, lock drift and the offered migration.

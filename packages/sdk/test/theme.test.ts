@@ -15,6 +15,7 @@ const context = {
   bounds: { x: -20, y: 0, width: 640, height: 48 },
   reducedMotion: true,
   locale: "en-IN",
+  grants: ["system.audio.read"],
 } satisfies ThemeRuntimeContext;
 
 function reply(request: BridgeRequest, value: unknown) {

@@ -1155,6 +1155,7 @@ dependencies = [
  "glint-linux",
  "glint-package",
  "glint-permissions",
+ "glint-renderer",
  "glint-schema",
  "glint-sources",
  "glint-storage",
@@ -1176,6 +1177,7 @@ dependencies = [
  "glint-profiles",
  "glint-schema",
  "glint-shell",
+ "glint-sources",
  "glint-storage",
  "serde_json",
  "tempfile",
@@ -1202,7 +1204,11 @@ version = "0.0.0"
 dependencies = [
  "glint-core",
  "glint-ipc",
+ "glint-linux",
+ "glint-macos",
+ "glint-package",
  "glint-storage",
+ "glint-windows",
  "tempfile",
 ]
 
@@ -1339,10 +1345,17 @@ dependencies = [
 name = "glint-renderer"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.3",
+ "glint-events",
  "glint-installer",
  "glint-package",
+ "glint-platform",
+ "glint-schema",
  "glint-sources",
  "glint-storage",
+ "glint-surfaces",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
 ]
@@ -1361,8 +1374,10 @@ dependencies = [
 name = "glint-shell"
 version = "0.0.0"
 dependencies = [
+ "glint-platform",
  "glint-schema",
  "glint-surfaces",
+ "serde_json",
 ]
 
 [[package]]
@@ -1417,10 +1432,13 @@ name = "glint-tests"
 version = "0.0.0"
 dependencies = [
  "glint-core",
+ "glint-linux",
+ "glint-macos",
  "glint-package",
  "glint-platform",
  "glint-schema",
  "glint-storage",
+ "glint-windows",
  "serde_json",
  "tempfile",
 ]
