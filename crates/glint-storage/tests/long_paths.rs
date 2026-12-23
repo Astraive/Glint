@@ -183,3 +183,16 @@ fn a_refused_path_keeps_the_existing_state() {
         DIGEST
     );
 }
+
+/// Scratch only: shows what the ordinary path does without `sqlite_file`.
+#[test]
+fn control_ordinary_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    for total in [259, 260, 300] {
+        let root = root_for(tmp.path(), tmp.path().as_os_str().len(), total);
+        let paths = GlintPaths::under_root(root).unwrap();
+        paths.ensure_dirs().unwrap();
+        let result = glint_storage::rusqlite::Connection::open(paths.database_file());
+        println!("CONTROL {total}: opened={}", result.is_ok());
+    }
+}
