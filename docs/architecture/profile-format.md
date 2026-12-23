@@ -209,6 +209,13 @@ change the base theme and the per-surface `surfaces` entries only; the layout,
 token overrides, the wallpaper and monitors in a profile are kept as they
 are.
 
+An approved theme update (INS-008) locks every profile that names the old release
+to the new one, in one transaction. Before it is approved, the core resolves each
+of them a second time as if the new release were installed, and `compare`
+(`crates/glint-profiles/src/compare.rs`, PRF-007) says for every surface whether it
+is unchanged, updated, `replaced` because the new release no longer has it,
+added or removed. Nothing is written for that.
+
 ## Locking and fallback
 
 Status: **proposed** (PRF-002). The ticket proposed
