@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use glint_events::{
-    Activation, EventBus, Provider, ProviderError, SystemEvent, Volume, Workspaces,
+    Activation, Brightness, EventBus, Provider, ProviderError, SystemEvent, Volume, Workspaces,
 };
 use glint_platform::mock::MockAdapter;
 use glint_platform::{
@@ -76,6 +76,10 @@ impl BridgeHost for System {
     }
     fn switch_workspace(&mut self, _: u32) -> Result<Workspaces, BridgeError> {
         unreachable!("no system of these tests has workspaces")
+    }
+    fn set_brightness(&mut self, percent: u8) -> Result<Brightness, BridgeError> {
+        self.done.push(format!("brightness {percent}"));
+        Ok(Brightness::new(percent).unwrap())
     }
     fn shut_down(&mut self, restart: bool) -> Result<(), BridgeError> {
         self.done.push(format!("shut down, restart {restart}"));

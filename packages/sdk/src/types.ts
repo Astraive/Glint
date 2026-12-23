@@ -80,6 +80,7 @@ export interface ThemeClient {
 
 type Reading<Topic extends EventTopic> = Extract<EventReading, { topic: Topic }>;
 export type AudioReading = Reading<"audio">;
+export type BrightnessReading = Reading<"brightness">;
 export type WorkspacesReading = Reading<"workspaces">;
 
 /** At least one of both. */
@@ -107,6 +108,7 @@ export type BridgeOperation =
     }
   | { readonly method: "system.audio.set"; readonly params: AudioChange }
   | { readonly method: "desktop.workspaces.switch"; readonly params: { readonly index: number } }
+  | { readonly method: "system.brightness.set"; readonly params: { readonly percent: number } }
   | {
       readonly method: "system.power.sleep";
       readonly params: Readonly<Record<string, never>>;
@@ -203,6 +205,8 @@ export interface GlintClient {
   readonly system: {
     /** Answers with what the system reports after the change. */
     readonly audio: { set(change: AudioChange): Promise<Result<AudioReading>> };
+    /** Whole percent, 0 to 100. */
+    readonly brightness: { set(percent: number): Promise<Result<BrightnessReading>> };
     /** Ask the user first: unsaved work can be lost. */
     readonly power: {
       sleep(): Promise<Result<void>>;

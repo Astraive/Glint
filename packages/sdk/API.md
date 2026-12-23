@@ -232,6 +232,23 @@ const louder = await glint.system.audio.set({ percent: 60 });
 if (louder.ok) console.log(louder.value.percent); // what the system reports
 ```
 
+### `system.brightness.set(percent)`
+
+- **Input:** a whole number from 0 to 100
+- **Output:** the `brightness` reading that the system reports after the change, which can differ from the request
+- **Capability:** `system.brightness.write`
+- **Permission:** `system.brightness.write`, granted to the theme
+- **Systems:** no system has a provider yet, so it is `unavailable` everywhere except in the mock. An external display often cannot be changed
+- **Errors:** `permission-denied`, `unavailable` without such a display, `unsupported` for invalid input or a host that cannot do it, `timeout`, `failure` (malformed answer), `unavailable` (no host)
+- **Rate:** each call is one write; use `useBrightness().setBrightness` for a slider, it merges them to one per 50 ms
+- **Privacy:** changes the display for everyone who looks at it
+- **Fallback:** show the value `read-only`
+
+```ts
+const dimmer = await glint.system.brightness.set(40);
+if (dimmer.ok) console.log(dimmer.value.percent); // what the system reports
+```
+
 ### `system.power.sleep()`
 
 - **Input:** none
@@ -485,18 +502,18 @@ return battery.state === "ready" ? <span>{battery.value.percent} %</span> : null
 ### `useBrightness()`
 
 - **Input:** none
-- **Output:** `value.percent`
-- **Capability:** `system.brightness.read`
-- **Permission:** `system.brightness.read`, granted to the theme
+- **Output:** `value` that the host confirmed, `pending`, `writeError`, and `setBrightness(percent)`
+- **Capability:** `system.brightness.read`; `system.brightness.write` to change it
+- **Permission:** `system.brightness.read`; `system.brightness.write` to change it, granted to the theme
 - **Systems:** no system has a provider yet, so it is `unavailable` everywhere except in the mock. An external display often reports none
 - **Errors:** `state` is `permission-denied` or `unavailable` with `error`, and the value is gone
-- **Rate:** renders on change
+- **Rate:** renders on change; writes are merged as for `useAudio`
 - **Privacy:** one number; no name of the display
-- **Fallback:** leave it out
+- **Fallback:** `read-only` keeps the value and refuses changes; leave it out when there is none
 
 ```tsx
 const brightness = useBrightness();
-return brightness.state === "ready" ? <span>{brightness.value.percent} %</span> : null;
+return "value" in brightness ? <span>{brightness.value.percent} %</span> : null;
 ```
 
 ### `useNetwork()`

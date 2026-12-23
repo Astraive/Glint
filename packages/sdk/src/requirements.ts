@@ -17,6 +17,7 @@ export const TOPIC_CAPABILITIES = {
 export const WRITE_CAPABILITIES = {
   "system.audio.set": "system.audio.write",
   "desktop.workspaces.switch": "desktop.workspaces.switch",
+  "system.brightness.set": "system.brightness.write",
   "system.power.sleep": "system.power.sleep",
   "system.power.shutdown": "system.power.shutdown",
 } as const satisfies Record<string, CapabilityId>;

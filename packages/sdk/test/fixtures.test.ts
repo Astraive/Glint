@@ -27,6 +27,7 @@ const calls: Record<string, Call> = {
   "surfaces.close": (glint, { id }) => glint.surfaces.close(id),
   "system.audio.set": (glint, change) => glint.system.audio.set(change),
   "desktop.workspaces.switch": (glint, { index }) => glint.desktop.workspaces.switchTo(index),
+  "system.brightness.set": (glint, { percent }) => glint.system.brightness.set(percent),
   "system.power.sleep": (glint) => glint.system.power.sleep(),
   "system.power.shutdown": (glint, options) => glint.system.power.shutDown(options),
   "theme.storage.get": (glint, { key }) => glint.theme.storage.get(key),

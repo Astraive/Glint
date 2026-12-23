@@ -163,6 +163,12 @@ export function createMockHost(options: MockHostOptions = {}) {
             : undefined,
         );
       }
+      case "system.brightness.set": {
+        const { percent } = request.params;
+        return write(WRITE_CAPABILITIES["system.brightness.set"], "brightness", (current) =>
+          current.topic === "brightness" ? { topic: "brightness", percent } : undefined,
+        );
+      }
       case "desktop.workspaces.switch": {
         const { index } = request.params;
         return write(WRITE_CAPABILITIES["desktop.workspaces.switch"], "workspaces", (current) =>

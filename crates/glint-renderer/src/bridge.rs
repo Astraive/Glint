@@ -14,7 +14,9 @@ mod settings;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-use glint_events::{BusError, Delivery, EventBus, Provider, ProviderError, Volume, Workspaces};
+use glint_events::{
+    Brightness, BusError, Delivery, EventBus, Provider, ProviderError, Volume, Workspaces,
+};
 use glint_platform::{Availability, CapabilityId, CapabilitySnapshot, ErrorCategory};
 use serde_json::{Value, json};
 
@@ -161,6 +163,16 @@ pub trait BridgeHost {
     ///
     /// Why it could not.
     fn switch_workspace(&mut self, index: u32) -> Result<Workspaces, BridgeError>;
+    /// Change the brightness of the display, and return what the system reports
+    /// then.
+    ///
+    /// # Errors
+    ///
+    /// Why it could not. A host without a way to do it says `unsupported`.
+    fn set_brightness(&mut self, percent: u8) -> Result<Brightness, BridgeError> {
+        let _ = percent;
+        Err(BridgeError::unsupported("this host cannot do that"))
+    }
     /// Put the computer to sleep. The page has asked the user; the user allowed
     /// the theme to do this at all.
     ///
@@ -399,6 +411,9 @@ impl<P: Provider> Bridge<P> {
             Method::SetAudio(change) => methods::reading(glint_events::SystemEvent::Volume(
                 host.set_audio(change.percent, change.muted)?,
             )),
+            Method::SetBrightness(percent) => methods::reading(
+                glint_events::SystemEvent::Brightness(host.set_brightness(percent)?),
+            ),
             Method::SwitchWorkspace(index) => methods::reading(
                 glint_events::SystemEvent::Workspaces(host.switch_workspace(index)?),
             ),
