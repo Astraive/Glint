@@ -1,0 +1,31 @@
+[package]
+name = "glint-registry"
+description = "Registry client: configured registries, their cached discovery indexes, search and previews."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The index parser and the application config with its registries.
+glint-schema = { path = "../glint-schema" }
+# The HTTPS client and the source grammar.
+glint-sources = { path = "../glint-sources" }
+# Where the user config and the cache are.
+glint-storage = { path = "../glint-storage" }
+serde_json = "1"
+# Cache and config files are written next to their place and moved into it.
+tempfile = "3.27.0"
+
+[dev-dependencies]
+# The fixture server of `glint-sources`.
+rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+
+[[bench]]
+name = "search"
+harness = false
+
+[lints]
+workspace = true
