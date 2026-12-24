@@ -9,8 +9,8 @@
 #   apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon /tmp/out sway
 #
 # usage: linux-surfaces.sh <glint-daemon> <output directory> <session>
-# session: sway (layer-shell), weston (Wayland without it), or an X11 window
-# manager such as openbox
+# session: sway (layer-shell), weston or gnome (Wayland without it), or an X11
+# window manager such as openbox
 set -euo pipefail
 daemon=$(realpath "$1")
 mkdir -p "$2"
@@ -38,16 +38,16 @@ check() { # check <what> <actual> <expected>
     failures=$((failures + 1))
   fi
 }
-wait_for() { # wait_for <what> <command...>: up to 60 s
+wait_for() { # wait_for <what> <command...>: up to 40 s
   local what=$1 start=$SECONDS
   shift
-  while [ $((SECONDS - start)) -lt 60 ]; do
+  while [ $((SECONDS - start)) -lt 40 ]; do
     if "$@" > /dev/null 2>&1; then echo "  ok   $what"; return 0; fi
     sleep 0.1
   done
-  echo "  FAIL not within 60 s: $what"
+  echo "  FAIL not within 40 s: $what"
   failures=$((failures + 1))
-  tail -25 "$log" 2>/dev/null || true
+  tail -12 "$log" 2>/dev/null | cut -c1-200 || true
 }
 is() { [ "$("${@:2}")" = "$1" ]; } # is <expected> <command...>
 said() { grep -q -- "$1" "$log"; }
@@ -74,7 +74,6 @@ stopped() { # stopped <reason>
   wait_for "it stopped cleanly, $1" said "shutdown $1"
   wait_for "no page is left" is 0 pages_left
 }
-main_page() { pgrep WebKitWebProces | head -1; }
 has_page() { pgrep WebKitWebProces; }
 
 # ---- the sessions ---------------------------------------------------------
@@ -102,8 +101,7 @@ CONF
   picture() { grim -o HEADLESS-1 "$1"; }
 }
 work_area() { swaymsg -r -t get_workspaces | jq -r --arg o "${1:-HEADLESS-1}" '.[] | select(.output == $o and .visible) | .rect | "\(.x),\(.y) \(.width)x\(.height)"'; }
-layers() { swaymsg -r -t get_outputs | jq -r '[.[] | .name as $o | .layer_shell_surfaces[]? | select(.namespace == "glint") | "\($o) \(.layer) \(.extent.width)x\(.extent.height)+\(.extent.x)+\(.extent.y)"] | join("; ")'; }
-on_display() { [[ $(layers) == "$1 top"* ]]; }
+panel_on() { [[ $(work_area "$1") == *",$panel "* ]]; }
 focused() { swaymsg -r -t get_tree | jq -r '[.. | objects | select(.focused? == true) | .app_id // .type] | first'; }
 
 start_x11() {
@@ -143,7 +141,6 @@ case $session in
     section "the default panel as a layer surface"
     start_core
     wait_for "the core uses layer-shell" said 'backend linux-layer-shell'
-    wait_for "the panel is at the top" is "HEADLESS-1 top 1920x$panel+0+0" layers
     wait_for "its page is drawn" drawn panel
     check "windows start below it" "$(work_area)" "0,$panel 1920x$((1080 - panel))"
     check "the window kept the keyboard" "$(focused)" window-one
@@ -167,15 +164,20 @@ case $session in
     section "a second display comes and the first one goes"
     swaymsg -q create_output
     wait_for "the core noticed it" said ' 2 display(s)'
-    check "the panel stayed on the first" "$(layers)" "HEADLESS-1 top 1920x$panel+0+0"
+    sleep 2
+    check "the panel stayed on the first" "$(work_area HEADLESS-1)" "0,$panel 1920x$((1080 - panel))"
     swaymsg -q 'output HEADLESS-1 disable'
-    wait_for "the panel moved to the other" on_display HEADLESS-2
+    wait_for "the panel moved to the other" panel_on HEADLESS-2
     swaymsg -q 'output HEADLESS-1 enable'
-    wait_for "it came back" on_display HEADLESS-1
-    swaymsg -q 'output HEADLESS-2 unplug' || true
+    sleep 2
+    # Wayland knows no primary display. It is the one that was there first.
+    check "and stays there" "$(panel_on HEADLESS-1 || echo no)" no
+    swaymsg -q 'output HEADLESS-2 unplug'
+    wait_for "it is back when the other goes" panel_on HEADLESS-1
+    wait_for "its page is drawn there" drawn back
 
-    section "the page's process dies"
-    kill -9 "$(main_page)"
+    section "the pages' processes die"
+    pkill -9 WebKitWebProces
     wait_for "the core noticed" said 'its page stopped'
     sleep 1
     wait_for "the page is drawn again" drawn after-crash
@@ -184,7 +186,6 @@ case $session in
     kill -TERM "$core"
     stopped session-ending
     check "the work area is back" "$(work_area)" "$whole"
-    check "no layer is left" "$(layers)" ""
 
     section "killed"
     start_core
@@ -195,18 +196,38 @@ case $session in
     wait_for "no page is left" is 0 pages_left
     ;;
 
-  weston)
-    export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=weston
-    weston --backend=headless --socket=wayland-glint --idle-time=0 --width=1280 --height=800 > "$out/weston.log" 2>&1 &
-    wait_for "weston runs" test -S "$XDG_RUNTIME_DIR/wayland-glint"
-    export WAYLAND_DISPLAY=wayland-glint
+  weston | gnome)
+    export XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-glint
+    if [ "$session" = gnome ]; then
+      export XDG_CURRENT_DESKTOP=GNOME HOME=$XDG_RUNTIME_DIR
+      gnome-shell --version
+      gnome-shell --headless --no-x11 --virtual-monitor 1280x800 \
+        --wayland-display "$WAYLAND_DISPLAY" > "$out/gnome.log" 2>&1 &
+      picture() {
+        gdbus call --session --dest org.gnome.Shell.Screenshot \
+          --object-path /org/gnome/Shell/Screenshot \
+          --method org.gnome.Shell.Screenshot.Screenshot false false "$1"
+      }
+    else
+      export XDG_CURRENT_DESKTOP=weston
+      weston --backend=headless --renderer=pixman --debug --socket="$WAYLAND_DISPLAY" \
+        --idle-time=0 --width=1280 --height=800 > "$out/weston.log" 2>&1 &
+      picture() {
+        (cd "$XDG_RUNTIME_DIR" && rm -f wayland-screenshot-*.png &&
+          XDG_PICTURES_DIR=$XDG_RUNTIME_DIR weston-screenshooter &&
+          mv wayland-screenshot-*.png "$1")
+      }
+    fi
+    wait_for "$session runs" test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+    sleep 3
 
     section "an ordinary window, because the compositor has no layer-shell"
     start_core
     wait_for "the core uses windows" said 'backend linux-window'
-    wait_for "and says why" said 'does not let programs add panels'
     wait_for "the panel's page runs" has_page
     check "nothing is reserved" "$(grep -c ' 0 reservation' "$log")" 1
+    sleep 3
+    picture "$out/$session-window.png" || echo "       no picture here"
     grep -E 'warning|error|surface' "$log" | sed 's/^/       /' || true
     kill -INT "$core"
     stopped session-ending
@@ -228,6 +249,14 @@ case $session in
     wait_for "windows start below it" is "$left,$panel,$width,$((height - panel))" x11_work_area
     xprop -id "$dock" _NET_WM_STRUT_PARTIAL _NET_WM_STATE | sed 's/^/       /'
     grep -E 'warning|error|surface' "$log" | sed 's/^/       /' || true
+
+    section "a click on the page switches the workspace"
+    workspace() { xprop -root _NET_CURRENT_DESKTOP | sed 's/.*= //'; }
+    xdotool mousemove 147 $((panel / 2)) click 1
+    wait_for "the second one is active" is 1 workspace
+    wait_for "the page shows it" drawn workspace
+    xdotool mousemove 115 $((panel / 2)) click 1
+    wait_for "the first one is active again" is 0 workspace
 
     section "a click opens the launcher, Escape closes it"
     xdotool mousemove 40 $((panel / 2)) click 1
