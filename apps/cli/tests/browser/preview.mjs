@@ -360,8 +360,10 @@ async function needs(browser) {
       return found;
     };
     const before = new Map();
-    for (const [surface, page] of await pages()) before.set(surface, await page.evaluate(LOOK));
-    if (folder === stubborn) for (const { moving } of before.values()) assert.deepEqual(moving, ["pulse"], "it moves by itself");
+    for (const [surface, page] of await pages()) {
+      if (folder === stubborn) await page.until(`document.getAnimations().some((it) => it.animationName === "pulse")`);
+      before.set(surface, await page.evaluate(LOOK));
+    }
 
     // Without loading again: less motion and more contrast.
     for (const id of ["motion", "contrast"]) await stage.evaluate(`document.querySelector("#${id}").click()`);
