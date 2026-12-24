@@ -36,6 +36,7 @@ const UPDATE: ThemeUpdate = {
   added: [WRITE],
   removed: [],
   kept: [PANEL],
+  restored: [],
   profiles: [
     {
       id: "home",
@@ -51,11 +52,11 @@ const UPDATE: ThemeUpdate = {
 const REFUSED: Problem = { code: "GLINT_DAEMON_PERMISSION_NOT_APPROVED", category: "permission-denied", message: "not approved" };
 
 /** A core with Midnight 1.2.0 from Git in use, and its source. */
-function setup(look: UpdateLook = { state: "available", offer: { id: 7, name: "theme.glint" }, update: UPDATE }) {
+function setup(look: UpdateLook = { state: "available", offer: { id: 7, name: "theme.glint" }, update: UPDATE }, goingBack: Partial<ThemeUpdate> = {}) {
   let installed: InstalledTheme = themeOf(FROM, { profiles: ["home"] });
   const approvals: (UpdateApproval & { offer: number | null })[] = [];
   const forgotten: number[] = [];
-  const back: ThemeUpdate = { ...UPDATE, from: TO, to: FROM, added: [], kept: [PANEL], removed: [WRITE] };
+  const back: ThemeUpdate = { ...UPDATE, from: TO, to: FROM, added: [], kept: [PANEL], removed: [WRITE], ...goingBack };
   const bridge: Bridge = fakeBridge({
     themes: async () => ({ ok: true, value: { packages: [installed], active: { profile_id: "home", digest: installed.digest, revision: 1 } } }),
     lookForUpdate: async () => ({ ok: true, value: look }),
@@ -156,9 +157,41 @@ describe("an update", () => {
     const question = open(model);
     expect(questionTexts(question)).toMatchObject({ title: "Go back to Midnight 1.2.0?", answers: [{ text: "Go back to 1.2.0", disabled: false }] });
     expect(details(question)).not.toContain("See both versions");
+    expect(details(question)).toContain("Nothing that is off now comes on again.");
     await model.confirm();
     expect(approvals.at(-1)).toEqual({ digest: FROM.digest, permissions: [PANEL], offer: null });
     expect(version()).toBe("1.2.0");
+  });
+
+  it("says what comes on again on the way back, and leaves it off without a yes", async () => {
+    // The newer version does not ask for it; the earlier one was allowed it.
+    const older = { ...FROM, permissions: MIDNIGHT.permissions };
+    const newer = { ...TO, permissions: FROM.permissions };
+    for (const yes of [false, true]) {
+      const { model, approvals, theme } = setup(undefined, { from: newer, to: older, removed: [], restored: [WRITE] });
+      await model.askGoBack(theme());
+      const question = open(model);
+      const html = details(question);
+      expect(html).not.toMatch(/nothing new|comes on again\./i);
+      expect(html).toContain("You allowed 1.2.0 more than 1.3.0 asks for. It stays off unless you allow it again.");
+      expect(html).toContain("Change the output volume and mute state.");
+      expect(html).toContain("Allowed before. Required, moderate sensitivity, changes a system setting.");
+      expect(html).toContain(`aria-label="Allow ${WRITE}"`);
+      expect(questionTexts(question).answers).toEqual([{ text: "Go back to 1.2.0", disabled: false }]);
+      if (yes) model.allow(WRITE, true);
+      await model.confirm();
+      expect(approvals.at(-1)?.permissions).toEqual(yes ? [PANEL, WRITE] : [PANEL]);
+    }
+  });
+
+  it("tells a permission that is required now from a new one", async () => {
+    const optional = MIDNIGHT.permissions.map((permission) => ({ ...permission, role: "optional" as const }));
+    const update = { ...UPDATE, from: { ...FROM, permissions: optional } };
+    const { model, theme } = setup({ state: "available", offer: { id: 7, name: "theme.glint" }, update });
+    await model.askUpdate(theme());
+    const html = details(open(model));
+    expect(html).toContain("Required now. Required, moderate sensitivity");
+    expect(html).not.toContain("New.");
   });
 
   it("waits while both versions are looked at", async () => {
@@ -191,7 +224,7 @@ describe("an update", () => {
 
   it("is said when there is none, and is not offered for a file", async () => {
     for (const [state, text] of [
-      ["current", "is the newest version its source has"],
+      ["current", "The source of dev.example.midnight 1.2.0 has nothing newer."],
       ["changed", "Glint keeps what you installed"],
       ["no-source", "came from a file"],
     ] as const) {

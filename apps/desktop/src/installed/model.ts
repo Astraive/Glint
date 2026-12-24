@@ -156,7 +156,7 @@ export class InstalledModel extends Store<InstalledState> {
     else this.#fail(`${theme.id} stays at ${theme.version}.`, answer.problem);
   }
 
-  /** A yes to one new permission of the open update, or no yes any more. */
+  /** A yes to one permission of the open update, or no yes any more. */
   allow(permission: string, yes: boolean): void {
     const { question } = this.snapshot();
     if (question?.kind !== "update" || question === this.#answering) return;

@@ -1,12 +1,12 @@
 // Everything the user sees before a theme is updated or goes back (MGR-006):
 // permissions, compatibility, the layout of every profile, both versions side by
-// side, and the way back. Each new permission has a yes of its own.
+// side, and the way back. Each permission that comes on has a yes of its own.
 
 import { Button } from "@ui-sdk/react/button";
 import { Toggle } from "@ui-sdk/react/toggle";
 import type { ThemeUpdate } from "../ipc.ts";
 import { incompatibility } from "../states.ts";
-import { addedPermissions, compatibilityChanges, surfaceText } from "./update.ts";
+import { askedPermissions, compatibilityChanges, surfaceText } from "./update.ts";
 import { aboutPermission, nameWarning, platformWarning, reviewFacts, sourceNote } from "./words.ts";
 
 export interface UpdateDetailsProps {
@@ -14,7 +14,7 @@ export interface UpdateDetailsProps {
   back: boolean;
   /** It is on offer from the registry that comes with Glint. */
   official: boolean;
-  /** The new permissions the user said yes to. */
+  /** The permissions the user said yes to. */
   allowed: readonly string[];
   onAllow?: (permission: string, yes: boolean) => void;
   /** Shows both versions; missing where only words can be. */
@@ -23,7 +23,7 @@ export interface UpdateDetailsProps {
 
 export function UpdateDetails({ update, back, official, allowed, onAllow, onCompare }: UpdateDetailsProps) {
   const { from, to, removed, kept, profiles } = update;
-  const added = addedPermissions(update);
+  const asked = askedPermissions(update);
   const compatibility = compatibilityChanges(from, to);
   const warnings = [incompatibility(to), platformWarning(to), nameWarning(to, official)].filter((text) => text !== null);
   return (
@@ -35,15 +35,21 @@ export function UpdateDetails({ update, back, official, allowed, onAllow, onComp
         </p>
       ))}
       <h3>Permissions</h3>
-      {added.length === 0 && <p>It asks for nothing new.</p>}
-      {added.length > 0 && (
+      {asked.length === 0 && <p>{back ? "Nothing that is off now comes on again." : "It asks for nothing new."}</p>}
+      {asked.length > 0 && (
         <>
-          <p>It asks for more than {from.version} did. Allow each one, or keep the version you have.</p>
+          <p>
+            {back
+              ? `You allowed ${to.version} more than ${from.version} asks for. It stays off unless you allow it again.`
+              : `It asks for more than ${from.version} did. Allow each one, or keep the version you have.`}
+          </p>
           <ul className="permissions">
-            {added.map((permission) => (
+            {asked.map((permission) => (
               <li key={permission.id}>
                 <strong>{permission.reason}</strong>
-                <span>New. {aboutPermission(permission)}.</span>
+                <span>
+                  {permission.state}. {aboutPermission(permission)}.
+                </span>
                 <code>{permission.id}</code>
                 <div className="section-actions">
                   <Toggle
@@ -98,7 +104,7 @@ export function UpdateDetails({ update, back, official, allowed, onAllow, onComp
       <p>
         {back
           ? `${from.version} stays installed. Update again to return to it.`
-          : `${from.version} stays installed. “Go back” on this page returns every profile to it, with what it was allowed.`}
+          : `${from.version} stays installed. “Go back” on this page returns these profiles to it, and asks before it allows anything again.`}
       </p>
       <h3>The version you would get</h3>
       <dl className="rows review-facts">

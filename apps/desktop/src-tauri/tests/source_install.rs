@@ -307,6 +307,46 @@ fn an_update_changes_nothing_until_every_new_permission_has_a_yes() {
     server.stop();
 }
 
+/// The way back says which permission it would switch on again, and does so only
+/// after a yes to it.
+#[test]
+fn going_back_allows_a_permission_again_only_after_a_yes() {
+    let fixture = fixture();
+    let server = core(&fixture.paths);
+    fixture.publish("1.0.0", &[]);
+    let first = fixture.install("first").digest;
+    fixture.bridge.use_theme(first.clone()).unwrap();
+    // Each release and what it asks for: the last one does without.
+    let update = |from: &str, version: &str, asks: &[&str]| {
+        fixture.publish(version, asks);
+        let folder = fixture.private(version);
+        let (file, look) = newer(fixture.bridge.look_for_update(from, &folder).unwrap());
+        let approval = UpdateApproval {
+            digest: look.to.digest.clone(),
+            permissions: [look.kept, look.added].concat(),
+        };
+        let done = fixture.bridge.update(from, Some(&file), Some(approval));
+        assert!(done.unwrap().applied);
+        look.to.digest
+    };
+    let second = update(&first, "1.1.0", &[WRITE]);
+    let third = update(&second, "1.2.0", &[]);
+
+    let go_back = |approval| fixture.bridge.update(&third, None, approval).unwrap();
+    let back = go_back(None);
+    assert!(back.added.is_empty());
+    assert_eq!(back.restored, [WRITE]);
+    let done = go_back(Some(UpdateApproval {
+        digest: second.clone(),
+        permissions: back.kept,
+    }));
+    assert!(done.restored.is_empty());
+    let review = fixture.bridge.review_installed(&second).unwrap();
+    assert!(review.permissions.iter().all(|asked| !asked.granted));
+    assert_eq!(fixture.in_use(), ("1.1.0".to_owned(), second));
+    server.stop();
+}
+
 #[test]
 fn a_registry_is_added_only_after_its_list_was_read() {
     let fixture = fixture();
