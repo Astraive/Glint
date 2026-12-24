@@ -147,10 +147,10 @@ glint theme remove example.graphite
 ```
 
 `update --check` tells you what is newer and which permissions it adds. It
-changes nothing. Without it, the new version comes after you said yes, and each new
-permission needs a yes of its own; `--undo` goes back. A theme that is in
-use is not removed, unless you add `--fallback` to go to the default theme
-first.
+changes nothing. Without it, Glint shows what changes and asks once; that yes
+also allows every new permission it names. In the manager you allow each one by
+itself. `--undo` goes back. A theme that is in use is not removed, unless you add
+`--fallback` to go to the default theme first.
 
 ## When something is wrong
 
