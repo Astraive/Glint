@@ -40,15 +40,27 @@ async function callAll(invoke: Invoke): Promise<string[]> {
   await bridge.pinTheme("d", true);
   await bridge.removeTheme("d", false);
   await bridge.exportTheme("d");
+  await bridge.revertTheme();
   await bridge.safeMode();
   await bridge.recover();
   await bridge.profiles();
   await bridge.createProfile("work", "d");
   await bridge.setSurface("work", "dock", null);
   await bridge.activateProfile("work");
+  await bridge.inspectProfile("work");
+  await bridge.saveProfile(1, { schemaVersion: 1, id: "work", name: "Work" });
+  await bridge.discover("cached");
+  await bridge.discoverPreview("official", "a.b", "1.0.0");
+  await bridge.discoverGet("official", "a.b", "1.0.0");
   await bridge.stopCore();
   await bridge.systemReport();
   await bridge.saveReport();
+  await bridge.openPreview(["d"], "windows");
+  await bridge.previewState();
+  await bridge.togglePreview("launcher");
+  await bridge.placePreview(null);
+  await bridge.focusPreview();
+  await bridge.closePreview();
   return calls;
 }
 

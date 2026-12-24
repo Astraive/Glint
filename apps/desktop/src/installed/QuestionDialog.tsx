@@ -6,12 +6,13 @@ import type { ReactNode } from "react";
 import { AskDialog } from "../AskDialog.tsx";
 import type { InstalledTheme, ThemeReview } from "../ipc.ts";
 import type { Question } from "./model.ts";
+import { incompatibility } from "../states.ts";
 import { nameWarning, permissionViews, platformWarning, removalOf, reviewFacts, revokeText } from "./words.ts";
 
 /** Everything the review says. Text only: nothing of the package is rendered. */
 export function ReviewDetails({ review }: { review: ThemeReview }) {
   const permissions = permissionViews(review);
-  const warnings = [platformWarning(review), nameWarning(review)].filter((text) => text !== null);
+  const warnings = [incompatibility(review), platformWarning(review), nameWarning(review)].filter((text) => text !== null);
   return (
     <>
       {review.description && <p className="review-words">“{review.description}”</p>}
@@ -101,6 +102,9 @@ export function questionTexts(question: Question): Texts {
   const { review } = question;
   const details = <ReviewDetails review={review} />;
   if (question.kind === "use") {
+    if (incompatibility(review) !== null) {
+      return { title: `${review.name} cannot be used here`, description: "It stays installed, and the theme in use does not change.", details, answers: [] };
+    }
     return {
       title: `Use ${review.name}?`,
       description: `It becomes the theme of the profile ${review.profile_id}. You can change back at any time.`,

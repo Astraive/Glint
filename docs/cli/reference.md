@@ -52,7 +52,8 @@ success. `details.plannedIn` names the owning ticket.
 | `glint theme remove ID [--fallback]` | implemented | - |
 | `glint theme revert` | implemented | - |
 | `glint theme create [--template TEMPLATE] NAME` | implemented | - |
-| `glint theme dev [PATH]` | not implemented | CRT-005 |
+| `glint theme dev [--platform PLATFORM] [--monitors LIST] [PATH]` | implemented | - |
+| `glint theme preview [--platform PLATFORM] [--monitors LIST] [--compare PATH] [PATH]` | implemented | - |
 | `glint theme build [PATH]` | implemented (needs Node.js) | - |
 | `glint theme validate [PATH] [--strict]` | implemented | - |
 | `glint theme pack [-o PATH] [PATH]` | implemented | - |
@@ -442,7 +443,40 @@ line.
 | `GLINT_CLI_NO_THEME` | No `glint.json` there |
 | `GLINT_CLI_NO_NODE` | No `node` on this computer |
 | `GLINT_CLI_BUILD_TOOL_MISSING` | `npm install` has not run |
-| `GLINT_CLI_BUILD_FAILED` | The sources do not build; `details.buildCode` is `GLINT_BUILD_*` |
+| `GLINT_CLI_BUILD_FAILED` | The sources do not build; `details.buildCode` is `GLINT_BUILD_*`, or the code of a manifest or surface problem with its place in `details.pointer` |
+
+**`glint theme dev [PATH]`** and **`glint theme preview [PATH]`** show a theme on a
+simulated desktop in the browser (CRT-005, CRT-006). They print an address on this
+computer and what is made up; Enter ends them. The theme passes the checks of an
+import first. Clock, volume, battery, network and workspaces come from a script,
+every permission counts as given, and changes such as the volume are refused unless
+*Pretend that changes work* is ticked. Nothing is installed, no core is asked and
+nothing on this computer changes.
+
+- `--platform windows|linux:hyprland|macos` pretends to be a system with what Glint
+  plans to offer there. A surface that needs something else is disabled with the
+  reason, and the theme's other missing capabilities are warnings. **This does not
+  certify that the theme works on a real system**, which the output says too.
+- `--monitors 2560x1440@1.5,1920x1080` places up to four monitors with their scale
+  side by side.
+- `--compare PATH` (`preview` only) shows a second theme or version beside the first.
+
+`dev` takes a folder, builds it if it has sources, and does so again when a file
+changes. Only the surfaces whose files changed are loaded again. When the new state
+does not build or validate, the last good one stays, with the code and the place in
+`glint.json`. The page beside the desktop is the inspector: surfaces, what is
+missing on the platform, what was refused, and which renderer crashed.
+
+A page that crashes or hangs is loaded again after a pause; at the fifth time the
+default theme takes its place. A page that hangs may keep a process of the browser
+busy until the browser is closed. What a browser other than Glint's own cannot switch
+off is in the [renderer policy](../security/renderer-policy.md#gaps-for-rnd-008).
+
+| Code | Meaning |
+|---|---|
+| `GLINT_PREVIEW_FIXTURE` | No such platform or monitor (exit 2) |
+| `GLINT_PREVIEW_RELEASE`, `GLINT_PREVIEW_CONTENT` | The theme's files cannot be shown |
+| `GLINT_PREVIEW_DEFAULT_THEME`, `GLINT_PREVIEW_IO` | The preview itself cannot be opened |
 
 **`glint theme pack [PATH] [-o NAME.glint]`** validates the theme and writes the
 package that was checked. Sources, `vendor/`, `node_modules/` and tool
@@ -566,14 +600,14 @@ for success and failure alike:
 {
   "schemaVersion": 1,
   "glintVersion": "0.0.0",
-  "command": "theme dev",
+  "command": "theme update",
   "ok": false,
   "exitCode": 3,
   "error": {
     "kind": "unsupported",
     "code": "GLINT_CLI_NOT_IMPLEMENTED",
-    "message": "`glint theme dev` is not implemented yet (planned in CRT-005); nothing was changed",
-    "details": { "plannedIn": "CRT-005" }
+    "message": "`glint theme update` without `--check` is not implemented yet (planned in INS-008); nothing was changed",
+    "details": { "plannedIn": "INS-008" }
   }
 }
 ```

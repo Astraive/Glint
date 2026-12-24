@@ -19,10 +19,10 @@ A theme points at its tokens file with the manifest's `tokens` path (`theme/toke
 }
 ```
 
-- `colorSchemes` has `dark`, `light` or both. Every declared scheme defines **every** colour token.
+- `colorSchemes` has `dark`, `light` or both. Every declared scheme defines **every** colour token, except the `status.*` ones, which are optional.
 - `tokens` holds every non-colour token; they do not vary by scheme.
 - `$schema` and `$comment` are accepted and ignored. Any other top-level field is refused (`GLINT_TOKENS_UNKNOWN_FIELD`).
-- The registry is **closed and complete**: an unknown token is refused (`GLINT_TOKENS_UNKNOWN_TOKEN`), a missing one is refused (`GLINT_TOKENS_MISSING_TOKEN`), and a colour in `tokens` (or the reverse) is `GLINT_TOKENS_INVALID_VALUE`. A theme that wants fewer than all tokens does not exist in v1; per-user changes are the profile's `tokenOverrides` ([profile format](profile-format.md)).
+- The registry is **closed and complete**: an unknown token is refused (`GLINT_TOKENS_UNKNOWN_TOKEN`), a missing one is refused unless it is optional (`GLINT_TOKENS_MISSING_TOKEN`), and a colour in `tokens` (or the reverse) is `GLINT_TOKENS_INVALID_VALUE`. A theme that wants fewer than all tokens does not exist in v1; per-user changes are the profile's `tokenOverrides` ([profile format](profile-format.md)).
 - Duplicate keys, files over 256 KiB and non-object roots are refused like every other Glint JSON document.
 
 ## Token groups
@@ -35,6 +35,7 @@ A theme points at its tokens file with the manifest's `tokens` path (`theme/toke
 | `border` | `subtle`, `default` (colour), `width` | colour, dimension |
 | `accent` | `default`, `subtle` | colour |
 | `focus` | `ring` (colour), `width`, `offset` | colour, dimension |
+| `status` | `success.*`, `warning.*`, `danger.*`, `info.*`, each `fill`, `on-fill`, `text`; optional | colour |
 | `font` | `family.base`, `family.mono`, `size.small`, `size.base`, `size.large`, `weight.regular`, `weight.strong`, `line-height.base` | typography |
 | `space` | `xs`, `sm`, `md`, `lg`, `xl` | dimension |
 | `radius` | `sm`, `md`, `lg` | dimension |
@@ -44,7 +45,20 @@ A theme points at its tokens file with the manifest's `tokens` path (`theme/toke
 
 Full names are the group plus the leaf (`surface.raised`, `font.size.base`). The machine-readable list with descriptions is `TOKEN_REGISTRY`.
 
-There is deliberately no status palette (success, warning, danger) yet; see [Gaps](#gaps).
+## Status colours
+
+`status.success`, `status.warning`, `status.danger` and `status.info` have three colours each ([ADR 0022](../adr/0022-optional-status-tokens.md), THM-007):
+
+| Leaf | Use | Stand-in when a scheme leaves it out |
+|---|---|---|
+| `fill` | Background of a badge or button | `accent.default` |
+| `on-fill` | Text and icons on `fill` | `text.on-accent` |
+| `text` | Text and icons on any surface | `text.primary` |
+
+- They are **optional**. A theme made before them, or without them, stays valid and gets its own accent and text in their place, so every consumer finds a value and none finds the default theme's. The parser, `glint theme build` and `@glint/theme-schema` fill them in alike.
+- They are theme tokens, not brand colours. The defaults are neutral: they differ in brightness, not in hue.
+- **A colour is never the only sign.** What shows a state also names it and draws a mark of its own shape. The default theme does so in its notifications, its display of a muted volume and its power menu.
+- A Glint from before THM-007 refuses a file that has them as `GLINT_TOKENS_UNKNOWN_TOKEN`. Leave them out of a theme that has to run there.
 
 ## Values
 
@@ -80,6 +94,10 @@ The Glint app's own monochrome identity (graphite and silver, no green) is a pro
 | `text.muted` | `background.default`, `surface.default` | 4.5:1 |
 | `text.on-accent` | `accent.default` | 4.5:1 |
 | `focus.ring` | `background.default`, `surface.default`, `surface.raised` | 3:1 |
+| `status.<state>.on-fill` | `status.<state>.fill` | 4.5:1 |
+| `status.<state>.text` | `background.default`, `surface.default`, `surface.raised`, `surface.overlay` | 4.5:1 |
+
+The two status rows count as soon as a scheme defines one of the two colours, also against a stand-in.
 
 Colours in a pair must be opaque (alpha `ff`); a translucent one is `GLINT_TOKENS_INVALID_VALUE`, because contrast against an unknown backdrop is undefined. `contrast_ratio` and `Rgba::relative_luminance` implement the WCAG formula and are public for editors (MGR/CRT). Borders are not checked (WCAG has no AA requirement for decorative separators); controls whose boundary is the only affordance should use `focus.ring` or `border.default` and rely on the user's forced-colours mode, which surfaces must respect (`@media (forced-colors: active)`).
 
@@ -134,7 +152,7 @@ Low contrast and missing tokens are refusals, not warnings: surfaces rely on a c
 
 ## Gaps
 
-- No status colours (success, warning, danger, info) and no data-visualisation palette; adding them is a minor, additive change once surfaces need them.
+- No data-visualisation palette; adding one is a minor, additive change once surfaces need it.
 - `tokenOverrides` in `profile.json` still parse with any dotted name; the profile resolver (`glint-profiles`, PRF-001) validates each one with `validate_token_value` against `TOKEN_REGISTRY` and brand names, ignores invalid ones with a `GLINT_RESOLVE_TOKEN_*` diagnostic and reverts any that would break a contrast requirement ([profile format](profile-format.md#composition-and-precedence)).
 - The SDK does not use the generated token types yet (THM-002).
 - Per-surface token scopes and theme-defined extension tokens are not in v1 (the registry is closed on purpose).

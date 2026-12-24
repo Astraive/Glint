@@ -20,7 +20,7 @@ use glint_platform::{
     ActivationRefusal, ActivationReport, CapabilitySnapshot, evaluate_manifest, gate_activation,
     registry,
 };
-use glint_schema::{Author, Platform, ThemeManifest, parse_theme_manifest};
+use glint_schema::{Author, Platform, Profile, ThemeManifest, parse_theme_manifest};
 use glint_sources::{
     LocalSource, PackageSource, RemoteOrigin, StagedPackage, ThemeSource, stage_download,
 };
@@ -28,7 +28,7 @@ use glint_storage::ActiveTheme;
 
 use crate::daemon::{BUNDLED_DEFAULT_MANIFEST, HEADLESS_ADAPTER, read_manifest};
 use crate::error::DaemonError;
-use crate::profiles;
+use crate::profiles::{self, ProfileView};
 use crate::update::{self, UpdateRequest, UpdateReview};
 
 /// The bundled default theme archive, packed from `themes/default` at build
@@ -39,7 +39,7 @@ pub const BUNDLED_DEFAULT_THEME: BundledTheme = BundledTheme::new(include_bytes!
 )));
 
 /// One theme operation a client asked the core for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ThemeOperation {
     /// Every installed release and the active profile.
@@ -110,6 +110,21 @@ pub enum ThemeOperation {
         /// `ID`, `ID@VERSION`, a digest or `default`; `None` gives the
         /// surface back to the profile's base theme.
         theme: Option<String>,
+    },
+    /// What a profile gives, as it is stored or as `edited` (MGR-007). Changes
+    /// nothing.
+    ProfileInspect {
+        /// The profile.
+        profile: String,
+        /// Look at this version of it instead of the stored one.
+        edited: Option<Box<Profile>>,
+    },
+    /// Replace a stored profile and lock it again (MGR-007).
+    ProfileSave {
+        /// The whole profile.
+        profile: Box<Profile>,
+        /// The revision it was made from; another one is refused.
+        revision: u64,
     },
     /// Activate a stored profile.
     ProfileUse {
@@ -217,6 +232,8 @@ impl ThemeOperation {
             ThemeOperation::ProfileList => "profile-list",
             ThemeOperation::ProfileCreate { .. } => "profile-create",
             ThemeOperation::ProfileSetSurface { .. } => "profile-set-surface",
+            ThemeOperation::ProfileInspect { .. } => "profile-inspect",
+            ThemeOperation::ProfileSave { .. } => "profile-save",
             ThemeOperation::ProfileUse { .. } => "profile-use",
             ThemeOperation::ProfileExport { .. } => "profile-export",
             ThemeOperation::Revert => "theme-revert",
@@ -238,6 +255,7 @@ impl ThemeOperation {
                 | ThemeOperation::RecoverApply
                 | ThemeOperation::ProfileCreate { .. }
                 | ThemeOperation::ProfileSetSurface { .. }
+                | ThemeOperation::ProfileSave { .. }
                 | ThemeOperation::ProfileUse { .. }
                 | ThemeOperation::Revert
                 | ThemeOperation::Update(UpdateRequest {
@@ -303,8 +321,10 @@ pub enum ThemeOutcome {
     },
     /// For [`ThemeOperation::ProfileList`].
     ProfilesListed(Vec<StoredProfile>),
-    /// For [`ThemeOperation::ProfileCreate`] and
-    /// [`ThemeOperation::ProfileSetSurface`].
+    /// For [`ThemeOperation::ProfileInspect`].
+    ProfileInspected(Box<ProfileView>),
+    /// For [`ThemeOperation::ProfileCreate`], [`ThemeOperation::ProfileSave`]
+    /// and [`ThemeOperation::ProfileSetSurface`].
     ProfileChanged {
         /// The profile as it is stored now.
         profile: Box<StoredProfile>,
@@ -644,6 +664,13 @@ pub(crate) fn run(
             surface,
             theme,
         } => profiles::set_surface(installer, &profile, &surface, theme.as_deref()),
+        ThemeOperation::ProfileInspect { profile, edited } => {
+            profiles::inspect(installer, snapshot, &profile, edited.map(|edited| *edited))
+                .map(|view| ThemeOutcome::ProfileInspected(Box::new(view)))
+        }
+        ThemeOperation::ProfileSave { profile, revision } => {
+            profiles::save(installer, *profile, revision)
+        }
         // Needs the shell: the core applies it as a transaction
         // (`ApplyTarget::Stored`).
         ThemeOperation::ProfileUse { .. } => Err(DaemonError::OperationUnsupported("profile-use")),

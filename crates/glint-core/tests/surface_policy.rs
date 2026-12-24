@@ -18,7 +18,8 @@ use glint_installer::{
     NativeAdapter, NativeChange, NativeError, NativeErrorKind, RestoreSemantics,
 };
 use glint_ipc::{Client, GlintRequest};
-use glint_storage::{Storage, rusqlite::params};
+use glint_storage::Storage;
+use glint_storage::rusqlite::{self, params};
 use support::*;
 
 const LAUNCHER: &str = "dev.example.launcher";
@@ -157,7 +158,11 @@ fn recovery_brings_the_default_theme_back() {
             assert!(backend.visible_surfaces().is_empty());
         }
         runtime.recover();
-        assert_eq!(backend.visible_surfaces(), ["panel"], "{closed_first}");
+        assert_eq!(
+            backend.visible_surfaces(),
+            ["dock", "panel"],
+            "{closed_first}"
+        );
     }
 
     runtime.perform(hostile()).unwrap();
@@ -167,7 +172,7 @@ fn recovery_brings_the_default_theme_back() {
         switch.recover();
         let recovered = (0..400).any(|_| {
             thread::sleep(Duration::from_millis(25));
-            screen.visible_surfaces() == ["panel"]
+            screen.visible_surfaces() == ["dock", "panel"]
         });
         stop.trigger(ShutdownReason::Requested);
         recovered
@@ -191,6 +196,30 @@ fn switched(events: &[LifecycleEvent]) -> Vec<bool> {
         .iter()
         .filter_map(LifecycleEvent::surfaces_switched)
         .collect()
+}
+
+/// Surfaces are allowed again even when safe mode cannot start, and what follows
+/// the switch, such as a slideshow, is told.
+#[test]
+fn a_recovery_that_fails_still_switches_surfaces_on() {
+    let home = Home::new();
+    let backend = HeadlessBackend::new();
+    let mut runtime = home.runtime(Daemon::new(host(&["surface.panel"])), &backend);
+    runtime.start().unwrap();
+    runtime.toggle_surfaces();
+    // Another program holds the database, so nothing can be activated.
+    let other = rusqlite::Connection::open(home.paths.database_file()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    runtime.recover();
+    other.execute_batch("ROLLBACK").unwrap();
+    let codes = support::warnings(runtime.events());
+    assert!(
+        codes
+            .iter()
+            .any(|(code, _)| *code == warnings::RECOVERY_FAILED),
+        "{codes:?}"
+    );
+    assert_eq!(switched(runtime.events()), [false, true]);
 }
 
 /// The way out after a hostile theme was closed with the shortcut: every change
@@ -242,7 +271,7 @@ fn the_theme_can_be_left_while_the_emergency_switch_is_on() {
         });
         let safe = run(GlintRequest::SafeMode);
         switch.press();
-        let opened = wait(&["panel"]);
+        let opened = wait(&["dock", "panel"]);
         stop.trigger(ShutdownReason::Requested);
         (closed, other, safe, opened)
     });
@@ -253,7 +282,7 @@ fn the_theme_can_be_left_while_the_emergency_switch_is_on() {
     assert!(closed);
     assert_eq!(other.unwrap(), [""; 0]);
     assert_eq!(safe.unwrap(), [""; 0]);
-    assert!(opened, "only the default theme's panel is back");
+    assert!(opened, "only the default theme's dock and panel are back");
     // Neither the other theme nor safe mode switched Glint on again.
     assert_eq!(switched(runtime.events()), [false, true]);
 }

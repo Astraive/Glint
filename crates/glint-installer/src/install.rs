@@ -31,12 +31,14 @@
 //! the staging directory. Removal mirrors this: the entry is unsealed and
 //! renamed into the trash.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 
 use glint_package::{
     PackageCandidate, check_path_len, remove_package_dir, seal_entry, unseal_entry,
 };
+use glint_schema::{DependencyNode, resolve_dependencies};
 use glint_sources::SourceOrigin;
 use glint_storage::rusqlite::{OptionalExtension, Row, TransactionBehavior, params};
 use glint_storage::{ActiveTheme, GlintPaths, Storage, StorageError, activate_in, unix_now};
@@ -265,6 +267,7 @@ impl Installer {
     ///
     /// [`ErrorCode::CandidateOutsideStaging`](crate::ErrorCode::CandidateOutsideStaging),
     /// [`ErrorCode::OriginMismatch`](crate::ErrorCode::OriginMismatch),
+    /// [`ErrorCode::DependenciesUnmet`](crate::ErrorCode::DependenciesUnmet),
     /// [`ErrorCode::StoreConflict`](crate::ErrorCode::StoreConflict), I/O and
     /// storage errors. On every error the previous state is kept.
     pub fn install_with(
@@ -311,6 +314,7 @@ impl Installer {
             }
             return Ok((existing, intact));
         }
+        self.check_dependencies(&candidate)?;
         let store_entry = self.paths.store_dir().join(&digest);
         if fs::symlink_metadata(&store_entry).is_ok() {
             return Err(InstallError::StoreConflict(store_entry));
@@ -733,6 +737,37 @@ impl Installer {
             check_path_len(&entry.join(ROOT_DIR), &file.path).map_err(InstallError::PathTooLong)?;
         }
         Ok(())
+    }
+
+    /// What the theme depends on must be installed (SCH-005). Only packages of
+    /// assets can be depended on, and v1 has no package kind for them yet, so an
+    /// installed theme never counts.
+    fn check_dependencies(&self, candidate: &PackageCandidate) -> Result<(), InstallError> {
+        let manifest = &candidate.manifest;
+        if manifest.dependencies.is_empty() {
+            return Ok(());
+        }
+        let available: Vec<DependencyNode> = self
+            .installed()?
+            .into_iter()
+            .filter_map(|package| {
+                Some(DependencyNode {
+                    version: package.version.parse().ok()?,
+                    id: package.id,
+                    assets_only: false,
+                    dependencies: BTreeMap::new(),
+                })
+            })
+            .collect();
+        let theme = DependencyNode {
+            id: manifest.id.clone(),
+            version: manifest.version.clone(),
+            assets_only: false,
+            dependencies: manifest.dependencies.clone(),
+        };
+        resolve_dependencies(&theme, &available)
+            .map(drop)
+            .map_err(InstallError::Dependencies)
     }
 
     /// Identity policy (INS-004, ADR 0006): classify the candidate against

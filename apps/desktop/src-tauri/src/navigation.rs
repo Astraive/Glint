@@ -23,6 +23,28 @@ pub fn is_app_origin(scheme: &str, host: Option<&str>, port: Option<u16>) -> boo
         )
 }
 
+/// What the preview's window does with an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StageMove {
+    /// The preview's own page.
+    Stay,
+    /// Out of the preview: the manager's page gets the keyboard back.
+    Leave,
+    /// Anywhere else.
+    Refused,
+}
+
+/// Where the window that shows the preview at `stage` may go (MGR-003). The
+/// themes are in frames there, which their sandbox and the page's policy hold.
+pub fn check_stage(stage: Option<&str>, url: &str) -> StageMove {
+    let page = url.split_once('#').map_or(url, |(page, _)| page);
+    match stage.and_then(|stage| page.strip_prefix(stage)) {
+        Some("") => StageMove::Stay,
+        Some("leave") => StageMove::Leave,
+        _ => StageMove::Refused,
+    }
+}
+
 /// What a page asked for and the window refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefusedAction {

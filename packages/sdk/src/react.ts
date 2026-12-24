@@ -23,6 +23,7 @@ import { errorState, loading, type StoreState } from "./subscription-store.ts";
 import type {
   AudioChange,
   AudioReading,
+  BrightnessReading,
   EventTopic,
   GlintClient,
   Result,
@@ -71,6 +72,14 @@ const battery: ControlSpec<"battery", never> = {
   topic: "battery",
   read: TOPIC_CAPABILITIES.battery,
 };
+const brightness: ControlSpec<"brightness", { readonly percent: number }> = {
+  topic: "brightness",
+  read: TOPIC_CAPABILITIES.brightness,
+  write: {
+    capability: WRITE_CAPABILITIES["system.brightness.set"],
+    send: (client, { percent }) => client.system.brightness.set(percent),
+  },
+};
 const network: ControlSpec<"network", never> = {
   topic: "network",
   read: TOPIC_CAPABILITIES.network,
@@ -100,6 +109,18 @@ export function useClock(): GlintReading<"clock"> {
 /** Observe battery data; a missing battery value stays unavailable. */
 export function useBattery(): GlintReading<"battery"> {
   return useControl(battery).reading;
+}
+
+export type GlintBrightness = GlintReading<"brightness", { readonly percent: number }> & {
+  /** Whole percent. Calls in quick succession are merged; the last one counts. */
+  readonly setBrightness: (percent: number) => Promise<Result<BrightnessReading>>;
+};
+
+/** Observe the brightness of the display and, while `state` is `ready`, change it. */
+export function useBrightness(): GlintBrightness {
+  const { store, reading } = useControl(brightness);
+  const setBrightness = useCallback((percent: number) => store.write({ percent }), [store]);
+  return { ...reading, setBrightness };
 }
 
 /** Observe whether the computer is online. */

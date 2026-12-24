@@ -78,6 +78,56 @@ export interface ThemeManifest {
   surfaces?: {
     [k: string]: Surface | undefined;
   };
+  /**
+   * Selective overrides for a system, a colour scheme or a need of the user, applied in this order: windows, linux, macos, light, dark, compact, high-contrast, reduce-motion. A variant can hold nothing that needs a permission.
+   */
+  variants?: {
+    [k: string]: Variant | undefined;
+  };
+  /**
+   * Asset packages the theme uses, by package ID, with the versions that fit. Code is never shared between packages.
+   */
+  dependencies?: {
+    /**
+     * Cargo-style semver requirement, e.g. >=0.1.0 or ^0.1.0.
+     */
+    [k: string]: string | undefined;
+  };
+  /**
+   * What the theme would like system settings to be. Data for the user and for host adapters, never for a shell. Unknown systems and settings are ignored and reported as warnings.
+   */
+  integrations?: {
+    windows?: {
+      /**
+       * Name of one of the theme's own assets.
+       */
+      wallpaper?: string;
+      [k: string]: unknown | undefined;
+    };
+    linux?: {
+      /**
+       * The colour scheme that GTK applications are asked for.
+       */
+      gtkColorScheme?: "default" | "light" | "dark";
+      /**
+       * Name of an installed Plasma colour scheme.
+       */
+      kdeColorScheme?: string;
+      /**
+       * Name of one of the theme's own assets.
+       */
+      wallpaper?: string;
+      [k: string]: unknown | undefined;
+    };
+    macos?: {
+      /**
+       * Name of one of the theme's own assets.
+       */
+      wallpaper?: string;
+      [k: string]: unknown | undefined;
+    };
+    [k: string]: unknown | undefined;
+  };
 }
 /**
  * Package author. Metadata only; never contacted by Glint. Unknown keys are not security-sensitive: they are ignored and reported as warnings.
@@ -127,6 +177,37 @@ export interface Surface {
    * Focus, dismissal, auto-hide and work-area behaviour; shape owned and validated by the surface engine (crates/glint-surfaces, SRF-001). See docs/architecture/surfaces.md.
    */
   behavior?: {
+    [k: string]: unknown | undefined;
+  };
+}
+export interface Variant {
+  /**
+   * Token values by name, with the rules of glint-tokens-v1.schema.json. A colour applies to the scheme that is shown. The theme needs a tokens file.
+   */
+  tokens?: {
+    [k: string]: unknown | undefined;
+  };
+  /**
+   * Other files for assets the theme has, by the asset's name.
+   */
+  assets?: {
+    /**
+     * Relative, /-separated path inside the package: no leading /, no empty, . or .. segments, no backslash or colon, no Windows-reserved characters or device names, no segment ending in . or space.
+     */
+    [k: string]: string | undefined;
+  };
+  /**
+   * Other sizes and places for surfaces the theme has, by surface ID.
+   */
+  surfaces?: {
+    [k: string]: VariantSurface | undefined;
+  };
+}
+export interface VariantSurface {
+  /**
+   * Placement keys laid over those of the surface: all but kind, which can need the user's consent.
+   */
+  placement: {
     [k: string]: unknown | undefined;
   };
 }

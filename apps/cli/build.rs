@@ -151,6 +151,32 @@ fn scaffold(templates: &Path, repository: &Path) -> Files {
         read(&packages.join("theme-build/build.mjs"))
             .replace("\"@glint/theme-schema/baseline\"", "\"./baseline.mjs\""),
     );
+    // The manifest checks, with the constants they share with the SDK's types.
+    vendor(
+        format!("{build}manifest.mjs"),
+        read(&packages.join("theme-build/manifest.mjs"))
+            .replace("\"@glint/theme-schema\"", "\"./schema/validate.ts\""),
+    );
+    for file in [
+        "codes",
+        "generated/tokens",
+        "json-helpers",
+        "semver",
+        "strict-json",
+        "surfaces",
+        "tokens",
+        "validate",
+    ] {
+        vendor(
+            format!("{build}schema/{file}.ts"),
+            read(&packages.join(format!("theme-schema/src/{file}.ts")))
+                .replace("\"@glint/types/surfaces\"", "\"./types.ts\""),
+        );
+    }
+    vendor(
+        format!("{build}schema/types.ts"),
+        read(&packages.join("types/src/surfaces.ts")),
+    );
     vendor(
         format!("{build}baseline.mjs"),
         read(&packages.join("theme-schema/src/baseline.mjs")).replace(

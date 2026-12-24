@@ -49,7 +49,7 @@ impl Fixture {
         }
     }
 
-    /// Two readings per topic, in a fixed order suitable for an offline demo.
+    /// Two readings per topic but brightness, in a fixed order suitable for an offline demo.
     /// Fixture data is repository-authored and covered by the repository's MIT license.
     pub fn demo() -> Self {
         Self::new([
@@ -68,6 +68,11 @@ impl Fixture {
             SystemEvent::Workspaces(Workspaces::new(2, 3).expect("valid fixture workspace")),
             SystemEvent::Volume(Volume::new(30, true).expect("valid fixture volume")),
         ])
+    }
+
+    /// The readings, in order.
+    pub fn readings(&self) -> impl Iterator<Item = SystemEvent> + '_ {
+        self.readings.iter().copied()
     }
 
     /// Simulate a failed provider start (for example, denied or unavailable).

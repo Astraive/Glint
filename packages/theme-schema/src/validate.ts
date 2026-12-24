@@ -15,7 +15,13 @@ import type { ThemeManifest } from "./generated/manifest.ts";
 import { asciiLower, byteLength, child, compareUtf8, isIdSegment, pathProblem } from "./json-helpers.ts";
 import { isValidVersion, isValidVersionRequirement } from "./semver.ts";
 import { parseStrictJson, toPlain, type JsonObject, type JsonValue } from "./strict-json.ts";
-import { parseSurfaceDefinition, SurfaceRejection, type SurfaceError } from "./surfaces.ts";
+import {
+  parseRefinedSurface,
+  parseSurfaceDefinition,
+  SurfaceRejection,
+  type SurfaceError,
+} from "./surfaces.ts";
+import { tokenValueProblem } from "./tokens.ts";
 
 /** Largest accepted manifest, in UTF-8 bytes (1 MiB). */
 export const MAX_MANIFEST_BYTES = 1024 * 1024;
@@ -46,9 +52,38 @@ const TOP_LEVEL_FIELDS = [
   "assets",
   "layouts",
   "surfaces",
+  "variants",
+  "dependencies",
+  "integrations",
 ];
 const CAPABILITY_NAMESPACES = ["surface", "system", "desktop", "native", "host"];
 const PLATFORMS = ["windows", "linux", "macos"];
+const VARIANT_NAMES = [
+  ...PLATFORMS,
+  "light",
+  "dark",
+  "compact",
+  "high-contrast",
+  "reduce-motion",
+];
+/** The placement keys a variant may set: all but `kind`, which can need consent. */
+const VARIANT_PLACEMENT_KEYS = [
+  "anchor",
+  "monitor",
+  "width",
+  "height",
+  "minWidth",
+  "maxWidth",
+  "minHeight",
+  "maxHeight",
+  "margin",
+];
+const INTEGRATION_KEYS: Readonly<Record<string, readonly string[]>> = {
+  windows: ["wallpaper"],
+  linux: ["gtkColorScheme", "kdeColorScheme", "wallpaper"],
+  macos: ["wallpaper"],
+};
+const MAX_DEPENDENCIES = 64;
 
 const MAX_ID_LEN = 128;
 const MAX_NAME_LEN = 128;
@@ -95,6 +130,11 @@ class Obj {
 
   sortedKeys(): string[] {
     return [...this.node.entries.keys()].sort(compareUtf8);
+  }
+
+  /** Every member as key, pointer and value, in the order of `sortedKeys`. */
+  members(): [string, string, JsonValue][] {
+    return this.sortedKeys().map((key) => [key, this.child(key), this.required(key)]);
   }
 
   required(key: string): JsonValue {
@@ -407,6 +447,137 @@ function surfaces(root: Obj): number {
   return ids.length;
 }
 
+// ------------------------------------------ variants, dependencies, integrations
+
+function variants(root: Obj): void {
+  const obj = root.optionalObject("variants");
+  if (obj === undefined) return;
+  obj.denyUnknown(VARIANT_NAMES);
+  for (const name of obj.sortedKeys()) variant(root, obj.requiredObject(name));
+}
+
+function variant(root: Obj, obj: Obj): void {
+  for (const key of ["optionalCapabilities", "requiredCapabilities"]) {
+    if (obj.get(key) !== undefined) {
+      reject(
+        "GLINT_MANIFEST_VARIANT_ESCALATES",
+        obj.child(key),
+        `a variant cannot ask for capabilities; declare them in the theme's own \`${key}\``,
+      );
+    }
+  }
+  obj.denyUnknown(["tokens", "assets", "surfaces"]);
+
+  const tokens = obj.optionalObject("tokens");
+  if (tokens !== undefined) {
+    if (root.get("tokens") === undefined) {
+      reject(
+        "GLINT_MANIFEST_INVALID_VALUE",
+        obj.child("tokens"),
+        "the theme has no `tokens` file whose values could change",
+      );
+    }
+    for (const name of tokens.sortedKeys()) {
+      const problem = tokenValueProblem(name, tokens.required(name));
+      if (problem !== null) reject("GLINT_MANIFEST_INVALID_VALUE", tokens.child(name), problem);
+    }
+  }
+
+  const assets = obj.optionalObject("assets");
+  for (const [name, pointer, value] of assets?.members() ?? []) {
+    if (root.optionalObject("assets")?.get(name) === undefined) {
+      reject("GLINT_MANIFEST_INVALID_VALUE", pointer, `the theme has no asset ${JSON.stringify(name)} to replace`);
+    }
+    packagePath(value, pointer);
+  }
+
+  const surfaces = obj.optionalObject("surfaces");
+  for (const [id, pointer, value] of surfaces?.members() ?? []) {
+    if (root.optionalObject("surfaces")?.get(id) === undefined) {
+      reject(
+        "GLINT_MANIFEST_VARIANT_ESCALATES",
+        pointer,
+        `a variant cannot add the surface ${JSON.stringify(id)}: a surface needs a capability`,
+      );
+    }
+    const surface = asObject(value, pointer);
+    surface.denyUnknown(["placement"]);
+    const placement = surface.requiredObject("placement");
+    if (placement.get("kind") !== undefined) {
+      reject(
+        "GLINT_MANIFEST_VARIANT_ESCALATES",
+        placement.child("kind"),
+        "a variant cannot change the kind of a surface: some need the user's consent",
+      );
+    }
+    placement.denyUnknown(VARIANT_PLACEMENT_KEYS);
+  }
+}
+
+function dependencies(root: Obj, own: string): void {
+  const obj = root.optionalObject("dependencies");
+  if (obj === undefined) return;
+  const ids = obj.sortedKeys();
+  if (ids.length > MAX_DEPENDENCIES) {
+    reject(
+      "GLINT_MANIFEST_INVALID_VALUE",
+      root.child("dependencies"),
+      `at most ${MAX_DEPENDENCIES} dependencies are allowed`,
+    );
+  }
+  for (const id of ids) {
+    const pointer = obj.child(id);
+    if (!isValidId(id)) {
+      reject("GLINT_MANIFEST_INVALID_ID", pointer, `${JSON.stringify(id)} is not a package id`);
+    }
+    if (id === own) reject("GLINT_MANIFEST_INVALID_VALUE", pointer, "a package cannot depend on itself");
+    versionReq(obj.required(id), pointer);
+  }
+}
+
+function integrationProblem(root: Obj, key: string, text: string): string | null {
+  if (key === "wallpaper") {
+    return root.optionalObject("assets")?.get(text) === undefined
+      ? "must be the name of one of the theme's `assets`"
+      : null;
+  }
+  if (key === "gtkColorScheme") {
+    return ["default", "light", "dark"].includes(text) ? null : "must be default, light or dark";
+  }
+  return /^[A-Za-z0-9_][A-Za-z0-9 ._-]{0,63}$/.test(text)
+    ? null
+    : "must be 1 to 64 letters, digits, spaces, dots, hyphens or underscores";
+}
+
+/** Rust `variants::integrations`: what this Glint does not know is dropped with a warning. */
+function integrations(root: Obj, warnings: ManifestWarning[]): void {
+  const obj = root.optionalObject("integrations");
+  if (obj === undefined) return;
+  const unknown = (pointer: string, what: string): void => {
+    warnings.push({
+      code: "GLINT_MANIFEST_WARN_UNKNOWN_INTEGRATION",
+      pointer,
+      message: `${what} was ignored: this Glint has no such integration`,
+    });
+  };
+  for (const system of obj.sortedKeys()) {
+    if (!PLATFORMS.includes(system)) {
+      unknown(obj.child(system), `the system ${JSON.stringify(system)}`);
+      continue;
+    }
+    const intents = obj.requiredObject(system);
+    for (const key of intents.sortedKeys()) {
+      const pointer = intents.child(key);
+      if (!INTEGRATION_KEYS[system]?.includes(key)) {
+        unknown(pointer, `the setting ${JSON.stringify(key)}`);
+        continue;
+      }
+      const problem = integrationProblem(root, key, asString(intents.required(key), pointer));
+      if (problem !== null) reject("GLINT_MANIFEST_INVALID_VALUE", pointer, problem);
+    }
+  }
+}
+
 function check(text: string): { root: Obj; manifest: ThemeManifest; warnings: ManifestWarning[] } {
   const size = byteLength(text);
   if (size > MAX_MANIFEST_BYTES) {
@@ -453,6 +624,10 @@ function check(text: string): { root: Obj; manifest: ThemeManifest; warnings: Ma
     reject("GLINT_MANIFEST_MISSING_FIELD", "/renderer", "`renderer` is required when `surfaces` declares any surface");
   }
 
+  variants(root);
+  dependencies(root, asString(id, "/id"));
+  integrations(root, warnings);
+
   return { root, manifest: toPlain(document) as ThemeManifest, warnings };
 }
 
@@ -480,6 +655,25 @@ export type SurfaceValidationResult =
     }
   | { readonly ok: false; readonly error: ManifestError | SurfaceError };
 
+/** The placements of every variant, each laid over the theme's own (Rust `surface_definitions`). */
+function checkVariantPlacements(root: Obj): void {
+  const declared = root.optionalObject("variants");
+  // In the order the variants apply, like the Rust map.
+  for (const name of VARIANT_NAMES) {
+    const surfaces = declared?.optionalObject(name)?.optionalObject("surfaces");
+    for (const [id, pointer, value] of surfaces?.members() ?? []) {
+      const own = root.requiredObject("surfaces").required(id);
+      try {
+        parseRefinedSurface(id, own, asObject(value, pointer).requiredObject("placement").node);
+      } catch (error) {
+        if (!(error instanceof SurfaceRejection)) throw error;
+        const { code, message } = error.diagnostic;
+        throw new SurfaceRejection(code, `/variants/${name}${error.diagnostic.pointer}`, message);
+      }
+    }
+  }
+}
+
 /**
  * Content-only creator preflight: apply manifest validation first, then
  * resolve all surface definitions like the host. Keep the parsed JSON nodes
@@ -493,6 +687,7 @@ export function validateThemeManifestWithSurfaces(text: string): SurfaceValidati
     const surfaces = declarations === undefined
       ? []
       : declarations.sortedKeys().map((id) => parseSurfaceDefinition(id, declarations.required(id)));
+    checkVariantPlacements(root);
     return { ok: true, manifest, warnings, surfaces };
   } catch (error) {
     if (error instanceof ManifestRejection || error instanceof SurfaceRejection) {

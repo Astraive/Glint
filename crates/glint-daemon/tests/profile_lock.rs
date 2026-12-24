@@ -371,7 +371,13 @@ fn any_failure_to_load_the_profile_selects_the_default_theme() {
     }
     let mut daemon = Daemon::new(host(SHOWN));
     let selection = boot(&mut daemon, &home.paths);
-    assert_eq!(presented(&selection), [("panel", "dist/panel/index.html")]);
+    assert_eq!(
+        presented(&selection),
+        [
+            ("dock", "dist/dock/index.html"),
+            ("panel", "dist/panel/index.html"),
+        ]
+    );
     match &selection.origin {
         ThemeOrigin::BundledDefault { reason } => {
             assert_eq!(reason.as_str(), "profile-unusable", "{reason}");

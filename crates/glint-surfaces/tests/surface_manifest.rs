@@ -300,6 +300,40 @@ fn first_surface_error_preserves_the_integer_literal_distinction() {
     assert_eq!(err.pointer(), "/surfaces/launcher/placement/width");
 }
 
+/// Every variant's placement is held to the rules of a theme's own (SCH-005).
+#[test]
+fn variant_placements_are_checked_over_the_themes_own() {
+    let text =
+        std::fs::read_to_string(repo_root().join("tests/package-fixtures/surfaces/variants.json"))
+            .expect("fixture");
+    let corpus: Value = serde_json::from_str(&text).expect("corpus parses");
+    let nested = |value: &Value| -> Value {
+        serde_json::from_str(value.as_str().expect("JSON text")).expect("nested JSON")
+    };
+    let check = |case: &Value| {
+        let manifest = manifest_with(nested(&corpus["surfaces"]));
+        let mut manifest: Value = serde_json::from_str(&manifest).expect("manifest");
+        manifest["variants"] = nested(&case["variants"]);
+        let manifest = parse_theme_manifest(&manifest.to_string()).expect("schema accepts");
+        surface_definitions(&manifest)
+    };
+    for case in corpus["valid"].as_array().expect("valid") {
+        let definitions = check(case).unwrap_or_else(|err| panic!("{}: {err}", case["name"]));
+        // The definitions stay the theme's own.
+        assert_eq!(
+            definitions[1].placement.height,
+            Some(44),
+            "{}",
+            case["name"]
+        );
+    }
+    for case in corpus["invalid"].as_array().expect("invalid") {
+        let err = check(case).expect_err("refused");
+        assert_eq!(json!(err.code().as_str()), case["code"], "{err}");
+        assert_eq!(json!(err.pointer()), case["pointer"], "{err}");
+    }
+}
+
 #[test]
 fn shared_manifest_fixtures_with_surfaces() {
     // The SRF-001 fixture validates end to end.

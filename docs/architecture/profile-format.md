@@ -150,6 +150,10 @@ Rules where the plan is silent:
   cannot show one the host blocks or add one no theme provides. The result is
   what the shell is given to present. `placementLayer: "user"` in the plan
   marks it.
+- **Another edge or kind.** A layer that sets `anchor` or `kind` takes the sizes
+  of the layers below with it only as far as they still mean something: a panel
+  moved from the top to the left leaves its `height` behind. A size in the same
+  layer that does not fit stays an error.
 - **Contrast safety.** After user overrides, every `CONTRAST_REQUIREMENTS`
   pair is re-checked; overrides in a failing (or translucent) pair are
   reverted to the theme value with `GLINT_RESOLVE_TOKEN_LOW_CONTRAST` until
@@ -215,6 +219,23 @@ of them a second time as if the new release were installed, and `compare`
 (`crates/glint-profiles/src/compare.rs`, PRF-007) says for every surface whether it
 is unchanged, updated, `replaced` because the new release no longer has it,
 added or removed. Nothing is written for that.
+
+## Editing a profile
+
+The manager's Customize page edits `profile.json` itself (MGR-007, MGR-008).
+
+- `profile-inspect` answers with the document, the resolved plan (the JSON above)
+  and the diagnostics. With an edited `document` it says what that would give,
+  through the same resolver, lock and capability rules as an activation, and
+  stores nothing.
+- `profile-save` takes the whole new document and the `revision` it was made from.
+  When the profile was changed meanwhile it is refused, and nothing changes. The
+  active profile is applied as one transaction (COR-006): when a surface cannot
+  open or a permission is missing, the profile stays as it was.
+
+Whatever the resolver does not honour, such as a colour that would make text
+unreadable, stays a finding with its JSON Pointer, so the page shows it beside the
+control before anything is applied.
 
 ## Locking and fallback
 

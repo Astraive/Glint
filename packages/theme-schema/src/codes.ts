@@ -24,10 +24,14 @@ export const ERROR_CODES = [
   "GLINT_MANIFEST_INVALID_PATH",
   "GLINT_MANIFEST_INVALID_CAPABILITY",
   "GLINT_MANIFEST_UNSUPPORTED_RENDERER",
+  "GLINT_MANIFEST_VARIANT_ESCALATES",
 ] as const;
 
 /** Every manifest warning code. */
-export const WARNING_CODES = ["GLINT_MANIFEST_WARN_UNKNOWN_FIELD"] as const;
+export const WARNING_CODES = [
+  "GLINT_MANIFEST_WARN_UNKNOWN_FIELD",
+  "GLINT_MANIFEST_WARN_UNKNOWN_INTEGRATION",
+] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
 export type WarningCode = (typeof WARNING_CODES)[number];

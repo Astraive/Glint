@@ -12,7 +12,7 @@ use crate::catalog::{
 use crate::entrypoint;
 use crate::error::{SurfaceError, SurfaceErrorCode, child_pointer};
 use crate::json::{Obj, Result};
-use crate::placement::{self, SurfacePlacement};
+use crate::placement::{self, Anchor, PlacementKind, SurfacePlacement, unusable_size_keys};
 
 /// Every key a surface definition object (`surfaces.<id>`) accepts.
 pub const DEFINITION_FIELDS: &[&str] = &["entry", "placement", "behavior"];
@@ -198,12 +198,57 @@ impl SurfaceDefinition {
         }
         Self::parse(id, &Value::Object(object))
     }
+
+    /// The surface with `layers` of placement keys laid over the theme's own, each
+    /// over the ones before: a variant's, the user's, a monitor's. Sizes from below
+    /// that a new kind or edge has no use for fall away; the rest is validated like
+    /// a theme's own placement, with the theme's behaviour.
+    ///
+    /// # Errors
+    ///
+    /// As [`SurfaceDefinition::parse`].
+    pub fn refined(
+        id: &str,
+        surface: &Surface,
+        layers: &[&Map<String, Value>],
+    ) -> std::result::Result<Self, SurfaceError> {
+        let mut refined = surface.clone();
+        let placement = refined.placement.get_or_insert_default();
+        for keys in layers {
+            make_room(id, placement, keys);
+            placement.extend((*keys).clone());
+        }
+        Self::from_manifest_surface(id, &refined)
+    }
+}
+
+/// A panel that moves from the top to the left has another thickness: sizes from
+/// below that the kind or edge in `keys` has no use for fall away.
+fn make_room(id: &str, placement: &mut Map<String, Value>, keys: &Map<String, Value>) {
+    if !keys.contains_key("kind") && !keys.contains_key("anchor") {
+        return;
+    }
+    let word = |key: &str| {
+        keys.get(key)
+            .or_else(|| placement.get(key))
+            .and_then(Value::as_str)
+    };
+    let kind = match word("kind") {
+        Some(kind) => PlacementKind::from_name(kind),
+        None => StandardSurface::from_id(id).map(|kind| kind.entry().default_placement()),
+    };
+    let anchor = word("anchor").and_then(Anchor::from_name);
+    if let Some(kind) = kind {
+        let unusable = unusable_size_keys(kind, anchor);
+        placement.retain(|key, _| !unusable.contains(&key.as_str()));
+    }
 }
 
 /// Validates every `surfaces.<id>` of a parsed manifest, in key order, and
 /// returns the definitions. `glint-schema` keeps `placement` and `behavior`
 /// as raw JSON; this is where their shape is enforced, so a host must call it
-/// before mounting any surface.
+/// before mounting any surface. The placements of every variant are checked the
+/// same way, each laid over the theme's own.
 ///
 /// # Errors
 ///
@@ -212,9 +257,24 @@ impl SurfaceDefinition {
 pub fn surface_definitions(
     manifest: &ThemeManifest,
 ) -> std::result::Result<Vec<SurfaceDefinition>, SurfaceError> {
-    manifest
+    let definitions = manifest
         .surfaces
         .iter()
         .map(|(id, surface)| SurfaceDefinition::from_manifest_surface(id, surface))
-        .collect::<Result<Vec<_>>>()
+        .collect::<Result<Vec<_>>>()?;
+    for (name, variant) in &manifest.variants {
+        for (id, keys) in &variant.placements {
+            let Some(surface) = manifest.surfaces.get(id) else {
+                continue; // refused by `glint-schema`
+            };
+            SurfaceDefinition::refined(id, surface, &[keys]).map_err(|error| {
+                SurfaceError::new(
+                    error.code(),
+                    format!("/variants/{name}{}", error.pointer()),
+                    error.message(),
+                )
+            })?;
+        }
+    }
+    Ok(definitions)
 }

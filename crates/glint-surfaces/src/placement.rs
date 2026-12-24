@@ -167,6 +167,29 @@ pub fn is_placement_value(key: &str, value: &Value) -> bool {
     }
 }
 
+/// The size keys that a placement of this kind at this anchor cannot have: an
+/// edge has only its thickness, the desktop no size at all. Who lays a user's
+/// kind or anchor over a theme's placement drops them from the theme's first.
+pub fn unusable_size_keys(kind: PlacementKind, anchor: Option<Anchor>) -> &'static [&'static str] {
+    match (kind, anchor) {
+        (PlacementKind::Desktop, _) => &[
+            "anchor",
+            "margin",
+            "width",
+            "height",
+            "minWidth",
+            "maxWidth",
+            "minHeight",
+            "maxHeight",
+        ],
+        (PlacementKind::Edge, Some(Anchor::Left | Anchor::Right)) => {
+            &["height", "minWidth", "maxWidth", "minHeight", "maxHeight"]
+        }
+        (PlacementKind::Edge, _) => &["width", "minWidth", "maxWidth", "minHeight", "maxHeight"],
+        _ => &[],
+    }
+}
+
 /// Parses `placement` (absent means "all defaults") for a surface of `kind`.
 /// `pointer` is the pointer of the `placement` member itself.
 pub(crate) fn parse(

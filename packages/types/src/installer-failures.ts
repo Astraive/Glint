@@ -52,8 +52,8 @@ export const INSTALLER_FAILURES = {
   },
   "dependency-conflict": {
     exitCode: 14,
-    message: "This conflicts with a theme that is already installed or in use.",
-    hint: "Switch the profiles named above to another theme, or remove the installed release first. `glint theme remove --fallback` gives them the default theme.",
+    message: "This conflicts with what is installed or in use, or needs a package that is not.",
+    hint: "Switch the profiles named above to another theme, or remove the installed release first. `glint theme remove --fallback` gives them the default theme. A theme that needs another package cannot be installed without it.",
   },
   "filesystem-full": {
     exitCode: 15,

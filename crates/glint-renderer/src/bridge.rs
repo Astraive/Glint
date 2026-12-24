@@ -14,7 +14,9 @@ mod settings;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-use glint_events::{BusError, Delivery, EventBus, Provider, ProviderError, Volume, Workspaces};
+use glint_events::{
+    Brightness, BusError, Delivery, EventBus, Provider, ProviderError, Volume, Workspaces,
+};
 use glint_platform::{Availability, CapabilityId, CapabilitySnapshot, ErrorCategory};
 use serde_json::{Value, json};
 
@@ -22,6 +24,8 @@ use methods::{Method, Setting};
 pub use page::{Bounds, PageScope, RenderContext};
 use page::{Page, Port};
 pub use settings::{MAX_SETTINGS, SettingsStore};
+
+use crate::policy::{RefusalLog, RefusalReason, RequestKind, WEBVIEW_PORT};
 
 /// Protocol version of every message.
 pub const BRIDGE_VERSION: u32 = 1;
@@ -43,9 +47,10 @@ const REQUEST_PREFIX: &str = "glint.bridge ";
 /// Starts the text that gives a page its next token.
 const TOKEN_PREFIX: &str = "glint.token ";
 
-/// Puts `window.glintHost` on the page. `TOKEN` is replaced per document.
+/// Puts `window.glintHost` on the page. `TOKEN` is replaced per document and
+/// `PORT` by [`WEBVIEW_PORT`].
 const PAGE_SCRIPT: &str = "(() => {
-  const host = window.chrome?.webview ?? window.webkit?.messageHandlers?.glint;
+  const host = PORT;
   if (!host) return;
   const post = host.postMessage.bind(host);
   let token = 'TOKEN';
@@ -132,6 +137,12 @@ pub trait BridgeHost {
     ///
     /// Why it could not.
     fn toggle_surface(&mut self, id: &str) -> Result<(), BridgeError>;
+    /// Show a surface of the page's theme; one that is shown stays.
+    ///
+    /// # Errors
+    ///
+    /// Why it could not.
+    fn show_surface(&mut self, id: &str) -> Result<(), BridgeError>;
     /// Hide a surface of the page's theme.
     ///
     /// # Errors
@@ -155,6 +166,34 @@ pub trait BridgeHost {
     ///
     /// Why it could not.
     fn switch_workspace(&mut self, index: u32) -> Result<Workspaces, BridgeError>;
+    /// Change the brightness of the display, and return what the system reports
+    /// then.
+    ///
+    /// # Errors
+    ///
+    /// Why it could not. A host without a way to do it says `unsupported`.
+    fn set_brightness(&mut self, percent: u8) -> Result<Brightness, BridgeError> {
+        let _ = percent;
+        Err(BridgeError::unsupported("this host cannot do that"))
+    }
+    /// Put the computer to sleep. The page has asked the user; the user allowed
+    /// the theme to do this at all.
+    ///
+    /// # Errors
+    ///
+    /// Why it could not. A host without a way to do it says `unsupported`.
+    fn sleep(&mut self) -> Result<(), BridgeError> {
+        Err(BridgeError::unsupported("this host cannot do that"))
+    }
+    /// Shut the computer down, or restart it. As for [`sleep`](Self::sleep).
+    ///
+    /// # Errors
+    ///
+    /// As for [`sleep`](Self::sleep).
+    fn shut_down(&mut self, restart: bool) -> Result<(), BridgeError> {
+        let _ = restart;
+        Err(BridgeError::unsupported("this host cannot do that"))
+    }
 }
 
 /// A page of a webview the adapter owns.
@@ -174,6 +213,7 @@ pub struct Bridge<P: Provider> {
     /// The last value of each channel, per release digest.
     channels: BTreeMap<String, BTreeMap<String, Setting>>,
     outbox: Vec<Outgoing>,
+    refused: RefusalLog,
     next: u64,
 }
 
@@ -188,8 +228,15 @@ impl<P: Provider> Bridge<P> {
             pages: BTreeMap::new(),
             channels: BTreeMap::new(),
             outbox: Vec::new(),
+            refused: RefusalLog::default(),
             next: 0,
         }
+    }
+
+    /// What pages asked for and did not get, counted. It has the name of the
+    /// request and never its parameters.
+    pub fn refusals(&self) -> &RefusalLog {
+        &self.refused
     }
 
     /// The event bus, for publishing readings.
@@ -211,7 +258,9 @@ impl<P: Provider> Bridge<P> {
         now: Instant,
     ) -> Result<(PageId, String), BridgeError> {
         let page = Page::new(scope, now)?;
-        let script = PAGE_SCRIPT.replace("TOKEN", page.token());
+        let script = PAGE_SCRIPT
+            .replace("PORT", WEBVIEW_PORT)
+            .replace("TOKEN", page.token());
         self.next += 1;
         let id = PageId(self.next);
         self.pages.insert(id, page);
@@ -280,7 +329,8 @@ impl<P: Provider> Bridge<P> {
         for (capability, write) in method.capabilities() {
             check(&page.scope, &self.capabilities, capability, write)?;
         }
-        if let Method::ToggleSurface(id) | Method::CloseSurface(id) = method
+        if let Method::ToggleSurface(id) | Method::ShowSurface(id) | Method::CloseSurface(id) =
+            method
             && !page.scope.surfaces.contains(id)
         {
             return Err(BridgeError::denied(
@@ -306,9 +356,13 @@ impl<P: Provider> Bridge<P> {
             .pages
             .get_mut(&page)
             .is_some_and(|page| page.take_request(now));
-        let envelope = (request.len() <= MAX_REQUEST)
+        let Some(envelope) = (request.len() <= MAX_REQUEST)
             .then(|| methods::Envelope::parse(request))
-            .flatten()?;
+            .flatten()
+        else {
+            self.refuse(RefusalReason::UnknownRequest, "");
+            return None;
+        };
         let result = if allowed {
             Method::parse(&envelope).and_then(|method| {
                 self.authorize(page, token, &method, now)?;
@@ -320,6 +374,18 @@ impl<P: Provider> Bridge<P> {
                 "too many requests; slow down",
             ))
         };
+        if let Err(error) = &result {
+            let reason = match error.kind {
+                BridgeErrorKind::PermissionDenied => Some(RefusalReason::PermissionDenied),
+                BridgeErrorKind::Unsupported => Some(RefusalReason::UnknownRequest),
+                _ if !allowed => Some(RefusalReason::TooMany),
+                // The theme may ask; it just did not work.
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                self.refuse(reason, envelope.method());
+            }
+        }
         let answer = match result {
             Ok(Some(value)) => json!({
                 "version": BRIDGE_VERSION,
@@ -336,6 +402,24 @@ impl<P: Provider> Bridge<P> {
             }),
         };
         Some(answer.to_string())
+    }
+
+    /// A host dropped this many texts of pages before they got here, because they
+    /// came faster than it carries them.
+    pub fn overflowed(&mut self, texts: u64) {
+        let (kind, reason) = (RequestKind::Bridge, RefusalReason::TooMany);
+        self.refused
+            .record_times(kind, reason, String::new(), texts);
+    }
+
+    fn refuse(&mut self, reason: RefusalReason, method: &str) {
+        // A page chooses this text, so only what a method name can hold is kept.
+        let name: String = method
+            .chars()
+            .filter(|c| c.is_ascii_alphabetic() || *c == '.')
+            .take(40)
+            .collect();
+        self.refused.record(RequestKind::Bridge, reason, name);
     }
 
     /// `None` when the request has no answer.
@@ -355,6 +439,18 @@ impl<P: Provider> Bridge<P> {
                 host.toggle_surface(&id)?;
                 Value::Null
             }
+            Method::ShowSurface(id) => {
+                host.show_surface(&id)?;
+                Value::Null
+            }
+            Method::Sleep => {
+                host.sleep()?;
+                Value::Null
+            }
+            Method::ShutDown { restart } => {
+                host.shut_down(restart)?;
+                Value::Null
+            }
             Method::CloseSurface(id) => {
                 host.close_surface(&id)?;
                 Value::Null
@@ -362,6 +458,9 @@ impl<P: Provider> Bridge<P> {
             Method::SetAudio(change) => methods::reading(glint_events::SystemEvent::Volume(
                 host.set_audio(change.percent, change.muted)?,
             )),
+            Method::SetBrightness(percent) => methods::reading(
+                glint_events::SystemEvent::Brightness(host.set_brightness(percent)?),
+            ),
             Method::SwitchWorkspace(index) => methods::reading(
                 glint_events::SystemEvent::Workspaces(host.switch_workspace(index)?),
             ),
