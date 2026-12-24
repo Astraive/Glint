@@ -15,16 +15,20 @@ use objc2_app_kit::{
     NSFloatingWindowLevel, NSFont, NSLineBreakMode, NSNormalWindowLevel, NSPanel, NSResponder,
     NSScreen, NSTextField, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
+use objc2_core_graphics::{CGWindowLevelForKey, CGWindowLevelKey};
 use objc2_foundation::{NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, ns_string};
 
 /// Height of Glint's mark above a page.
 const MARK_HEIGHT: f64 = 22.0;
 /// The widest mark beside a page.
 const MARK_WIDTH: f64 = 200.0;
-/// `kCGDesktopWindowLevel`: above the wallpaper, below the desktop's icons.
-const DESKTOP_LEVEL: isize = i32::MIN as isize + 20;
 /// The key code of Escape on every keyboard.
 const ESCAPE: u16 = 53;
+
+/// Above the wallpaper, below the desktop's icons, which are 20 levels up.
+fn desktop_level() -> isize {
+    CGWindowLevelForKey(CGWindowLevelKey::DesktopWindowLevelKey) as isize + 1
+}
 
 /// What a window tells its owner.
 pub(super) trait WindowEvents {
@@ -214,7 +218,7 @@ impl SurfacePanel {
             definition.id, release.name
         )));
         window.setLevel(match layer {
-            SurfaceLayer::BelowWindows => DESKTOP_LEVEL,
+            SurfaceLayer::BelowWindows => desktop_level(),
             SurfaceLayer::WithWindows => NSNormalWindowLevel,
             SurfaceLayer::AboveWindows => NSFloatingWindowLevel,
         });
