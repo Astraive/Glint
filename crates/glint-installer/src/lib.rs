@@ -98,4 +98,4 @@ pub use rollback::{
     NativeErrorKind, PendingApply, PendingNative, RestoreSemantics, RollbackReport, SettingRef,
     SurfaceHost, Unrestored, UnrestoredReason,
 };
-pub use switch::ReleaseSwitch;
+pub use switch::{LastUpdate, ReleaseSwitch};
