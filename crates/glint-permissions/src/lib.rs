@@ -24,7 +24,7 @@ pub use error::PermissionError;
 
 /// The exact release and declarations from a verified package. Profile is
 /// supplied separately by the trusted caller for each operation.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct GrantTarget {
     kind: String,
     id: String,

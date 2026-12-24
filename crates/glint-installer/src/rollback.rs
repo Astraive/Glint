@@ -36,6 +36,7 @@ use crate::error::InstallError;
 use crate::fault::FaultPoint;
 use crate::install::Installer;
 use crate::profile::{Documents, store_documents};
+use crate::switch::{ReleaseSwitch, store_switch};
 
 /// Whether an adapter can capture and put back a setting's value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -214,6 +215,9 @@ pub struct ApplyPlan {
     pub native: Vec<NativeChange>,
     /// The user approved changes that cannot be snapshotted or restored.
     pub approve_irreversible: bool,
+    /// The profile changes because one release of a theme takes the place of
+    /// another (INS-008): the same commit moves the other profiles too.
+    pub switch: Option<ReleaseSwitch>,
 }
 
 impl ApplyPlan {
@@ -225,6 +229,7 @@ impl ApplyPlan {
             profile: None,
             native: Vec::new(),
             approve_irreversible: false,
+            switch: None,
         }
     }
 
@@ -649,6 +654,7 @@ impl Installer {
         glint_storage::validate_profile_id(&plan.profile_id)?;
         let documents = self.planned_documents(plan)?;
         self.stage_profile_files(&documents)?;
+        let others = self.switched_documents(plan.switch.as_ref())?;
         let mut irreversible = Vec::new();
         for change in &plan.native {
             let adapter = find(adapters, &change.adapter)
@@ -728,7 +734,7 @@ impl Installer {
         }
 
         // 6. Commit: activation and journal deletion are one transaction.
-        let active = match self.commit_apply(plan, &documents) {
+        let active = match self.commit_apply(plan, &documents, &others) {
             Ok(active) => active,
             Err(error) => return Err(self.abort(error, surfaces, adapters)),
         };
@@ -736,7 +742,10 @@ impl Installer {
         // Committed: the staged surfaces are current now, whatever happens to
         // the files below.
         surfaces.promote();
-        let warnings = self.mirror_activation(&plan.profile_id);
+        let mut warnings = self.mirror_activation(&plan.profile_id);
+        for documents in &others {
+            warnings.extend(self.mirror_activation(documents.profile_id()));
+        }
         Ok(ApplyOutcome {
             active,
             previous,
@@ -748,6 +757,7 @@ impl Installer {
         &mut self,
         plan: &ApplyPlan,
         documents: &Documents,
+        others: &[Documents],
     ) -> Result<ActiveTheme, InstallError> {
         let tx = self
             .storage
@@ -756,6 +766,9 @@ impl Installer {
             .map_err(InstallError::db("begin apply commit"))?;
         let active = activate_in(&tx, &plan.profile_id, &plan.digest)?;
         store_documents(&tx, documents)?;
+        if let Some(switch) = &plan.switch {
+            store_switch(&tx, switch, others, Some(&plan.profile_id))?;
+        }
         delete_apply_journal(&tx)?;
         // Dropping `tx` here (simulated crash) rolls it back.
         if let Some(injector) = &mut self.faults

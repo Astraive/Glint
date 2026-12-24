@@ -20,6 +20,8 @@ test("a message shows itself for a moment and never takes the focus", async () =
 
   mock.setReading({ topic: "battery", percent: 18, charging: false });
   await page.until("document.body.innerText.includes('Battery low')");
+  // The page asks for its window after it has the words.
+  for (let looks = 0; looks < 20 && !mock.shown.has("notification"); looks += 1) await settle(page);
   assert.ok(mock.shown.has("notification"));
   // There is nothing to reach, and the focus stays where it was.
   assert.equal(await page.evaluate("document.activeElement === document.body"), true);
