@@ -12,10 +12,12 @@ use crate::{ColorScheme, TokenFile};
 pub const MAX_TEXT_PERCENT: u16 = 300;
 
 /// Ends every animation and transition of a page at once, also one that a theme
-/// did not make with its motion tokens. Its end events still come.
+/// did not make with its motion tokens. An animation still reaches its end, because a
+/// theme can need how it ends; a transition has none, or every change of a style
+/// would be one that starts from the old value.
 const STILL: &str = "*, ::before, ::after { animation-duration: 0.01ms !important; \
     animation-delay: 0s !important; animation-iteration-count: 1 !important; \
-    transition-duration: 0.01ms !important; transition-delay: 0s !important; \
+    transition-duration: 0s !important; transition-delay: 0s !important; \
     scroll-behavior: auto !important; }";
 
 /// The accessibility settings of the system that change how a theme looks.

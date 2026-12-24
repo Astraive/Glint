@@ -92,7 +92,10 @@ fn shared_service_only_receives_matching_registered_capabilities_with_no_usable_
 
     let encoded = serde_json::to_string(snapshot).unwrap();
     assert_eq!(
-        serde_json::from_str::<CapabilitySnapshot>(&encoded).unwrap(),
+        serde_json::from_str::<CapabilitySnapshot>(&encoded)
+            .unwrap()
+            // Themes do not get the user's accessibility settings with the capabilities.
+            .with_accessibility(snapshot.accessibility()),
         *snapshot
     );
     assert!(service.refresh().unwrap().is_empty());
