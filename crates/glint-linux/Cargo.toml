@@ -42,6 +42,10 @@ webkit6 = { version = "0.6.1", optional = true }
 x11rb = { version = "0.14.0", default-features = false }
 
 [dev-dependencies]
+# The themes of tests/surface_host.rs go through the real installer.
+glint-package = { path = "../glint-package" }
+glint-sources = { path = "../glint-sources" }
+glint-storage = { path = "../glint-storage" }
 tempfile = "3.27.0"
 
 [lints]
