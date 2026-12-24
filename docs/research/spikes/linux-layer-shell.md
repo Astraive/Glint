@@ -104,6 +104,13 @@ spike does the same.
    again. Whether this is WebKitGTK, GTK or this software-rendered session is
    unknown. **SPK-004 must try it first**: a panel that dies on a scale change
    is a fail.
+
+   *Follow-up, 2026-12-24 (LNX-003):* the page is alive, but zoomed without end:
+   its `devicePixelRatio` is infinite. When the displays change, WebKitGTK sets
+   the page zoom from `gtk-xft-dpi` or, without that setting, from the size of the
+   display in millimetres, which is 0 on a virtual output. The product host sets
+   `gtk-xft-dpi` to 96 when the desktop names none, and its pages stay drawn at 1.25,
+   2 and back to 1 on the same runner. SPK-004 still has to look at it.
 3. **`nosniff` needs a real `Content-Type` header.** With only
    `set_content_type`, WebKitGTK refused the style sheet and said nothing. A
    screenshot showed it; the first self-check did not, and now it does.
