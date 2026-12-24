@@ -19,6 +19,7 @@ serde = { version = "1", features = ["derive"] }
 objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
     "std",
+    "NSAccessibility",
     "NSApplication",
     "NSButton",
     "NSControl",
@@ -27,6 +28,7 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
     "NSStatusBarButton",
     "NSStatusItem",
     "NSView",
+    "NSWorkspace",
     "objc2-core-foundation",
 ] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString"] }

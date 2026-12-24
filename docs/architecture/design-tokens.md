@@ -119,6 +119,22 @@ Only baseline (tier 0) features of the [WebView2 baseline](../research/spikes/we
 
 Non-CSS consumers (the SDK's `theme.tokens`) use the same names without the prefix and with `.`, for example `tokens["surface.raised"]`.
 
+## The user's accessibility settings
+
+What somebody asked their system for wins over the theme, over their own profile and over the page's styles (A11Y-004). `Accessibility` in `glint-schema` holds the settings and the rules:
+
+| Setting | Read from | What changes |
+|---|---|---|
+| Less motion | Windows: animation effects. GNOME: `enable-animations`. macOS: Reduce motion | every `motion.duration.*` is `0ms`; an animation or transition of the page ends at once, also one without a token |
+| More contrast | Windows: contrast themes. GNOME: high contrast. macOS: Increase contrast | a colour in the pairs above that has less than 7:1 (4.5:1 for `focus.ring`) becomes black or white, whichever is clearer there; `border.*` takes the colour of `text.primary` |
+| Larger text | Windows: text size. GNOME: `text-scaling-factor`. macOS has none | `font.size.*` grows, up to three times, and the surface's window with it. In WebView2 the whole page grows by itself, so there only the window does |
+
+The core reads them with the capabilities, every 15 seconds, and they act in three places: in the resolved profile, where a value of the user's that does not count is `GLINT_RESOLVE_OVERRIDE_RESTRICTED`; in the size of the surfaces; and on the page. The bridge puts them there before the theme's first script, as a style sheet of `!important` rules on `--glint-*`, and gives the SDK the same tokens. An open page follows a change at once. A page that states colours or sizes of its own instead of tokens keeps those.
+
+No native host shows pages yet. Until then the preview is where they can be tried: its page has a switch for each.
+
+`cargo test -p glint-profiles --test a11y_precedence` holds the default theme and the examples to the table, `apps/cli/tests/browser/preview.mjs` does so with their pages in a browser, and `crates/glint-windows/tests/accessibility.rs` in WebView2.
+
 ## Diagnostics
 
 | Code | Meaning |

@@ -22,6 +22,7 @@ const TYPES = {
   ".css": "text/css",
   ".svg": "image/svg+xml",
   ".json": "application/json",
+  ".woff2": "font/woff2",
 };
 
 /** What a native host sends with each file: read from the Rust source of truth. */
@@ -56,12 +57,20 @@ export async function serve(folder) {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   return {
     url: `http://127.0.0.1:${server.address().port}`,
-    close: () => new Promise((done) => server.close(done)),
+    close: () => {
+      const closed = new Promise((done) => server.close(done));
+      // A browser keeps connections open that it never used.
+      server.closeAllConnections();
+      return closed;
+    },
   };
 }
 
-/** Starts a browser. `open` gives a page; `close` ends everything. */
-export async function launch() {
+/**
+ * Starts a browser. `open` gives a page; `close` ends everything. A WebView2 has
+ * one page and cannot open another: with `onePage` that one is used in turn.
+ */
+export async function launch({ onePage = false } = {}) {
   const binary = CANDIDATES.find((path) => path && existsSync(path));
   if (!binary) throw new Error("no Chrome or Edge found; name one in CHROME_BIN");
   const profile = mkdtempSync(join(tmpdir(), "glint-browser-"));
@@ -116,8 +125,10 @@ export async function launch() {
       socket.send(JSON.stringify({ id: next, method, params, sessionId }));
     });
 
-  async function open(url, { width, height, media = [], onMessage } = {}) {
-    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  async function open(url, { width, height, media = [], timezone, onMessage } = {}) {
+    const { targetId } = onePage
+      ? (await send("Target.getTargets")).targetInfos.find(({ type }) => type === "page")
+      : await send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const call = (method, params) => send(method, params, sessionId);
     const problems = [];
@@ -155,6 +166,7 @@ export async function launch() {
       mobile: false,
     });
     await call("Emulation.setEmulatedMedia", { features: media });
+    if (timezone) await call("Emulation.setTimezoneOverride", { timezoneId: timezone });
     if (onMessage) {
       await call("Runtime.addBinding", { name: "glintPost" });
       // The part that a native host puts on the page before any theme code.
@@ -188,9 +200,16 @@ export async function launch() {
         await call("Input.dispatchKeyEvent", { type: "keyUp", ...event });
       },
       insert: (text) => call("Input.insertText", { text }),
+      /** What the page looks like, as a PNG in base64. */
+      screenshot: async () => (await call("Page.captureScreenshot", { format: "png" })).data,
       close: async () => {
         listeners.delete(sessionId);
-        await send("Target.closeTarget", { targetId });
+        if (onePage) {
+          await call("Page.navigate", { url: "about:blank" });
+          await send("Target.detachFromTarget", { sessionId });
+        } else {
+          await send("Target.closeTarget", { targetId });
+        }
       },
     };
   }
@@ -227,11 +246,16 @@ export async function launch() {
 
   /** The addresses of everything that is open. */
   const targets = async () => (await send("Target.getTargets")).targetInfos.map(({ type, url }) => `${type} ${url}`);
+  /** The browser's processes: `type`, `id` and `cpuTime` in seconds. */
+  const processes = async () => (await send("SystemInfo.getProcessInfo")).processInfo;
 
   return {
     open,
+    /** Such as `Edg/157.0.4341.60`. */
+    version: async () => (await send("Browser.getVersion")).product,
     frame,
     targets,
+    processes,
     async close() {
       const ended = new Promise((done) => process_.once("exit", done));
       if (process.platform === "win32") {

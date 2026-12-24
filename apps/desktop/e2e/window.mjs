@@ -5,18 +5,20 @@
 // Settings and Customize pages against what the CLI says (MGR-009, MGR-011,
 // PRF-004); the profile editor (MGR-007, MGR-008); Discover without a network
 // (MGR-005); the Preview page and the window it shows themes in (MGR-003); and
-// that every page fits, reads and moves as it should.
+// that every page fits, reads, is worked with the keyboard alone and moves as it
+// should (A11Y-001).
 //
 //   node apps/desktop/e2e/window.mjs <folder with glint, glint-daemon and glint-desktop>
 //
 // It drives the page over the WebView2 debugging port, which only a debug
-// build opens, and needs nothing installed. Everything lives in a temporary folder except one export, which
+// build opens, and needs only axe-core installed. Everything lives in a temporary folder except one export, which
 // goes to the downloads folder like a user's and is deleted again. Pictures
 // are described in the log (a coarse drawing and numbers), not stored.
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -350,11 +352,93 @@ function difference(before, after) {
   return changed / all;
 }
 
+const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+
+/** What a person can press, type in or open here: all of it, or only what a question asks. */
+const CONTROLS = `(() => {
+  const place = document.querySelector(".dialog:not([data-closed])") ?? document;
+  return [...place.querySelectorAll("button, input, select, textarea, summary, a[href], [tabindex='0']")]
+    .filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.matches(":disabled, [aria-disabled='true'], [type=file], [aria-hidden='true'], [aria-hidden='true'] *") && !e.closest("[inert]"));
+})()`;
+const NAME = `(e) => e.getAttribute("aria-label") ?? (e.labels?.[0] ?? e).innerText.trim().split("\\n")[0]`;
+
+/**
+ * The page or question that is open now, for somebody without a mouse or without
+ * sight (A11Y-001): axe-core finds nothing in either scheme, Tab reaches every
+ * control and shows where it is, and nothing moves once motion is off.
+ */
+async function accessible(page, title) {
+  try {
+    await audit(page, title);
+  } catch (error) {
+    if (!(error instanceof assert.AssertionError)) throw error;
+    // The other pages are looked at all the same, and the run fails at its end.
+    console.log(`${title}: ${error.message}`);
+    mistakes.push(title);
+    await page.send("Emulation.setEmulatedMedia", { features: [] });
+  }
+}
+
+const mistakes = [];
+
+async function audit(page, title) {
+  await page.run(axe);
+  for (const scheme of ["dark", "light"]) {
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "prefers-reduced-motion", value: "reduce" }] });
+    await until("what moves to stand still", () => page.run(`document.getAnimations().every((it) => it.playState !== "running")`), 3000);
+    const { violations, passes } = await page.run(`axe.run(document, { resultTypes: ["violations"] }).then(({ violations, passes }) => ({
+      violations: violations.map(({ id, nodes }) => id + ": " + nodes.map(({ html, failureSummary }) => html.slice(0, 200) + " " + failureSummary).join(" | ")),
+      passes: passes.length,
+    }))`);
+    assert.deepEqual(violations, [], `axe-core on ${title}, ${scheme}`);
+    assert.ok(passes > 10, `${passes} rules looked at ${title}`);
+  }
+
+  // Tabs and segments are one stop each, moved in with the arrow keys.
+  const wanted = await page.run(`(() => {
+    const controls = ${CONTROLS};
+    controls.forEach((e, index) => { e.dataset.stop = index; });
+    const roving = (e) => e.closest("[role=tablist], [role=radiogroup]");
+    return controls.filter((e) => !(roving(e) && e.tabIndex < 0)).map((e) => [e.dataset.stop, (${NAME})(e)]);
+  })()`);
+  const left = new Map(wanted);
+  const question = (await page.dialog()) !== "";
+  const strayed = [];
+  for (let presses = 0; presses < 2 * wanted.length + 10 && left.size > 0; presses += 1) {
+    await page.tab();
+    const at = await page.run(`(() => {
+      const e = document.activeElement;
+      if (e === null || e === document.body) return null;
+      const { outlineStyle, outlineWidth } = getComputedStyle(e);
+      const { top, bottom, left, right } = e.getBoundingClientRect();
+      return {
+        stop: e.dataset.stop,
+        name: (${NAME})(e),
+        ring: outlineStyle !== "none" && parseFloat(outlineWidth) >= 2,
+        seen: bottom > 0 && right > 0 && top < innerHeight && left < innerWidth,
+        inside: document.querySelector(".dialog:not([data-closed])")?.contains(e) ?? null,
+      };
+    })()`);
+    if (at === null) continue;
+    if (question && at.inside === false) strayed.push(at.name);
+    if (at.stop === undefined || !left.has(at.stop)) continue;
+    assert.ok(at.ring, `${at.name} shows its focus on ${title}`);
+    assert.ok(at.seen, `${at.name} is in view with the focus on ${title}`);
+    left.delete(at.stop);
+  }
+  assert.deepEqual([...left.values()], [], `the Tab key reaches every control on ${title}`);
+  assert.deepEqual(strayed, [], `the Tab key stays in the question on ${title}`);
+  await page.run(`document.querySelectorAll("[data-stop]").forEach((e) => delete e.dataset.stop)`);
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+  console.log(`${title}: axe-core finds nothing in both schemes, ${wanted.length} stops of the Tab key`);
+}
+
 /** Nothing is cut off at any size, every control has a name, and only silver and graphite are behind it. */
 async function fits(page, title, mode) {
   const { nodes } = await page.send("Accessibility.getFullAXTree");
   const controls = nodes.filter((node) => !node.ignored && ["button", "tab", "radio", "dialog"].includes(node.role?.value));
-  assert.ok(controls.length > 12, `${controls.length} controls`);
+  // The sidebar has eight sections and three schemes.
+  assert.ok(controls.length > 11, `${controls.length} controls on ${title}`);
   for (const node of controls) assert.ok(node.name?.value, `a ${node.role.value} without a name on ${title}`);
   for (const [width, height] of [[720, 480], [1100, 720], [1920, 1080]]) {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
@@ -370,6 +454,7 @@ async function fits(page, title, mode) {
     if (mode === "drawn" && width === 1920) assertMonochrome(picture);
   }
   await page.send("Emulation.clearDeviceMetricsOverride");
+  await accessible(page, title);
 }
 
 const processes = [];
@@ -457,6 +542,7 @@ async function main() {
   assert.ok(await page.run(`document.querySelector(".dialog").contains(document.activeElement)`), "focus is in the dialog");
   assert.deepEqual(installed(), []);
   draw(await page.picture(), "review");
+  await accessible(page, "the review of a file");
   await page.escape();
   await page.waitNoDialog();
   assert.equal(await page.text(".headline"), "Nothing installed");
@@ -551,6 +637,7 @@ async function main() {
   await page.waitDialog(`Remove ${ID} 1.0.0?`);
   assert.equal(await page.text(".profiles"), "default");
   draw(await page.picture(), "removal");
+  await accessible(page, "the question before a theme is removed");
   await page.run(`document.querySelector(".dialog .metal").click()`);
   await page.waitNotice("No longer used by default");
   await page.waitNoDialog();
@@ -629,6 +716,7 @@ async function main() {
   await page.press("Change Panel of work");
   await page.waitDialog("Panel from which theme?");
   draw(await page.picture(), "a surface from another theme");
+  await accessible(page, "the choice of a theme");
   await page.press(`Midnight 2.0.0 (${ID})`);
   await page.waitNotice(`Panel of work comes from ${ID} 2.0.0 now.`);
   await page.waitNoDialog();
@@ -910,6 +998,24 @@ async function main() {
   step("the page fits, has names for every control and follows the system");
   await page.send("Accessibility.enable");
   await fits(page, "Installed", mode);
+  for (const section of ["Home", "Preview", "Developer"]) {
+    await page.open(section);
+    if (section === "Preview") await page.waitWords("Go into the preview");
+    await fits(page, section, mode);
+  }
+  step("the sidebar and the switches are worked with the arrow keys");
+  await page.open("Installed");
+  await page.tabTo("Installed");
+  await page.key("ArrowDown", 40);
+  await until("the next section", async () => (await page.run(`document.activeElement.innerText.trim()`)) === "Customize");
+  await page.key("ArrowUp", 38);
+  await page.enter();
+  await until("Installed again", () => page.run(`document.querySelector('.nav-item[aria-selected="true"]').innerText.trim() === "Installed"`));
+  await page.tabTo("System");
+  await page.key("ArrowRight", 39);
+  await until("the light scheme", () => page.run(`document.querySelector(".scheme [data-checked]").innerText === "Light"`));
+  await page.key("ArrowLeft", 37);
+  await until("the system's scheme", () => page.run(`document.querySelector(".scheme [data-checked]").innerText === "System"`));
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
   await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await sleep(1500);
@@ -986,6 +1092,7 @@ async function main() {
   await again.press("Check again");
   await again.waitWords("Everything from official.default");
 
+  assert.deepEqual(mistakes, [], "everybody can use every page and question");
   console.log("\nPASS: the manager works in its real window");
 }
 

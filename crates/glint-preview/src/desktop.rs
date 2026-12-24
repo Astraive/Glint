@@ -143,7 +143,9 @@ pub(crate) fn plan(theme: &Theme, capabilities: &CapabilitySnapshot, monitors: &
             });
             continue;
         }
-        let mut request = LayoutRequest::new(&surface.placement);
+        let needs = capabilities.accessibility();
+        let placement = surface.placement.with_room(|length| needs.room(length));
+        let mut request = LayoutRequest::new(&placement);
         request.measured_size = Some(UNSIZED);
         let places = match SurfacePlacement::resolve(&displays, &request) {
             Ok(places) => places,

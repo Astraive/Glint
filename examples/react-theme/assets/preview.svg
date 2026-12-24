@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" role="img" aria-labelledby="title">
+  <title id="title">Quicksilver preview: a panel with a silver clock, and a sheet with drops of quicksilver as handles</title>
+  <defs>
+    <radialGradient id="drop" cx=".32" cy=".28" r=".8">
+      <stop stop-color="#f5f6f7"/>
+      <stop offset=".45" stop-color="#c4c7cd"/>
+      <stop offset="1" stop-color="#3b3e45"/>
+    </radialGradient>
+    <linearGradient id="metal">
+      <stop stop-color="#c4c7cd"/>
+      <stop offset=".45" stop-color="#f5f6f7"/>
+      <stop offset="1" stop-color="#c4c7cd"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="#141518"/>
+  <rect width="640" height="36" fill="#1b1c20"/>
+  <rect y="35" width="640" height="1" fill="#3b3e45"/>
+  <circle cx="22" cy="18" r="7" fill="url(#drop)"/>
+  <rect x="36" y="13" width="52" height="10" rx="2" fill="#f5f6f7"/>
+  <rect x="282" y="7" width="76" height="22" rx="11" fill="url(#metal)"/>
+  <rect x="478" y="14" width="146" height="8" rx="2" fill="#a9adb5"/>
+  <rect x="372" y="52" width="256" height="268" fill="#1b1c20" stroke="#3b3e45"/>
+  <rect x="396" y="78" width="48" height="8" rx="2" fill="#c4c7cd"/>
+  <rect x="396" y="110" width="160" height="4" rx="2" fill="#3b3e45"/>
+  <circle cx="480" cy="112" r="12" fill="url(#drop)"/>
+  <rect x="396" y="166" width="58" height="8" rx="2" fill="#c4c7cd"/>
+  <rect x="396" y="190" width="208" height="6" rx="3" fill="#3b3e45"/>
+  <rect x="396" y="190" width="166" height="6" rx="3" fill="url(#metal)"/>
+  <circle cx="130" cy="210" r="56" fill="url(#drop)"/>
+  <circle cx="212" cy="256" r="22" fill="url(#drop)"/>
+  <circle cx="238" cy="204" r="9" fill="url(#drop)"/>
+</svg>

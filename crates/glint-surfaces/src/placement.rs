@@ -147,6 +147,24 @@ pub struct SurfacePlacement {
     pub margin: u32,
 }
 
+impl SurfacePlacement {
+    /// The same place with room for larger text (A11Y-004): `room` gives the new
+    /// length for each one the placement asks for. Gaps stay as they are.
+    #[must_use]
+    pub fn with_room(&self, room: impl Fn(u32) -> u32) -> Self {
+        let grown = |length: Option<u32>| length.map(|px| room(px).min(MAX_LOGICAL_PX));
+        Self {
+            width: grown(self.width),
+            height: grown(self.height),
+            min_width: grown(self.min_width),
+            max_width: grown(self.max_width),
+            min_height: grown(self.min_height),
+            max_height: grown(self.max_height),
+            ..self.clone()
+        }
+    }
+}
+
 /// Whether some surface can have `value` under the `placement` key `key`: a
 /// key of [`PLACEMENT_FIELDS`] with one of its words or a number in its
 /// range. Such a value can say nothing but a placement, so a profile that

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use glint_installer::{NativeAdapter, NativeError, RestoreSemantics};
+use glint_platform::{Accessibility, MAX_TEXT_PERCENT};
 
 use super::{check_name, failure, icon_directories, native_error, unknown_intent};
 use glint_system::tool::Tool;
@@ -56,6 +57,26 @@ impl Settings {
         } else {
             Err(failure(format!("{schema} {key} stayed {now}")))
         }
+    }
+}
+
+/// What the user set for the whole desktop under Accessibility (A11Y-004). GNOME
+/// keeps it here, and other desktops write the first one for GTK applications.
+pub(crate) fn accessibility(environment: &Environment) -> Accessibility {
+    let settings = Settings::new(environment);
+    let read = |schema, key| settings.get(schema, key).ok();
+    let factor = read(INTERFACE, "text-scaling-factor").and_then(|text| text.parse::<f64>().ok());
+    Accessibility {
+        reduced_motion: read(INTERFACE, "enable-animations").as_deref() == Some("false"),
+        more_contrast: read("org.gnome.desktop.a11y.interface", "high-contrast").as_deref()
+            == Some("true"),
+        // Smaller text is a matter of taste, which a theme may have its own of.
+        text_percent: factor.map_or(100, |factor| {
+            (factor * 100.0)
+                .round()
+                .clamp(100.0, f64::from(MAX_TEXT_PERCENT)) as u16
+        }),
+        engine_zooms: false,
     }
 }
 

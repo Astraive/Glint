@@ -17,6 +17,8 @@ pub use status_bar::StatusItemBackend;
 
 use std::sync::Arc;
 
+#[cfg(target_os = "macos")]
+use glint_platform::Accessibility;
 use glint_platform::{
     Capability, CapabilityAdapter, CapabilityError, PlatformAdapter, PlatformSession,
 };
@@ -54,5 +56,17 @@ impl CapabilityAdapter for MacosAdapter {
 
     fn discover(&self) -> Result<Vec<Capability>, CapabilityError> {
         Ok(MacosAdapter::discover(self).registered_capabilities())
+    }
+
+    /// Under Accessibility, Display. macOS has no setting for the size of text that
+    /// a program could read.
+    #[cfg(target_os = "macos")]
+    fn accessibility(&self) -> Accessibility {
+        let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+        Accessibility {
+            reduced_motion: workspace.accessibilityDisplayShouldReduceMotion(),
+            more_contrast: workspace.accessibilityDisplayShouldIncreaseContrast(),
+            ..Accessibility::default()
+        }
     }
 }

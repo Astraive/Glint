@@ -428,7 +428,10 @@ fn selection(
                 }
                 _ => {
                     grants.insert(surface.id.clone(), allowed);
-                    surfaces.push(surface.definition.clone());
+                    let mut definition = surface.definition.clone();
+                    let needs = snapshot.accessibility();
+                    definition.placement = definition.placement.with_room(|px| needs.room(px));
+                    surfaces.push(definition);
                 }
             },
             Some(_) if filler => {}
@@ -504,14 +507,15 @@ fn default_input() -> Result<ThemeInput, DaemonError> {
 }
 
 /// The capability snapshot as host restrictions: every surface capability
-/// that is not usable now.
+/// that is not usable now, and what the user needs to see the desktop.
 fn environment(snapshot: &CapabilitySnapshot) -> HostEnvironment {
     registry::registered_ids()
         .filter(|id| id.starts_with("surface."))
         .filter(|id| capability(id).is_none_or(|id| !snapshot.availability(&id).is_usable()))
-        .fold(HostEnvironment::new(), |host, id| {
-            host.with_unusable_capability(id)
-        })
+        .fold(
+            HostEnvironment::new().with_accessibility(snapshot.accessibility()),
+            |host, id| host.with_unusable_capability(id),
+        )
 }
 
 fn capability(id: &str) -> Option<CapabilityId> {

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "kind": "theme",
+  "id": "example.quicksilver",
+  "name": "Quicksilver",
+  "version": "1.0.0",
+  "author": { "name": "Astraive" },
+  "description": "Example: a panel on every monitor, a launcher and a control center that say what the computer does not offer.",
+  "license": "MIT",
+  "compatibility": {
+    "glint": ">=0.0.0",
+    "platforms": ["windows", "linux", "macos"]
+  },
+  "renderer": { "kind": "glint-web", "entrypointVersion": 1 },
+  "optionalCapabilities": [
+    "surface.panel",
+    "surface.launcher",
+    "surface.control-center",
+    "system.audio.read",
+    "system.audio.write",
+    "system.battery.read",
+    "system.network.read",
+    "desktop.workspaces.read",
+    "desktop.workspaces.switch"
+  ],
+  "tokens": "theme/tokens.json",
+  "assets": { "preview": "assets/preview.svg" },
+  "surfaces": {
+    "panel": {
+      "entry": "dist/panel/index.html",
+      "placement": { "kind": "edge", "anchor": "top", "monitor": "all", "height": 36 },
+      "behavior": { "reserveWorkArea": true }
+    },
+    "launcher": {
+      "entry": "dist/launcher/index.html",
+      "placement": { "kind": "floating", "anchor": "center", "monitor": "active", "width": 520, "height": 320 }
+    },
+    "control-center": {
+      "entry": "dist/control-center/index.html",
+      "placement": { "kind": "popup", "anchor": "top-right", "width": 320, "height": 340, "margin": 8 }
+    }
+  }
+}

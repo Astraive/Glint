@@ -186,6 +186,38 @@ fn monitors_have_their_own_size_and_scale() {
     );
 }
 
+/// A11Y-004: whoever tries out larger text sees windows with room for it, and pages
+/// that follow the other settings without loading again.
+#[test]
+fn a_person_can_try_out_accessibility_settings() {
+    let folder = Folder::new(&["panel", "launcher"]);
+    let mut stage = Stage::open(vec![folder.load()], on("windows"));
+    // The browser of this test asks for less motion.
+    assert_eq!(
+        stage.state()["needs"],
+        json!({ "motion": true, "contrast": false, "text": 100 })
+    );
+    let before = stage.frame("launcher");
+    let needs = |text| json!({ "motion": false, "contrast": true, "text": text });
+    assert_eq!(stage.post("needs", needs(100)).status, 200);
+    assert_eq!(stage.frame("launcher")["id"], before["id"]);
+    let token = stage.load(&before);
+    let context = stage.call(&before, &token, "theme.context.get", json!({}));
+    assert_eq!(context["value"]["reducedMotion"], false);
+
+    assert_eq!(stage.post("needs", needs(150)).status, 200);
+    let after = stage.frame("launcher");
+    assert_ne!(after["id"], before["id"], "it has another place now");
+    let grown = |side: &str| after[side].as_f64().unwrap() / before[side].as_f64().unwrap();
+    assert_eq!((grown("width"), grown("height")), (1.5, 1.5));
+    let panel = stage.frame("panel");
+    assert_eq!(
+        (&panel["width"], &panel["height"]),
+        (&json!(1920.0), &json!(60.0))
+    );
+    assert_eq!(stage.post("needs", json!({ "text": "huge" })).status, 400);
+}
+
 /// The frames of one surface share a process, so each of them reports its death.
 #[test]
 fn a_surface_on_two_monitors_dies_once() {

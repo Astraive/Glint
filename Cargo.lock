@@ -1600,6 +1600,7 @@ dependencies = [
  "glint-macos",
  "glint-package",
  "glint-platform",
+ "glint-preview",
  "glint-schema",
  "glint-storage",
  "glint-windows",

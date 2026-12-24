@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Preview page of the manager (`[MGR-003]`): installed themes on a simulated desktop, one or two at a time, in a window that can call nothing, with the theme before and safe mode always one step away.
 - Crash handling for renderers (`[RND-004]`): a surface comes back after a pause that grows, the others stay, and the fifth crash in a row is safe mode. `shell.safe_mode_after_crashes` is 5 now.
 - Ways out of a theme's page that no CSP covers are closed for WebView2 (`[RND-009]`), and a hostile theme attacks the bridge in a real one (`[RND-006]`).
+- A [user guide](docs/user-guide.md) (`[DOC-006]`), a guide to [publishing a theme](docs/publishing.md) without an account (`[DOC-004]`) and [recipes](docs/recipes.md) for creators (`[DOC-005]`). CI checks their commands against the program.
+- Three example themes in [`examples/`](examples/README.md) (`[THM-005]`): Graphite without a build, Quicksilver in React and the Mercury clock widget, with a font drawn for it.
+- [Platform compatibility](docs/platform-compatibility.md) (`[DOC-003]`): what was seen or tested in which exact environment, and a row for Ferox (`[FRX-005]`). No system is supported yet.
+- Pictures of every surface, compared in the WebView2 engine (`[QA-008]`).
 - Native providers for volume, power, network and more on Windows (`[WIN-006]`, `[WIN-007]`) and Linux (`[LNX-004]`), with events and typed reasons for what is missing.
 - Wallpaper and desktop preferences in the apply journal: per monitor on Windows (`[WIN-002]`) with slideshows (`[WIN-014]`), GNOME and Plasma (`[LNX-005]`), GTK colour scheme and cursor (`[LNX-012]`), Plasma colours and global theme (`[LNX-008]`). A failure or a crash puts the old value back.
 - Ctrl+Alt+Shift+R turns safe mode on in Windows (`[WIN-013]`), whatever the theme does.
@@ -28,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Themes from Git (`[SRC-003]`, `[SRC-004]`, `[SRC-006]`, `[SRC-007]`): `glint theme install URL.git[#ref[:directory]]` pins the commit and downloads only that directory, without a Git program. Submodules, symbolic links and Git LFS pointers are refused. Objects are cached and shared; a private server gets the sign-in that the system's credential manager has. See [themes from Git](docs/architecture/git-sources.md).
 - `glint theme update --check` (`[CLI-005]`): asks the source of each installed theme for a newer version and shows which permissions it adds, without installing it.
 - `[network] offline` in `config.toml` (`[SRC-007]`): Glint asks no server for anything.
+- Less motion, more contrast and larger text, as set in Windows, GNOME or macOS, win over every theme and profile (`[A11Y-004]`). `glint theme preview` has a switch for each. See [design tokens](docs/architecture/design-tokens.md#the-users-accessibility-settings). No native host shows themes yet.
+- Every page and question of the manager is checked in its real window for screen readers and for the keyboard alone (`[A11Y-001]`). Nobody has used it with Narrator yet: [what is left to do](docs/quality/accessibility.md).
+- `node tests/performance/measure.mjs` measures the core and a theme on your computer (`[PERF-001]`, `[PERF-002]`). See the [first numbers](docs/performance/baseline.md).
 - `[registries.<name>] path` in `config.toml` (`[REG-003]`): the directory of `registry.json` inside its repository.
 - A bridge between a theme's page and Glint (`[RND-003]`), in `glint-renderer`: every request is checked for a token that belongs to one page, for what the theme declares, what the user allowed and what the system offers now, and is limited in size and rate. No native host uses it yet.
 - `@glint/sdk` for React themes (`[SDK-002]`, `[SDK-004]`, `[SDK-005]`): hooks for the clock, battery, network, volume, workspaces and capabilities; writes that merge while one is under way and report what the system confirmed; settings, tokens, channels and context of a theme. `./mock` is a host for tests. Migration 009 stores the settings.
