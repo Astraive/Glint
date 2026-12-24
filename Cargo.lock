@@ -1311,15 +1311,19 @@ name = "glint-core"
 version = "0.0.0"
 dependencies = [
  "glint-daemon",
+ "glint-events",
  "glint-installer",
  "glint-ipc",
  "glint-package",
  "glint-platform",
  "glint-profiles",
+ "glint-renderer",
  "glint-schema",
  "glint-shell",
  "glint-sources",
  "glint-storage",
+ "glint-surfaces",
+ "glint-system",
  "serde_json",
  "tempfile",
 ]
@@ -1375,6 +1379,7 @@ dependencies = [
  "glint-core",
  "glint-ipc",
  "glint-platform",
+ "glint-renderer",
  "glint-schema",
  "glint-storage",
  "serde_json",
@@ -1429,6 +1434,7 @@ dependencies = [
  "gtk4-layer-shell",
  "serde",
  "serde_json",
+ "signal-hook",
  "socket2",
  "tempfile",
  "webkit6",
@@ -1445,6 +1451,7 @@ dependencies = [
  "objc2-foundation",
  "serde",
  "serde_json",
+ "signal-hook",
 ]
 
 [[package]]
@@ -1631,11 +1638,14 @@ dependencies = [
  "glint-package",
  "glint-platform",
  "glint-renderer",
+ "glint-schema",
  "glint-sources",
  "glint-storage",
+ "glint-surfaces",
  "glint-system",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "webview2-com",
  "windows",
@@ -3535,6 +3545,26 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "signal-hook"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2a0c28ca5908dbdbcd52e6fdaa00358ab88637f8ab33e1f188dd510eb44b53d"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
+name = "signal-hook-registry"
+version = "1.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
+dependencies = [
+ "errno",
+ "libc",
+]
 
 [[package]]
 name = "simd-adler32"

@@ -6,7 +6,10 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use glint_package::{PackageError, PackageLimits, archive_files, validate_entry_name};
+use glint_package::{
+    PackageError, PackageLimits, archive_files, embedded_files, validate_entry_name,
+};
+use glint_surfaces::{ContentSource, SurfaceContent};
 use sha2::{Digest, Sha256};
 
 use crate::policy::{CONTENT_SECURITY_POLICY, RefusalReason};
@@ -19,8 +22,18 @@ pub const SCHEME: &str = "glint";
 #[derive(Debug)]
 pub struct AssetOrigin {
     base_url: String,
-    root: PathBuf,
-    files: BTreeMap<String, FileIdentity>,
+    files: Files,
+}
+
+#[derive(Debug)]
+enum Files {
+    /// In the store, checked against the archive for every request.
+    Installed {
+        root: PathBuf,
+        files: BTreeMap<String, FileIdentity>,
+    },
+    /// Part of this program.
+    Embedded(BTreeMap<String, Vec<u8>>),
 }
 
 #[derive(Debug)]
@@ -144,12 +157,45 @@ impl AssetOrigin {
             })
             .collect();
         Ok(Self {
-            // A leading letter keeps an all-digit host from being read as an
-            // IPv4 address; 128 bits of the digest fit a DNS label.
-            base_url: format!("{SCHEME}://p{}/", &digest[..32]),
-            root: root.into(),
-            files,
+            base_url: base_url(digest),
+            files: Files::Installed {
+                root: root.into(),
+                files,
+            },
         })
+    }
+
+    /// Opens the origin of an archive that is part of this program: the bundled
+    /// default theme, which is served from memory and never from the store.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`OriginError`] when it is not the archive with this digest
+    /// or not readable.
+    pub fn embedded(digest: &str, archive: &[u8]) -> Result<Self, OriginError> {
+        if hex(&Sha256::digest(archive)) != digest {
+            return Err(OriginError::Changed);
+        }
+        Ok(Self {
+            base_url: base_url(digest),
+            files: Files::Embedded(
+                embedded_files(archive, &PackageLimits::default()).map_err(OriginError::Package)?,
+            ),
+        })
+    }
+
+    /// Opens the origin of the release behind a surface.
+    ///
+    /// # Errors
+    ///
+    /// As [`open`](Self::open) and [`embedded`](Self::embedded).
+    pub fn of(content: &SurfaceContent) -> Result<Self, OriginError> {
+        let digest = content.release.digest.as_str();
+        let digest = digest.strip_prefix("sha256:").unwrap_or(digest);
+        match &content.source {
+            ContentSource::Bundled(archive) => Self::embedded(digest, archive),
+            ContentSource::Installed { archive, root } => Self::open(digest, archive, root),
+        }
     }
 
     /// The origin with a trailing slash, for example `glint://p0f3a.../`.
@@ -160,7 +206,11 @@ impl AssetOrigin {
     /// The URL of a packaged file, such as a surface's `entry`. `None` when
     /// the package has no such file.
     pub fn url(&self, path: &str) -> Option<String> {
-        self.files.contains_key(path).then(|| {
+        let known = match &self.files {
+            Files::Installed { files, .. } => files.contains_key(path),
+            Files::Embedded(files) => files.contains_key(path),
+        };
+        known.then(|| {
             let mut url = self.base_url.clone();
             for byte in path.bytes() {
                 if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
@@ -183,20 +233,34 @@ impl AssetOrigin {
             return AssetResponse::refused(405, RefusalReason::Method);
         }
         let path = path.split(['?', '#']).next().unwrap_or_default();
-        let Some((name, file)) = percent_decode(path)
+        let no_such_asset = || AssetResponse::refused(404, RefusalReason::NoSuchAsset);
+        let Some(wanted) = percent_decode(path)
             .filter(|name| {
                 validate_entry_name(name, &PackageLimits::default())
                     .is_ok_and(|(_, is_dir)| !is_dir)
             })
             .and_then(|name| String::from_utf8(name).ok())
-            .and_then(|name| self.files.get_key_value(&name))
         else {
-            return AssetResponse::refused(404, RefusalReason::NoSuchAsset);
+            return no_such_asset();
         };
-        // `name` is the index's own spelling, so nothing from the URL reaches
-        // the file system.
-        let Some(body) = read_unchanged(&self.root.join(name), file) else {
-            return AssetResponse::refused(500, RefusalReason::DamagedAsset);
+        let (name, body) = match &self.files {
+            Files::Installed { root, files } => {
+                let Some((name, file)) = files.get_key_value(&wanted) else {
+                    return no_such_asset();
+                };
+                // `name` is the index's own spelling, so nothing from the URL
+                // reaches the file system.
+                let Some(body) = read_unchanged(&root.join(name), file) else {
+                    return AssetResponse::refused(500, RefusalReason::DamagedAsset);
+                };
+                (name, body)
+            }
+            Files::Embedded(files) => {
+                let Some((name, body)) = files.get_key_value(&wanted) else {
+                    return no_such_asset();
+                };
+                (name, body.clone())
+            }
         };
         AssetResponse {
             status: 200,
@@ -205,6 +269,12 @@ impl AssetOrigin {
             refusal: None,
         }
     }
+}
+
+fn base_url(digest: &str) -> String {
+    // A leading letter keeps an all-digit host from being read as an IPv4
+    // address; 128 bits of the digest fit a DNS label.
+    format!("{SCHEME}://p{}/", &digest[..32])
 }
 
 /// The file's content, or `None` when it is not what the archive holds.

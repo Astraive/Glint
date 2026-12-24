@@ -3,9 +3,10 @@
 What code inside a theme's page may load, who enforces it, and where an engine
 cannot (RND-001, RND-002), and how it talks to Glint (RND-003). The rules live in
 [`glint-renderer`](../../crates/glint-renderer/src/lib.rs), which knows no webview. A
-native adapter asks it about every request and does what it says. No product
-host exists yet (WIN-004, LNX-003, MAC-002); today the policy runs in tests and
-in the host spikes. This page covers threats B4.3 and B4.4 of the
+native adapter asks it about every request and does what it says. On Windows that
+is the [surface host](../architecture/surfaces.md#the-windows-host-win-003-win-004-win-005-win-008)
+(WIN-004); on Linux and macOS (LNX-003, MAC-002) the policy runs in tests and in
+the host spikes. This page covers threats B4.3 and B4.4 of the
 [threat model](threat-model.md#b4-renderer-and-sdk-bridge).
 
 ## The asset origin
@@ -140,7 +141,15 @@ A page talks to Glint in one way only: JSON messages through `window.glintHost`
    of that page, call `Bridge::poll` at least once a second and `Bridge::close`
    when the page goes.
 
+8. Start each document of a page with a new script: stop a navigation that the
+   host did not ask for, and load an allowed one again as a new document.
+9. Ask `Engine::check` about the version of the engine before the first page, and
+   show the bundled default theme only when it is [too old](webview-runtimes.md).
+10. Tell `RendererSupervisor` about each crash and do what it answers.
+
+`crates/glint-windows/src/host/page.rs` does all ten for WebView2.
+
 ```bash
 cargo test -p glint-renderer
-cargo test -p glint-windows --test webview_policy   # Windows, needs WebView2
+cargo test -p glint-windows --test webview_policy --test surface_host --test live_core -- --test-threads=1   # Windows, needs WebView2
 ```

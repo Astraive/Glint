@@ -605,7 +605,7 @@ type Result<T> = std::result::Result<T, TokenError>;
 // ------------------------------------------------------------------- types
 
 /// A `tokens.json` that passed [`parse_tokens`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TokenFile {
     /// Always [`SUPPORTED_TOKENS_SCHEMA_VERSION`].

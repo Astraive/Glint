@@ -76,6 +76,7 @@ mod instance;
 mod ipc;
 mod lifecycle;
 mod operations;
+mod pages;
 mod runtime;
 mod signal;
 
@@ -90,7 +91,9 @@ pub use glint_daemon::{
 };
 pub use glint_ipc::{IpcError, ServerHandle as IpcServer, StatusReply as IpcStatus};
 pub use glint_platform::{PlatformAdapter, PlatformRegistry, PlatformSession};
-pub use glint_shell::{DesktopContext, FullscreenApp, HeadlessBackend, Shell, ShellService};
+pub use glint_shell::{
+    DesktopContext, FullscreenApp, HeadlessBackend, Shell, ShellService, SurfaceBackend,
+};
 pub use glint_storage::GlintPaths;
 pub use handoff::{
     HANDOFF_WAIT, HandoffError, IntentError, LaunchIntent, MANAGER_LINK, ManagerProgram, describe,
@@ -108,31 +111,32 @@ pub use operations::{
     OperationError, OperationInbox, OperationReport, OperationSender, operation_channel,
 };
 pub use runtime::{CAPABILITY_REFRESH, ReadyReport, Runtime, RuntimeOptions, ShutdownReport};
-pub use signal::{PanicSwitch, ShutdownSignal};
+pub use signal::{PanicSwitch, SHUTDOWN_LIMIT, ShutdownSignal, StopRequests};
 
-/// The runtime Glint runs today: the real daemon over the capability adapter
-/// the app selected for the session (CAP-007), and the shell over the headless
-/// surface backend, which opens no window until the native hosts exist.
+/// The real daemon over the capability adapter that the app selected for the
+/// session (CAP-007), and the shell over the headless surface backend, which
+/// opens no window.
 pub fn platform_runtime(
     adapter: Arc<dyn PlatformAdapter>,
     options: RuntimeOptions,
 ) -> Runtime<Daemon, Shell<HeadlessBackend>> {
-    native_runtime(adapter, Vec::new(), options)
+    native_runtime(adapter, Vec::new(), HeadlessBackend::new(), options)
 }
 
 /// Like [`platform_runtime`], and with the `preferences` of the desktop that an
 /// apply may change once the user approved it. What an interrupted apply had
-/// changed is put back at the start.
-pub fn native_runtime(
+/// changed is put back at the start. `backend` shows the surfaces.
+pub fn native_runtime<B: SurfaceBackend>(
     adapter: Arc<dyn PlatformAdapter>,
     preferences: Vec<Box<dyn NativeAdapter>>,
+    backend: B,
     options: RuntimeOptions,
-) -> Runtime<Daemon, Shell<HeadlessBackend>> {
+) -> Runtime<Daemon, Shell<B>> {
     Runtime::new(
         preferences
             .into_iter()
             .fold(Daemon::new(adapter), Daemon::with_native_adapter),
-        Shell::new(HeadlessBackend::new()),
+        Shell::new(backend),
         options,
     )
 }

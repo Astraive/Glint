@@ -111,7 +111,10 @@ fn the_core_opens_the_manager_installed_next_to_it() {
     let daemon = program("glint-daemon");
     let run = |args: &[&str]| {
         let mut command = Command::new(&daemon);
-        command.args(args).env("GLINT_HOME", home.path());
+        command
+            .args(args)
+            .env("GLINT_HOME", home.path())
+            .env("GLINT_SURFACES", "off");
         command
     };
     let mut core = run(&[])

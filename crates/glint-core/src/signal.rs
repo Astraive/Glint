@@ -123,3 +123,81 @@ impl PanicSwitch {
         self.pressed.swap(false, Ordering::SeqCst)
     }
 }
+
+/// How long a clean shutdown may take after the system asked for it. Windows
+/// ends a console program about five seconds after it closed the console.
+pub const SHUTDOWN_LIMIT: Duration = Duration::from_millis(4500);
+
+/// The system's requests to stop (COR-010): Ctrl+C, a closed console, the end of
+/// the session, a termination signal. All of them become one clean shutdown
+/// with [`ShutdownReason::SessionEnding`], however often and from whichever
+/// thread they come. When the shutdown is stuck, `force` runs after a limit; it
+/// has to end the process. State is safe then too: every change is a committed
+/// transaction, and the system releases the locks.
+#[derive(Clone)]
+pub struct StopRequests {
+    signal: ShutdownSignal,
+    /// Fires when the core has stopped.
+    finished: ShutdownSignal,
+    limit: Duration,
+    asked: Arc<AtomicBool>,
+    force: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl std::fmt::Debug for StopRequests {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StopRequests")
+            .field("signal", &self.signal)
+            .field("finished", &self.finished)
+            .field("limit", &self.limit)
+            .finish_non_exhaustive()
+    }
+}
+
+impl StopRequests {
+    /// Requests that fire `signal`, and `force` once `limit` has passed without
+    /// [`finished`](Self::finished).
+    pub fn new(
+        signal: ShutdownSignal,
+        limit: Duration,
+        force: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            signal,
+            finished: ShutdownSignal::new(),
+            limit,
+            asked: Arc::default(),
+            force: Arc::new(force),
+        }
+    }
+
+    /// The system asks to stop. Returns at once; asking again changes nothing.
+    pub fn request(&self) {
+        if self.asked.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.signal.trigger(ShutdownReason::SessionEnding);
+        let requests = self.clone();
+        let watchdog = std::thread::Builder::new()
+            .name("glint-shutdown-limit".to_owned())
+            .spawn(move || {
+                if !requests.wait_finished() {
+                    (requests.force)();
+                }
+            });
+        // Without a thread to spare the shutdown still runs, only unwatched.
+        drop(watchdog);
+    }
+
+    /// The core has stopped and released everything.
+    pub fn finished(&self) {
+        self.finished.trigger(ShutdownReason::SessionEnding);
+    }
+
+    /// For a handler after whose return the system ends the process: waits until
+    /// the core has [`finished`](Self::finished), at most for the limit. Returns
+    /// whether it has.
+    pub fn wait_finished(&self) -> bool {
+        self.finished.wait_timeout(self.limit).is_some()
+    }
+}
