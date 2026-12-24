@@ -78,6 +78,9 @@
 //! - **`version`** is strict SemVer 2.0 (`1.0`, `v1.0.0` are rejected);
 //!   `compatibility.glint`/`sdk` are Cargo-style semver requirements
 //!   (`>=0.1.0`, `^0.1.0`).
+//! - **`variants`**, **`dependencies`** and **`integrations`** describe and let
+//!   a theme do nothing new; see [`Variant`], [`resolve_dependencies`] and
+//!   [`Integrations`] (SCH-005, ADR 0023).
 //! - **Paths** (`tokens`, `assets.*`, `layouts.*`, `surfaces.*.entry`) must be
 //!   relative, `/`-separated, with no empty, `.` or `..` segments, no `\`, no
 //!   `:` (drive letters, URL schemes, NTFS streams), no Windows-reserved
@@ -126,6 +129,7 @@ mod profile;
 mod registry;
 mod strict_json;
 mod tokens;
+mod variants;
 
 pub use compat::{
     HostVersions, Incompatibility, IncompatibilityCode, IncompatibilityReport, ManifestVersions,
@@ -168,8 +172,12 @@ pub use tokens::{
     BRAND_NAMES, CONTRAST_REQUIREMENTS, CSS_PREFIX, ColorScheme, ContrastRequirement,
     MAX_TOKENS_BYTES, Rgba, SUPPORTED_TOKENS_SCHEMA_VERSION, TOKEN_REGISTRY, TokenError,
     TokenErrorCode, TokenFile, TokenKind, TokenSpec, color_pointer, contrast_ratio,
-    css_variable_name, is_brand_name, is_token_name, parse_tokens, token_spec,
+    css_variable_name, fallback_token, is_brand_name, is_token_name, parse_tokens, token_spec,
     validate_token_value, validate_tokens,
+};
+pub use variants::{
+    DependencyCode, DependencyError, DependencyNode, INTEGRATION_KEYS, Integrations, Variant,
+    VariantName, resolve_dependencies,
 };
 
 /// Stability label of the v1 manifest format. It stays `"proposed"` until the

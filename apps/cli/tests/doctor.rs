@@ -614,7 +614,7 @@ fn doctor_and_status_read_a_running_core_over_ipc() {
         .iter()
         .find(|report| report["surface"] == "panel")
         .unwrap();
-    assert_eq!(panel["source"], "official.default@0.2.0");
+    assert_eq!(panel["source"], "official.default@0.3.0");
     assert_eq!(panel["override"], Value::Null);
     let host = panel["host"].as_str().unwrap();
     assert!(host.starts_with(std::env::consts::OS), "{host}");
@@ -638,7 +638,7 @@ fn doctor_and_status_read_a_running_core_over_ipc() {
     let text = String::from_utf8(text.stdout).unwrap();
     assert!(
         text.contains(&format!(
-            "  panel: source official.default@0.2.0; override none; host {host}; "
+            "  panel: source official.default@0.3.0; override none; host {host}; "
         )),
         "{text}"
     );

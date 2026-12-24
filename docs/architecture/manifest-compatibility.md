@@ -83,12 +83,15 @@ classified by **section**:
 
 | Section | Sensitive | Unknown key | Why |
 |---|---|---|---|
-| Root object | yes | rejected, `GLINT_MANIFEST_UNKNOWN_FIELD` | New top-level keys introduce behaviour: `scripts`, `migrations`, `postInstall`, `integrations`, `dependencies`, a `capabilities` object |
+| Root object | yes | rejected, `GLINT_MANIFEST_UNKNOWN_FIELD` | New top-level keys introduce behaviour: `scripts`, `migrations`, `postInstall`, a `capabilities` object |
 | `compatibility` | yes | rejected | Controls whether the theme may load at all |
 | `renderer` | yes | rejected | Controls what code runs and how (`nodeIntegration`, `allowNetwork`) |
 | `surfaces.<id>` | yes | rejected | Controls which documents load and with what (`preload`) |
 | `requiredCapabilities`, `optionalCapabilities` | yes | n/a (string arrays; unknown namespaces are `GLINT_MANIFEST_INVALID_CAPABILITY`) | Permission requests |
 | `tokens`, `assets`, `layouts` | yes | n/a (paths; every value is a validated package path) | File access inside the package |
+| `variants` | yes | rejected; a capability, a new surface or another `placement.kind` is `GLINT_MANIFEST_VARIANT_ESCALATES` | A variant cannot add a permission ([ADR 0023](../adr/0023-variants-dependencies-integrations.md)) |
+| `dependencies` | yes | n/a (package IDs with version ranges) | Asset packages only; checked at installation |
+| `integrations` | **no** | ignored and dropped, warning `GLINT_MANIFEST_WARN_UNKNOWN_INTEGRATION` | Wishes about system settings: data that no shell ever gets |
 | `author` | **no** | ignored, warning `GLINT_MANIFEST_WARN_UNKNOWN_FIELD` | Display metadata; Glint never contacts, loads or acts on it |
 | `surfaces.<id>.placement`, `surfaces.<id>.behavior` | yes, owned by SRF | kept as raw JSON by `glint-schema`; unknown keys rejected by `glint-surfaces` (`GLINT_SURFACE_UNKNOWN_FIELD`) | The surface engine validates their shape; see [surfaces](surfaces.md) |
 

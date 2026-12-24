@@ -16,6 +16,8 @@ path = "src/main.rs"
 # Install, list, export, remove, activate and safe mode (CLI-002).
 glint-installer = { path = "../../crates/glint-installer" }
 glint-package = { path = "../../crates/glint-package" }
+# `theme preview` and `theme dev` (CRT-005, CRT-006).
+glint-preview = { path = "../../crates/glint-preview" }
 glint-schema = { path = "../../crates/glint-schema" }
 glint-sources = { path = "../../crates/glint-sources" }
 # Registries, their indexes and search (CLI-005).

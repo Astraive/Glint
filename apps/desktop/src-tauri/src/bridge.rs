@@ -15,11 +15,13 @@ use std::time::{Duration, Instant};
 
 use glint_diagnostics::{Findings, support_bundle};
 use glint_ipc::{
-    ApplyRecoveryReply, Client, ClientOptions, CoreSnapshot, Endpoint, GlintRequest, IpcError,
-    PackageInfo, ProfileChangeReply, ProfileListReply, ResponseBody, ReviewTarget, StatusReply,
-    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
-    ThemeReviewReply,
+    ApplyRecoveryReply, Client, ClientOptions, CoreSnapshot, Endpoint, GlintRequest, ImportOrigin,
+    IpcError, PackageInfo, ProfileChangeReply, ProfileInspectReply, ProfileListReply, ResponseBody,
+    ReviewTarget, StatusReply, ThemeActivationReply, ThemeExportReply, ThemeImportReply,
+    ThemeListReply, ThemeRemoveReply, ThemeReviewReply,
 };
+use glint_preview::{CapabilityFixture, PlatformProfile, Preview, PreviewError, ThemeRuntime};
+use glint_sources::http::HttpClient;
 use glint_storage::{GlintPaths, StorageError};
 use serde::Serialize;
 use serde_json::Value;
@@ -198,8 +200,17 @@ pub struct Monitor {
     pub height: u32,
     /// Scale factor (1.5 for 150%).
     pub scale: f64,
+    /// The part that taskbars and docks leave free, in physical pixels from the
+    /// monitor's corner: x, y, width and height (MGR-008).
+    pub work: [u32; 4],
     /// It is the primary one.
     pub primary: bool,
+}
+
+impl From<PreviewError> for Problem {
+    fn from(error: PreviewError) -> Self {
+        Self::own(error.code(), error.to_string())
+    }
 }
 
 /// Where a report was saved.
@@ -215,6 +226,8 @@ pub struct SavedReport {
 pub struct Bridge {
     paths: Result<GlintPaths, Problem>,
     timeout: Duration,
+    /// For the registries (MGR-005). The core has no network code.
+    http: HttpClient,
 }
 
 impl Bridge {
@@ -223,6 +236,7 @@ impl Bridge {
         Self {
             paths: GlintPaths::resolve().map_err(|error| Problem::from(&error)),
             timeout: DEFAULT_TIMEOUT,
+            http: HttpClient::new(),
         }
     }
 
@@ -231,6 +245,7 @@ impl Bridge {
         Self {
             paths: Ok(paths),
             timeout: DEFAULT_TIMEOUT,
+            http: HttpClient::new(),
         }
     }
 
@@ -241,12 +256,32 @@ impl Bridge {
         self
     }
 
+    /// Read the registries with this client.
+    #[must_use]
+    pub fn with_http(mut self, http: HttpClient) -> Self {
+        self.http = http;
+        self
+    }
+
+    pub(crate) fn http(&self) -> &HttpClient {
+        &self.http
+    }
+
+    pub(crate) fn paths(&self) -> Result<&GlintPaths, Problem> {
+        self.paths.as_ref().map_err(Clone::clone)
+    }
+
+    /// Fails as fast as a read does when no core answers.
+    pub(crate) fn reachable(&self) -> Result<(), Problem> {
+        self.connect().map(drop)
+    }
+
     fn connect(&self) -> Result<Client, Problem> {
         self.connect_for(self.timeout)
     }
 
     fn connect_for(&self, timeout: Duration) -> Result<Client, Problem> {
-        let paths = self.paths.as_ref().map_err(Clone::clone)?;
+        let paths = self.paths()?;
         let endpoint = Endpoint::read(paths).map_err(|error| Problem::from(&error))?;
         Client::connect_with(&endpoint, options(timeout)).map_err(|error| Problem::from(&error))
     }
@@ -271,8 +306,7 @@ impl Bridge {
     /// One theme operation on a fresh connection, as `glint theme` sends it:
     /// the core does the work, so both front ends behave the same.
     fn operate(&self, request: GlintRequest) -> Result<ResponseBody, Problem> {
-        // Without a core this fails as fast as a read does.
-        self.connect()?;
+        self.reachable()?;
         self.connect_for(OPERATION_TIMEOUT)?
             .request(request)
             .map_err(|error| Problem::from(&error))
@@ -315,16 +349,22 @@ impl Bridge {
         }
     }
 
-    /// `theme-import` of exactly the package that was reviewed.
+    /// `theme-import` of exactly the package that was reviewed, with where it
+    /// was downloaded from if it was.
     ///
     /// # Errors
     ///
     /// Why the core did not answer or refused; nothing changed then.
-    pub fn import(&self, path: &Path, reviewed: String) -> Result<ThemeImportReply, Problem> {
+    pub fn import(
+        &self,
+        path: &Path,
+        reviewed: String,
+        origin: Option<ImportOrigin>,
+    ) -> Result<ThemeImportReply, Problem> {
         let request = GlintRequest::ThemeImport {
             path: text(path),
             reviewed: Some(reviewed),
-            origin: None,
+            origin,
         };
         match self.operate(request)? {
             ResponseBody::ThemeImported(reply) => Ok(*reply),
@@ -403,6 +443,47 @@ impl Bridge {
         self.activate(GlintRequest::SafeMode)
     }
 
+    /// `theme-revert`: the theme that was active before, in its profile.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer, or that there is nothing to go back to.
+    pub fn revert(&self) -> Result<ThemeActivationReply, Problem> {
+        self.activate(GlintRequest::ThemeRevert)
+    }
+
+    /// Show one or two installed releases, by digest, on a simulated desktop of
+    /// `platform` (MGR-003). The core only says where they came from: the files
+    /// are read from the store and checked, and nothing there is changed.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer, or why a release cannot be shown.
+    pub fn preview(&self, themes: &[String], platform: &str) -> Result<Preview, Problem> {
+        if !(1..=2).contains(&themes.len()) {
+            return Err(Problem::bridge_failed("preview one theme or two"));
+        }
+        let fixture = CapabilityFixture {
+            platform: PlatformProfile::find(platform)?,
+            ..CapabilityFixture::default()
+        };
+        let installed = self.themes()?.packages;
+        let releases = themes
+            .iter()
+            .map(|digest| {
+                installed
+                    .iter()
+                    .find(|package| package.digest == *digest)
+                    .map(|package| (package.digest.as_str(), package.origin.as_str()))
+                    .ok_or_else(|| {
+                        Problem::own("GLINT_INSTALL_NOT_INSTALLED", "the theme is not installed")
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let paths = self.paths.as_ref().map_err(Clone::clone)?;
+        Ok(ThemeRuntime::new(paths.clone()).preview(&releases, fixture)?)
+    }
+
     /// `recover-apply`: undo a change that was interrupted.
     ///
     /// # Errors
@@ -467,6 +548,36 @@ impl Bridge {
             ResponseBody::ProfileChanged(reply) => Ok(reply),
             _ => Err(unexpected()),
         }
+    }
+
+    /// `profile-inspect`: what a profile gives, as it is stored or as
+    /// `document` says (MGR-007). Changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer, or what is wrong with the document.
+    pub fn inspect_profile(
+        &self,
+        profile: String,
+        document: Option<Value>,
+    ) -> Result<ProfileInspectReply, Problem> {
+        match self.operate(GlintRequest::ProfileInspect { profile, document })? {
+            ResponseBody::ProfileInspected(reply) => Ok(*reply),
+            _ => Err(unexpected()),
+        }
+    }
+
+    /// `profile-save`: replace a profile that still has `revision`.
+    ///
+    /// # Errors
+    ///
+    /// Why the core did not answer or refused; nothing changed then.
+    pub fn save_profile(
+        &self,
+        revision: u64,
+        document: Value,
+    ) -> Result<ProfileChangeReply, Problem> {
+        self.change_profile(GlintRequest::ProfileSave { revision, document })
     }
 
     /// `profile-use`.

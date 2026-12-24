@@ -9,7 +9,7 @@ use glint_ipc::codec::{
 };
 use glint_ipc::{
     ClientFrame, CoreSnapshot, Delta, ErrorCategory, ErrorCode, GlintRequest, Hub, Next,
-    StreamEvent, SubscriptionState, Update, VersionRange, WarningInfo,
+    StreamEvent, SubscriptionState, ThemeSummary, Update, VersionRange, WarningInfo,
 };
 
 fn framed(body: &[u8]) -> Vec<u8> {
@@ -287,6 +287,42 @@ fn snapshots_keep_a_bounded_number_of_warnings() {
     }
     assert_eq!(snapshot.warnings.len(), glint_ipc::MAX_SNAPSHOT_WARNINGS);
     assert_eq!(snapshot.warnings[0].message, "5");
+}
+
+/// RND-004: a crash is about the theme that is shown, and an older one of the same
+/// surface says nothing new.
+#[test]
+fn a_warning_about_a_surface_lasts_until_the_next_one_or_the_next_theme() {
+    let mut snapshot = CoreSnapshot::new(1);
+    let mut say = |code: &str, surface: Option<&str>, message: &str| {
+        let warning = WarningInfo::new("start-shell", code, message);
+        let warning = match surface {
+            Some(surface) => warning.about(surface),
+            None => warning,
+        };
+        snapshot.apply(&Delta::Warning { warning });
+    };
+    say("OTHER", None, "kept");
+    say("CRASHED", Some("panel"), "panel 1");
+    say("CRASHED", Some("dock"), "dock 1");
+    say("CRASHED", Some("panel"), "panel 2");
+    say("OTHER", None, "kept too");
+    let messages = |snapshot: &CoreSnapshot| -> Vec<String> {
+        let messages = snapshot.warnings.iter().map(|w| w.message.clone());
+        messages.collect()
+    };
+    assert_eq!(
+        messages(&snapshot),
+        ["kept", "dock 1", "panel 2", "kept too"]
+    );
+    snapshot.apply(&Delta::Theme {
+        theme: Box::new(ThemeSummary::bundled(
+            "official.default",
+            "1.0.0",
+            "no-active-theme",
+        )),
+    });
+    assert_eq!(messages(&snapshot), ["kept", "kept too"]);
 }
 
 #[test]

@@ -219,7 +219,7 @@ fn ticket_rejections_have_distinct_codes() {
 
 #[test]
 fn unknown_top_level_field_is_rejected() {
-    for field in ["scripts", "postInstall", "integrations", "capabilities"] {
+    for field in ["scripts", "postInstall", "migrations", "capabilities"] {
         let err = expect_err(&with(minimal(), &format!("/{field}"), json!({})));
         assert_eq!(err.code(), ErrorCode::UnknownField, "field {field}");
         assert_eq!(err.pointer(), format!("/{field}"));
@@ -579,6 +579,10 @@ fn error_codes_are_stable() {
             ErrorCode::UnsupportedRenderer,
             "GLINT_MANIFEST_UNSUPPORTED_RENDERER",
         ),
+        (
+            ErrorCode::VariantEscalates,
+            "GLINT_MANIFEST_VARIANT_ESCALATES",
+        ),
     ];
     assert_eq!(expected.len(), ErrorCode::ALL.len());
     for (code, text) in expected {
@@ -650,6 +654,9 @@ fn json_schema_covers_ticket_fields() {
         "assets",
         "layouts",
         "surfaces",
+        "variants",
+        "dependencies",
+        "integrations",
     ] {
         assert!(props.contains_key(field), "schema lacks {field}");
     }
@@ -697,9 +704,17 @@ fn json_schema_and_parser_agree_on_fields() {
     }
     let accepted = parse_theme_manifest(PLAN_EXAMPLE).map(|_| ());
     assert!(accepted.is_ok());
+    let variants = read_json(
+        repo_root()
+            .join("tests/package-fixtures/manifests/valid/variants-dependencies-integrations.json"),
+    );
+    assert!(parse(&variants).is_ok());
     for prop in &props {
-        if example.get(prop).is_none() && prop != "$schema" && prop != "description" {
-            panic!("schema property {prop} not exercised by the plan example");
+        if example.get(prop).or(variants.get(prop)).is_none()
+            && prop != "$schema"
+            && prop != "description"
+        {
+            panic!("schema property {prop} not exercised by the examples");
         }
     }
     assert!(parse(&with(minimal(), "/$schema", json!("../../schemas/x.json"))).is_ok());

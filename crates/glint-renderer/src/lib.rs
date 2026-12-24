@@ -16,6 +16,9 @@
 //!   checked the page's token, the manifest, the user's consent and the system's
 //!   capabilities, for every request again.
 //!
+//! - [`RendererSupervisor`] says what to do after a renderer died: load it again
+//!   after a pause, or leave the theme (RND-004).
+//!
 //! The adapter has to ask: a CSP alone does not cover navigations and new
 //! windows, and an engine event alone does not cover `eval`. The table of what
 //! each engine enforces, and the gaps, is in
@@ -25,11 +28,17 @@
 #![warn(missing_docs)]
 
 pub mod bridge;
+mod lockdown;
 mod origin;
 mod policy;
+mod supervisor;
 
+pub use lockdown::{RESPONSE_HEADERS, WEBRTC_REMOVER, webview2_arguments};
 pub use origin::{AssetOrigin, AssetResponse, OriginError, SCHEME};
 pub use policy::{
     CONTENT_SECURITY_POLICY, Refusal, RefusalLog, RefusalReason, RendererPolicy, RequestKind,
-    VIOLATION_REPORTER,
+    VIOLATION_REPORTER, WEBVIEW_PORT,
+};
+pub use supervisor::{
+    FIRST_PAUSE, LONGEST_PAUSE, RecoveryAction, RendererSupervisor, STABLE_AFTER,
 };

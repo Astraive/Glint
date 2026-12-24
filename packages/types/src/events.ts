@@ -5,6 +5,7 @@
 export const EVENT_TOPICS = [
   "audio",
   "battery",
+  "brightness",
   "clock",
   "network",
   "workspaces",
@@ -15,6 +16,7 @@ export type EventTopic = (typeof EVENT_TOPICS)[number];
 export type EventReading =
   | { readonly topic: "audio"; readonly percent: number; readonly muted: boolean }
   | { readonly topic: "battery"; readonly percent: number; readonly charging: boolean }
+  | { readonly topic: "brightness"; readonly percent: number }
   | { readonly topic: "clock"; readonly unixSeconds: number }
   | { readonly topic: "network"; readonly online: boolean }
   | { readonly topic: "workspaces"; readonly active: number; readonly count: number };

@@ -1,0 +1,29 @@
+.dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--glint-space-xs);
+  width: fit-content;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 var(--glint-space-sm);
+  border: var(--glint-border-width) solid var(--glint-border-default);
+  border-radius: var(--glint-radius-lg);
+  background: var(--glint-surface-default);
+}
+
+.dock button {
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.dock .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.count {
+  font-size: var(--glint-font-size-small);
+  font-variant-numeric: tabular-nums;
+}

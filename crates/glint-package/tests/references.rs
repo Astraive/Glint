@@ -153,6 +153,17 @@ rejects!(
     MissingReferencedFile
 );
 
+rejects!(
+    missing_asset_of_a_variant,
+    with_manifest(&GOOD_MANIFEST.replace(
+        r#""surfaces": {"#,
+        r#""assets": { "page": "dist/panel/index.html" },
+           "variants": { "dark": { "assets": { "page": "dist/panel/dark.html" } } },
+           "surfaces": {"#
+    )),
+    MissingReferencedFile
+);
+
 #[test]
 fn missing_entrypoint_names_the_path() {
     let error = rejected(&with_manifest(&panel(r#"{ "entry": "dist/gone.html" }"#)));

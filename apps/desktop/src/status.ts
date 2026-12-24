@@ -63,6 +63,10 @@ export function failureText(failure: string | undefined): string | undefined {
   return `${message} ${hint}`;
 }
 
+export function plural(count: number, unit: string): string {
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
 function yesNo(value: boolean): string {
   return value ? "yes" : "no";
 }
