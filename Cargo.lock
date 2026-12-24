@@ -1293,6 +1293,7 @@ dependencies = [
  "glint-shell",
  "glint-sources",
  "glint-storage",
+ "glint-surfaces",
  "serde_json",
  "tempfile",
 ]
@@ -1342,6 +1343,7 @@ dependencies = [
  "glint-schema",
  "glint-sources",
  "glint-storage",
+ "glint-surfaces",
  "glint-windows",
  "image-webp",
  "png",
@@ -1592,6 +1594,7 @@ dependencies = [
  "glint-schema",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1635,6 +1638,7 @@ dependencies = [
  "glint-schema",
  "glint-sources",
  "glint-storage",
+ "glint-surfaces",
  "glint-system",
  "serde",
  "serde_json",

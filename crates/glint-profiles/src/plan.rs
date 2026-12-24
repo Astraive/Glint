@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use glint_schema::{ColorScheme, PackageRelease};
-use glint_surfaces::{SurfaceDefinition, SurfacePlacement};
+use glint_surfaces::{PlaceOverride, SurfaceDefinition, SurfacePlacement, SurfacePlaces};
 use serde_json::{Map, Value, json};
 
 use crate::diagnostic::{Diagnostic, Severity};
@@ -140,6 +140,9 @@ pub struct ResolvedSurface {
     pub placement_layer: Layer,
     /// Per-monitor refinements, by monitor key.
     pub monitors: BTreeMap<String, MonitorOverride>,
+    /// Per-workspace refinements, by the workspace's number; they win over the
+    /// monitors' (PRF-005). Empty where the host has no workspaces.
+    pub workspaces: BTreeMap<u32, PlaceOverride>,
     /// Host restriction outcome.
     pub status: SurfaceStatus,
     /// Set when the surface fell back from the layer the profile asked for.
@@ -151,6 +154,26 @@ pub struct ResolvedSurface {
     /// Non-surface capabilities [`theme`](Self::theme) declares, sorted: what
     /// it may ask permission for. The v1 manifest declares them per package.
     pub permissions: Vec<String>,
+}
+
+impl ResolvedSurface {
+    /// The places for single monitors and workspaces, as the shell takes them.
+    pub fn places(&self) -> SurfacePlaces {
+        SurfacePlaces {
+            monitors: self
+                .monitors
+                .iter()
+                .map(|(key, monitor)| {
+                    let place = PlaceOverride {
+                        visible: monitor.visible,
+                        placement: Some(monitor.placement.clone()),
+                    };
+                    (key.clone(), place)
+                })
+                .collect(),
+            workspaces: self.workspaces.clone(),
+        }
+    }
 }
 
 /// Where the wallpaper comes from.
@@ -198,7 +221,7 @@ pub struct ResolvedPlan {
     /// The wallpaper, if any layer provides one.
     pub wallpaper: Option<ResolvedWallpaper>,
     /// Findings in a fixed order: base theme, surfaces, tokens, wallpaper,
-    /// monitors, restrictions.
+    /// monitors, workspaces, restrictions.
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -270,6 +293,21 @@ impl ResolvedPlan {
                         "capability": capability,
                     }),
                 };
+                if !surface.workspaces.is_empty() {
+                    let workspaces: Map<String, Value> = surface
+                        .workspaces
+                        .iter()
+                        .map(|(number, place)| {
+                            let place = json!({
+                                "visible": place.visible,
+                                "placement": serde_json::to_value(&place.placement)
+                                    .unwrap_or(Value::Null),
+                            });
+                            (number.to_string(), place)
+                        })
+                        .collect();
+                    entry["workspaces"] = Value::Object(workspaces);
+                }
                 if surface.placement_layer != surface.layer {
                     entry["placementLayer"] = json!(surface.placement_layer.as_str());
                 }

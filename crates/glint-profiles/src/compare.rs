@@ -81,7 +81,8 @@ pub fn compare(before: &ResolvedPlan, after: &ResolvedPlan) -> Vec<SurfaceChange
                 effect,
                 moved: matches!((old, new), (Some(old), Some(new))
                     if old.definition.placement != new.definition.placement
-                        || old.monitors != new.monitors),
+                        || old.monitors != new.monitors
+                        || old.workspaces != new.workspaces),
                 blocked: new.and_then(|surface| match &surface.status {
                     SurfaceStatus::Blocked { capability } => Some(capability.clone()),
                     _ => None,

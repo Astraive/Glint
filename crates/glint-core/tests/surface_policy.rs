@@ -31,6 +31,7 @@ fn full_screen(app: &str) -> DesktopContext {
             app: Some(app.to_owned()),
             workspace: None,
         }),
+        ..DesktopContext::default()
     }
 }
 

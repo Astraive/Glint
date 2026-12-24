@@ -159,7 +159,7 @@ pub use manifest::{
     ThemeManifest,
 };
 pub use profile::{
-    LocalOnlyReason, LocalOnlyRef, LockProblem, LockProblemCode, MAX_PROFILE_BYTES,
+    LocalOnlyReason, LocalOnlyRef, LockProblem, LockProblemCode, MAX_PROFILE_BYTES, MAX_WORKSPACE,
     PORTABLE_MONITOR_KEYS, Profile, ProfileError, ProfileErrorCode, ProfileLock, ProfilePackage,
     SUPPORTED_PROFILE_SCHEMA_VERSION, ThemeRef, TokenValue, Wallpaper, parse_profile,
     parse_profile_lock, parse_profile_package, verify_profile_lock,
