@@ -325,6 +325,8 @@ export interface PlannedSurface {
   placementLayer?: string;
   behavior: SurfaceBehavior;
   monitors: Record<string, { visible: boolean; layer: string; placement: SurfacePlacement }>;
+  /** By the workspace's number, where the system has workspaces; without a placement it keeps the one it has. */
+  workspaces?: Record<string, { visible: boolean; placement: SurfacePlacement | null }>;
   status: { state: "active" } | { state: "blocked"; capability: string };
   fallback?: { requested: string; theme: string; reason: string; to: string };
 }
@@ -390,6 +392,8 @@ export interface Monitor {
   /** What taskbars and docks leave free: x, y, width, height in physical pixels. */
   work?: [number, number, number, number];
   primary: boolean;
+  /** Its own key in a profile, at every socket the same; null where the system does not say which monitor it is. */
+  key?: string | null;
 }
 
 /** What `glint doctor` finds, the size of the cache and the monitors. */

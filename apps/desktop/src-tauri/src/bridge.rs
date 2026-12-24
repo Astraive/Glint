@@ -209,6 +209,9 @@ pub struct Monitor {
     pub work: [u32; 4],
     /// It is the primary one.
     pub primary: bool,
+    /// Its own key in a profile, the same at another socket and after a restart
+    /// (PRF-005); `null` where the system does not say which monitor it is.
+    pub key: Option<String>,
 }
 
 impl From<PreviewError> for Problem {
