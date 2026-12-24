@@ -159,9 +159,13 @@ packages. If neither qualifies, an optional surface is omitted; a required
 surface reports any typed rejection reasons. This does not opt out of the
 theme activation capability gate. With those bundled definitions present,
 a launcher-only theme can supply the launcher while requests for panel,
-control center, and notifications select the compatible defaults. The
-current bundled manifest supplies only the panel; the full matrix in the
-tests uses synthetic bundled definitions.
+control center, and notifications select the compatible defaults.
+
+The core follows the same rules through the profile resolver: a surface that the
+theme does not have comes from the bundled default theme, a theme that needs what
+the host lacks gives way to that theme as a whole, and a surface that the host
+cannot show is left out with its reason
+(`crates/glint-daemon/tests/theme_fallback.rs`, `daemon.rs`, `profile_lock.rs`).
 
 For a crash reported on a mounted surface, `glint_surfaces::recover_surface`
 releases the old allocation (including its reservation) before creating
@@ -217,7 +221,9 @@ events, register reservations, or determine host capability or z-order.
   twice. The caller supplies any stacked reservations as total extents and
   must omit the current surface's old reservation from both reservation
   and work-area inputs if replacing it. There is no reservation arbitration.
-- **Monitor selection:** an explicit profile display key overrides the
+- **Monitor selection:** which monitors a surface is on is decided from the
+  profile first ([monitors and workspaces](profile-format.md#monitors-and-workspaces)).
+  An explicit profile display key overrides the
   manifest selector. Unknown explicit and active keys fall back to the
   connected primary, never the last coordinates. Unoverridden `all` returns
   one result per connected display in stable key order. A single target

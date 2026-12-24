@@ -36,6 +36,8 @@ glint-profiles = { path = "../glint-profiles" }
 glint-schema = { path = "../glint-schema" }
 
 [dev-dependencies]
+# Made-up monitors (PRF-005).
+glint-surfaces = { path = "../glint-surfaces" }
 tempfile = "3.27.0"
 
 [lints]

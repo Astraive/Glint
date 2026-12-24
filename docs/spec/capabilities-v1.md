@@ -66,17 +66,17 @@ Every entry has:
 | `surface.brightness-osd` | surface | present | low | glint-owned-ui | Show the brightness on-screen display. | Glint-owned window; which placements the host can realise is reported by the surface backend (SRF-002). |
 | `surface.media-overlay` | surface | present | low | glint-owned-ui | Show the media overlay surface. | Glint-owned window; which placements the host can realise is reported by the surface backend (SRF-002). |
 | `surface.custom` | surface | present | low | glint-owned-ui | Show author-defined `custom:<namespace>.<name>` surfaces. | Glint-owned window; which placements the host can realise is reported by the surface backend (SRF-002). |
-| `system.audio.read` | system | read | low | glint-owned-ui | Read the default output device's volume and mute state, and receive change and device-change events. | Windows: supported (Core Audio endpoint volume, SPK-010 evidence); no device is unavailable. Linux (PipeWire/PulseAudio), macOS: planned. |
-| `system.audio.write` | system | write | moderate | os-managed-setting | Set the default output device's volume and mute state. | Windows: supported without a prompt for unpackaged processes (SPK-010); a denied write is permission-required. Linux, macOS: planned. |
+| `system.audio.read` | system | read | low | glint-owned-ui | Read the default output device's volume and mute state, and receive change and device-change events. | Windows: supported (Core Audio endpoint volume, SPK-010 evidence); no device is unavailable. Linux: provided where PipeWire or PulseAudio answers. macOS: provided. |
+| `system.audio.write` | system | write | moderate | os-managed-setting | Set the default output device's volume and mute state. | Windows: supported without a prompt for unpackaged processes (SPK-010); a denied write is permission-required. Linux: as read. macOS: as read. |
 | `system.brightness.read` | system | read | low | glint-owned-ui | Read display brightness. | Windows: not yet evidenced; external displays are often hardware-unavailable. Linux, macOS: planned. |
 | `system.brightness.write` | system | write | moderate | os-managed-setting | Set display brightness. | Windows: not yet evidenced; external displays are often hardware-unavailable. Linux, macOS: planned. |
-| `system.network.read` | system | read | low | glint-owned-ui | Read connectivity level, interface type and cost, and receive change events. Excludes the SSID. | Windows: supported (NLM and NetworkInformation, SPK-010). Linux (NetworkManager), macOS: planned. |
+| `system.network.read` | system | read | low | glint-owned-ui | Read connectivity level, interface type and cost, and receive change events. Excludes the SSID. | Windows: supported (connectivity hint, NLM). Linux: provided where NetworkManager runs. macOS: planned. |
 | `system.network.toggle` | system | write | high | os-managed-setting | Turn a network radio (Wi-Fi) on or off. | Windows: unavailable in SPK-010 (no toggle path; Windows.Devices.Radios not evaluated). Linux, macOS: planned. |
 | `system.network.ssid` | system | read | high | glint-owned-ui | Read the connected Wi-Fi SSID. Reveals location; separate from system.network.read and redacted in diagnostics. | Windows: supported when location consent allows it, otherwise permission-required (SPK-010). Linux, macOS: planned. |
-| `system.bluetooth.read` | system | read | moderate | glint-owned-ui | Read Bluetooth radio state and paired device names. | Windows: not yet evidenced. Linux (BlueZ), macOS: planned. |
+| `system.bluetooth.read` | system | read | moderate | glint-owned-ui | Read Bluetooth radio state and paired device names. | Windows: not yet evidenced. Linux: provided where BlueZ runs. macOS: planned. |
 | `system.bluetooth.toggle` | system | write | high | os-managed-setting | Turn the Bluetooth radio on or off. | Windows: not yet evidenced. Linux, macOS: planned. |
-| `system.battery.read` | system | read | low | glint-owned-ui | Read battery level, charging state and estimates, and receive change events. | Windows: supported (GetSystemPowerStatus, PowerManager, SPK-010); a desktop without a battery is unavailable, not an error. Linux (UPower), macOS: planned. |
-| `system.power.source.read` | system | read | low | glint-owned-ui | Read whether the device runs on AC power. | Windows: supported (ACLineStatus, SPK-010), also on desktops without a battery. Linux, macOS: planned. |
+| `system.battery.read` | system | read | low | glint-owned-ui | Read battery level, charging state and estimates, and receive change events. | Windows: supported (GetSystemPowerStatus, PowerManager, SPK-010); a desktop without a battery is unavailable, not an error. Linux: provided where UPower runs. macOS: provided. |
+| `system.power.source.read` | system | read | low | glint-owned-ui | Read whether the device runs on AC power. | Windows: supported (ACLineStatus, SPK-010), also on desktops without a battery. Linux: provided where UPower runs. macOS: provided. |
 | `system.power.sleep` | system | write | high | os-managed-setting | Put the device to sleep. | Windows: not yet evidenced. Linux, macOS: planned. |
 | `system.power.shutdown` | system | write | high | os-managed-setting | Shut down or restart the device. | Windows: not yet evidenced. Linux, macOS: planned. |
 | `system.media.read` | system | read | high | glint-owned-ui | Read the current media session's track metadata and playback state. | Windows: not yet evidenced (system media transport controls). Linux (MPRIS), macOS: planned. |
@@ -85,7 +85,7 @@ Every entry has:
 | `desktop.windows.focus` | desktop | write | moderate | os-managed-setting | Bring a listed window to the foreground. | Windows: not yet evidenced (foreground-lock rules apply). Linux: compositor-dependent. macOS: needs the accessibility permission. |
 | `desktop.workspaces.read` | desktop | read | moderate | glint-owned-ui | List workspaces (virtual desktops) and the active one, and receive change events. | Windows: not yet evidenced (virtual desktops have no public enumeration API). Linux: compositor-dependent. macOS: planned. |
 | `desktop.workspaces.switch` | desktop | write | moderate | os-managed-setting | Switch the active workspace. | Windows: not yet evidenced. Linux: compositor-dependent. macOS: planned. |
-| `native.wallpaper.set` | native | write | high | os-managed-setting | Set the desktop wallpaper per display, with restore. | Windows: planned (IDesktopWallpaper). Linux: desktop-dependent. macOS: planned. |
+| `native.wallpaper.set` | native | write | high | os-managed-setting | Set the desktop wallpaper per display, with restore. | Windows: supported (IDesktopWallpaper). Linux: GNOME and Plasma; unsupported-session elsewhere. macOS: provided (NSWorkspace). |
 | `native.system-theme.apply` | native | write | high | os-managed-setting | Apply OS light/dark mode or accent colour. | Windows: planned. Linux: desktop-dependent. macOS: planned. |
 | `native.taskbar.modify` | native | write | high | os-managed-setting | Change supported OS taskbar settings (auto-hide, alignment). | Windows: planned, supported settings only; the native taskbar is never replaced. Linux, macOS: unsupported or desktop-dependent. |
 | `native.status-item.create` | native | write | moderate | os-managed-setting | Create a notification-area (tray) or menu-bar status item. | Windows: planned (notification area). Linux (StatusNotifierItem), macOS (menu bar): planned. |
@@ -125,7 +125,9 @@ until the user has granted the capability to the release (SEC-003):
 A surface without its grant is left out with `permission-denied`, and the rest of
 the theme works. Glint's bundled default theme needs no grant.
 
-This is an in-process host API, **not** a live renderer/SDK, updater, CLI
+A theme update (INS-008) asks for consent with it: the approval names each
+permission of the new release, and the core records exactly those. Otherwise this
+is an in-process host API, **not** a live renderer/SDK, CLI
 or manager connection. Their separate implementation must bind caller,
 profile and method, ask for actual consent and consult the engine at dispatch.
 Host availability and native authorization are separate checks.

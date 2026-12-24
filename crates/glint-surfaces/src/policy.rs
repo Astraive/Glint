@@ -7,7 +7,9 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use crate::{BackendErrorKind, FocusPolicy, PlacementKind, SurfaceDefinition, SurfaceKind};
+use crate::{
+    BackendErrorKind, DisplayTopology, FocusPolicy, PlacementKind, SurfaceDefinition, SurfaceKind,
+};
 
 /// The most surfaces one presentation may open. There are fourteen standard
 /// kinds; the rest leaves room for custom ones.
@@ -163,12 +165,17 @@ impl Default for FullscreenPolicy {
 }
 
 /// What the host observes about the desktop.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct DesktopContext {
     /// The session is locked or shows the sign-in screen.
     pub locked: bool,
     /// The application that fills the screen, if one does.
     pub fullscreen: Option<FullscreenApp>,
+    /// The connected monitors, by their stable keys. While it names none, the
+    /// host does not say, and decides itself where a surface is.
+    pub displays: DisplayTopology,
+    /// The number of the workspace in use; `None` where there are none.
+    pub workspace: Option<u32>,
 }
 
 /// An application that fills the screen.

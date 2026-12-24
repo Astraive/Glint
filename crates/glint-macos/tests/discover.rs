@@ -1,5 +1,6 @@
-//! Repository-authored synthetic cases; licensed under the repository's MIT
-//! license. No operating-system state, personal data or native Mac required.
+//! What the macOS adapter reports: the portable shape everywhere, and on macOS
+//! that no family claims more than its provider can do. Repository-authored,
+//! MIT licensed; no personal data.
 
 use glint_macos::{MacosAdapter, MacosCapabilityFamily};
 use glint_platform::{
@@ -8,58 +9,57 @@ use glint_platform::{
 };
 use serde_json::{Value, json};
 
-#[test]
-fn reports_each_family_as_not_advertised_and_serializes_a_deterministic_map() {
-    use MacosCapabilityFamily::{
-        Apps, Audio, Displays, OwnedWindows, Power, StatusItems, Wallpaper,
-    };
-
-    let report = MacosAdapter::new().discover();
-    for family in [
-        OwnedWindows,
-        StatusItems,
-        Wallpaper,
-        Displays,
-        Audio,
-        Power,
-        Apps,
-    ] {
-        let availability = report.availability(family);
-        let Availability::Unavailable { reason } = availability else {
-            panic!("{family:?} has no provider but was reported as {availability:?}");
-        };
-        assert_eq!(reason.kind(), UnavailableKind::NotAdvertised, "{family:?}");
-        assert!(!reason.detail().is_empty());
+fn kind(availability: &Availability) -> Option<UnavailableKind> {
+    match availability {
+        Availability::Unavailable { reason } => Some(reason.kind()),
+        _ => None,
     }
-
-    let serialized = serde_json::to_string(&report).unwrap();
-    let decoded: Value = serde_json::from_str(&serialized).unwrap();
-    let keyed = decoded.as_object().unwrap();
-    assert_eq!(keyed.len(), 7);
-    for key in [
-        "owned-windows",
-        "status-items",
-        "wallpaper",
-        "displays",
-        "audio",
-        "power",
-        "apps",
-    ] {
-        assert_eq!(keyed[key]["state"], json!("unavailable"), "{key}");
-        assert_eq!(
-            keyed[key]["reason"]["kind"],
-            json!("not-advertised"),
-            "{key}"
-        );
-    }
-    assert_eq!(
-        serialized,
-        serde_json::to_string(&MacosAdapter::new().discover()).unwrap()
-    );
 }
 
 #[test]
-fn shared_service_only_receives_matching_registered_capabilities_with_no_usable_state() {
+fn every_family_is_in_the_map_and_what_macos_keeps_to_itself_is_unavailable() {
+    use MacosCapabilityFamily::{Displays, OwnedWindows, StatusItems, SystemToggles};
+
+    let report = MacosAdapter::new().discover();
+    let serialized: Value = serde_json::to_value(&report).unwrap();
+    println!("{serialized:#}");
+    assert_eq!(serialized.as_object().unwrap().len(), 11);
+    // Control Center's switches have no public interface.
+    assert_eq!(
+        kind(report.availability(SystemToggles)),
+        Some(UnavailableKind::UnsupportedPlatform)
+    );
+    assert_eq!(serialized["system-toggles"]["state"], json!("unavailable"));
+    for family in [OwnedWindows, StatusItems, Displays] {
+        assert_eq!(
+            kind(report.availability(family)),
+            Some(UnavailableKind::NotAdvertised),
+            "{family:?}"
+        );
+    }
+    // On another system there is no provider at all.
+    #[cfg(not(target_os = "macos"))]
+    for family in MacosCapabilityFamily::ALL {
+        assert!(!report.availability(family).is_usable(), "{family:?}");
+    }
+    #[cfg(target_os = "macos")]
+    for family in [
+        MacosCapabilityFamily::Audio,
+        MacosCapabilityFamily::Battery,
+        MacosCapabilityFamily::PowerSource,
+        MacosCapabilityFamily::PowerActions,
+        MacosCapabilityFamily::Apps,
+    ] {
+        assert_ne!(
+            kind(report.availability(family)),
+            Some(UnavailableKind::NotAdvertised),
+            "{family:?}"
+        );
+    }
+}
+
+#[test]
+fn the_shared_service_receives_the_registered_capabilities_of_the_families() {
     use IntegrationEffect::{GlintOwnedUi, OsManagedSetting};
 
     let mut service = CapabilityService::new(MacosAdapter::new());
@@ -74,11 +74,16 @@ fn shared_service_only_receives_matching_registered_capabilities_with_no_usable_
     assert_eq!(
         advertised,
         [
+            ("desktop.windows.focus", OsManagedSetting),
+            ("desktop.windows.list", GlintOwnedUi),
             ("native.status-item.create", OsManagedSetting),
             ("native.wallpaper.set", OsManagedSetting),
             ("system.audio.read", GlintOwnedUi),
             ("system.audio.write", OsManagedSetting),
             ("system.battery.read", GlintOwnedUi),
+            ("system.bluetooth.toggle", OsManagedSetting),
+            ("system.brightness.write", OsManagedSetting),
+            ("system.network.toggle", OsManagedSetting),
             ("system.power.shutdown", OsManagedSetting),
             ("system.power.sleep", OsManagedSetting),
             ("system.power.source.read", GlintOwnedUi),
@@ -87,7 +92,6 @@ fn shared_service_only_receives_matching_registered_capabilities_with_no_usable_
 
     for entry in snapshot.iter() {
         assert!(entry.scope.is_none());
-        assert_not_advertised(snapshot, &entry.id);
     }
 
     let encoded = serde_json::to_string(snapshot).unwrap();
@@ -95,8 +99,11 @@ fn shared_service_only_receives_matching_registered_capabilities_with_no_usable_
         serde_json::from_str::<CapabilitySnapshot>(&encoded).unwrap(),
         *snapshot
     );
-    assert!(service.refresh().unwrap().is_empty());
-    assert_eq!(serde_json::to_string(service.snapshot()).unwrap(), encoded);
+    #[cfg(not(target_os = "macos"))]
+    {
+        assert!(service.refresh().unwrap().is_empty());
+        assert_eq!(serde_json::to_string(service.snapshot()).unwrap(), encoded);
+    }
 }
 
 #[test]
@@ -105,16 +112,13 @@ fn unrelated_registry_ids_and_adapter_local_family_names_are_never_projected() {
     service.refresh().unwrap();
     let snapshot = service.snapshot();
 
-    // Desktop windows and overlays are not generic Glint-owned window
-    // lifecycle. Brightness isn't display enumeration. Showing a launcher
+    // Overlays are not generic Glint-owned window lifecycle. Brightness isn't
+    // display enumeration. Showing a launcher
     // surface is not an app provider. Nor is an OS shell replacement scoped
     // status-item creation. Valid syntax alone does not make an SDK ID.
     for id in [
-        "desktop.windows.list",
-        "desktop.windows.focus",
         "host.transparent-overlay",
         "system.brightness.read",
-        "system.brightness.write",
         "surface.launcher",
         "native.taskbar.modify",
         "host.displays",

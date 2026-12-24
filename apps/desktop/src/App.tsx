@@ -214,7 +214,7 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
   );
   // Up here, so that a draft survives a look at another page.
   const [customize] = useState(() => new CustomizeModel(bridge));
-  const { dragging, reading, question } = useSyncExternalStore(installed.subscribe, installed.snapshot, installed.snapshot);
+  const { dragging, reading, question, aside } = useSyncExternalStore(installed.subscribe, installed.snapshot, installed.snapshot);
   const [tone, setTone] = useState<Tone | "pending">("pending");
   const scheme = usePreference(colorScheme);
   const moving = usePreference(motion).value === "on";
@@ -303,11 +303,21 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
                   }}
                 />
               ) : entry.id === "installed" ? (
-                <InstalledPage model={installed} />
+                <InstalledPage
+                  model={installed}
+                  onCompare={() => {
+                    setArea("preview");
+                    setArrivals((count) => count + 1);
+                  }}
+                />
               ) : entry.id === "customize" ? (
                 <CustomizePage model={customize} />
               ) : entry.id === "preview" ? (
-                <PreviewPage bridge={bridge} />
+                <PreviewPage
+                  bridge={bridge}
+                  comparison={aside && question?.kind === "update" && question.offer !== null ? { digest: question.digest, offer: question.offer } : null}
+                  onReturn={() => setArea("installed")}
+                />
               ) : entry.id === "integrations" ? (
                 <IntegrationsPage bridge={bridge} />
               ) : entry.id === "settings" ? (

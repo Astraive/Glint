@@ -146,9 +146,28 @@ fn a_preview_of_an_installed_theme_leaves_glints_own_files_alone() {
             .any(|path| path.starts_with(paths.store_dir()))
     );
     let preview = runtime
-        .preview(&[(&digest, "local")], everything_works())
+        .preview(&[(&digest, "local")], None, everything_works())
         .unwrap();
     assert_eq!(preview.state()["desktops"][0]["title"], "Fixture 1.0.0");
+    drop(preview);
+
+    // An update beside it, before it is installed (MGR-006).
+    write_theme(&tmp.path().join("newer"), "1.1.0", &["panel"]);
+    let private = tempfile::tempdir().unwrap();
+    let staged = LocalSource::new()
+        .stage(
+            &ThemeSource::LocalDirectory {
+                path: tmp.path().join("newer"),
+            },
+            private.path(),
+        )
+        .unwrap();
+    let preview = runtime
+        .preview(&[(&digest, "local")], Some(staged), everything_works())
+        .unwrap();
+    let state = preview.state();
+    assert_eq!(state["desktops"][0]["title"], "Fixture 1.0.0");
+    assert_eq!(state["desktops"][1]["title"], "Fixture 1.1.0");
     drop(preview);
     // The packages, the database and everything else, by name, size and time.
     assert_eq!(contents(&tmp.path().join("home")), before);
@@ -159,7 +178,7 @@ fn a_preview_of_an_installed_theme_leaves_glints_own_files_alone() {
     for wrong in ["../../etc", unknown.as_str()] {
         assert!(
             runtime
-                .preview(&[(wrong, "local")], everything_works())
+                .preview(&[(wrong, "local")], None, everything_works())
                 .is_err()
         );
     }

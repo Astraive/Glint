@@ -22,9 +22,13 @@ use glint_ipc::{
 };
 use glint_preview::{CapabilityFixture, PlatformProfile, Preview, PreviewError, ThemeRuntime};
 use glint_sources::http::HttpClient;
+use glint_sources::stage_download;
 use glint_storage::{GlintPaths, StorageError};
 use serde::Serialize;
 use serde_json::Value;
+
+use crate::discover::source_problem;
+use crate::sources::Download;
 
 /// How long the manager waits for the handshake and for each answer.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -205,6 +209,9 @@ pub struct Monitor {
     pub work: [u32; 4],
     /// It is the primary one.
     pub primary: bool,
+    /// Its own key in a profile, the same at another socket and after a restart
+    /// (PRF-005); `null` where the system does not say which monitor it is.
+    pub key: Option<String>,
 }
 
 impl From<PreviewError> for Problem {
@@ -305,7 +312,7 @@ impl Bridge {
 
     /// One theme operation on a fresh connection, as `glint theme` sends it:
     /// the core does the work, so both front ends behave the same.
-    fn operate(&self, request: GlintRequest) -> Result<ResponseBody, Problem> {
+    pub(crate) fn operate(&self, request: GlintRequest) -> Result<ResponseBody, Problem> {
         self.reachable()?;
         self.connect_for(OPERATION_TIMEOUT)?
             .request(request)
@@ -452,15 +459,21 @@ impl Bridge {
         self.activate(GlintRequest::ThemeRevert)
     }
 
-    /// Show one or two installed releases, by digest, on a simulated desktop of
-    /// `platform` (MGR-003). The core only says where they came from: the files
-    /// are read from the store and checked, and nothing there is changed.
+    /// Show one or two themes on a simulated desktop of `platform` (MGR-003):
+    /// installed releases, by digest, and a downloaded one that is not
+    /// installed. The core only says where they came from: the files are read
+    /// from the store, or unpacked in private, and checked. Nothing is changed.
     ///
     /// # Errors
     ///
     /// Why the core did not answer, or why a release cannot be shown.
-    pub fn preview(&self, themes: &[String], platform: &str) -> Result<Preview, Problem> {
-        if !(1..=2).contains(&themes.len()) {
+    pub fn preview(
+        &self,
+        themes: &[String],
+        offered: Option<&Download>,
+        platform: &str,
+    ) -> Result<Preview, Problem> {
+        if !(1..=2).contains(&(themes.len() + usize::from(offered.is_some()))) {
             return Err(Problem::bridge_failed("preview one theme or two"));
         }
         let fixture = CapabilityFixture {
@@ -480,8 +493,14 @@ impl Bridge {
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let paths = self.paths.as_ref().map_err(Clone::clone)?;
-        Ok(ThemeRuntime::new(paths.clone()).preview(&releases, fixture)?)
+        let staged = offered
+            .map(|Download { path, origin, .. }| {
+                let folder = path.parent().unwrap_or(path);
+                stage_download(path, origin, folder).map_err(|error| source_problem(&error))
+            })
+            .transpose()?;
+        let runtime = ThemeRuntime::new(self.paths()?.clone());
+        Ok(runtime.preview(&releases, staged, fixture)?)
     }
 
     /// `recover-apply`: undo a change that was interrupted.
@@ -710,6 +729,6 @@ fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-fn unexpected() -> Problem {
+pub(crate) fn unexpected() -> Problem {
     Problem::bridge_failed("the core sent an answer to another question")
 }

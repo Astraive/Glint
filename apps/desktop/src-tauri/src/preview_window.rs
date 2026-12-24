@@ -21,7 +21,7 @@ use tauri::{
 };
 
 use crate::bridge::Problem;
-use crate::host::{blocking, log, refuse_window, with_browser};
+use crate::host::{blocking, log, on_offer, refuse_window, with_browser};
 use crate::navigation::{Refused, RefusedAction, StageMove, check_stage};
 
 /// The window's label. No capability names it.
@@ -65,15 +65,21 @@ fn failed(error: tauri::Error) -> Problem {
     Problem::bridge_failed(format!("the preview's window: {error}"))
 }
 
-/// Show one or two installed releases on a simulated desktop of `platform`, in
-/// place of the ones before. Answers with what is shown.
+/// Show one or two installed releases, or one and the update of it that is on
+/// `offer`, on a simulated desktop of `platform`, in place of the ones before.
+/// Answers with what is shown.
 #[tauri::command]
 pub async fn preview_open<R: Runtime>(
     app: AppHandle<R>,
     themes: Vec<String>,
+    offer: Option<u32>,
     platform: String,
 ) -> Result<Value, Problem> {
-    let preview = blocking(&app, move |bridge| bridge.preview(&themes, &platform)).await??;
+    let offered = offer.map(|offer| on_offer(&app, offer)).transpose()?;
+    let preview = blocking(&app, move |bridge| {
+        bridge.preview(&themes, offered.as_ref(), &platform)
+    })
+    .await??;
     let state = preview.state();
     let stage = format!("{}#embedded", preview.url())
         .parse()

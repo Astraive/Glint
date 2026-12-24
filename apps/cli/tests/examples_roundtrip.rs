@@ -9,8 +9,9 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::Value;
-use support::handover::{check_pages, hand_over};
+use support::handover::hand_over;
 use support::home::Home;
+use support::pages::check_pages;
 
 fn example(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

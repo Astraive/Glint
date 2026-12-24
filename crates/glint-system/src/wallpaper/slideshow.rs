@@ -1,6 +1,7 @@
 //! Pictures that change by time (WIN-014). One thread sleeps until the next
 //! change is due; it does not poll.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -252,31 +253,48 @@ impl<B: WallpaperBackend> State<B> {
     /// Reads what an earlier process recorded, once and before anything is
     /// written there. A record that cannot be read is put aside and named by
     /// [`load`](Self::load).
-    pub(super) fn recall(&mut self) {
-        if std::mem::replace(&mut self.recalled, true) {
-            return;
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be put aside either, for example while another program
+    /// holds it. It may be the only copy of a wallpaper from before, so nothing
+    /// is changed or written until it can.
+    pub(super) fn recall(&mut self) -> Result<(), NativeError> {
+        if self.recalled {
+            return Ok(());
         }
-        let Some(record) = &self.record else {
-            return;
-        };
-        let read = match fs::read_to_string(record) {
-            Ok(text) => serde_json::from_str(&text).map_err(failure),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
-            Err(error) => Err(failure(error)),
-        };
-        match read {
-            Ok(kept) => self.kept = kept,
-            Err(error) => {
-                let _ = fs::rename(record, record.with_extension("unreadable"));
-                self.unread = Some(error);
+        if let Some(record) = &self.record {
+            let read = match fs::read_to_string(record) {
+                Ok(text) => serde_json::from_str(&text).map_err(failure),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+                Err(error) => Err(failure(error)),
+            };
+            match read {
+                Ok(mut kept) => {
+                    // What an undo kept meanwhile is newer.
+                    kept.append(&mut self.kept);
+                    self.kept = kept;
+                }
+                Err(error) => {
+                    fs::rename(record, record.with_extension("unreadable")).map_err(|_| {
+                        failure(format!(
+                            "{} can be neither read nor put aside: {}",
+                            record.display(),
+                            error.message
+                        ))
+                    })?;
+                    self.unread = Some(error);
+                }
             }
         }
+        self.recalled = true;
+        Ok(())
     }
 
     /// Records what runs and what is kept, so that no wallpaper from before is
     /// lost when Glint stops.
     pub(super) fn save(&mut self) -> Result<(), NativeError> {
-        self.recall();
+        self.recall()?;
         let Some(record) = &self.record else {
             return Ok(());
         };
@@ -289,7 +307,7 @@ impl<B: WallpaperBackend> State<B> {
 
     /// Goes on with everything that is kept.
     fn load(&mut self) -> Result<(), NativeError> {
-        self.recall();
+        self.recall()?;
         let mut left: Vec<String> = Vec::new();
         left.extend(self.unread.take().map(|error| error.message));
         if !self.kept.is_empty() {
@@ -312,7 +330,7 @@ impl<B: WallpaperBackend> State<B> {
 
     /// Ends every slideshow. A wallpaper that cannot come back now stays due.
     fn stop(&mut self) -> Result<(), NativeError> {
-        self.recall();
+        self.recall()?;
         let mut ended = self.kept.clone();
         let running = self.shows.iter();
         ended.extend(running.map(|(display, show)| (display.clone(), show.saved())));

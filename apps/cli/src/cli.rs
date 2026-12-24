@@ -276,10 +276,18 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["theme", "update"],
-        summary: "Look for newer versions of installed themes",
+        summary: "Update an installed theme from its source, look for updates, or go back",
         args: &[OPTIONAL_THEME],
-        options: &[],
-        flags: &[Flag { long: "check" }],
+        options: &[Opt {
+            long: "allow",
+            short: None,
+            value: "PERMISSION[,PERMISSION]",
+        }],
+        flags: &[
+            Flag { long: "check" },
+            Flag { long: "undo" },
+            Flag { long: "yes" },
+        ],
         status: Status::Implemented,
     },
     Command {

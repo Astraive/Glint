@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::{PlacementKind, ReservationObservation, SurfaceDefinition, SurfaceLayer};
+use crate::{DisplayPlace, PlacementKind, ReservationObservation, SurfaceDefinition, SurfaceLayer};
 
 /// The broad class of a backend failure, matching Glint's error
 /// distinctions.
@@ -143,6 +143,24 @@ pub trait SurfaceBackend {
         layer: SurfaceLayer,
     ) -> Result<(), BackendError>;
 
+    /// Put an allocated surface on exactly these monitors, one window on each,
+    /// at the bounds [`SurfacePlacement::resolve`](crate::SurfacePlacement::resolve)
+    /// gives for the snapshot the host reported last. Never with an empty list:
+    /// a surface that is on none is hidden. Called before it is shown, and
+    /// again when the monitors, the workspace or the places change; only on a
+    /// host that reports its monitors in
+    /// [`DesktopContext::displays`](crate::DesktopContext::displays).
+    ///
+    /// # Errors
+    /// A typed failure, including for an unknown ID. The default is a host that
+    /// cannot do it.
+    fn place(&mut self, _id: &str, _places: &[DisplayPlace]) -> Result<(), BackendError> {
+        Err(BackendError::new(
+            BackendErrorKind::Unsupported,
+            format!("{} does not place surfaces on single monitors", self.name()),
+        ))
+    }
+
     /// Make an allocated surface visible, returning its current reservation.
     /// Showing an already visible surface does not create another reservation.
     ///
@@ -170,6 +188,7 @@ struct HeadlessSurface {
     layer: SurfaceLayer,
     reserve_work_area: bool,
     visible: bool,
+    places: Vec<DisplayPlace>,
 }
 
 impl HeadlessSurface {
@@ -238,6 +257,13 @@ impl HeadlessBackend {
     /// The layer an allocated surface was given.
     pub fn layer(&self, id: &str) -> Option<SurfaceLayer> {
         self.state().open.get(id).map(|surface| surface.layer)
+    }
+
+    /// Where an allocated surface was placed last.
+    pub fn places(&self, id: &str) -> Vec<DisplayPlace> {
+        let state = self.state();
+        let surface = state.open.get(id);
+        surface.map_or_else(Vec::new, |surface| surface.places.clone())
     }
 
     /// Logical reservations: one per visible edge that opted in. No OS mutation.
@@ -333,9 +359,17 @@ impl SurfaceBackend for HeadlessBackend {
                 reserve_work_area: placement == PlacementKind::Edge
                     && definition.behavior.reserve_work_area,
                 visible: false,
+                places: Vec::new(),
             },
         );
         state.opened_total += 1;
+        Ok(())
+    }
+
+    fn place(&mut self, id: &str, places: &[DisplayPlace]) -> Result<(), BackendError> {
+        let mut state = self.state();
+        let surface = state.open.get_mut(id).ok_or_else(|| unknown(id))?;
+        surface.places = places.to_vec();
         Ok(())
     }
 

@@ -23,7 +23,8 @@
 //! 4. [`Layer::User`]: token overrides (validated against the closed token
 //!    registry) and the wallpaper choice.
 //! 5. [`Layer::Monitor`]: per-monitor placement and visibility, validated by
-//!    `glint-surfaces` on top of the theme's own placement.
+//!    `glint-surfaces` on top of the theme's own placement; then per
+//!    workspace, where the host has them.
 //! 6. [`Layer::HostRestriction`]: reduced motion, contrast safety and
 //!    capability enforcement. Always wins.
 //!
@@ -48,6 +49,9 @@
 //! [`inspect`] explains every surface of a plan as a [`SurfaceReport`] with
 //! the documented fields: source, override, host, capability, permissions
 //! and fallback. The core serves them to the CLI and the manager.
+//!
+//! [`compare`] puts two plans of a profile side by side, for the preview of a
+//! theme update (PRF-007).
 //!
 //! # Usage
 //!
@@ -81,6 +85,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod compare;
 mod diagnostic;
 mod input;
 mod inspect;
@@ -88,6 +93,7 @@ mod lock;
 mod plan;
 mod resolve;
 
+pub use compare::{SurfaceChange, SurfaceEffect, compare};
 pub use diagnostic::{Diagnostic, ResolveCode, Severity};
 pub use input::{
     HostEnvironment, ThemeInput, ThemeInputError, ThemeLookup, ThemeProvider, ThemeSet, Unavailable,
@@ -98,7 +104,7 @@ pub use plan::{
     Fallback, Layer, MonitorOverride, ResolvedPlan, ResolvedSurface, ResolvedToken,
     ResolvedWallpaper, SurfaceStatus, WallpaperSource,
 };
-pub use resolve::{REDUCED_MOTION_DURATION, WALLPAPER_ASSET, resolve};
+pub use resolve::{REDUCED_MOTION_DURATION, WALLPAPER_ASSET, WORKSPACES_CAPABILITY, resolve};
 
 /// Stability label of the resolver's precedence and plan shape. It stays
 /// `"proposed"` until stabilized by tests and an ADR.

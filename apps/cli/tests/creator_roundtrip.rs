@@ -12,8 +12,9 @@ use std::path::Path;
 
 use glint_installer::InstalledPackage;
 use serde_json::json;
-use support::handover::{self, check_pages};
+use support::handover;
 use support::home::Home;
+use support::pages::check_pages;
 use support::project::Project;
 
 /// Packs `project`, gives the one file to a consumer and imports it there.
