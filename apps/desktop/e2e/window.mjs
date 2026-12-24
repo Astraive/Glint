@@ -4,7 +4,8 @@
 // and command guard (MGR-002, MGR-004, MGR-012); the welcome, Integrations,
 // Settings and Customize pages against what the CLI says (MGR-009, MGR-011,
 // PRF-004); the profile editor (MGR-007, MGR-008); Discover without a network
-// (MGR-005); the Preview page and the window it shows themes in (MGR-003); and
+// (MGR-005), with a registry that lies (MGR-013) and an address that does not
+// answer (MGR-006); the Preview page and the window it shows themes in (MGR-003); and
 // that every page fits, reads and moves as it should.
 //
 //   node apps/desktop/e2e/window.mjs <folder with glint, glint-daemon and glint-desktop>
@@ -16,11 +17,12 @@
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 
 const bin = resolve(process.argv[2] ?? "target/debug");
 const work = mkdtempSync(join(tmpdir(), "glint-window-"));
@@ -71,6 +73,23 @@ function archive(version) {
   glint(home, "theme", "import", themeFolder(version));
   glint(home, "theme", "export", "-o", file, ID);
   return file;
+}
+
+/** A black PNG, whose header may say another size than it has. */
+function picture(width, height, rows = height) {
+  const chunk = (kind, data) => {
+    const body = Buffer.concat([Buffer.from(kind), data]);
+    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 0, 0, 0, 0], 8);
+  const pixels = deflateSync(Buffer.alloc(rows * (Math.min(width, 64) + 1)));
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", header), chunk("IDAT", pixels), chunk("IEND", Buffer.alloc(0))]);
 }
 
 /** What Windows itself says about its taskbar and its screens. */
@@ -415,19 +434,33 @@ async function main() {
     integrity: `sha256:${"0".repeat(64)}`,
   });
   const cache = join(home, "cache", "registries", "official");
-  mkdirSync(cache, { recursive: true });
+  mkdirSync(join(cache, "previews"), { recursive: true });
+  // Two pictures were fetched before: a real one, and one that would unpack to
+  // 50,000 x 50,000 pixels.
+  const library = "https://raw.githubusercontent.com/Astraive/glint-library/main";
+  for (const [id, content] of [
+    ["official.mono", picture(48, 32)],
+    ["official.trap", picture(50_000, 50_000, 1)],
+  ]) {
+    const key = createHash("sha256").update(`sha256:${"0".repeat(64)} ${library}/previews/${id}.png`).digest("hex");
+    writeFileSync(join(cache, "previews", `${key}.png`), content);
+  }
   writeFileSync(
     join(cache, "index.json"),
     JSON.stringify({
       cacheVersion: 1,
-      url: "https://raw.githubusercontent.com/Astraive/glint-library/main/registry.json",
+      url: `${library}/registry.json`,
       etag: null,
       syncedAt: Math.floor(Date.now() / 1000) - 2 * 86_400,
       index: JSON.stringify({
         schemaVersion: 1,
         registryId: "official",
         name: "Fixture library",
-        packages: [listed("official.mono", "Mono", ["windows"]), listed("official.carbon", "Carbon", ["linux"])],
+        packages: [
+          listed("official.mono", "Mono", ["windows"]),
+          listed("official.carbon", "Carbon", ["linux"]),
+          listed("official.trap", '<img src=x onerror="window.trapped=1">Trap', ["windows"]),
+        ],
       }),
     }),
   );
@@ -586,10 +619,10 @@ async function main() {
 
   step("Discover lists what was listed the last time while no registry answers");
   await page.open("Discover");
-  await page.waitWords("Not reachable. 2 themes in the list from 2 days ago.");
+  await page.waitWords("Not reachable. 3 themes in the list from 2 days ago.");
   const discover = await page.words();
   console.log(discover);
-  for (const text of ["Offline", "Mono", "Not for Windows", "By official, as its ID says. Not verified.", "From Fixture library (official)", "Choose a file", "GLINT_REGISTRY_"]) {
+  for (const text of ["Offline", "Mono", "Not for Windows", "By official, as its ID says. Not verified.", "From official, which calls itself “Fixture library”", "Choose a file", "GLINT_REGISTRY_"]) {
     assert.ok(discover.includes(text), `the Discover page says "${text}"`);
   }
   assert.ok(await page.run(`document.querySelector('[aria-label="Get Carbon 1.0.0"]').matches(":disabled")`), "a theme for another system cannot be picked");
@@ -600,6 +633,32 @@ async function main() {
   await page.enter();
   await page.waitNotice("Mono was not downloaded. Nothing changed.");
   assert.equal(await page.dialog(), "");
+
+  step("what a registry says stays text, and only a picture that is one is shown");
+  await page.press("Picture of Mono 1.0.0");
+  const seen = () => page.run(`(() => { const image = document.querySelector(".preview img"); return image && [image.naturalWidth, image.naturalHeight, image.src.slice(0, 5)].join(" "); })()`);
+  await until("the picture of Mono", async () => (await seen()) === "48 32 blob:");
+  await page.tabTo("Search the lists");
+  await page.run(`document.activeElement.select()`);
+  await page.send("Input.insertText", { text: "trap" });
+  const trap = '<img src=x onerror="window.trapped=1">Trap';
+  await page.waitWords(trap);
+  assert.equal(await page.run("window.trapped"), undefined);
+  await page.press(`Picture of ${trap} 1.0.0`);
+  await page.waitWords("50000 x 50000 pixels");
+  assert.equal(await seen(), null);
+
+  step("an address is asked in a dialog, which says why nothing came of it");
+  await page.press("Use an address");
+  await page.waitDialog("Which address?");
+  await page.run(`document.querySelector(".dialog input").focus()`);
+  await page.send("Input.insertText", { text: "https://github.com/someone/theme.git" });
+  draw(await page.picture(), "an address");
+  await page.press("Look there");
+  await until("the reason", async () => /GLINT_(REGISTRY|SOURCE)_/.test(await page.dialog()));
+  console.log(await page.dialog());
+  await page.escape();
+  await page.waitNoDialog();
   await fits(page, "Discover", mode);
 
   step("Integrations shows the adapter, the surfaces and the permissions as the core has them");

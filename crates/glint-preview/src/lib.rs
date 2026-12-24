@@ -35,6 +35,7 @@ pub use error::PreviewError;
 pub use profile::{Monitor, PROFILES, PlatformProfile};
 pub use theme::Theme;
 
+use glint_sources::StagedPackage;
 use glint_storage::GlintPaths;
 
 /// Said wherever a preview is shown.
@@ -60,8 +61,9 @@ impl ThemeRuntime {
     }
 
     /// Show an installed release, by its digest and origin as the core lists
-    /// them, as it looks with `fixture`; with a second one, both side by side.
-    /// Every file is checked against the digest first.
+    /// them, as it looks with `fixture`; with a second one, or the `staged`
+    /// package of an update that is not installed, both side by side. Every file
+    /// is checked against the digest first.
     ///
     /// # Errors
     ///
@@ -70,9 +72,10 @@ impl ThemeRuntime {
     pub fn preview(
         &self,
         releases: &[(&str, &str)],
+        staged: Option<StagedPackage>,
         fixture: CapabilityFixture,
     ) -> Result<Preview, PreviewError> {
-        let themes = releases
+        let mut themes = releases
             .iter()
             .map(|(digest, origin)| {
                 let origin = origin
@@ -81,6 +84,7 @@ impl ThemeRuntime {
                 Theme::installed(&self.paths, digest, origin)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        themes.extend(staged.map(Theme::staged).transpose()?);
         Preview::start(themes, fixture)
     }
 }

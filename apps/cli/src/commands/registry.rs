@@ -13,15 +13,11 @@ use std::{env, fs};
 
 use glint_installer::InstallerFailure;
 use glint_registry::{
-    Listing, Registry, RegistryClient, RegistryConfig, RegistryEdit, RegistryEntry, RegistryError,
-    RegistryErrorCode as C, Repository, RepositoryKind, find, newest, search,
+    FetchError, Fetched, Fetcher, InstalledRelease, Listing, Newer, Registry, RegistryConfig,
+    RegistryEdit, RegistryEntry, RegistryError, RegistryErrorCode as C, Repository, newest, search,
 };
 use glint_sources::git::Credentials;
-use glint_sources::http::HttpClient;
-use glint_sources::{
-    ArtifactSource, Download, GitSource, RemoteOrigin, SourceError, ThemeSource,
-    parse_theme_source, stage_download,
-};
+use glint_sources::{ThemeSource, parse_theme_source};
 use glint_storage::GlintPaths;
 use serde_json::{Value, json};
 
@@ -36,9 +32,7 @@ const STALE_DOWNLOAD: Duration = Duration::from_secs(24 * 3600);
 /// Everything a registry command starts from.
 pub(super) struct Registries {
     paths: GlintPaths,
-    pub(super) config: RegistryConfig,
-    pub(super) client: RegistryClient,
-    http: HttpClient,
+    fetcher: Fetcher,
 }
 
 impl Registries {
@@ -46,23 +40,27 @@ impl Registries {
         let paths = theme::paths()?;
         let config = RegistryConfig::load(&paths).map_err(|error| registry_error(&error))?;
         let http = config.http();
-        let client = RegistryClient::new(http.clone(), &paths, &config);
-        Ok(Self {
-            paths,
-            config,
-            client,
-            http,
-        })
+        // Git servers get the sign-ins of the system's credential manager.
+        let credentials = Arc::new(|host: &str| {
+            let (username, password) = glint_windows::git_credentials(host)
+                .or_else(|| glint_macos::git_credentials(host))
+                .or_else(|| glint_linux::git_credentials(host))?;
+            Some(Credentials { username, password })
+        });
+        let fetcher = Fetcher::new(&paths, config, http, credentials);
+        Ok(Self { paths, fetcher })
     }
 
     /// The registry `name`, or all of them, the default one first.
     fn select(&self, name: Option<&str>) -> Result<Vec<(&str, &Registry)>, CliError> {
         if let Some(name) = name {
             let registry = self
+                .fetcher
                 .config
                 .get(name)
                 .map_err(|error| registry_error(&error))?;
             let (name, _) = self
+                .fetcher
                 .config
                 .entries
                 .get_key_value(name)
@@ -70,12 +68,13 @@ impl Registries {
             return Ok(vec![(name, registry)]);
         }
         let mut all: Vec<(&str, &Registry)> = self
+            .fetcher
             .config
             .entries
             .iter()
             .map(|(name, registry)| (name.as_str(), registry))
             .collect();
-        all.sort_by_key(|(name, _)| *name != self.config.default);
+        all.sort_by_key(|(name, _)| *name != self.fetcher.config.default);
         Ok(all)
     }
 }
@@ -87,8 +86,8 @@ pub fn list() -> Result<Success, CliError> {
     let mut data = Vec::new();
     let mut text = String::new();
     for (name, registry) in registries.select(None)? {
-        let cached = registries.client.cached(name, registry);
-        let default = name == registries.config.default;
+        let cached = registries.fetcher.client.cached(name, registry);
+        let default = name == registries.fetcher.config.default;
         text.push_str(&format!(
             "{} {name}  {}\n    {}\n",
             if default { "*" } else { " " },
@@ -137,14 +136,9 @@ pub fn add(name: &str, url: &str) -> Result<Success, CliError> {
     let edit =
         RegistryEdit::add(&paths, name, &repository).map_err(|error| registry_error(&error))?;
     let http = edit.config.http();
-    let client = RegistryClient::new(http.clone(), &paths, &edit.config);
-    let registry = edit
-        .config
-        .get(name)
+    let listing = edit
+        .read_index(&paths, name, &http)
         .map_err(|error| registry_error(&error))?;
-    let listing = client
-        .refresh(name, registry)
-        .map_err(|error| registry_error(&not_a_registry(error, &repository, &http)))?;
     edit.save().map_err(|error| registry_error(&error))?;
     let count = newest(&listing.index).len();
     Ok(Success {
@@ -167,27 +161,6 @@ pub fn add(name: &str, url: &str) -> Result<Success, CliError> {
     })
 }
 
-/// A repository without an index may be a theme: then say so.
-fn not_a_registry(
-    error: RegistryError,
-    repository: &Repository,
-    http: &HttpClient,
-) -> RegistryError {
-    if error.code() != C::NoIndex {
-        return error;
-    }
-    match repository.classify(http) {
-        Ok(RepositoryKind::Theme { id, version }) => RegistryError::new(
-            C::ThemeSource,
-            format!(
-                "{repository} is the theme {id} {version}, not a registry: it has a glint.json \
-                 and no registry.json"
-            ),
-        ),
-        _ => error,
-    }
-}
-
 /// `glint registry sync [NAME]`: ask for the current index of one registry, or
 /// of all. One that fails keeps its cached index and makes the command fail,
 /// after the others were synced.
@@ -197,7 +170,7 @@ pub fn sync(name: Option<&str>) -> Result<Success, CliError> {
     let mut text = String::new();
     let mut failed: Option<CliError> = None;
     for (name, registry) in registries.select(name)? {
-        match registries.client.refresh(name, registry) {
+        match registries.fetcher.client.refresh(name, registry) {
             Ok(listing) => {
                 let count = newest(&listing.index).len();
                 text.push_str(&format!(
@@ -244,7 +217,7 @@ pub fn browse(query: Option<&str>, registry: Option<&str>) -> Result<Success, Cl
     let mut text = String::new();
     let mut failed = None;
     for (name, registry) in registries.select(registry)? {
-        let listing = match registries.client.list(name, registry) {
+        let listing = match registries.fetcher.client.list(name, registry) {
             Ok(listing) => listing,
             Err(error) => {
                 problems.push(problem(name, &error));
@@ -321,8 +294,12 @@ pub fn preview(theme: &str, registry: Option<&str>) -> Result<Success, CliError>
         return Err(CliError::usage("name the theme as REGISTRY/ID"));
     };
     let registries = Registries::open()?;
-    let (configured, entry) = listed(&registries, &registry, &package, version.as_deref())?;
+    let (configured, entry) = registries
+        .fetcher
+        .listed(&registry, &package, version.as_deref())
+        .map_err(|error| registry_error(&error))?;
     let path = registries
+        .fetcher
         .client
         .preview(&registry, configured, &entry)
         .map_err(|error| registry_error(&error))?;
@@ -361,172 +338,34 @@ pub fn install(input: &str, sha256: Option<&str>) -> Result<Success, CliError> {
     theme::install(theme.archive.path(), Some((&theme.archive, &theme.origin)))
 }
 
-/// A downloaded theme, not installed.
-pub(super) struct Fetched {
-    pub archive: Download,
-    pub origin: RemoteOrigin,
-}
-
 impl Registries {
     /// Download the theme at `source`.
-    pub(super) fn fetch(&self, source: &ThemeSource) -> Result<Fetched, CliError> {
-        match source {
-            ThemeSource::ArtifactUrl { url, sha256 } => Ok(Fetched {
-                archive: self.download(url, sha256.as_deref())?,
-                origin: RemoteOrigin::of_link(url),
-            }),
-            ThemeSource::Registry {
-                registry,
-                package,
-                version,
-            } => {
-                let (configured, entry) = listed(self, registry, package, version.as_deref())?;
-                self.fetch_entry(registry, configured, &entry)
-            }
-            ThemeSource::Git {
-                url,
-                reference,
-                subpath,
-            } => {
-                self.allow_git()?;
-                let found = self
-                    .git()
-                    .download(
-                        url,
-                        reference.as_deref(),
-                        subpath.as_deref(),
-                        &downloads(&self.paths)?,
-                    )
-                    .map_err(|error| source_error(&error))?;
-                Ok(Fetched {
-                    archive: found.archive,
-                    origin: found.origin,
-                })
-            }
-            ThemeSource::LocalArchive { .. } | ThemeSource::LocalDirectory { .. } => Err(
-                CliError::usage("this is a file on this computer: use `glint theme import`"),
-            ),
-        }
+    fn fetch(&self, source: &ThemeSource) -> Result<Fetched, CliError> {
+        self.fetcher
+            .fetch(source, &downloads(&self.paths)?)
+            .map_err(|error| fetch_error(&error))
     }
 
-    /// Download the theme that `entry` of the registry `name` lists: a
-    /// `.glint`, or a directory of the registry's repository, whose `.glint`
-    /// is made here and must be the listed one too.
-    pub(super) fn fetch_entry(
-        &self,
-        name: &str,
-        registry: &Registry,
-        entry: &RegistryEntry,
-    ) -> Result<Fetched, CliError> {
-        let repository = Repository::from(registry);
-        let expected = entry.integrity.as_str().trim_start_matches("sha256:");
-        let archive = if entry.path.ends_with(".glint") {
-            let url = repository
-                .file_url(&entry.path)
-                .map_err(|error| registry_error(&error))?;
-            self.download(&url, Some(expected))?
-        } else {
-            let directory = match &repository.subpath {
-                Some(base) => format!("{base}/{}", entry.path),
-                None => entry.path.clone(),
-            };
-            let found = self
-                .git()
-                .download(
-                    &repository.url,
-                    repository.reference.as_deref(),
-                    Some(&directory),
-                    &downloads(&self.paths)?,
-                )
-                .map_err(|error| source_error(&error))?;
-            if found.archive.sha256() != expected {
-                return Err(source_error(&SourceError::HashMismatch {
-                    expected: expected.to_owned(),
-                    found: found.archive.sha256().to_owned(),
-                }));
-            }
-            found.archive
-        };
-        let origin = RemoteOrigin::Registry {
-            name: name.to_owned(),
-            url: registry.url.clone(),
-        };
-        check_listed(&self.paths, &archive, &origin, entry)?;
-        Ok(Fetched { archive, origin })
+    /// Ask the source of an installed release for a newer version.
+    pub(super) fn newer(&self, installed: InstalledRelease<'_>) -> Result<Newer, CliError> {
+        self.fetcher
+            .newer(installed, &downloads(&self.paths)?)
+            .map_err(|error| fetch_error(&error))
     }
+}
 
-    /// Whether themes may come from a repository that no registry lists; asked
-    /// before its server is.
-    pub(super) fn allow_git(&self) -> Result<(), CliError> {
-        if self.config.allow_external_git {
-            return Ok(());
-        }
-        Err(CliError::new(
+fn fetch_error(error: &FetchError) -> CliError {
+    match error {
+        FetchError::Registry(error) => registry_error(error),
+        FetchError::Source(error) => source_error(error),
+        FetchError::Address(error) => source_url_error(error),
+        FetchError::GitNotAllowed => CliError::new(
             ErrorKind::PermissionDenied,
             codes::GIT_NOT_ALLOWED,
-            "packages.allow_external_git is off in config.toml: themes come from \
-             registries only; nothing was downloaded",
-        ))
-    }
-
-    /// The Git client, with the sign-ins of the system's credential manager.
-    pub(super) fn git(&self) -> GitSource {
-        let cache = self.paths.cache_dir().join("git");
-        GitSource::new(self.http.clone(), cache).with_credentials(Arc::new(|host| {
-            let (username, password) = glint_windows::git_credentials(host)
-                .or_else(|| glint_macos::git_credentials(host))
-                .or_else(|| glint_linux::git_credentials(host))?;
-            Some(Credentials { username, password })
-        }))
-    }
-
-    fn download(&self, url: &str, sha256: Option<&str>) -> Result<Download, CliError> {
-        ArtifactSource::new(self.http.clone())
-            .download(url, sha256, &downloads(&self.paths)?)
-            .map_err(|error| source_error(&error))
-    }
-}
-
-/// The entry that `package` names in the registry `name`.
-fn listed<'a>(
-    registries: &'a Registries,
-    name: &str,
-    package: &str,
-    version: Option<&str>,
-) -> Result<(&'a Registry, RegistryEntry), CliError> {
-    let registry = registries
-        .config
-        .get(name)
-        .map_err(|error| registry_error(&error))?;
-    let listing = registries
-        .client
-        .list(name, registry)
-        .map_err(|error| registry_error(&error))?;
-    let entry = find(&listing.index, package, version).map_err(|error| registry_error(&error))?;
-    Ok((registry, entry.clone()))
-}
-
-/// Refuse an archive that is not the package its registry says it is, before
-/// it is installed: its digest is right, so the registry is wrong.
-fn check_listed(
-    paths: &GlintPaths,
-    download: &Download,
-    origin: &RemoteOrigin,
-    entry: &RegistryEntry,
-) -> Result<(), CliError> {
-    let staged = stage_download(download.path(), origin, &downloads(paths)?)
-        .map_err(|error| source_error(&error))?;
-    let manifest = &staged.candidate.manifest;
-    if manifest.id == entry.id && manifest.version == entry.version {
-        return Ok(());
-    }
-    Err(registry_error(&RegistryError::new(
-        C::NotAsListed,
-        format!(
-            "the registry lists {} {}, but the archive is {} {}; nothing was installed",
-            entry.id, entry.version, manifest.id, manifest.version
+            error.to_string(),
         ),
-    )))
+        _ => CliError::usage(format!("{error}: use `glint theme import`")),
+    }
 }
 
 /// Where downloads wait for the installer. Not its own staging directory,
@@ -621,7 +460,7 @@ fn age(time: SystemTime) -> String {
 }
 
 /// The exit code and advice for a registry's error.
-pub(super) fn registry_error(error: &RegistryError) -> CliError {
+fn registry_error(error: &RegistryError) -> CliError {
     let kind = match error.code() {
         C::NoIndex | C::NotSynced | C::UnknownRegistry | C::PackageNotFound => ErrorKind::NotFound,
         C::ThemeSource | C::AlreadyExists | C::InvalidRegistry | C::AmbiguousPackage => {

@@ -2,6 +2,7 @@
 // wording (unsigned, not verified, not granted) is unit tested.
 
 import type { CapabilityNotice, InstalledTheme, PermissionInfo, Problem, ThemeReview } from "../ipc.ts";
+import { claimed, claimedAddress } from "../claimed.ts";
 import { failureText, type StatusRow } from "../status.ts";
 
 const PLATFORMS: Record<string, string> = { windows: "Windows", linux: "Linux", macos: "macOS" };
@@ -32,9 +33,28 @@ export function originText({ origin, source_kind, source_locator }: Source): str
       return `Local folder ${baseName(source_locator)}`;
     case "registry":
       return `Registry ${addressText(source_locator)}`;
+    case "git":
+      return `Git repository ${claimedAddress(source_locator)}`;
+    case "artifact-url":
+      return `Link ${claimedAddress(source_locator)}`;
     default:
-      return origin;
+      return claimedAddress(origin);
   }
+}
+
+/** Whether somebody put it on a server; a file of the user's is not from outside. */
+export function isDownload({ source_kind }: Pick<InstalledTheme, "source_kind">): boolean {
+  return source_kind === "registry" || source_kind === "git" || source_kind === "artifact-url";
+}
+
+/**
+ * Who answers for a package from this source. `official`: the bridge says that it
+ * is from the registry that comes with Glint. No name or ID can say that.
+ */
+export function sourceNote(source: Source, official: boolean): string {
+  if (official) return "From Glint's own registry. Nobody has signed this package.";
+  if (!isDownload(source)) return `From this computer: ${originText(source)}.`;
+  return `External source: ${originText(source)}. Only its owner decides what is there. Glint checked that the package is well formed, not who made it.`;
 }
 
 export function sizeText(bytes: number): string {
@@ -72,21 +92,21 @@ export function removalOf(theme: InstalledTheme): RemovalCase {
 export function signatureText(signing: string): string {
   return signing === "unsigned"
     ? "Unsigned. Nobody has checked who made this theme or whether it was changed."
-    : `Not checked (${signing}). Glint cannot check signatures yet.`;
+    : `Not checked (${claimed(signing)}). Glint cannot check signatures yet.`;
 }
 
 /** Facts to know before a package is installed or used. */
 export function reviewFacts(review: ThemeReview): StatusRow[] {
   const { publisher } = review;
-  const contact = [publisher.email, publisher.url].filter(Boolean).join(", ");
+  const contact = [publisher.email, publisher.url].flatMap((given) => (given ? [claimedAddress(given)] : [])).join(", ");
   return [
-    { label: "Publisher", value: `${publisher.name}${contact ? ` (${contact})` : ""}, as the package says. Not verified.` },
+    { label: "Publisher", value: `${claimed(publisher.name)}${contact ? ` (${contact})` : ""}, as the package says. Not verified.` },
     { label: "Signature", value: signatureText(review.signing) },
     { label: "Source", value: originText(review) },
     { label: "Works on", value: review.platforms.map(platformName).join(", ") },
     { label: "Version", value: review.version },
     { label: "ID", value: review.id },
-    { label: "License", value: review.license },
+    { label: "License", value: claimed(review.license) },
     { label: "Size", value: sizeText(review.size) },
     { label: "SHA-256", value: review.digest },
   ];
@@ -99,7 +119,8 @@ export function platformWarning(review: ThemeReview): string | null {
 }
 
 /** A name that borrows Glint's: "official" is a word, not a check. */
-export function nameWarning(review: ThemeReview): string | null {
+export function nameWarning(review: ThemeReview, official = false): string | null {
+  if (official) return null;
   if (!/official|glint/i.test(`${review.id} ${review.name} ${review.publisher.name}`)) return null;
   if (originText(review) === "Comes with Glint") return null;
   return "“Official” or “Glint” in a name proves nothing. Glint has not checked this package.";
@@ -136,7 +157,7 @@ export function permissionViews(review: ThemeReview): PermissionView[] {
   });
 }
 
-function aboutPermission({ role, sensitivity, os_setting }: PermissionInfo): string {
+export function aboutPermission({ role, sensitivity, os_setting }: PermissionInfo): string {
   return [
     role === "required" ? "Required" : "Optional",
     `${sensitivity} sensitivity`,

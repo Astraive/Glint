@@ -235,7 +235,7 @@ fn a_preview_needs_a_platform_a_core_and_an_installed_theme() {
     let digest = "0".repeat(64);
     let code = |themes: &[String], platform: &str| {
         bridge
-            .preview(themes, platform)
+            .preview(themes, None, platform)
             .err()
             .map(|problem| problem.code)
             .unwrap()

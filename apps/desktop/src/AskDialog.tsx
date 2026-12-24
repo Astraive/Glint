@@ -16,6 +16,8 @@ export interface Answer {
   key?: string;
   text: string;
   act: () => Promise<void>;
+  /** Not to be pressed yet; the details say what is missing. */
+  disabled?: boolean;
 }
 
 export interface Ask {
@@ -87,8 +89,8 @@ export function AskDialog({ ask, onDismiss, finalFocus }: AskDialogProps) {
               <DialogClose className="button">
                 {shown.answers.length === 0 && !shown.choices?.length ? "Close" : "Cancel"}
               </DialogClose>
-              {shown.answers.map(({ text, act }) => (
-                <DialogClose className="button metal" key={text} action={act}>
+              {shown.answers.map(({ text, act, disabled }) => (
+                <DialogClose className="button metal" key={text} action={act} disabled={disabled ?? false}>
                   {text}
                 </DialogClose>
               ))}

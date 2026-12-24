@@ -2,6 +2,7 @@
 // comes from, and the review of what comes into use.
 
 import type { Ask } from "../AskDialog.tsx";
+import { claimed } from "../claimed.ts";
 import { surfaceName } from "../integrations/words.ts";
 import { ReviewDetails } from "../installed/QuestionDialog.tsx";
 import type { ProfileTheme, ThemeReview } from "../ipc.ts";
@@ -15,7 +16,7 @@ export function themeText(theme: ProfileTheme | null): string {
 
 /** Two themes can have the same name, so the ID is always there. */
 export function lenderText({ name, version, id }: Lender): string {
-  return `${name} ${version} (${id})`;
+  return `${claimed(name)} ${version} (${id})`;
 }
 
 /**
@@ -53,14 +54,15 @@ export function surfaceAsk(
 
 /** The Installed page's review of several themes. */
 export function Reviews({ reviews }: { reviews: readonly ThemeReview[] }) {
-  return reviews.map((review) => (
-    <section key={review.digest} aria-label={`${review.name} ${review.version}`}>
-      <h3>
-        {review.name} {review.version}
-      </h3>
-      <ReviewDetails review={review} />
-    </section>
-  ));
+  return reviews.map((review) => {
+    const title = `${claimed(review.name)} ${review.version}`;
+    return (
+      <section key={review.digest} aria-label={title}>
+        <h3>{title}</h3>
+        <ReviewDetails review={review} />
+      </section>
+    );
+  });
 }
 
 /** The Installed page's review of every theme that comes into use. */

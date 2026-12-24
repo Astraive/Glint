@@ -690,6 +690,7 @@ fn package_info(package: &InstalledPackage) -> PackageInfo {
         glint_installer::is_bundled(package),
     )
     .with_commit(package.git_commit.clone())
+    .with_updated_from(package.updated_from.clone())
     .with_use(package.pinned, Vec::new())
 }
 

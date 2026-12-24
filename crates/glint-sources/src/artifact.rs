@@ -56,6 +56,35 @@ impl RemoteOrigin {
         let url = url.split_once('?').map_or(url, |(address, _)| address);
         Self::Artifact { url: url.into() }
     }
+
+    /// The kind that is recorded for it.
+    pub fn kind(&self) -> SourceKind {
+        match self {
+            Self::Artifact { .. } => SourceKind::ArtifactUrl,
+            Self::Registry { .. } => SourceKind::Registry,
+            Self::Git { .. } => SourceKind::Git,
+        }
+    }
+
+    /// The source string that is recorded for it, which says where to look for
+    /// an update.
+    pub fn locator(&self) -> String {
+        match self {
+            Self::Artifact { url } | Self::Registry { url, .. } => url.clone(),
+            Self::Git {
+                url,
+                reference,
+                subpath,
+                ..
+            } => match (reference.as_deref(), subpath) {
+                (None, None) => url.clone(),
+                (reference, None) => format!("{url}#{}", reference.unwrap_or("HEAD")),
+                (reference, Some(subpath)) => {
+                    format!("{url}#{}:{subpath}", reference.unwrap_or("HEAD"))
+                }
+            },
+        }
+    }
 }
 
 /// A downloaded archive in a private temporary file, removed on drop.
@@ -182,30 +211,7 @@ pub(crate) fn stage_with(
     staging_root: &Path,
 ) -> Result<StagedPackage, SourceError> {
     let candidate = inspect_archive_in(path, limits, staging_root)?;
-    let mut staged = match origin {
-        RemoteOrigin::Artifact { url } => {
-            staged(SourceKind::ArtifactUrl, url.clone(), None, candidate)
-        }
-        RemoteOrigin::Registry { url, .. } => {
-            staged(SourceKind::Registry, url.clone(), None, candidate)
-        }
-        RemoteOrigin::Git {
-            url,
-            reference,
-            subpath,
-            ..
-        } => {
-            // The source string: it says where to look for an update.
-            let locator = match (reference.as_deref(), subpath) {
-                (None, None) => url.clone(),
-                (reference, None) => format!("{url}#{}", reference.unwrap_or("HEAD")),
-                (reference, Some(subpath)) => {
-                    format!("{url}#{}:{subpath}", reference.unwrap_or("HEAD"))
-                }
-            };
-            staged(SourceKind::Git, locator, None, candidate)
-        }
-    };
+    let mut staged = staged(origin.kind(), origin.locator(), None, candidate);
     match origin {
         RemoteOrigin::Artifact { .. } => {}
         RemoteOrigin::Registry { name, .. } => staged.origin.registry = Some(name.clone()),
