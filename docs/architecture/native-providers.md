@@ -15,15 +15,15 @@ service that goes away is a reading with a typed error. Watches wait for the
 system; none polls. The core uses the same calls to say which capabilities are
 usable, every 15 s.
 
-| | Windows | Linux |
-|---|---|---|
-| Volume, read and set | Core Audio, on COM threads of its own | `pactl`, which PulseAudio and PipeWire answer |
-| Battery, power source | `GetSystemPowerStatus`, woken by power setting notifications | UPower |
-| Network | connectivity hint; the name only with `NetworkLabel::Granted` | NetworkManager |
-| Bluetooth, media players | not provided | BlueZ, MPRIS |
-| Applications | not provided | not provided |
-| Other applications' windows, sleep, shut down | not provided | not provided |
-| Workspaces | not provided: no public interface | [compositor clients](compositor-workspace-observations.md), not connected |
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Volume, read and set | Core Audio, on COM threads of its own | `pactl`, which PulseAudio and PipeWire answer | Core Audio |
+| Battery, power source | `GetSystemPowerStatus`, woken by power setting notifications | UPower | `pmset` |
+| Network | connectivity hint; the name only with `NetworkLabel::Granted` | NetworkManager | not provided |
+| Bluetooth, media players | not provided | BlueZ, MPRIS | not provided |
+| Applications | not provided | not provided | list and start (`open`) |
+| Other applications' windows, sleep, shut down | not provided | not provided | System Events, after the user allowed it |
+| Workspaces | not provided: no public interface | [compositor clients](compositor-workspace-observations.md), not connected | not provided |
 
 - **Absent is a state.** A machine without a battery or an output is
   `hardware-unavailable`; a service that does not run, or a tool that is not
@@ -32,6 +32,12 @@ usable, every 15 s.
   client (method calls with text arguments, any reply, signals) with limits on
   size and nesting, so Glint takes no D-Bus library. A watch follows a service by
   name, so it goes on when the service or the bus restarts.
+- **macOS permissions.** A control that needs Automation or Accessibility asks
+  `PermissionGate`. Without the permission the capability is
+  `permission-required`, which disables the control, and the error names the page
+  in System Settings. macOS asks at most once per permission while Glint runs,
+  and only when the control is used. Switches that Control Center keeps to
+  itself (Wi-Fi, Bluetooth, brightness) are `unsupported-platform`.
 - **One that hangs is alone.** The core asks each Linux service in a thread of
   its own and waits 2 s for all of them together. The one that did not answer is
   `temporary-unavailable`, and from then on asked in the background until it is
@@ -47,6 +53,7 @@ first, and a failure or a crash puts it back and names what could not be.
 | Adapter | Settings | Through |
 |---|---|---|
 | `windows.wallpaper` | `wallpaper`, `slideshow` | `IDesktopWallpaper`, per monitor |
+| `macos.wallpaper` | `wallpaper` | `NSWorkspace`, per display |
 | `linux.wallpaper` | `wallpaper` | GNOME: `gsettings`; Plasma: its scripting interface on D-Bus; other sessions are `unsupported-session` |
 | `linux.gtk` | `gtkColorScheme` (`dark`, `light`, `default`), `cursorTheme` | `gsettings`, on GNOME, Hyprland, Sway and Niri |
 | `linux.plasma` | `kdeColorScheme`, `kdeGlobalTheme` | Plasma's `plasma-apply-*` tools, on Plasma only |
@@ -59,8 +66,8 @@ first, and a failure or a crash puts it back and names what could not be.
   back the user's own colours, cursor and Plasma style; for icons, application
   style, splash screen and window decoration there is no such tool, so they are
   named when they differ.
-- On Windows Glint refuses to change a wallpaper that it could not bring back:
-  one whose file is gone, or Windows' own slideshow. Windows Spotlight is not
+- On Windows and macOS Glint refuses to change a wallpaper that it could not bring
+  back: one whose file is gone, or Windows' own slideshow. Windows Spotlight is not
   recognised: its picture of the moment comes back, not Spotlight.
 - On GNOME and Plasma the setting itself comes back as it was, also when it
   names a file that is gone. A GNOME setting that was never changed comes back
@@ -72,14 +79,17 @@ first, and a failure or a crash puts it back and names what could not be.
   wallpaper ends it, and undoing the apply brings the one from before back.
 - `slideshows.json` in the data directory remembers each slideshow and the
   wallpaper from before it. A display that is away, or does not take its
-  wallpaper back, stays in it and is tried again at the next start of the core.
+  wallpaper back, stays in it and is tried again at the next start of the core,
+  also when the user chose another wallpaper for it meanwhile. While the file can
+  be neither read nor renamed, Glint changes no wallpaper.
 
 ## Not there yet
 
 - No theme gets a reading: `NativeSystem` is used by tests only until a native
   host opens the bridge of a theme's page. The capability map says what the
   system could do.
-- Bluetooth and media players have no topic or method in the SDK either.
+- Bluetooth, media players, applications and windows have no topic or method in
+  the SDK either.
 - Profiles and themes cannot name these preferences (`integrations` in a manifest
   is refused until SCH-005, #95), and no command or page offers them. Callers of
   `Runtime::apply_profile` can.
@@ -95,3 +105,4 @@ first, and a failure or a crash puts it back and names what could not be.
 | Windows 11 laptop (WIN-007) | `cargo test -p glint-windows --test power_network -- --nocapture`, on battery and on mains |
 | Windows 11 (WIN-013) | start `glint-daemon`, press Ctrl+Alt+Shift+R while a theme's renderer hangs; needs the native surfaces of WIN-003 and WIN-004 |
 | GNOME, Plasma, Hyprland (LNX-006) | everything in the Linux column and the three Linux adapters |
+| A Mac (MAC-006) | everything in the macOS column, dynamic and per-Space wallpapers, and the permission questions |

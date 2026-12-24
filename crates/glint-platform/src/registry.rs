@@ -236,7 +236,7 @@ pub const REGISTRY: &[CapabilitySpec] = &[
         Low,
         Glint,
         "Read the default output device's volume and mute state, and receive change and device-change events.",
-        "Windows: supported (Core Audio endpoint volume, SPK-010 evidence); no device is unavailable. Linux (PipeWire/PulseAudio), macOS: planned.",
+        "Windows: supported (Core Audio endpoint volume, SPK-010 evidence); no device is unavailable. Linux: provided where PipeWire or PulseAudio answers. macOS: provided.",
     ),
     spec(
         "system.audio.write",
@@ -244,7 +244,7 @@ pub const REGISTRY: &[CapabilitySpec] = &[
         Moderate,
         Os,
         "Set the default output device's volume and mute state.",
-        "Windows: supported without a prompt for unpackaged processes (SPK-010); a denied write is permission-required. Linux, macOS: planned.",
+        "Windows: supported without a prompt for unpackaged processes (SPK-010); a denied write is permission-required. Linux: as read. macOS: as read.",
     ),
     spec(
         "system.brightness.read",
@@ -268,7 +268,7 @@ pub const REGISTRY: &[CapabilitySpec] = &[
         Low,
         Glint,
         "Read connectivity level, interface type and cost, and receive change events. Excludes the SSID.",
-        "Windows: supported (NLM and NetworkInformation, SPK-010). Linux (NetworkManager), macOS: planned.",
+        "Windows: supported (connectivity hint, NLM). Linux: provided where NetworkManager runs. macOS: planned.",
     ),
     spec(
         "system.network.toggle",
@@ -292,7 +292,7 @@ pub const REGISTRY: &[CapabilitySpec] = &[
         Moderate,
         Glint,
         "Read Bluetooth radio state and paired device names.",
-        "Windows: not yet evidenced. Linux (BlueZ), macOS: planned.",
+        "Windows: not yet evidenced. Linux: provided where BlueZ runs. macOS: planned.",
     ),
     spec(
         "system.bluetooth.toggle",
@@ -308,7 +308,7 @@ pub const REGISTRY: &[CapabilitySpec] = &[
         Low,
         Glint,
         "Read battery level, charging state and estimates, and receive change events.",
-        "Windows: supported (GetSystemPowerStatus, PowerManager, SPK-010); a desktop without a battery is unavailable, not an error. Linux (UPower), macOS: planned.",
+        "Windows: supported (GetSystemPowerStatus, PowerManager, SPK-010); a desktop without a battery is unavailable, not an error. Linux: provided where UPower runs. macOS: provided.",
     ),
     spec(
         "system.power.source.read",
@@ -316,7 +316,7 @@ pub const REGISTRY: &[CapabilitySpec] = &[
         Low,
         Glint,
         "Read whether the device runs on AC power.",
-        "Windows: supported (ACLineStatus, SPK-010), also on desktops without a battery. Linux, macOS: planned.",
+        "Windows: supported (ACLineStatus, SPK-010), also on desktops without a battery. Linux: provided where UPower runs. macOS: provided.",
     ),
     spec(
         "system.power.sleep",
@@ -390,7 +390,7 @@ pub const REGISTRY: &[CapabilitySpec] = &[
         High,
         Os,
         "Set the desktop wallpaper per display, with restore.",
-        "Windows: planned (IDesktopWallpaper). Linux: desktop-dependent. macOS: planned.",
+        "Windows: supported (IDesktopWallpaper). Linux: GNOME and Plasma; unsupported-session elsewhere. macOS: provided (NSWorkspace).",
     ),
     spec(
         "native.system-theme.apply",

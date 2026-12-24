@@ -190,7 +190,7 @@ impl<B: WallpaperBackend + 'static> NativeAdapter for WallpaperAdapter<B> {
 
     fn snapshot(&mut self, setting: &str) -> Result<String, NativeError> {
         let mut state = lock(&self.state);
-        state.recall();
+        state.recall()?;
         let (_, displays) = self.target(&state, setting)?;
         let mut snapshot = Snapshot {
             displays: BTreeMap::new(),
@@ -214,7 +214,7 @@ impl<B: WallpaperBackend + 'static> NativeAdapter for WallpaperAdapter<B> {
 
     fn apply(&mut self, setting: &str, value: &str) -> Result<(), NativeError> {
         let mut state = lock(&self.state);
-        state.recall();
+        state.recall()?;
         let (kind, displays) = self.target(&state, setting)?;
         if kind == WALLPAPER {
             let picture = Path::new(value);
@@ -238,7 +238,8 @@ impl<B: WallpaperBackend + 'static> NativeAdapter for WallpaperAdapter<B> {
         let _ = setting;
         let snapshot: Snapshot = serde_json::from_str(snapshot).map_err(failure)?;
         let mut state = lock(&self.state);
-        state.recall();
+        // An undo goes on without it; `save` below names the problem.
+        let _ = state.recall();
         let attached = state.backend.displays()?;
         let mut left = Vec::new();
         for (display, before) in &snapshot.displays {
