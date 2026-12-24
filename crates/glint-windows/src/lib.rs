@@ -41,6 +41,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glint_installer::NativeAdapter;
+#[cfg(windows)]
+use glint_platform::Accessibility;
 use glint_platform::{
     Capability, CapabilityAdapter, CapabilityError, PlatformAdapter, PlatformSession,
 };
@@ -111,5 +113,10 @@ impl CapabilityAdapter for WindowsAdapter {
 
     fn discover(&self) -> Result<Vec<Capability>, CapabilityError> {
         Ok(WindowsAdapter::discover(self).registered_capabilities())
+    }
+
+    #[cfg(windows)]
+    fn accessibility(&self) -> Accessibility {
+        probe::accessibility()
     }
 }

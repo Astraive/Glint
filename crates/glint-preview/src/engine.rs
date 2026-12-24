@@ -15,7 +15,7 @@ use glint_events::{
     Activation, Brightness, EventBus, Provider, ProviderError, Subscription, SystemEvent, Topic,
     Volume, Workspaces,
 };
-use glint_platform::CapabilitySnapshot;
+use glint_platform::{Accessibility, CapabilitySnapshot};
 use glint_renderer::bridge::{
     Bounds, Bridge, BridgeError, BridgeErrorKind, BridgeHost, PageId, PageScope, RenderContext,
     SettingsStore,
@@ -373,7 +373,8 @@ pub(crate) struct Engine {
     notes: Vec<String>,
     stage: Option<Sender<String>>,
     sent: Value,
-    reduced_motion: bool,
+    /// What the person asked their system for, or tries out on the stage.
+    needs: Accessibility,
     scheme: ColorScheme,
 }
 
@@ -433,7 +434,7 @@ impl Engine {
             notes: Vec::new(),
             stage: None,
             sent: Value::Null,
-            reduced_motion: false,
+            needs: Accessibility::default(),
             scheme: ColorScheme::Dark,
         };
         // The first reading of every topic is how the simulated day starts.
@@ -473,10 +474,24 @@ impl Engine {
         };
     }
 
+    /// Pretend that the person has these accessibility settings. Open pages follow;
+    /// another size of text is another place for each of them, so they load again.
+    pub(crate) fn set_needs(&mut self, needs: Accessibility) {
+        let resized = needs.text_percent != self.needs.text_percent;
+        self.needs = needs;
+        self.capabilities = self.capabilities.clone().with_accessibility(needs);
+        self.bridge.set_capabilities(self.capabilities.clone());
+        if resized {
+            for index in 0..self.desktops.len() {
+                self.lay_out(index, |_, _| false);
+            }
+        }
+    }
+
     pub(crate) fn set_platform(&mut self, platform: &'static PlatformProfile) {
         self.fixture.platform = platform;
         self.capabilities = platform.capabilities();
-        self.bridge.set_capabilities(self.capabilities.clone());
+        self.set_needs(self.needs);
         for index in 0..self.desktops.len() {
             self.lay_out(index, |_, _| false);
         }
@@ -637,7 +652,7 @@ impl Engine {
                     width: whole(frame.bounds.width),
                     height: whole(frame.bounds.height),
                 },
-                reduced_motion: self.reduced_motion,
+                reduced_motion: self.needs.reduced_motion,
                 locale: "en-US".into(),
                 scheme: self.scheme,
             },
@@ -776,11 +791,11 @@ impl Engine {
 
     /// Somebody opened the stage. Every page starts again there; an older window
     /// is told that it is over.
-    pub(crate) fn open_stage(&mut self, stage: Sender<String>, reduced_motion: bool, light: bool) {
+    pub(crate) fn open_stage(&mut self, stage: Sender<String>, needs: Accessibility, light: bool) {
         if let Some(before) = self.stage.replace(stage) {
             let _ = before.send(event("taken", &Value::Null));
         }
-        self.reduced_motion = reduced_motion;
+        self.set_needs(needs);
         self.scheme = if light {
             ColorScheme::Light
         } else {
@@ -868,6 +883,11 @@ impl Engine {
             "platform": self.fixture.platform.id,
             "platforms": platforms,
             "simulate": self.fixture.actions == Actions::Simulate,
+            "needs": {
+                "motion": self.needs.reduced_motion,
+                "contrast": self.needs.more_contrast,
+                "text": self.needs.text_percent,
+            },
             "monitors": monitors_json(&self.fixture.monitors),
             "desktops": desktops,
             "problem": self.problem,

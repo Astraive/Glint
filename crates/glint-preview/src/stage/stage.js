@@ -142,6 +142,9 @@ function controls(next) {
   }
   $("platform").value = next.platform;
   $("simulate").checked = next.simulate;
+  $("motion").checked = next.needs.motion;
+  $("contrast").checked = next.needs.contrast;
+  $("text").value = next.needs.text;
   const several = next.desktops.length > 1;
   const named = (desktop, text) => (several ? `${text} (${desktop.title})` : text);
   list(
@@ -248,11 +251,14 @@ setInterval(() => {
 
 $("platform").addEventListener("change", ({ target }) => post("platform", target.value));
 $("simulate").addEventListener("change", ({ target }) => post("simulate", target.checked));
+const needs = () => post("needs", { motion: $("motion").checked, contrast: $("contrast").checked, text: Number($("text").value) });
+for (const id of ["motion", "contrast", "text"]) $(id).addEventListener("change", needs);
 $("step").addEventListener("click", () => post("step", null));
 addEventListener("resize", fit);
 
 const wishes = new URLSearchParams();
 if (matchMedia("(prefers-reduced-motion: reduce)").matches) wishes.set("motion", "reduce");
+if (matchMedia("(prefers-contrast: more)").matches) wishes.set("contrast", "more");
 if (matchMedia("(prefers-color-scheme: light)").matches) wishes.set("scheme", "light");
 const events = new EventSource(`events?${wishes}`);
 events.addEventListener("state", ({ data }) => render(JSON.parse(data)));

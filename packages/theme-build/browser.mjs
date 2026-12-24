@@ -246,6 +246,8 @@ export async function launch({ onePage = false } = {}) {
 
   /** The addresses of everything that is open. */
   const targets = async () => (await send("Target.getTargets")).targetInfos.map(({ type, url }) => `${type} ${url}`);
+  /** The browser's processes: `type`, `id` and `cpuTime` in seconds. */
+  const processes = async () => (await send("SystemInfo.getProcessInfo")).processInfo;
 
   return {
     open,
@@ -253,6 +255,7 @@ export async function launch({ onePage = false } = {}) {
     version: async () => (await send("Browser.getVersion")).product,
     frame,
     targets,
+    processes,
     async close() {
       const ended = new Promise((done) => process_.once("exit", done));
       if (process.platform === "win32") {
