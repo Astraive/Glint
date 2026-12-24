@@ -317,7 +317,9 @@ const LOOK = `(() => {
   const root = getComputedStyle(document.documentElement);
   return {
     cut: cut.map((e) => e.tagName.toLowerCase() + ": " + e.innerText.slice(0, 40)),
-    moving: document.getAnimations().filter((it) => it.playState === "running").map((it) => it.animationName ?? it.transitionProperty),
+    // Longer than a moment. An engine does not play what is out of sight, so whether it
+    // is over by now says nothing.
+    moving: document.getAnimations().filter((it) => it.effect.getComputedTiming().endTime > 1).map((it) => it.animationName ?? it.transitionProperty),
     duration: root.getPropertyValue("--glint-motion-duration-normal").trim(),
     size: parseFloat(root.getPropertyValue("--glint-font-size-base")),
   };
@@ -359,6 +361,7 @@ async function needs(browser) {
     };
     const before = new Map();
     for (const [surface, page] of await pages()) before.set(surface, await page.evaluate(LOOK));
+    if (folder === stubborn) for (const { moving } of before.values()) assert.deepEqual(moving, ["pulse"], "it moves by itself");
 
     // Without loading again: less motion and more contrast.
     for (const id of ["motion", "contrast"]) await stage.evaluate(`document.querySelector("#${id}").click()`);
