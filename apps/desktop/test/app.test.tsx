@@ -49,7 +49,7 @@ describe("App", () => {
     // Panels other than the selected one may not render their content on
     // the server; the area list itself carries the owners.
     for (const area of AREAS.filter((a) => a.owner !== null)) {
-      expect(area.owner).toMatch(/^(MGR|CRT)-\d{3}/);
+      expect(area.owner).toMatch(/^(MGR|CRT)-(\d{3}|EPIC)$/);
     }
     expect(html).toContain("Glint");
   });

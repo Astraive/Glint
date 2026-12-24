@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Glint preview</title>
+    <link rel="stylesheet" href="stage.css" />
+    <script src="stage.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <p id="over" role="alert" hidden></p>
+      <div id="desktops"></div>
+    </main>
+    <aside aria-label="Preview controls">
+      <h1>Glint preview</h1>
+      <p id="disclaimer"></p>
+      <p id="problem" role="alert" hidden></p>
+      <label>Platform <select id="platform"></select></label>
+      <label class="check"><input type="checkbox" id="simulate" /> Pretend that changes work</label>
+      <button type="button" id="step">Next reading</button>
+      <h2>Surfaces</h2>
+      <ul id="surfaces"></ul>
+      <h2>Missing on this platform</h2>
+      <ul id="warnings"></ul>
+      <h2>Refused and failed</h2>
+      <ul id="refused"></ul>
+    </aside>
+  </body>
+</html>
