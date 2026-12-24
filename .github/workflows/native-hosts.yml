@@ -102,7 +102,9 @@ jobs:
 
   macos:
     name: macOS surface host (hosted, virtual Mac)
-    runs-on: macos-latest
+    # An Intel Mac with the oldest macOS that GitHub offers. "Repository checks"
+    # runs tests/surface_host.rs on Apple Silicon with the newest one.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Check out repository
