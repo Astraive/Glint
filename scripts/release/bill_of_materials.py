@@ -6,14 +6,17 @@
         --sbom glint.cdx.json --notices THIRD-PARTY.txt
 
 The Rust crates are those that `cargo metadata` links into the packages on the
-target: normal dependencies, not build scripts' or tests'. The npm packages are
-the production dependencies of a workspace package, which needs `pnpm install`
-first. The SBOM is CycloneDX 1.6 JSON, the same bytes for the same lockfiles.
+target: normal dependencies, not build scripts' or tests'. Rust's standard library
+is in every program too; its notices, with those of the crates inside it, come from
+the toolchain. The npm packages are the production dependencies of a workspace
+package, which needs `pnpm install` first. The SBOM is CycloneDX 1.6 JSON, the same
+bytes for the same lockfiles and toolchain.
 Python 3.12 standard library only.
 """
 from __future__ import annotations
 
 import argparse
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
@@ -90,6 +93,44 @@ def crates(packages: list[str], target: str, features: list[str]) -> list[dict]:
     return list(found.values())
 
 
+class PlainText(HTMLParser):
+    """The text of a page."""
+
+    def __init__(self, page: str) -> None:
+        super().__init__()
+        self.text = ""
+        self.hidden = False
+        self.feed(page)
+        self.text = re.sub(r"\n[ \t]*\n\s*\n", "\n\n", self.text).strip()
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        self.hidden = tag == "title"
+
+    def handle_endtag(self, tag: str) -> None:
+        self.hidden = False
+
+    def handle_data(self, data: str) -> None:
+        self.text += "" if self.hidden else data
+
+
+def standard_library() -> dict:
+    documents = Path(run("rustc", "--print", "sysroot").strip()) / "share/doc/rust"
+    notices = documents / "COPYRIGHT-library.html"
+    if not notices.is_file():
+        raise SystemExit(f"{notices} is missing: the notices of Rust's standard library")
+    text = PlainText(notices.read_text(encoding="utf-8")).text
+    # The page names the licences of the library's own files; the texts are beside it.
+    named = [path for path in sorted((documents / "licenses").glob("*.txt")) if path.stem in text]
+    if not {"Apache-2.0", "MIT"} <= {path.stem for path in named}:
+        raise SystemExit(f"{documents / 'licenses'} lacks the texts of Apache-2.0 or MIT")
+    version = re.search(r"^release: (.+)$", run("rustc", "-vV"), re.MULTILINE)[1]
+    entry = component("generic", "rust-std", version, "MIT OR Apache-2.0", documents / "licenses")
+    entry["texts"] = [(notices.name, text)] + [
+        (path.name, path.read_text(encoding="utf-8").strip()) for path in named
+    ]
+    return entry | {"own": False, "root": True}
+
+
 def npm_packages(workspace_package: str) -> list[dict]:
     listed = json.loads(run("pnpm", "--filter", workspace_package, "licenses", "list", "--prod", "--json"))
     return [
@@ -157,6 +198,8 @@ def main() -> None:
     parser.add_argument("--notices", type=Path, required=True)
     args = parser.parse_args()
     found = {item["ref"]: item for item in crates(args.package, args.target, args.features)}
+    library = standard_library()
+    found[library["ref"]] = library
     for workspace_package in args.npm:
         for item in npm_packages(workspace_package):
             found.setdefault(item["ref"], item)

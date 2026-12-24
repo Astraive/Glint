@@ -26,11 +26,17 @@ const TOKENS = readFileSync(
 const page = (script) =>
   `<!doctype html><html lang="en"><head><title>T</title></head><body><script type="module" src="${script}"></script></body></html>`;
 
+const ABOUT = `"schemaVersion": 1, "kind": "theme", "id": "dev.example.build", "name": "Build", "version": "1.0.0",
+  "author": { "name": "Fixture Author" }, "license": "MIT",
+  "compatibility": { "glint": ">=0.0.0", "platforms": ["windows"] },
+  "renderer": { "kind": "glint-web", "entrypointVersion": 1 },`;
+
 let count = 0;
 function theme(files) {
   const folder = join(work, `theme-${++count}`);
   const all = {
     "glint.json": `{
+  ${ABOUT}
   "tokens": "theme/tokens.json",
   "surfaces": {
     "panel": { "entry": "src/panel/index.html" },
@@ -97,6 +103,17 @@ test("the tokens become custom properties for both schemes", () => {
   assert.match(css, /prefers-reduced-motion:reduce\)\{:root\{--glint-motion-duration-fast:0ms/);
 });
 
+test("the accent and the text stand in for status colours that a theme leaves out", () => {
+  const { colorSchemes, tokens } = JSON.parse(TOKENS);
+  const old = Object.entries(colorSchemes.light).filter(([name]) => !name.startsWith("status."));
+  const light = { ...Object.fromEntries(old), "status.info.text": "#123456" };
+  const css = tokensToCss({ colorSchemes: { light }, tokens });
+  assert.ok(css.includes(`--glint-status-danger-fill:${light["accent.default"]};`), css);
+  assert.ok(css.includes(`--glint-status-danger-on-fill:${light["text.on-accent"]};`), css);
+  assert.equal(css.match(/--glint-status-info-text:/g).length, 1);
+  assert.ok(css.includes("--glint-status-info-text:#123456"), css);
+});
+
 test("what is outside the browser baseline is named with its place in the source", async () => {
   const folder = theme({
     "src/shared.css": "body {\n  -webkit-backdrop-filter: blur(2px);\n}\n",
@@ -121,9 +138,15 @@ for (const [what, files, code] of [
     "GLINT_BUILD_REMOTE_IMPORT",
   ],
   ["a package that is not installed", { "src/shared.ts": 'export { name } from "left-pad";' }],
-  ["a surface without a page", { "glint.json": '{"surfaces":{"dock":{"entry":"src/dock/index.html"}}}' }, "GLINT_BUILD_NO_ENTRY"],
+  ["a surface without a page", { "glint.json": `{${ABOUT} "surfaces":{"dock":{"entry":"src/dock/index.html"}}}` }, "GLINT_BUILD_NO_ENTRY"],
   ["a manifest that is not JSON", { "glint.json": "{" }, "GLINT_BUILD_INVALID_JSON"],
-  ["a theme without surfaces", { "glint.json": "{}" }, "GLINT_BUILD_NOTHING_TO_BUILD"],
+  ["a theme without surfaces", { "glint.json": `{${ABOUT} "surfaces":{}}` }, "GLINT_BUILD_NOTHING_TO_BUILD"],
+  ["a manifest the host refuses", { "glint.json": "{}" }, "GLINT_MANIFEST_MISSING_SCHEMA_VERSION"],
+  [
+    "a surface the host refuses",
+    { "glint.json": `{${ABOUT} "surfaces":{"panel":{"entry":"src/panel/index.html","placement":{"kind":"popup"}}}}` },
+    "GLINT_SURFACE_UNSUPPORTED_PLACEMENT",
+  ],
 ]) {
   test(`refused: ${what}`, async () => {
     const folder = theme(files);

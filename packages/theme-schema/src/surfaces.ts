@@ -24,7 +24,7 @@ import {
 
 import type { Diagnostic } from "./codes.ts";
 import { asciiLower, byteLength, child, compareUtf8, isIdSegment, pathProblem } from "./json-helpers.ts";
-import type { JsonValue } from "./strict-json.ts";
+import type { JsonObject, JsonValue } from "./strict-json.ts";
 
 export type SurfaceError = Diagnostic<SurfaceErrorCode>;
 
@@ -332,6 +332,36 @@ function parseBehavior(
     ...(autoHideMs === undefined ? {} : { autoHideMs }),
     clickThrough,
   };
+}
+
+/** The size keys that a placement of this kind at this anchor cannot have (Rust `unusable_size_keys`). */
+function unusableSizeKeys(kind: string | undefined, anchor: string | undefined): readonly string[] {
+  if (kind === "desktop") return ["anchor", "margin", ...SIZE_FIELDS];
+  if (kind !== "edge") return [];
+  const along = anchor === "left" || anchor === "right" ? "height" : "width";
+  return [along, "minWidth", "maxWidth", "minHeight", "maxHeight"];
+}
+
+/**
+ * @internal The surface with a variant's placement keys laid over the theme's
+ * own (Rust `SurfaceDefinition::refined`; a variant cannot change the kind).
+ */
+export function parseRefinedSurface(id: string, value: JsonValue, keys: JsonObject): SurfaceDefinition {
+  if (value.type !== "object") return parseSurfaceDefinition(id, value);
+  const own = value.entries.get("placement");
+  const placement = new Map(own?.type === "object" ? own.entries : []);
+  const word = (key: string): string | undefined => {
+    const found = keys.entries.get(key) ?? placement.get(key);
+    return found?.type === "string" ? found.value : undefined;
+  };
+  if (keys.entries.has("anchor")) {
+    const catalog = includes(STANDARD_SURFACE_KINDS, id) ? SURFACE_CATALOG[id] : undefined;
+    const kind = placement.has("kind") ? word("kind") : catalog?.placements[0];
+    for (const key of unusableSizeKeys(kind, word("anchor"))) placement.delete(key);
+  }
+  for (const [key, node] of keys.entries) placement.set(key, node);
+  const entries = new Map(value.entries).set("placement", { type: "object", entries: placement });
+  return parseSurfaceDefinition(id, { type: "object", entries });
 }
 
 /** @internal Resolve one parsed surfaces.<id> object; the public API is manifest preflight. */

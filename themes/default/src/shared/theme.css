@@ -131,6 +131,15 @@ h2 {
   color: var(--glint-text-muted);
 }
 
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .ring {
   aspect-ratio: 1;
   border-radius: 50%;
@@ -148,6 +157,14 @@ button:hover .ring {
 @keyframes turn {
   to {
     --turn: 400deg;
+  }
+}
+
+/* What appears for a moment. Without motion its duration is zero. */
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 8px;
   }
 }
 

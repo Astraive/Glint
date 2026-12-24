@@ -1,0 +1,1 @@
+import{n as e,r as t,t as n}from"./page-BzZXtlo-.js";import{n as r}from"./level-DTtA3LzF.js";var i=e();n(i.jsx(function(){let e=t(),n=`value`in e?e.value.muted?{percent:0,text:`Muted`,state:`info`}:{percent:e.value.percent,text:`${e.value.percent} %`}:null;return i.jsx(r,{level:`volume`,label:`Volume`,reading:n})},{}));

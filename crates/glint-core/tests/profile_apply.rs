@@ -386,10 +386,8 @@ fn theme_use_and_safe_mode_go_through_the_same_transaction() {
     // Safe mode comes up although the panel cannot open beside the old one.
     let report = desk.runtime.perform(ThemeOperation::SafeMode).unwrap();
     assert_eq!(report.theme.unwrap().theme_id, "official.default");
-    assert!(
-        desk.backend.open_surfaces().is_empty(),
-        "the old theme is gone"
-    );
+    // What is open now is the default theme's dock; the old theme is gone.
+    assert_eq!(desk.backend.open_surfaces(), ["dock#2"]);
     assert!(
         support::warnings(desk.runtime.events())
             .iter()

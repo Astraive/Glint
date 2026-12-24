@@ -71,7 +71,7 @@ impl SystemBackend for WindowsSystem {
                     online: state.online,
                 })
             }
-            Topic::Clock | Topic::Workspaces => Err(no_provider(topic)),
+            Topic::Clock | Topic::Workspaces | Topic::Brightness => Err(no_provider(topic)),
         }
     }
 
@@ -80,7 +80,7 @@ impl SystemBackend for WindowsSystem {
             Topic::Audio => audio::watch(changed),
             Topic::Battery => power::watch(changed),
             Topic::Network => network::watch(changed),
-            Topic::Clock | Topic::Workspaces => Err(no_provider(topic)),
+            Topic::Clock | Topic::Workspaces | Topic::Brightness => Err(no_provider(topic)),
         }
     }
 }

@@ -19,10 +19,12 @@
     "GLINT_MANIFEST_INVALID_VERSION_REQUIREMENT",
     "GLINT_MANIFEST_INVALID_PATH",
     "GLINT_MANIFEST_INVALID_CAPABILITY",
-    "GLINT_MANIFEST_UNSUPPORTED_RENDERER"
+    "GLINT_MANIFEST_UNSUPPORTED_RENDERER",
+    "GLINT_MANIFEST_VARIANT_ESCALATES"
   ],
   "warningCodes": [
-    "GLINT_MANIFEST_WARN_UNKNOWN_FIELD"
+    "GLINT_MANIFEST_WARN_UNKNOWN_FIELD",
+    "GLINT_MANIFEST_WARN_UNKNOWN_INTEGRATION"
   ],
   "notCoveredByFixtures": {
     "GLINT_MANIFEST_TOO_LARGE": "A fixture over 1 MiB is not committed; both validators unit-test the limit with a generated document."
@@ -57,6 +59,23 @@
       "description": "Every v1 field, modelled on the plan's example root manifest",
       "warnings": []
     },
+    "integrations-unknown.json": {
+      "description": "Unknown systems and settings are data that nothing reads: ignored with warnings",
+      "warnings": [
+        {
+          "code": "GLINT_MANIFEST_WARN_UNKNOWN_INTEGRATION",
+          "pointer": "/integrations/beos"
+        },
+        {
+          "code": "GLINT_MANIFEST_WARN_UNKNOWN_INTEGRATION",
+          "pointer": "/integrations/linux/postApply"
+        },
+        {
+          "code": "GLINT_MANIFEST_WARN_UNKNOWN_INTEGRATION",
+          "pointer": "/integrations/windows/registry"
+        }
+      ]
+    },
     "minimal.json": {
       "description": "Only the required fields",
       "warnings": []
@@ -75,6 +94,10 @@
     },
     "unicode-text-at-limits.json": {
       "description": "Length limits count Unicode scalar values (128 astral characters is allowed)",
+      "warnings": []
+    },
+    "variants-dependencies-integrations.json": {
+      "description": "Every variant, an asset package and all integration intents",
       "warnings": []
     },
     "wildcard-requirements.json": {
@@ -142,6 +165,21 @@
       "code": "GLINT_MANIFEST_INVALID_CAPABILITY",
       "pointer": "/requiredCapabilities/0"
     },
+    "dependency-id.json": {
+      "description": "Dependencies are package IDs",
+      "code": "GLINT_MANIFEST_INVALID_ID",
+      "pointer": "/dependencies/https:~1~1example.com~1x"
+    },
+    "dependency-requirement.json": {
+      "description": "Versions are ranges, not addresses",
+      "code": "GLINT_MANIFEST_INVALID_VERSION_REQUIREMENT",
+      "pointer": "/dependencies/dev.example.icons"
+    },
+    "dependency-self.json": {
+      "description": "A package cannot depend on itself",
+      "code": "GLINT_MANIFEST_INVALID_VALUE",
+      "pointer": "/dependencies/dev.example.variants"
+    },
     "duplicate-before-syntax-error.txt": {
       "description": "The first problem in document order wins",
       "code": "GLINT_MANIFEST_DUPLICATE_KEY",
@@ -171,6 +209,21 @@
       "description": "id must be lowercase",
       "code": "GLINT_MANIFEST_INVALID_ID",
       "pointer": "/id"
+    },
+    "integration-not-a-string.json": {
+      "description": "Settings are plain text",
+      "code": "GLINT_MANIFEST_INVALID_TYPE",
+      "pointer": "/integrations/linux/gtkColorScheme"
+    },
+    "integration-scheme-name.json": {
+      "description": "A scheme name cannot become a command",
+      "code": "GLINT_MANIFEST_INVALID_VALUE",
+      "pointer": "/integrations/linux/kdeColorScheme"
+    },
+    "integration-wallpaper-not-asset.json": {
+      "description": "A wallpaper is one of the theme's own assets",
+      "code": "GLINT_MANIFEST_INVALID_VALUE",
+      "pointer": "/integrations/windows/wallpaper"
     },
     "kind-widget.json": {
       "description": "Only theme packages",
@@ -376,6 +429,66 @@
       "description": "Surfaces are sensitive",
       "code": "GLINT_MANIFEST_UNKNOWN_FIELD",
       "pointer": "/surfaces/panel/preload"
+    },
+    "variant-adds-capability.json": {
+      "description": "A variant cannot ask for a permission",
+      "code": "GLINT_MANIFEST_VARIANT_ESCALATES",
+      "pointer": "/variants/dark/requiredCapabilities"
+    },
+    "variant-adds-optional-capability.json": {
+      "description": "Not even an optional one",
+      "code": "GLINT_MANIFEST_VARIANT_ESCALATES",
+      "pointer": "/variants/dark/optionalCapabilities"
+    },
+    "variant-adds-surface.json": {
+      "description": "A new surface needs a capability",
+      "code": "GLINT_MANIFEST_VARIANT_ESCALATES",
+      "pointer": "/variants/compact/surfaces/dock"
+    },
+    "variant-asset-escapes.json": {
+      "description": "Asset paths follow the path rules",
+      "code": "GLINT_MANIFEST_INVALID_PATH",
+      "pointer": "/variants/dark/assets/wallpaper"
+    },
+    "variant-changes-entry.json": {
+      "description": "A variant loads no other document",
+      "code": "GLINT_MANIFEST_UNKNOWN_FIELD",
+      "pointer": "/variants/compact/surfaces/panel/entry"
+    },
+    "variant-changes-kind.json": {
+      "description": "Some kinds of placement need consent",
+      "code": "GLINT_MANIFEST_VARIANT_ESCALATES",
+      "pointer": "/variants/compact/surfaces/panel/placement/kind"
+    },
+    "variant-new-asset.json": {
+      "description": "Only assets the theme has can be replaced",
+      "code": "GLINT_MANIFEST_INVALID_VALUE",
+      "pointer": "/variants/dark/assets/preview"
+    },
+    "variant-token-value.json": {
+      "description": "Token values follow their grammar",
+      "code": "GLINT_MANIFEST_INVALID_VALUE",
+      "pointer": "/variants/dark/tokens/accent.default"
+    },
+    "variant-unknown-field.json": {
+      "description": "Variants are sensitive",
+      "code": "GLINT_MANIFEST_UNKNOWN_FIELD",
+      "pointer": "/variants/dark/scripts"
+    },
+    "variant-unknown-name.json": {
+      "description": "The names are closed",
+      "code": "GLINT_MANIFEST_UNKNOWN_FIELD",
+      "pointer": "/variants/sepia"
+    },
+    "variant-unknown-placement-key.json": {
+      "description": "Placement keys are closed",
+      "code": "GLINT_MANIFEST_UNKNOWN_FIELD",
+      "pointer": "/variants/dark/surfaces/panel/placement/zIndex"
+    },
+    "variant-unknown-token.json": {
+      "description": "Tokens are those of the contract",
+      "code": "GLINT_MANIFEST_INVALID_VALUE",
+      "pointer": "/variants/dark/tokens/accent.hover"
     },
     "version-prerelease-leading-zero.json": {
       "description": "Numeric pre-release identifiers have no leading zero",

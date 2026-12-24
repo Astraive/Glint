@@ -1,0 +1,16 @@
+[
+  {"display":{"native":[1920,1080],"scale":1,"work":[0,0,1920,1032]},"placement":{"kind":"edge","anchor":"top","height":40},"bounds":[0,0,1920,40]},
+  {"display":{"native":[1920,1080],"scale":1,"work":[0,0,1920,1032]},"placement":{"kind":"edge","anchor":"bottom","height":64,"margin":8},"bounds":[0,960,1920,64]},
+  {"display":{"native":[2560,1440],"scale":1.25,"work":[60,0,2500,1440]},"placement":{"kind":"edge","anchor":"left","width":72},"bounds":[48,0,72,1152]},
+  {"display":{"native":[2560,1440],"scale":1.25,"work":[60,0,2500,1440]},"placement":{"kind":"edge","anchor":"right","width":72,"margin":16},"bounds":[1960,0,72,1152]},
+  {"display":{"native":[1920,1080],"scale":1,"work":[0,0,1920,1032]},"placement":{"kind":"floating","anchor":"bottom","width":640,"height":72,"margin":12},"bounds":[640,948,640,72]},
+  {"display":{"native":[2560,1440],"scale":1.25,"work":[60,0,2500,1440]},"placement":{"kind":"overlay","anchor":"top-right","width":360,"height":120,"margin":16},"bounds":[1672,16,360,120]},
+  {"display":{"native":[2560,1440],"scale":1.25,"work":[60,0,2500,1440]},"placement":{"kind":"popup","anchor":"bottom-left","width":400,"height":500,"margin":9},"bounds":[57,643,400,500]},
+  {"display":{"native":[1920,1080],"scale":1,"work":[0,0,1920,1032]},"placement":{"kind":"floating","anchor":"center","width":640,"height":480,"margin":40},"bounds":[640,276,640,480]},
+  {"display":{"native":[1920,1080],"scale":1,"work":[0,0,1920,1032]},"placement":{"kind":"floating","anchor":"top-left","width":5000,"height":5000,"margin":8},"bounds":[0,8,1920,864]},
+  {"display":{"native":[1920,1080],"scale":1,"work":[0,0,1920,1032]},"placement":{"kind":"edge","anchor":"top","height":4000},"bounds":[0,0,1920,864]},
+  {"display":{"native":[2560,1440],"scale":1.25,"work":[60,0,2500,1440]},"placement":{"kind":"edge","anchor":"left","width":4000},"bounds":[48,0,1638.4,1152]},
+  {"display":{"native":[1920,1080],"scale":1,"work":[0,0,1920,1032]},"placement":{"kind":"floating","anchor":"right","width":300,"height":300,"margin":1024},"bounds":[596,366,300,300]},
+  {"display":{"native":[1920,1080],"scale":1,"work":[0,0,1920,1032]},"placement":{"kind":"floating","anchor":"top-left","width":300,"height":300,"margin":1024},"bounds":[1024,732,300,300]},
+  {"display":{"native":[2560,1440],"scale":1.25,"work":[60,0,2500,1440]},"placement":{"kind":"desktop"},"bounds":[0,0,2048,1152]}
+]

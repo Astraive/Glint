@@ -10,7 +10,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glint_installer::{InstallError, InstalledPackage, Installer, ProfileState, store_digest};
+use glint_installer::{
+    InstallError, InstalledPackage, Installer, ProfileState, StoredProfile, store_digest,
+};
 use glint_platform::{
     ActivationRefusal, Availability, CapabilityError, CapabilityErrorCode, CapabilityId,
     CapabilitySnapshot, evaluate_manifest, registry,
@@ -29,6 +31,7 @@ use glint_surfaces::{PolicyRefusal, SurfaceGrants, check_surface, parse_surface_
 use crate::daemon::{BUNDLED_DEFAULT_MANIFEST, read_bounded, read_manifest};
 use crate::error::DaemonError;
 use crate::operations::BUNDLED_DEFAULT_THEME;
+use crate::profiles::ProfileView;
 use crate::service::{FallbackReason, SkippedSurface, ThemeOrigin, ThemeSelection};
 
 /// The bundled default theme's tokens, embedded like its manifest.
@@ -219,15 +222,7 @@ pub(crate) fn select(
     }));
     warnings.extend(themes.warnings);
 
-    let mut grants = BTreeMap::new();
-    for surface in plan.surfaces.values() {
-        let digest = store_digest(&surface.theme.digest);
-        if !grants.contains_key(digest) {
-            let granted = installer.granted_capabilities(&profile.id, digest)?;
-            grants.insert(digest.to_owned(), granted);
-        }
-    }
-    let facts = Facts { snapshot, grants };
+    let facts = Facts::of(installer, snapshot, profile, &plan)?;
     let resolution = ProfileResolution {
         surfaces: inspect(profile, &plan, &facts),
         diagnostics: plan.diagnostics.clone(),
@@ -253,6 +248,40 @@ pub(crate) fn select(
     Ok(Resolved {
         selection: selection(origin, manifest, &plan, &facts, resolution)?,
         refusals: themes.refusals,
+    })
+}
+
+/// What `state`, the version of `stored` to look at, gives on this computer.
+/// The active profile resolves the same way ([`select`]).
+pub(crate) fn view(
+    installer: &Installer,
+    snapshot: &CapabilitySnapshot,
+    stored: StoredProfile,
+    state: ProfileState,
+) -> Result<ProfileView, DaemonError> {
+    let ProfileState { profile, lock, .. } = state;
+    let default_theme = default_input()?;
+    let themes = Themes::load(installer, snapshot, &profile)?;
+    let locked = LockedThemes::new(&lock, &themes.set);
+    let plan = resolve(&profile, &locked, &default_theme, &environment(snapshot));
+    let facts = Facts::of(installer, snapshot, &profile, &plan)?;
+    let mut offered = BTreeMap::new();
+    let surfaces = |input: &ThemeInput| input.manifest.surfaces.keys().cloned().collect();
+    offered.insert(default_theme.label(), surfaces(&default_theme));
+    for (_, theme) in profile.theme_refs() {
+        if let ThemeLookup::Available(input) = locked.lookup(theme) {
+            offered.insert(input.label(), surfaces(input));
+        }
+    }
+    let mut shown = stored;
+    shown.locked.clone_from(&lock.packages);
+    let surfaces = inspect(&profile, &plan, &facts);
+    shown.profile = profile;
+    Ok(ProfileView {
+        profile: shown,
+        plan,
+        surfaces,
+        offered,
     })
 }
 
@@ -494,6 +523,25 @@ struct Facts<'a> {
     snapshot: &'a CapabilitySnapshot,
     /// Granted capabilities by store digest.
     grants: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl<'a> Facts<'a> {
+    fn of(
+        installer: &Installer,
+        snapshot: &'a CapabilitySnapshot,
+        profile: &Profile,
+        plan: &glint_profiles::ResolvedPlan,
+    ) -> Result<Self, DaemonError> {
+        let mut grants = BTreeMap::new();
+        for surface in plan.surfaces.values() {
+            let digest = store_digest(&surface.theme.digest);
+            if !grants.contains_key(digest) {
+                let granted = installer.granted_capabilities(&profile.id, digest)?;
+                grants.insert(digest.to_owned(), granted);
+            }
+        }
+        Ok(Self { snapshot, grants })
+    }
 }
 
 impl HostFacts for Facts<'_> {

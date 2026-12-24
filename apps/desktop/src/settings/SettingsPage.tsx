@@ -7,7 +7,7 @@ import { type ReactNode, useMemo, useRef, useSyncExternalStore } from "react";
 import { type Ask, AskDialog } from "../AskDialog.tsx";
 import type { Bridge, DaemonStatus, Result, SystemReport } from "../ipc.ts";
 import { useCoreStatus, useSystemReport } from "../live.ts";
-import { Notices, Rows } from "../parts.tsx";
+import { Notices, Rows, SaveReport } from "../parts.tsx";
 import { UNREACHABLE } from "../status.ts";
 import { SettingsModel, type SettingsQuestion } from "./model.ts";
 import {
@@ -86,9 +86,7 @@ export function SettingsView({ status, system, model, onAsk, onWelcome }: Settin
       <Section
         title="Privacy and diagnostics"
         actions={
-          <Button className="button quiet" onClick={() => model.saveReport()} pendingAnnouncement="Saving the report">
-            Save a report
-          </Button>
+          <SaveReport onSave={() => model.saveReport()} />
         }
       >
         <Rows
@@ -121,7 +119,7 @@ export function SettingsView({ status, system, model, onAsk, onWelcome }: Settin
         ) : (
           <p>{unknown}</p>
         )}
-        <p>Only the command line reads these sources so far, with glint theme browse. Themes in this window come from files on this computer.</p>
+        <p>The Discover page lists what they offer. Nothing is installed from one before you saw its review.</p>
       </Section>
       <Section title="Cache">{report ? <Rows rows={cacheRows(report)} /> : <p>{unread}</p>}</Section>
       <Section

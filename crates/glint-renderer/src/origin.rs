@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use glint_package::{PackageError, PackageLimits, archive_files, validate_entry_name};
 use sha2::{Digest, Sha256};
 
+use crate::lockdown::RESPONSE_HEADERS;
 use crate::policy::{CONTENT_SECURITY_POLICY, RefusalReason};
 
 /// The URL scheme of theme assets. Adapters register it as a secure,
@@ -100,7 +101,8 @@ impl AssetResponse {
     /// Every header the adapter must send, the policy included. `Content-Type`
     /// has to be a real header: with `nosniff`, WebKitGTK judges style sheets
     /// by it alone.
-    pub fn headers(&self) -> [(&'static str, &'static str); 6] {
+    pub fn headers(&self) -> [(&'static str, &'static str); 8] {
+        let [dns, permissions] = RESPONSE_HEADERS;
         [
             ("Content-Type", self.content_type),
             ("Content-Security-Policy", CONTENT_SECURITY_POLICY),
@@ -108,6 +110,8 @@ impl AssetResponse {
             ("Referrer-Policy", "no-referrer"),
             ("Cross-Origin-Resource-Policy", "same-origin"),
             ("Cache-Control", "no-store"),
+            dns,
+            permissions,
         ]
     }
 }
@@ -171,6 +175,14 @@ impl AssetOrigin {
             }
             url
         })
+    }
+
+    /// Every file and its digest, by name. Two releases show a page alike when
+    /// the files that it loads are the same in both.
+    pub fn digests(&self) -> impl Iterator<Item = (&str, &[u8; 32])> {
+        self.files
+            .iter()
+            .map(|(name, file)| (name.as_str(), &file.sha256))
     }
 
     /// Answers one request. Refusals carry no detail that a theme could use to

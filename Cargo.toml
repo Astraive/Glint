@@ -20,6 +20,7 @@ members = [
     "crates/glint-package",
     "crates/glint-permissions",
     "crates/glint-platform",
+    "crates/glint-preview",
     "crates/glint-profiles",
     "crates/glint-registry",
     "crates/glint-renderer",

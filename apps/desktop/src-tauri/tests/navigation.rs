@@ -3,7 +3,9 @@
 //! That the window really calls it is checked in the running app by
 //! `apps/desktop/e2e/window.mjs`.
 
-use glint_desktop::navigation::{Refused, RefusedAction, check_navigation, is_app_origin};
+use glint_desktop::navigation::{
+    Refused, RefusedAction, StageMove, check_navigation, check_stage, is_app_origin,
+};
 
 #[test]
 fn only_the_embedded_origin_is_shown() {
@@ -67,4 +69,30 @@ fn a_new_window_is_its_own_refusal() {
         refused.to_string(),
         "GLINT_DESKTOP_NEW_WINDOW_REFUSED: refused a new window for https://example.com"
     );
+}
+
+/// MGR-003: the preview's window shows the preview and nothing else.
+#[test]
+fn the_preview_window_stays_on_its_stage() {
+    let stage = "http://127.0.0.1:4711/0123abcd/";
+    let to = |url| check_stage(Some(stage), url);
+    assert_eq!(to(stage), StageMove::Stay);
+    assert_eq!(
+        to("http://127.0.0.1:4711/0123abcd/#embedded"),
+        StageMove::Stay
+    );
+    assert_eq!(to("http://127.0.0.1:4711/0123abcd/leave"), StageMove::Leave);
+    for elsewhere in [
+        "http://127.0.0.1:4711/",
+        "http://127.0.0.1:4712/0123abcd/",
+        "http://127.0.0.1:4711/0123abcd/events",
+        "http://p0123.localhost:4711/panel.html",
+        "http://tauri.localhost/index.html",
+        "https://example.com/#http://127.0.0.1:4711/0123abcd/",
+        "about:blank",
+    ] {
+        assert_eq!(to(elsewhere), StageMove::Refused, "{elsewhere}");
+        assert_eq!(check_stage(None, elsewhere), StageMove::Refused);
+    }
+    assert_eq!(check_stage(None, stage), StageMove::Refused);
 }

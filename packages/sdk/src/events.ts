@@ -45,6 +45,10 @@ export function decodeReading(raw: unknown, topics: readonly EventTopic[]): Even
       )
         return { topic: raw.topic, percent: raw.percent, charging: raw.charging };
       break;
+    case "brightness":
+      if (topics.includes(raw.topic) && integer(raw.percent, 0, 100))
+        return { topic: raw.topic, percent: raw.percent };
+      break;
     case "clock":
       if (topics.includes(raw.topic) && integer(raw.unixSeconds))
         return { topic: raw.topic, unixSeconds: raw.unixSeconds };

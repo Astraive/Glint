@@ -10,11 +10,12 @@ use crate::manifest::{
     Author, Compatibility, PackageKind, ParsedManifest, Platform, Renderer, RendererKind, Surface,
     ThemeManifest,
 };
+use crate::variants::{self, Declared};
 use crate::{
     MAX_MANIFEST_BYTES, SUPPORTED_ENTRYPOINT_VERSION, SUPPORTED_SCHEMA_VERSION, strict_json,
 };
 
-type Result<T> = std::result::Result<T, ManifestError>;
+pub(crate) type Result<T> = std::result::Result<T, ManifestError>;
 
 const TOP_LEVEL_FIELDS: &[&str] = &[
     "$schema",
@@ -34,6 +35,9 @@ const TOP_LEVEL_FIELDS: &[&str] = &[
     "assets",
     "layouts",
     "surfaces",
+    "variants",
+    "dependencies",
+    "integrations",
 ];
 
 /// Capability namespaces from `docs/plan/02-architecture/capabilities-permissions-and-errors.md`.
@@ -140,6 +144,16 @@ pub(crate) fn parse_theme_manifest(text: &str) -> Result<ParsedManifest> {
         ));
     }
 
+    let declared = Declared {
+        id: &id,
+        tokens: tokens.is_some(),
+        assets: &assets,
+        surfaces: &surfaces,
+    };
+    let variants = variants::variants(&root, &declared)?;
+    let dependencies = variants::dependencies(&root, &declared)?;
+    let integrations = variants::integrations(&root, &declared, &mut warnings)?;
+
     let manifest = ThemeManifest {
         schema_version,
         kind,
@@ -157,6 +171,9 @@ pub(crate) fn parse_theme_manifest(text: &str) -> Result<ParsedManifest> {
         assets,
         layouts,
         surfaces,
+        variants,
+        dependencies,
+        integrations,
     };
     Ok(ParsedManifest { manifest, warnings })
 }

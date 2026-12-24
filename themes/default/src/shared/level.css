@@ -1,0 +1,22 @@
+.osd {
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+
+.osd-plate {
+  display: grid;
+  justify-items: center;
+  gap: var(--glint-space-sm);
+  padding: var(--glint-space-lg);
+  border: var(--glint-border-width) solid var(--glint-border-default);
+  border-radius: var(--glint-radius-lg);
+  background: var(--glint-surface-overlay);
+  animation: arrive var(--glint-motion-duration-normal) var(--glint-motion-easing-emphasized);
+}
+
+.osd-state {
+  display: grid;
+  justify-items: center;
+  color: var(--state-text);
+}

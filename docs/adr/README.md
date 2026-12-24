@@ -27,6 +27,8 @@ ADRs are the additive change log for decisions about Glint. The planning archive
 | [0019](0019-registry-index-and-prebuilt-artifact.md) | Discover from a registry index, install one prebuilt artifact | Accepted | 2026-12-23 |
 | [0020](0020-package-and-registry-signing.md) | Package and registry signing, trust words and revocation | Proposed | 2026-12-23 |
 | [0021](0021-git-client-without-git.md) | A small Git client of Glint's own for theme sources | Proposed | 2026-12-23 |
+| [0022](0022-optional-status-tokens.md) | Optional status colours in the token contract | Proposed | 2026-12-23 |
+| [0023](0023-variants-dependencies-integrations.md) | Variants, dependencies and integration intents of a theme | Proposed | 2026-12-23 |
 
 Every new ADR must add a row to this table in the same change. The original plan-era register of what was decided versus only recommended stays at [`docs/plan/00-history/decisions-and-open-questions.md`](../plan/00-history/decisions-and-open-questions.md); ADRs 0001 to 0005 record the decisions already made at that snapshot.
 
