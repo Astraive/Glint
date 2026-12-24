@@ -38,7 +38,8 @@ the lock records origin and digest.
 | `surfaces` | no | Surface ID (manifest surface rules, including `custom:<id>`) to `{ "theme", "version" }` |
 | `wallpaper` | no | Exactly one of `{ "path" }` (private user file) or `{ "asset" }` (named asset of the base theme) |
 | `layout` | no | Surface ID to a placement object (PRF-001): where the user puts that surface on every monitor. Same shape as under `monitors`, without `visible` |
-| `monitors` | no | Monitor key, then surface ID, then a placement object. The placement shape is the surface/layout engine's (SRF) and is kept as raw JSON; with `layout`'s it is the only open object |
+| `monitors` | no | Monitor key, then surface ID, then a placement object. The placement shape is the surface/layout engine's (SRF) and is kept as raw JSON; with `layout`'s and `workspaces`' it is the only open object. A key is `primary`, `secondary` or [a monitor's own](#monitors-and-workspaces) |
+| `workspaces` | no | Workspace number (`1` to `99`), then surface ID, then a placement object as under `monitors` (PRF-005). Numbers only: a workspace's name is the user's own words |
 | `tokenOverrides` | no | Token name (dot-separated segments starting with a letter) to a string or number |
 
 Decisions where the plan is silent:
@@ -64,7 +65,7 @@ Decisions where the plan is silent:
 An exporter copies an explicitly selected asset itself; nothing is exported
 by default.
 
-Glint ignores a `layout`, `monitors` or `tokenOverrides` value it does not know
+Glint ignores a `layout`, `monitors`, `workspaces` or `tokenOverrides` value it does not know
 in the user's own file. An export leaves it out too (`portable_profile` in
 `glint-package`), because such a value could be anything, a path included.
 
@@ -122,7 +123,7 @@ that won (`Layer`: `default`, `base-theme`, `surface-override`, `user`,
 | 2 | Base theme | Its tokens (the whole palette, registry-complete), its surfaces and its `wallpaper` asset |
 | 3 | Surface override | Only the named surface's definition, from the named release. Never its tokens, wallpaper or other surfaces |
 | 4 | User | `layout` (placement keys laid over the surface's own `placement`, validated by `glint-surfaces`), `tokenOverrides` (validated with `glint_schema::validate_token_value` against the closed registry) and the `wallpaper` choice |
-| 5 | Monitor | Per monitor and surface: `visible` (boolean) and placement keys laid over the theme's own `placement` and the user's `layout`, then validated by `glint-surfaces` with the theme's `behavior` |
+| 5 | Monitor | Per monitor and surface: `visible` (boolean) and placement keys laid over the theme's own `placement` and the user's `layout`, then validated by `glint-surfaces` with the theme's `behavior`. After that the same per workspace, where the host offers `desktop.workspaces.read` |
 | 6 | Host restriction | Reduced motion (`motion.duration.*` = `0ms`), contrast safety and capability enforcement. Always wins |
 
 Rules where the plan is silent:
@@ -165,8 +166,8 @@ Rules where the plan is silent:
 - **Wallpaper.** User file, then the chosen base-theme asset, then the base
   theme's `wallpaper` asset, then the default theme's.
 - **Determinism.** Every map is ordered; diagnostics come in a fixed order
-  (base theme, surfaces with their layout, tokens, wallpaper, monitors, host
-  restrictions).
+  (base theme, surfaces with their layout, tokens, wallpaper, monitors,
+  workspaces, host restrictions).
   `ResolvedPlan::to_json` is the stable JSON shape used by the golden
   fixtures in `crates/glint-profiles/tests/fixtures/`.
 
@@ -193,6 +194,9 @@ default theme itself is at fault) and the surface concerned.
 | `GLINT_RESOLVE_LAYOUT_INVALID` | warning | The layout gives an invalid placement; the theme's own applies |
 | `GLINT_RESOLVE_MONITOR_SURFACE_UNKNOWN` | warning | Monitor override for a surface not in the plan |
 | `GLINT_RESOLVE_MONITOR_OVERRIDE_INVALID` | warning | Malformed `visible` or an invalid resulting placement |
+| `GLINT_RESOLVE_WORKSPACE_SURFACE_UNKNOWN` | warning | Workspace override for a surface not in the plan |
+| `GLINT_RESOLVE_WORKSPACE_OVERRIDE_INVALID` | warning | Malformed `visible` or an invalid resulting placement |
+| `GLINT_RESOLVE_WORKSPACES_UNAVAILABLE` | info | The host does not offer `desktop.workspaces.read`, so no workspace override applies |
 | `GLINT_RESOLVE_WALLPAPER_ASSET_MISSING` | warning | The chosen asset is not in the base theme |
 | `GLINT_RESOLVE_FALLBACK_TO_BASE` | warning | A surface fell back from its override theme to the base theme (PRF-002) |
 | `GLINT_RESOLVE_FALLBACK_TO_DEFAULT` | warning | A surface, or the tokens and wallpaper, fell back to the default theme (PRF-002) |
@@ -202,15 +206,53 @@ default theme itself is at fault) and the surface concerned.
 The daemon resolves the active profile this way at boot and after every
 change (COR-011, `crates/glint-daemon/src/resolution.rs`): installed releases
 become `ThemeInput`s, the capability snapshot the `HostEnvironment`. Not
-covered: safe areas, real monitor discovery and unknown monitor keys are the
-surface host's (SRF-003); the resolved tokens, wallpaper and per-monitor
-overrides are computed but no renderer consumes them yet; widget instances
+covered: safe areas are the surface host's (SRF-003); the resolved tokens and
+wallpaper are computed but no renderer consumes them yet; widget instances
 and layouts are not in the v1 profile.
+
+### Monitors and workspaces
+
+Status: **proposed** (PRF-005). The shell decides for every surface which of the
+connected monitors it is on (`SurfacePlaces::on` in
+`crates/glint-surfaces/src/monitors.rs`), each time the host reports its monitors
+or its workspace (`DesktopContext`). No coordinate is stored: the rectangle comes
+from the monitors that are there now ([logical geometry](surfaces.md#logical-geometry-srf-003)).
+
+- **A monitor's own key** is `display-` and 16 hex digits: a hash of what the
+  monitor says about itself (maker, model and serial number, from its EDID). It is
+  the same at another socket, after a restart and beside other monitors, and it
+  names neither maker nor serial number. Two monitors that say the same get `-2`,
+  `-3` in the order of their connectors. One that says nothing is known by its
+  connector (`output-...`), so it can only be found again there. These keys never
+  leave the computer in an export.
+- **Which one applies.** A monitor's own key wins over `primary` or `secondary`.
+  The secondary monitor is the first other one in the order of the keys.
+- **Where a surface is.** On the monitors its `monitor` target names, and on every
+  connected one that has an entry for it, except where that says
+  `"visible": false`.
+- **A monitor that is not connected** keeps its entry. A surface that would be on
+  no monitor because of that is on the primary one, with the place it has in that
+  entry, fitted to the primary one. It goes back when the monitor does. One that is
+  shown elsewhere is not shown twice.
+- **Workspaces.** The entry for the workspace in use wins over the monitors':
+  `"visible": false` hides the surface on all of them, and a place counts on every
+  monitor that has the surface. Without `desktop.workspaces.read` no entry
+  applies, whatever the host says.
+- **No primary monitor**, or two with one key: the surface is hidden and the core
+  reports it as unavailable, until the host reports usable monitors.
+
+The manager's layout editor offers every connected monitor by its own key where
+the system tells it apart. That is Windows now (`display_identity` in
+`glint-windows`, from the EDID in the registry). No adapter offers
+`desktop.workspaces.read` and no native host shows themes yet, so the rest is
+tested over synthetic monitors and the in-memory host: `cargo test -p
+glint-profiles --test monitors`, and `--test monitors` in `glint-surfaces` and
+`glint-shell`, and `cargo test -p glint-core --test monitor_profiles`.
 
 `glint profile create` and `set-surface`, and the manager's Customize page,
 write these documents (PRF-004, `crates/glint-daemon/src/profiles.rs`). They
 change the base theme and the per-surface `surfaces` entries only; the layout,
-token overrides, the wallpaper and monitors in a profile are kept as they
+token overrides, the wallpaper, monitors and workspaces in a profile are kept as they
 are.
 
 An approved theme update (INS-008) locks every profile that names the old release
