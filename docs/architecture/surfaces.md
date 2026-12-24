@@ -221,7 +221,9 @@ events, register reservations, or determine host capability or z-order.
   twice. The caller supplies any stacked reservations as total extents and
   must omit the current surface's old reservation from both reservation
   and work-area inputs if replacing it. There is no reservation arbitration.
-- **Monitor selection:** an explicit profile display key overrides the
+- **Monitor selection:** which monitors a surface is on is decided from the
+  profile first ([monitors and workspaces](profile-format.md#monitors-and-workspaces)).
+  An explicit profile display key overrides the
   manifest selector. Unknown explicit and active keys fall back to the
   connected primary, never the last coordinates. Unoverridden `all` returns
   one result per connected display in stable key order. A single target

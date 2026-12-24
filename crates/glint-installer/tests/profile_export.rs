@@ -141,6 +141,7 @@ fn values_glint_does_not_know_stay_out() {
       "panel": { "visible": "/home/somebody" }
     }
   },
+  "workspaces": { "2": { "dock": { "visible": false, "note": "/home/somebody" } } },
   "tokenOverrides": {
     "font.family.base": "/home/somebody/font.ttf",
     "background.default": "#101114",
@@ -167,6 +168,7 @@ fn values_glint_does_not_know_stay_out() {
             "/monitors/primary/panel/visible",
             "/tokenOverrides/font.family.base",
             "/tokenOverrides/somebody.own",
+            "/workspaces/2/dock/note",
         ]
     );
     let profile = read_profile_archive(&out, &PackageLimits::default())

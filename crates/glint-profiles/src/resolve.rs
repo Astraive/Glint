@@ -6,7 +6,7 @@ use glint_schema::{
     CONTRAST_REQUIREMENTS, ColorScheme, Profile, Rgba, Surface, TOKEN_REGISTRY, ThemeRef,
     TokenErrorCode, TokenKind, TokenValue, Wallpaper, contrast_ratio, validate_token_value,
 };
-use glint_surfaces::SurfaceDefinition;
+use glint_surfaces::{PlaceOverride, SurfaceDefinition, SurfacePlacement};
 use serde_json::{Map, Value};
 
 use crate::diagnostic::{Diagnostic, ResolveCode, child_pointer};
@@ -19,6 +19,9 @@ use crate::plan::{
 /// The asset name a theme uses for its wallpaper.
 pub const WALLPAPER_ASSET: &str = "wallpaper";
 
+/// What a host offers that says which workspace is in use (PRF-005).
+pub const WORKSPACES_CAPABILITY: &str = "desktop.workspaces.read";
+
 /// The value a duration token takes under reduced motion.
 pub const REDUCED_MOTION_DURATION: &str = "0ms";
 
@@ -26,7 +29,7 @@ pub const REDUCED_MOTION_DURATION: &str = "0ms";
 ///
 /// Precedence, lowest first (see [`Layer`]): the bundled `default_theme`,
 /// the profile's base theme, per-surface override themes, the user's layout,
-/// token overrides and wallpaper, per-monitor overrides, then `host` restrictions,
+/// token overrides and wallpaper, per-monitor and per-workspace overrides, then `host` restrictions,
 /// which always win. The function is pure and deterministic: the same inputs
 /// always give an equal plan, with diagnostics in the same order. It never
 /// fails; whatever it cannot honour is reported as a [`Diagnostic`] and the
@@ -89,6 +92,7 @@ pub fn resolve<P: ThemeProvider + ?Sized>(
     );
     let wallpaper = resolve_wallpaper(profile, base, default_theme, &mut diagnostics);
     apply_monitors(profile, &mut surfaces, &raw, &mut diagnostics);
+    apply_workspaces(profile, host, &mut surfaces, &raw, &mut diagnostics);
 
     diagnostics.extend(restrictions);
     ResolvedPlan {
@@ -404,6 +408,7 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
                 definition,
                 placement_layer,
                 monitors: BTreeMap::new(),
+                workspaces: BTreeMap::new(),
                 status,
                 fallback,
                 source,
@@ -718,40 +723,10 @@ fn apply_monitors(
                 ));
                 continue;
             };
-            let mut placement_keys = object.clone();
-            let mut visible = true;
-            let mut changed = false;
-            if let Some(value) = placement_keys.remove("visible") {
-                match value {
-                    Value::Bool(flag) => {
-                        visible = flag;
-                        changed = true;
-                    }
-                    _ => diagnostics.push(Diagnostic::new(
-                        ResolveCode::MonitorOverrideInvalid,
-                        child_pointer(&pointer, "visible"),
-                        Some(id),
-                        "`visible` must be true or false; ignored",
-                    )),
-                }
-            }
-            let mut placement = surface.definition.placement.clone();
-            if !placement_keys.is_empty() {
-                let layers = [&theme_surface.layout, &placement_keys];
-                match SurfaceDefinition::refined(id, theme_surface.theme, &layers) {
-                    Ok(refined) => {
-                        placement = refined.placement;
-                        changed = true;
-                    }
-                    Err(err) => diagnostics.push(invalid_placement(
-                        ResolveCode::MonitorOverrideInvalid,
-                        id,
-                        &pointer,
-                        &err,
-                    )),
-                }
-            }
-            let layer = if changed {
+            let code = ResolveCode::MonitorOverrideInvalid;
+            let (visible, placement) =
+                place_override(id, object, theme_surface, &pointer, code, diagnostics);
+            let layer = if visible.is_some() || placement.is_some() {
                 Layer::Monitor
             } else {
                 surface.placement_layer
@@ -759,11 +734,95 @@ fn apply_monitors(
             surface.monitors.insert(
                 monitor.clone(),
                 MonitorOverride {
-                    visible,
-                    placement,
+                    visible: visible.unwrap_or(true),
+                    placement: placement.unwrap_or_else(|| surface.definition.placement.clone()),
                     layer,
                 },
             );
+        }
+    }
+}
+
+/// Per-workspace overrides, where the host has workspaces (PRF-005). Elsewhere
+/// they stay in the profile and are said not to apply.
+fn apply_workspaces(
+    profile: &Profile,
+    host: &HostEnvironment,
+    surfaces: &mut BTreeMap<String, ResolvedSurface>,
+    raw: &RawSurfaces<'_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if profile.workspaces.is_empty() {
+        return;
+    }
+    if host.unusable_capabilities.contains(WORKSPACES_CAPABILITY) {
+        diagnostics.push(Diagnostic::new(
+            ResolveCode::WorkspacesUnavailable,
+            "/workspaces",
+            None,
+            format!("the host does not offer {WORKSPACES_CAPABILITY}; every workspace is alike"),
+        ));
+        return;
+    }
+    for (number, overrides) in &profile.workspaces {
+        for (id, object) in overrides {
+            let pointer = child_pointer(&format!("/workspaces/{number}"), id);
+            let (Some(surface), Some(theme_surface)) = (surfaces.get_mut(id), raw.get(id)) else {
+                diagnostics.push(Diagnostic::new(
+                    ResolveCode::WorkspaceSurfaceUnknown,
+                    pointer,
+                    Some(id),
+                    format!("{id} is not in the resolved plan; the override is ignored"),
+                ));
+                continue;
+            };
+            let code = ResolveCode::WorkspaceOverrideInvalid;
+            let (visible, placement) =
+                place_override(id, object, theme_surface, &pointer, code, diagnostics);
+            if visible.is_some() || placement.is_some() {
+                let place = PlaceOverride {
+                    visible: visible.unwrap_or(true),
+                    placement,
+                };
+                surface.workspaces.insert(*number, place);
+            }
+        }
+    }
+}
+
+/// What the override `object` at `pointer` says about the surface: whether it
+/// is visible and its place, each only when it says something valid.
+fn place_override(
+    id: &str,
+    object: &Map<String, Value>,
+    surface: &RawSurface<'_>,
+    pointer: &str,
+    code: ResolveCode,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> (Option<bool>, Option<SurfacePlacement>) {
+    let mut placement_keys = object.clone();
+    let visible = match placement_keys.remove("visible") {
+        None => None,
+        Some(Value::Bool(flag)) => Some(flag),
+        Some(_) => {
+            diagnostics.push(Diagnostic::new(
+                code,
+                child_pointer(pointer, "visible"),
+                Some(id),
+                "`visible` must be true or false; ignored",
+            ));
+            None
+        }
+    };
+    if placement_keys.is_empty() {
+        return (visible, None);
+    }
+    let layers = [&surface.layout, &placement_keys];
+    match SurfaceDefinition::refined(id, surface.theme, &layers) {
+        Ok(refined) => (visible, Some(refined.placement)),
+        Err(err) => {
+            diagnostics.push(invalid_placement(code, id, pointer, &err));
+            (visible, None)
         }
     }
 }

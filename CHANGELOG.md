@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Places for one exact monitor and for a workspace in a profile (`[PRF-005]`): a surface finds its monitor again at another socket, waits on the primary one while it is gone and is never outside a screen. The manager's layout editor offers each connected monitor by itself on Windows. `workspaces` in `profile.json` counts only where the system has workspaces; no adapter offers them yet.
 - The rest of the default theme (`[THM-003]`, `[THM-006]`), version 0.3.0: messages, volume and brightness displays, a calendar, a dock, a workspace switcher and a power menu that asks first. A profile whose theme has no dock now shows this one from the start, also in safe mode; there is no way to switch a single surface off yet. `@glint/sdk` gains `surfaces.show`, `useBrightness`, `system.brightness.set` and `system.power`. No native host shows themes yet.
 - The manager's Discover page (`[MGR-005]`): the themes your registries list, with the systems they are for, who lists them and what is left offline; one press downloads a theme for its review.
 - The manager installs from an address and updates themes (`[MGR-006]`): it says what is there and who owns it before a download, and shows an update's new permissions, what works differently here and the layout of every profile before anything changes. Each new permission needs its own yes, both versions can be seen side by side, and "Go back" undoes it.

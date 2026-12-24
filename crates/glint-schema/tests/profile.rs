@@ -215,6 +215,28 @@ fn the_layout_round_trips_and_is_portable() {
     }
 }
 
+/// A workspace is named by its number only, so it can be given to anybody.
+#[test]
+fn workspaces_round_trip_and_are_portable() {
+    let places = json!({ "2": { "dock": { "visible": false } }, "10": { "panel": {} } });
+    let doc = with(minimal(), "/workspaces", places);
+    let profile = parse_profile(&doc.to_string()).unwrap();
+    assert_eq!(profile.workspaces[&2]["dock"]["visible"], json!(false));
+    assert_eq!(profile.workspaces.keys().collect::<Vec<_>>(), [&2, &10]);
+    assert_eq!(parse_profile(&profile.to_json_string()).unwrap(), profile);
+    assert_eq!(profile.without_local_only(), profile);
+
+    for wrong in ["0", "02", "+2", "100", "mail", ""] {
+        let doc = with(minimal(), "/workspaces", json!({ wrong: {} }));
+        let error = parse_profile(&doc.to_string()).unwrap_err();
+        assert_eq!(error.code(), ProfileErrorCode::InvalidValue, "{wrong}");
+        assert_eq!(error.pointer(), format!("/workspaces/{wrong}"));
+    }
+    let doc = with(minimal(), "/workspaces", json!({ "1": { "Panel": {} } }));
+    let error = parse_profile(&doc.to_string()).unwrap_err();
+    assert_eq!(error.pointer(), "/workspaces/1/Panel");
+}
+
 #[test]
 fn theme_asset_wallpaper_is_portable() {
     let doc = with(minimal(), "/wallpaper", json!({ "asset": "wallpaper" }));
@@ -808,6 +830,7 @@ fn profile_schema_matches_the_parser() {
             "wallpaper",
             "layout",
             "monitors",
+            "workspaces",
             "tokenOverrides"
         ])
     );

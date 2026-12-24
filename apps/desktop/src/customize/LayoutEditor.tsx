@@ -63,9 +63,9 @@ function placementIn(planned: PlannedSurface, scope: Scope): SurfacePlacement {
   return planned.monitors[scope]?.placement ?? planned.placement;
 }
 
-/** Whether a surface can be on the monitor `scope` at all. */
-function belongs(planned: PlannedSurface, scope: Scope): boolean {
-  return scope === EVERYWHERE || scope === "primary" || planned.placement.monitor !== "primary" || planned.monitors[scope] !== undefined;
+/** Whether a surface can be on the monitor `scope` at all; `main`: it is the main one now. */
+function belongs(planned: PlannedSurface, scope: Scope, main: boolean): boolean {
+  return scope === EVERYWHERE || main || planned.placement.monitor !== "primary" || planned.monitors[scope] !== undefined;
 }
 
 const percent = (part: number, whole: number) => `${(part / whole) * 100}%`;
@@ -333,8 +333,8 @@ export function LayoutEditor({ state, model }: { state: EditorState; model: Edit
   if (display === undefined) return null;
 
   const planned = Object.entries(shown.plan.surfaces);
-  const here = planned.filter(([, surface]) => belongs(surface, scope));
-  const elsewhere = planned.filter(([, surface]) => !belongs(surface, scope)).map(([id]) => surfaceName(id));
+  const here = planned.filter(([, surface]) => belongs(surface, scope, display.main));
+  const elsewhere = planned.filter(([, surface]) => !belongs(surface, scope, display.main)).map(([id]) => surfaceName(id));
   const placementOf = (id: string, surface: PlannedSurface) => (held?.surface === id && held.scope === scope ? held.placement : placementIn(surface, scope));
   const current = here.find(([id]) => id === selected);
   const onStage = here
@@ -361,6 +361,9 @@ export function LayoutEditor({ state, model }: { state: EditorState; model: Edit
         onChange={(next) => model.show({ scope: next })}
       />
       {scope !== EVERYWHERE && <p>This version of Glint keeps these places in the profile, but shows a surface at its place for every monitor.</p>}
+      {scope !== EVERYWHERE && scope !== "primary" && scope !== "secondary" && (
+        <p>A place for this one monitor stays with it at every socket. While it is not connected, a surface that is only there is on the main monitor.</p>
+      )}
       {!display.connected && <p>{display.title} is not connected, so it is drawn with a common size.</p>}
       <p id={help}>
         Drag a surface to move it and its corner to resize it. With the keyboard: arrows move it, Shift and arrows resize it, plus and minus change its distance from the edge. Undo takes back every step.

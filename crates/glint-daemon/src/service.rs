@@ -18,7 +18,7 @@ use glint_platform::{
 };
 use glint_schema::{AppConfig, ConfigDiagnostic, ConfigErrorCode};
 use glint_storage::{ActiveTheme, GlintPaths};
-use glint_surfaces::{SurfaceDefinition, SurfaceGrants};
+use glint_surfaces::{SurfaceDefinition, SurfaceGrants, SurfacePlaces};
 
 use crate::apply::{ApplyRequest, DesiredState};
 use crate::error::{DaemonError, refusal_failure};
@@ -419,6 +419,9 @@ pub struct ThemeSelection {
     /// What the user allowed each of them beyond an ordinary window, by
     /// surface ID (SEC-003).
     pub grants: BTreeMap<String, SurfaceGrants>,
+    /// The user's places for single monitors and workspaces, of those surfaces
+    /// that have any (PRF-005).
+    pub places: BTreeMap<String, SurfacePlaces>,
     /// Resolved surfaces left out because their capability is unusable.
     pub skipped: Vec<SkippedSurface>,
     /// Per-surface diagnostics, lock drift and the offered migration.
