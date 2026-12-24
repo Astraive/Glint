@@ -14,21 +14,26 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab, TabsTabIcon } from "@ui-sdk/react/tabs";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AreaMark } from "./AreaMark.tsx";
 import { Backdrop } from "./backdrop/Backdrop.tsx";
 import { CustomizePage } from "./customize/CustomizePage.tsx";
+import { CustomizeModel } from "./customize/model.ts";
+import { DiscoverPage } from "./discover/DiscoverPage.tsx";
+import { DiscoverModel, type DiscoverState } from "./discover/model.ts";
 import { InstalledPage } from "./installed/InstalledPage.tsx";
 import { InstalledModel, type InstalledState } from "./installed/model.ts";
 import { IntegrationsPage } from "./integrations/IntegrationsPage.tsx";
 import type { Bridge, DaemonStatus } from "./ipc.ts";
 import { useCoreStatus } from "./live.ts";
 import { AREAS, type Area } from "./pages.ts";
-import { Rows } from "./parts.tsx";
+import { Notices, Rows, StatePlate } from "./parts.tsx";
 import { colorScheme, motion, welcome } from "./preferences.ts";
 import { PreviewPage } from "./preview/PreviewPage.tsx";
 import { SettingsPage } from "./settings/SettingsPage.tsx";
+import { crashState } from "./states.ts";
 import { describeStatus, type StatusView, type Tone } from "./status.ts";
+import { type Notice, reportNotice } from "./store.ts";
 import { WelcomePage } from "./welcome/WelcomePage.tsx";
 
 const CHECKING: Omit<StatusView, "tone"> & { tone: "pending" } = {
@@ -40,7 +45,7 @@ const CHECKING: Omit<StatusView, "tone"> & { tone: "pending" } = {
   warnings: [],
 };
 
-function StatusPanel({ status }: { status: DaemonStatus | null }) {
+function StatusPanel({ status, children }: { status: DaemonStatus | null; children?: ReactNode }) {
   const view = status === null ? CHECKING : describeStatus(status);
   const large = new Set(view.vitals.map((vital) => vital.label));
   const rows = view.rows.filter((row) => !large.has(row.label));
@@ -64,6 +69,7 @@ function StatusPanel({ status }: { status: DaemonStatus | null }) {
           ))}
         </dl>
       )}
+      {children}
       {rows.length > 0 && (
         <div className="plate">
           <Rows rows={rows} />
@@ -94,6 +100,8 @@ interface HomeProps {
 
 function Home({ bridge, initialStatus, onTone }: HomeProps) {
   const [status, refresh] = useCoreStatus(bridge, initialStatus);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const crash = status?.state === "connected" ? crashState(status.snapshot) : null;
 
   useEffect(() => {
     if (status !== null) onTone(describeStatus(status).tone);
@@ -107,7 +115,10 @@ function Home({ bridge, initialStatus, onTone }: HomeProps) {
           Check again
         </Button>
       </header>
-      <StatusPanel status={status} />
+      <StatusPanel status={status}>
+        {crash && <StatePlate state={crash} onSave={async () => setNotice(reportNotice(await bridge.saveReport()))} />}
+        <Notices notice={notice} />
+      </StatusPanel>
     </div>
   );
 }
@@ -178,16 +189,31 @@ export interface AppProps {
   bridge: Bridge;
   /** Status to show before the first answer (tests); null shows "checking". */
   initialStatus?: DaemonStatus | null;
-  /** Area and Installed state to start with (tests). */
+  /** Area and page states to start with (tests). */
   initialArea?: string;
   initialInstalled?: Partial<InstalledState>;
+  initialDiscover?: Partial<DiscoverState>;
   /** Whether the welcome page is due; the saved preference when left out. */
   firstRun?: boolean;
 }
 
-export function App({ bridge, initialStatus = null, initialArea = "home", initialInstalled, firstRun }: AppProps) {
+export function App({ bridge, initialStatus = null, initialArea = "home", initialInstalled, initialDiscover, firstRun }: AppProps) {
   const [area, setArea] = useState(initialArea);
   const [installed] = useState(() => new InstalledModel(bridge, initialInstalled));
+  // A file from another page is reviewed on Installed, where it ends up.
+  const [discover] = useState(
+    () =>
+      new DiscoverModel(
+        bridge,
+        (offer) => {
+          setArea("installed");
+          installed.onFiles({ kind: "offered", files: [offer] });
+        },
+        initialDiscover,
+      ),
+  );
+  // Up here, so that a draft survives a look at another page.
+  const [customize] = useState(() => new CustomizeModel(bridge));
   const { dragging, reading, question } = useSyncExternalStore(installed.subscribe, installed.snapshot, installed.snapshot);
   const [tone, setTone] = useState<Tone | "pending">("pending");
   const scheme = usePreference(colorScheme);
@@ -262,10 +288,24 @@ export function App({ bridge, initialStatus = null, initialArea = "home", initia
                 />
               ) : entry.id === "home" ? (
                 <Home bridge={bridge} initialStatus={initialStatus} onTone={setTone} />
+              ) : entry.id === "discover" ? (
+                <DiscoverPage
+                  model={discover}
+                  bridge={bridge}
+                  onChoose={(file) => {
+                    setArea("installed");
+                    void installed.choose(file);
+                  }}
+                  onRefuse={(name) => {
+                    setArea("installed");
+                    setArrivals((count) => count + 1);
+                    installed.refuse(name);
+                  }}
+                />
               ) : entry.id === "installed" ? (
                 <InstalledPage model={installed} />
               ) : entry.id === "customize" ? (
-                <CustomizePage bridge={bridge} />
+                <CustomizePage model={customize} />
               ) : entry.id === "preview" ? (
                 <PreviewPage bridge={bridge} />
               ) : entry.id === "integrations" ? (

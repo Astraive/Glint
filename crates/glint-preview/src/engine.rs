@@ -12,8 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use glint_events::{
-    Activation, EventBus, Provider, ProviderError, Subscription, SystemEvent, Topic, Volume,
-    Workspaces,
+    Activation, Brightness, EventBus, Provider, ProviderError, Subscription, SystemEvent, Topic,
+    Volume, Workspaces,
 };
 use glint_platform::CapabilitySnapshot;
 use glint_renderer::bridge::{
@@ -287,6 +287,11 @@ impl BridgeHost for SimulatedHost {
         Ok(())
     }
 
+    fn show_surface(&mut self, id: &str) -> Result<(), BridgeError> {
+        self.surfaces.push((id.to_owned(), Some(true)));
+        Ok(())
+    }
+
     fn close_surface(&mut self, id: &str) -> Result<(), BridgeError> {
         self.surfaces.push((id.to_owned(), Some(false)));
         Ok(())
@@ -314,6 +319,23 @@ impl BridgeHost for SimulatedHost {
         let workspaces = Workspaces::new(index, now.count()).ok_or_else(no_reading)?;
         self.readings.push(SystemEvent::Workspaces(workspaces));
         Ok(workspaces)
+    }
+
+    fn set_brightness(&mut self, percent: u8) -> Result<Brightness, BridgeError> {
+        self.simulated()?;
+        let brightness = Brightness::new(percent).ok_or_else(no_reading)?;
+        self.readings.push(SystemEvent::Brightness(brightness));
+        Ok(brightness)
+    }
+
+    /// The simulated computer has nothing that sleeps, so the theme is told that it
+    /// worked and that is all. The same for shutting down.
+    fn sleep(&mut self) -> Result<(), BridgeError> {
+        self.simulated()
+    }
+
+    fn shut_down(&mut self, _restart: bool) -> Result<(), BridgeError> {
+        self.simulated()
     }
 }
 
@@ -372,6 +394,7 @@ impl Engine {
         let watched = bridge.events().subscribe([
             Topic::Audio,
             Topic::Battery,
+            Topic::Brightness,
             Topic::Clock,
             Topic::Network,
             Topic::Workspaces,
@@ -383,7 +406,11 @@ impl Engine {
             capabilities: fixture.platform.capabilities(),
             fixture,
             readings: BTreeMap::new(),
-            script: Fixture::demo().readings().collect(),
+            script: Brightness::new(60)
+                .map(SystemEvent::Brightness)
+                .into_iter()
+                .chain(Fixture::demo().readings())
+                .collect(),
             step: 0,
             desktops: themes
                 .into_iter()

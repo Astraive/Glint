@@ -69,6 +69,9 @@ fn a_theme_shows_made_up_data_and_every_native_action_is_refused() {
     for (method, params) in [
         ("system.audio.set", json!({ "percent": 90 })),
         ("desktop.workspaces.switch", json!({ "index": 2 })),
+        ("system.brightness.set", json!({ "percent": 90 })),
+        ("system.power.sleep", json!({})),
+        ("system.power.shutdown", json!({ "restart": true })),
     ] {
         let answer = stage.call(&panel, &token, method, params);
         assert_eq!(answer["ok"], false);

@@ -16,10 +16,12 @@ use std::process::ExitCode;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use glint_ipc::{
-    ApplyRecoveryReply, PackageInfo, ProfileChangeReply, ProfileListReply, ThemeActivationReply,
-    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply, ThemeReviewReply,
+    ApplyRecoveryReply, PackageInfo, ProfileChangeReply, ProfileInspectReply, ProfileListReply,
+    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
+    ThemeReviewReply,
 };
-use tauri::ipc::{Channel, InvokeBody, Request};
+use serde_json::Value;
+use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::webview::NewWindowResponse;
 use tauri::{
     AppHandle, DragDropEvent, Manager, RunEvent, Runtime, State, Url, WebviewUrl, WebviewWindow,
@@ -29,7 +31,8 @@ use tauri::{
 use crate::bridge::{
     Bridge, DaemonStatus, Monitor, PingResult, Problem, SavedReport, SystemReport,
 };
-use crate::files::{FileEvent, Offer, Offers};
+use crate::discover::{DiscoverMode, Discovered};
+use crate::files::{FileEvent, Offer, Offers, private_folder};
 use crate::navigation::{Refused, RefusedAction, check_navigation};
 use crate::preview_window::{self, Shown};
 
@@ -178,8 +181,12 @@ async fn theme_review<R: Runtime>(
 ) -> Result<ThemeReviewReply, Problem> {
     match (offer, digest) {
         (Some(offer), None) => {
-            let path = app.state::<Files>().lock().offers.path(offer)?;
-            blocking(&app, move |bridge| bridge.review_file(&path)).await?
+            let (path, listed) = app.state::<Files>().lock().offers.file(offer)?;
+            let review = blocking(&app, move |bridge| bridge.review_file(&path)).await??;
+            match listed {
+                Some(listed) => listed.check(review),
+                None => Ok(review),
+            }
         }
         (None, Some(digest)) => {
             blocking(&app, move |bridge| bridge.review_installed(&digest)).await?
@@ -195,8 +202,9 @@ async fn theme_import<R: Runtime>(
     offer: u32,
     digest: String,
 ) -> Result<ThemeImportReply, Problem> {
-    let path = app.state::<Files>().lock().offers.path(offer)?;
-    let imported = blocking(&app, move |bridge| bridge.import(&path, digest)).await??;
+    let (path, listed) = app.state::<Files>().lock().offers.file(offer)?;
+    let origin = listed.map(|listed| listed.origin());
+    let imported = blocking(&app, move |bridge| bridge.import(&path, digest, origin)).await??;
     app.state::<Files>().lock().offers.remove(offer);
     Ok(imported)
 }
@@ -298,6 +306,75 @@ async fn profile_use<R: Runtime>(
     blocking(&app, move |bridge| bridge.use_profile(profile)).await?
 }
 
+/// What a profile gives on this computer, as it is stored or as it was edited.
+#[tauri::command]
+async fn profile_inspect<R: Runtime>(
+    app: AppHandle<R>,
+    profile: String,
+    document: Option<Value>,
+) -> Result<ProfileInspectReply, Problem> {
+    blocking(&app, move |bridge| {
+        bridge.inspect_profile(profile, document)
+    })
+    .await?
+}
+
+/// Replace a stored profile, if it still has the revision that was edited.
+#[tauri::command]
+async fn profile_save<R: Runtime>(
+    app: AppHandle<R>,
+    revision: u64,
+    document: Value,
+) -> Result<ProfileChangeReply, Problem> {
+    blocking(&app, move |bridge| bridge.save_profile(revision, document)).await?
+}
+
+/// What the configured registries list, from this computer or the network.
+#[tauri::command]
+async fn discover_list<R: Runtime>(
+    app: AppHandle<R>,
+    mode: DiscoverMode,
+) -> Result<Discovered, Problem> {
+    blocking(&app, move |bridge| bridge.discover(mode)).await?
+}
+
+/// The preview image of one listed theme, as bytes.
+#[tauri::command]
+async fn discover_preview<R: Runtime>(
+    app: AppHandle<R>,
+    registry: String,
+    id: String,
+    version: String,
+) -> Result<Response, Problem> {
+    let image = blocking(&app, move |bridge| {
+        bridge.registry_image(&registry, &id, &version)
+    })
+    .await??;
+    Ok(Response::new(image))
+}
+
+/// Download one listed theme and put it on offer. Nothing is installed.
+#[tauri::command]
+async fn discover_get<R: Runtime>(
+    app: AppHandle<R>,
+    registry: String,
+    id: String,
+    version: String,
+) -> Result<Offer, Problem> {
+    let folder = private_folder()?;
+    let ((path, listed), folder) = blocking(&app, move |bridge| {
+        bridge
+            .download(&registry, &id, &version, folder.path())
+            .map(|file| (file, folder))
+    })
+    .await??;
+    Ok(app
+        .state::<Files>()
+        .lock()
+        .offers
+        .add_download(path, listed, folder))
+}
+
 /// Ask the core to stop. Glint's surfaces close with it; the desktop itself
 /// was never changed.
 #[tauri::command]
@@ -312,11 +389,21 @@ fn monitors<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Vec<Monitor>
     Ok(window
         .available_monitors()?
         .iter()
-        .map(|monitor| Monitor {
-            width: monitor.size().width,
-            height: monitor.size().height,
-            scale: monitor.scale_factor(),
-            primary: Some(place(monitor)) == primary,
+        .map(|monitor| {
+            let area = monitor.work_area();
+            let inset = |at: i32, from: i32| u32::try_from(at - from).unwrap_or(0);
+            Monitor {
+                width: monitor.size().width,
+                height: monitor.size().height,
+                scale: monitor.scale_factor(),
+                work: [
+                    inset(area.position.x, monitor.position().x),
+                    inset(area.position.y, monitor.position().y),
+                    area.size.width,
+                    area.size.height,
+                ],
+                primary: Some(place(monitor)) == primary,
+            }
         })
         .collect())
 }
@@ -376,6 +463,11 @@ pub fn configure<R: Runtime>(
             profile_create,
             profile_set_surface,
             profile_use,
+            profile_inspect,
+            profile_save,
+            discover_list,
+            discover_preview,
+            discover_get,
             core_stop,
             system_report,
             save_report,

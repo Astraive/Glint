@@ -159,10 +159,12 @@ fn scaffold(templates: &Path, repository: &Path) -> Files {
     );
     for file in [
         "codes",
+        "generated/tokens",
         "json-helpers",
         "semver",
         "strict-json",
         "surfaces",
+        "tokens",
         "validate",
     ] {
         vendor(

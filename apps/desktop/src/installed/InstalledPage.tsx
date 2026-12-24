@@ -3,18 +3,16 @@
 // .glint file. The stack behind it lifts apart while a file is on its way.
 
 import { Button } from "@ui-sdk/react/button";
-import { FileInput, FileInputTrigger } from "@ui-sdk/react/file-input";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import type { InstalledTheme } from "../ipc.ts";
 import { Notices, ToneText } from "../parts.tsx";
+import { refusal } from "../states.ts";
 import { UNREACHABLE } from "../status.ts";
+import { ChooseFile } from "./ChooseFile.tsx";
 import type { InstalledModel, InstalledState } from "./model.ts";
 import { QuestionDialog } from "./QuestionDialog.tsx";
 import { dateText, originText, usageOf } from "./words.ts";
-
-/** The chosen file moves on to the review at once, so the input holds none. */
-const NO_FILES: File[] = [];
 
 const USE_TONES = { active: "ok", used: "attention", unused: "down" } as const;
 
@@ -22,10 +20,13 @@ interface ThemeRowProps {
   theme: InstalledTheme;
   activeDigest: string | undefined;
   model: InstalledModel;
+  /** The ID of the text that says why nothing can be changed, if so. */
+  refused: string | undefined;
   onAsk: (opener: HTMLElement) => void;
 }
 
-function ThemeRow({ theme, activeDigest, model, onAsk }: ThemeRowProps) {
+function ThemeRow({ theme, activeDigest, model, refused, onAsk }: ThemeRowProps) {
+  const off = refused !== undefined;
   const { use, text } = usageOf(theme, activeDigest);
   const name = `${theme.id} ${theme.version}`;
   return (
@@ -43,7 +44,8 @@ function ThemeRow({ theme, activeDigest, model, onAsk }: ThemeRowProps) {
         <Button
           className="button quiet"
           aria-label={`Use ${name}`}
-          disabled={use === "active"}
+          aria-describedby={refused}
+          disabled={off || use === "active"}
           onClick={(event) => {
             onAsk(event.currentTarget);
             return model.askUse(theme);
@@ -54,17 +56,21 @@ function ThemeRow({ theme, activeDigest, model, onAsk }: ThemeRowProps) {
         <Toggle
           className="button quiet"
           aria-label={`Pin ${name}`}
+          aria-describedby={refused}
+          disabled={off}
           pressed={theme.pinned ?? false}
           onPressedChange={(pinned) => void model.pin(theme, pinned)}
         >
           Pin
         </Toggle>
-        <Button className="button quiet" aria-label={`Export ${name}`} onClick={() => model.exportTheme(theme)}>
+        <Button className="button quiet" aria-label={`Export ${name}`} aria-describedby={refused} disabled={off} onClick={() => model.exportTheme(theme)}>
           Export
         </Button>
         <Button
           className="button quiet"
           aria-label={`Remove ${name}`}
+          aria-describedby={refused}
+          disabled={off}
           onClick={(event) => {
             onAsk(event.currentTarget);
             model.askRemove(theme);
@@ -100,6 +106,8 @@ export function InstalledPage({ model }: InstalledPageProps) {
   const state = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const refused = refusal(state.problem);
+  const refusedId = useId();
 
   useEffect(() => {
     void model.load();
@@ -108,19 +116,8 @@ export function InstalledPage({ model }: InstalledPageProps) {
   return (
     <div className="stage home beside">
       <header className="page-header">
-        <h1>Installed</h1>
-        <FileInput
-          accept=".glint"
-          value={NO_FILES}
-          onValueChange={([file]) => {
-            if (file) void model.choose(file);
-          }}
-          onReject={([rejected]) => {
-            if (rejected) model.refuse(rejected.file.name);
-          }}
-        >
-          <FileInputTrigger className="button">Choose a file</FileInputTrigger>
-        </FileInput>
+        <h1 tabIndex={-1}>Installed</h1>
+        <ChooseFile onChoose={(file) => void model.choose(file)} onRefuse={(name) => model.refuse(name)} offBecause={refused === null ? undefined : refusedId} />
       </header>
       <section className="status">
         <h2 className="headline" ref={heading} tabIndex={-1}>
@@ -129,7 +126,12 @@ export function InstalledPage({ model }: InstalledPageProps) {
         <p className="lead" aria-live="polite">
           {lead(state)}
         </p>
-        <Notices notice={state.notice} />
+        {refused !== null && (
+          <p className="aside" id={refusedId}>
+            {refused}
+          </p>
+        )}
+        <Notices notice={state.notice} onSave={() => model.saveReport()} />
         {state.list !== null && state.list.packages.length > 0 && (
           <ul className="plate themes" aria-label="Installed themes">
             {state.list.packages.map((theme) => (
@@ -138,6 +140,7 @@ export function InstalledPage({ model }: InstalledPageProps) {
                 theme={theme}
                 activeDigest={state.list?.active?.digest}
                 model={model}
+                refused={refused === null ? undefined : refusedId}
                 onAsk={(element) => {
                   opener.current = element;
                 }}

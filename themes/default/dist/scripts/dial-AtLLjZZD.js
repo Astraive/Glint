@@ -1,0 +1,1 @@
+import{n as e}from"./page-BzZXtlo-.js";var t=e();function n({percent:e,children:n}){return t.jsxs(`div`,{className:`dial`,style:{"--level":`${e}%`},children:[t.jsx(`span`,{className:`ring`,"aria-hidden":`true`}),t.jsx(`output`,{className:`level`,children:n})]})}export{n as t};

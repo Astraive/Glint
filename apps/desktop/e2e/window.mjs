@@ -3,7 +3,8 @@
 // are opened with the manager, chosen in it and dropped on it; the navigation
 // and command guard (MGR-002, MGR-004, MGR-012); the welcome, Integrations,
 // Settings and Customize pages against what the CLI says (MGR-009, MGR-011,
-// PRF-004); the Preview page and the window it shows themes in (MGR-003); and
+// PRF-004); the profile editor (MGR-007, MGR-008); Discover without a network
+// (MGR-005); the Preview page and the window it shows themes in (MGR-003); and
 // that every page fits, reads and moves as it should.
 //
 //   node apps/desktop/e2e/window.mjs <folder with glint, glint-daemon and glint-desktop>
@@ -218,7 +219,7 @@ class Page {
   async tabTo(name) {
     for (let presses = 0; presses < 80; presses += 1) {
       await this.tab();
-      const at = await this.run(`(() => { const e = document.activeElement; return e.getAttribute("aria-label") ?? e.innerText.trim(); })()`);
+      const at = await this.run(`(() => { const e = document.activeElement; return e.getAttribute("aria-label") ?? (e.labels?.[0] ?? e).innerText.trim(); })()`);
       if (at === name) {
         const ring = await this.run(`(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2; })()`);
         assert.ok(ring, `${name} shows its focus`);
@@ -358,8 +359,9 @@ async function fits(page, title, mode) {
   for (const [width, height] of [[720, 480], [1100, 720], [1920, 1080]]) {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await sleep(400);
-    // Buttons clip the glint that runs across them; one pixel is text for screen readers.
-    const wide = await page.run(`[...document.querySelectorAll(".page:not([hidden]), .page:not([hidden]) *")].filter((e) => e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches(".button")).map((e) => e.tagName + "." + e.className)`);
+    // Buttons clip the glint that runs across them; one pixel is text for screen readers;
+    // a surface on the small monitor of the layout editor is named in the list below it.
+    const wide = await page.run(`[...document.querySelectorAll(".page:not([hidden]), .page:not([hidden]) *")].filter((e) => e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches(".button, .monitor *")).map((e) => e.tagName + "." + e.className)`);
     assert.deepEqual(wide, [], `nothing is cut off at ${width} x ${height} on ${title}`);
     const outside = await page.run(`[...document.querySelectorAll(".page:not([hidden]) :is(h1, h2, h3, p, button, dt, dd, li, summary, code)")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 1 && (b.right > innerWidth || b.left < 0); }).map((e) => e.innerText)`);
     assert.deepEqual(outside, [], `nothing hangs out at ${width} x ${height} on ${title}`);
@@ -399,6 +401,36 @@ async function main() {
     GLINT_HOME: home,
     GLINT_DESKTOP_DEBUG_PORT: String(PORT),
   };
+  // Nothing answers at this proxy: the registries are offline, with the list of
+  // two days ago.
+  env.HTTPS_PROXY = "http://127.0.0.1:9";
+  const listed = (id, name, platforms) => ({
+    id,
+    kind: "theme",
+    name,
+    version: "1.0.0",
+    path: `themes/${id}.glint`,
+    preview: `previews/${id}.png`,
+    platforms,
+    integrity: `sha256:${"0".repeat(64)}`,
+  });
+  const cache = join(home, "cache", "registries", "official");
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(
+    join(cache, "index.json"),
+    JSON.stringify({
+      cacheVersion: 1,
+      url: "https://raw.githubusercontent.com/Astraive/glint-library/main/registry.json",
+      etag: null,
+      syncedAt: Math.floor(Date.now() / 1000) - 2 * 86_400,
+      index: JSON.stringify({
+        schemaVersion: 1,
+        registryId: "official",
+        name: "Fixture library",
+        packages: [listed("official.mono", "Mono", ["windows"]), listed("official.carbon", "Carbon", ["linux"])],
+      }),
+    }),
+  );
   const core = start("glint-daemon", [], { env });
   await until("the core", () => core.log.includes("ipc listening"));
   assert.equal(glint(home, "theme", "list").route, "daemon");
@@ -444,6 +476,7 @@ async function main() {
   step("an invalid file says why and changes nothing");
   await page.choose(broken);
   await page.waitNotice("broken.glint was not installed. Nothing changed.");
+  await page.waitNotice("Nothing of the file was kept.");
   console.log(await page.text(".notice"));
   assert.match(await page.text(".notice"), /GLINT_PACKAGE_/);
   assert.equal(await page.dialog(), "");
@@ -551,6 +584,24 @@ async function main() {
   await until("Home after the welcome page", async () => (await page.text(".page:not([hidden]) h1")).startsWith("Home"));
   await page.waitFocus("Home");
 
+  step("Discover lists what was listed the last time while no registry answers");
+  await page.open("Discover");
+  await page.waitWords("Not reachable. 2 themes in the list from 2 days ago.");
+  const discover = await page.words();
+  console.log(discover);
+  for (const text of ["Offline", "Mono", "Not for Windows", "By official, as its ID says. Not verified.", "From Fixture library (official)", "Choose a file", "GLINT_REGISTRY_"]) {
+    assert.ok(discover.includes(text), `the Discover page says "${text}"`);
+  }
+  assert.ok(await page.run(`document.querySelector('[aria-label="Get Carbon 1.0.0"]').matches(":disabled")`), "a theme for another system cannot be picked");
+  await page.tabTo("Search the lists");
+  await page.send("Input.insertText", { text: "mono" });
+  await page.waitWords("1 theme found.");
+  await page.tabTo("Get Mono 1.0.0");
+  await page.enter();
+  await page.waitNotice("Mono was not downloaded. Nothing changed.");
+  assert.equal(await page.dialog(), "");
+  await fits(page, "Discover", mode);
+
   step("Integrations shows the adapter, the surfaces and the permissions as the core has them");
   await page.open("Integrations");
   await page.waitWords(doctorSays("capabilities"));
@@ -558,7 +609,8 @@ async function main() {
   console.log(integrations);
   assert.ok(integrations.includes(capabilities.adapter));
   assert.ok(integrations.includes("official.default"));
-  assert.equal(await page.run(`document.querySelector('[aria-label="Surfaces"]').children.length`), 4);
+  const { surfaces: bundled } = JSON.parse(readFileSync(join(import.meta.dirname, "../../../themes/default/glint.json"), "utf8"));
+  assert.equal(await page.run(`document.querySelector('[aria-label="Surfaces"]').children.length`), Object.keys(bundled).length);
   await fits(page, "Integrations", mode);
 
   step("a profile is made, given another theme for its panel and used");
@@ -608,6 +660,51 @@ async function main() {
   assert.equal(mixed().active, true);
   assert.equal(await page.text(".page:not([hidden]) .headline"), mixed().name);
   await fits(page, "Customize", mode);
+
+  step("a profile is edited on a draft, with the keyboard and the pointer, and applied as it was shown");
+  const document = () => JSON.parse(readFileSync(join(home, "config", "profiles", "work", "profile.json"), "utf8"));
+  assert.equal(document().layout, undefined);
+  await page.press("Edit work");
+  await page.waitFocus(mixed().name);
+  await page.waitWords("What applying changes");
+  await page.press("Panel");
+  const widget = `document.querySelector('.widget[aria-pressed="true"]')`;
+  const place = () => page.run(`${widget}.getAttribute("aria-label")`);
+  assert.equal(await place(), "Panel: Along an edge, top, 40 high, at the edge");
+  await page.run(`${widget}.focus()`);
+  await page.key("ArrowDown", 40);
+  await page.waitWords("Panel: along an edge, bottom, 40 high, at the edge. Before: along an edge, top, 40 high, at the edge.");
+  await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, modifiers: 8 });
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, modifiers: 8 });
+  await until("the panel to grow", async () => (await place()).includes("48 high"));
+  assert.equal(document().layout, undefined, "a draft stores nothing");
+  // A look at another page, by the sidebar or because a file arrives, keeps the draft.
+  const draft = await place();
+  await page.open("Home");
+  await page.open("Customize");
+  await until("the draft to be there again", async () => (await place()) === draft);
+  await page.waitWords("Panel: along an edge, bottom, 48 high, at the edge. Before: along an edge, top, 40 high, at the edge.");
+  assert.notEqual(await page.run("document.activeElement.tagName"), "H2", "the focus is not taken");
+  await fits(page, "Profile editor", mode);
+  // Drag it to the left side of the small monitor, held beside the grip in its middle that resizes it.
+  const spot = await page.run(`(() => { ${widget}.scrollIntoView({ block: "center" }); const w = ${widget}.getBoundingClientRect(); const m = document.querySelector(".monitor").getBoundingClientRect(); return { x: w.x + w.width / 4, y: w.y + w.height / 2, left: m.x + 4, middle: m.y + m.height / 2 }; })()`);
+  const mouse = (type, x, y) => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+  await mouse("mousePressed", spot.x, spot.y);
+  await mouse("mouseMoved", (spot.x + spot.left) / 2, spot.middle);
+  await mouse("mouseMoved", spot.left, spot.middle);
+  assert.match(await place(), /left, 48 wide/, "it snaps while it is dragged");
+  draw(await page.picture(), "dragging a panel to the left");
+  await mouse("mouseReleased", spot.left, spot.middle);
+  await page.waitWords("Panel: along an edge, left, 48 wide, at the edge.");
+  await page.press("Undo");
+  await until("the step before", async () => (await place()).includes("bottom, 48 high"));
+  await until("the draft to be checked", () => page.run(`[...document.querySelectorAll(".page:not([hidden]) button")].find((e) => e.innerText.trim() === "Apply").matches(":enabled")`));
+  await page.press("Apply");
+  await page.waitNotice("work is saved and in use as you see it here.");
+  assert.deepEqual(document().layout, { panel: { kind: "edge", anchor: "bottom", margin: 0, height: 48 } });
+  assert.equal(mixed().active, true);
+  await page.press("All profiles");
+  await until("focus on the way back in", async () => (await page.run(`document.activeElement.getAttribute("aria-label")`)) === "Edit work");
   // A theme that is in use already asks nothing; a new one does, at once in the same dialog.
   await page.press("Change Panel of work");
   await page.waitDialog("Panel from which theme?");
@@ -676,10 +773,10 @@ async function main() {
   await page.open("Preview");
   await page.waitWords("This is a simulation.");
   const stage = await Page.open(PORT + 1);
-  await until("the default theme on the stage", () => stage.run(`document.querySelectorAll("iframe").length === 4`));
+  await until("the default theme on the stage", () => stage.run(`document.querySelectorAll("iframe").length === 10`));
   const previewWords = await page.words();
   console.log(previewWords);
-  for (const text of ["Glint Default 0.2.0", "It does not certify that the theme works on a real system", "Panel", "Launcher"]) {
+  for (const text of ["Glint Default 0.3.0", "It does not certify that the theme works on a real system", "Panel", "Launcher"]) {
     assert.ok(previewWords.includes(text), `the Preview page says "${text}"`);
   }
   const frameOf = (surface) => Page.open(PORT + 1, (entry) => entry.type === "iframe" && entry.url.includes(`${surface}`));
@@ -767,7 +864,7 @@ async function main() {
   await page.waitDialog("Compare with which theme?");
   await page.press(`${ID} 2.0.0`);
   await page.waitNoDialog();
-  await page.waitWords("Glint Default 0.2.0 and Midnight 2.0.0");
+  await page.waitWords("Glint Default 0.3.0 and Midnight 2.0.0");
   await until("both on the stage", () => stage.run(`document.querySelectorAll("figure").length === 2`));
   await page.press("Change the platform");
   await page.waitDialog("Which platform?");
@@ -779,12 +876,12 @@ async function main() {
   await fits(page, "Preview", mode);
 
   step("a theme whose renderer crashes comes back, and nobody else notices");
-  await until("both on the stage again", () => stage.run(`document.querySelectorAll("figure").length === 2 && document.querySelectorAll("iframe").length === 5`));
+  await until("both on the stage again", () => stage.run(`document.querySelectorAll("figure").length === 2 && document.querySelectorAll("iframe").length === 11`));
   await page.run(`document.querySelector(".screen").scrollIntoView({ block: "center" })`);
   const crashing = await Page.open(PORT + 1, (entry) => entry.type === "iframe" && new URL(entry.url).pathname === "/panel/index.html");
   crashing.send("Page.crash").catch(() => {});
   await until("the crash to be noticed", async () => (await page.words()).includes("panel stopped working (1 times)"), 30_000);
-  await until("the surface to be back", () => stage.run(`document.querySelectorAll("iframe").length === 5`));
+  await until("the surface to be back", () => stage.run(`document.querySelectorAll("iframe").length === 11`));
   const revived = await Page.open(PORT + 1, (entry) => entry.type === "iframe" && new URL(entry.url).pathname === "/panel/index.html");
   await until("the page in it", async () => (await revived.run("document.body.innerText")).includes("panel"));
   assert.equal(manager.exitCode, null);
