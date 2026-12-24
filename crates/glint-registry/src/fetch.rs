@@ -181,9 +181,7 @@ impl Fetcher {
                 reference,
                 subpath,
             } => {
-                if !self.config.allow_external_git {
-                    return Err(FetchError::GitNotAllowed);
-                }
+                self.allow_git()?;
                 let found =
                     self.git
                         .download(url, reference.as_deref(), subpath.as_deref(), dir)?;
@@ -297,6 +295,7 @@ impl Fetcher {
         } else {
             let source = parse_theme_source(installed.locator).map_err(FetchError::Address)?;
             if let ThemeSource::Git { url, reference, .. } = &source {
+                self.allow_git()?;
                 let commit = self.git.resolve(url, reference.as_deref())?;
                 if installed.commit == Some(commit.as_str()) {
                     return Ok(Newer::Current);
@@ -321,6 +320,16 @@ impl Fetcher {
         } else {
             Newer::Changed
         })
+    }
+
+    /// Whether themes may come from a repository that no registry lists; asked
+    /// before its server is.
+    fn allow_git(&self) -> Result<(), FetchError> {
+        if self.config.allow_external_git {
+            Ok(())
+        } else {
+            Err(FetchError::GitNotAllowed)
+        }
     }
 
     fn download(

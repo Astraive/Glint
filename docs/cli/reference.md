@@ -119,7 +119,7 @@ proxy is not supported: the commands then fail (`GLINT_SOURCE_PROXY_UNUSABLE` or
 | `glint theme install SOURCE` | Downloads the theme that `REGISTRY/ID[@VERSION]`, an `https` link to a `.glint` or a Git repository (`URL.git`, optionally `#ref` or `#ref:directory`) names, checks its SHA-256 before unpacking (the registry's, or `--sha256` for a link; from Git the commit is pinned and recorded) and installs it like `glint theme import`, with its origin. A link's query, for example a token, is used for the download and never stored or shown. It is not activated | `themeImport` |
 | `glint theme update --check [THEME]` | Asks the source of every installed theme, or of one, and nobody else, whether it has a newer version, and names the permissions that version adds or drops. Of a theme with several versions it looks at the newest one that a profile uses. Installs and changes nothing. When a source cannot be asked the others still are, and the command fails with `details.themes` | `themeUpdateCheck` |
 | `glint theme update THEME` | Downloads the newer version, shows [what it changes](#updating-a-theme-ins-008) and makes the change after a yes | `themeUpdate` |
-| `glint theme update --undo THEME` | Goes back to the version that the last update replaced | `themeUpdate` |
+| `glint theme update --undo THEME` | Goes back to the version that the last update replaced; asks when that version had a permission the newer one does not ask for | `themeUpdate` |
 
 `ID` may be the last part of a package ID when only one package of the registry
 ends with it: `official/mono` for `official.mono`.
@@ -159,10 +159,23 @@ the theme, one that was allowed before only where it was allowed. Those profiles
 are locked to it in one transaction, together with what the running core shows.
 If a step fails or is interrupted, every profile still has the old version.
 
-The old version stays installed. `--undo` puts it back in every profile that has
-the newer one, with the permissions it had; the newer one stays installed too. It
-works until one of the two is removed (`GLINT_DAEMON_NO_EARLIER_RELEASE`,
-exit 7).
+A version that this computer cannot run is refused when a profile uses the theme,
+the active one or not (`GLINT_DAEMON_THEME_INCOMPATIBLE`).
+
+The old version stays installed. `--undo` puts it back in the profiles that the
+last update changed; the newer one stays installed too. Two profiles that came to
+the newer version from different ones each go back to their own, one `--undo`
+after the other. It works until one of the two versions is removed
+(`GLINT_DAEMON_NO_EARLIER_RELEASE`, exit 7).
+
+Going back never switches a permission on without saying so. What you allowed
+both versions stays allowed. What you took back from the newer one with
+`glint permissions revoke` stays off. What the old version was allowed and the
+newer one did not ask for is listed (`permissions.restored`), and `--undo` asks
+about it like an update does: `--yes` alone goes back and leaves it off, `--allow`
+allows it again. With nothing to ask, `--undo` asks nothing. `glint theme revert`
+cannot ask: when it would switch such a permission on, it is refused with
+`GLINT_DAEMON_PERMISSION_NOT_APPROVED`.
 
 ### Theme state commands (CLI-002, CLI-006)
 
@@ -271,7 +284,7 @@ theme is a no-op.
 | `glint theme remove ID` | Removes a release no profile uses; one in use is `GLINT_INSTALL_IN_USE` (exit 14) with `details.profiles`. `--fallback` removes it anyway: first, profiles that have it as their base theme get the default theme, and surfaces that came from it go back to the profile's own base theme (`movedProfiles` names all of them; also in the error `details` when the removal then fails). A release pinned in the manager is `GLINT_INSTALL_PINNED` either way | `themeRemove` |
 | `glint theme use ID` | Makes the release the base theme of the active profile, or of the `default` profile when none is active or safe mode is on | `themeActivation` |
 | `glint theme info ID` | What an installed theme is and asks for, as the manager shows it before a theme is used: publisher (not verified), origin, version, signing, systems, surfaces, and every permission with its reason and whether it is granted in the profile a theme change applies to | `themeInfo` |
-| `glint theme revert` | Goes back to the theme that was active before, in the profile it was active in; that profile's surfaces stay as they are now. A second `revert` comes back. Also leaves safe mode. `GLINT_INSTALL_NO_PREVIOUS_THEME` (exit 7) when there is none, `GLINT_INSTALL_NOT_INSTALLED` (exit 7) when it was removed since; nothing changes then | `themeActivation` |
+| `glint theme revert` | Goes back to the theme that was active before, in the profile it was active in; that profile's surfaces stay as they are now. A second `revert` comes back. Also leaves safe mode. `GLINT_INSTALL_NO_PREVIOUS_THEME` (exit 7) when there is none, `GLINT_INSTALL_NOT_INSTALLED` (exit 7) when it was removed since, `GLINT_DAEMON_PERMISSION_NOT_APPROVED` (exit 5) when it is another version of the present theme that would [get a permission back](#updating-a-theme-ins-008); nothing changes then | `themeActivation` |
 | `glint permissions list` | Every permission granted to an installed release, by profile. Only `glint theme update` asks for consent in this version | `permissionGrants` |
 | `glint permissions revoke THEME PERMISSION` | Takes that permission back from the release in `PROFILE` (default: the profile a theme change applies to). It counts at once, also in the running core; the theme and every other permission stay. `revoked: false` when it was not granted | `permissionRevoke` |
 | `glint safe-mode` | Activates the bundled default theme in the separate `safe-mode` profile; other profiles keep their themes. Always works: a database that a newer Glint wrote or that cannot be migrated is kept, unchanged, next to a new one, and `databaseReplaced` (`reason`, `keptAs`) and the text output say where. They also name package entries that this version cannot read, which are moved next to the old database (`keptEntries`), and the settings that an interrupted change in the old database may have touched (`interruptedChange`). A cause that can go away (a full disk, a read-only or busy file) is an error instead | `themeActivation` |

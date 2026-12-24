@@ -12,8 +12,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use glint_daemon::{
-    ApplyRequest, ApplyTarget, Daemon, DaemonError, DaemonService, ErrorCode, RemoteOrigin,
-    ThemeOperation, ThemeOutcome, UpdateApproval, UpdateRequest, UpdateReview, UpdateTo,
+    ApplyRequest, ApplyTarget, BUNDLED_DEFAULT_THEME, Daemon, DaemonError, DaemonService,
+    ErrorCode, RemoteOrigin, ThemeOperation, ThemeOutcome, UpdateApproval, UpdateRequest,
+    UpdateReview, UpdateTo,
 };
 use glint_installer::{FaultPoint, Installer, SurfaceHost};
 use glint_permissions::GrantTarget;
@@ -73,6 +74,26 @@ fn request(theme: &str, archive: &Path, from: &RemoteOrigin) -> UpdateRequest {
             origin: from.clone(),
         },
         approval: None,
+    }
+}
+
+fn back() -> UpdateRequest {
+    UpdateRequest {
+        theme: MONO.to_owned(),
+        to: UpdateTo::Previous,
+        approval: None,
+    }
+}
+
+fn revoke(daemon: &mut Daemon, theme: &str, capability: &str) {
+    let operation = ThemeOperation::PermissionRevoke {
+        theme: theme.to_owned(),
+        capability: capability.to_owned(),
+        profile: Some("default".to_owned()),
+    };
+    match daemon.theme_operation(operation).unwrap() {
+        ThemeOutcome::PermissionRevoked { revoked, .. } => assert!(revoked, "{capability}"),
+        other => panic!("expected a revocation, got {other:?}"),
     }
 }
 
@@ -270,11 +291,7 @@ fn a_new_permission_needs_its_own_approval() {
 fn going_back_restores_the_release_and_what_it_was_allowed() {
     let fixture = Fixture::new();
     let mut daemon = fixture.daemon();
-    let back = UpdateRequest {
-        theme: MONO.to_owned(),
-        to: UpdateTo::Previous,
-        approval: None,
-    };
+    let back = back();
     let nothing = look(&mut daemon, &back).unwrap_err();
     assert_eq!(nothing.code(), ErrorCode::NoEarlierRelease);
 
@@ -286,7 +303,9 @@ fn going_back_restores_the_release_and_what_it_was_allowed() {
     let shown = look(&mut daemon, &back).unwrap();
     assert_eq!(shown.to.digest, fixture.old);
     assert!(shown.added.is_empty());
-    let undone = apply(&mut daemon, approved(&back, &fixture.old, &[]), Ok(())).unwrap();
+    assert_eq!(shown.kept, [READ]);
+    assert!(shown.restored.is_empty());
+    let undone = apply(&mut daemon, approved(&back, &fixture.old, &[READ]), Ok(())).unwrap();
     assert_eq!(undone.from.digest, digest);
     let state = fixture.state(&daemon);
     assert_eq!(state.active.as_deref(), Some(fixture.old.as_str()));
@@ -314,6 +333,119 @@ fn going_back_restores_the_release_and_what_it_was_allowed() {
         .unwrap();
     assert_eq!(
         look(&mut daemon, &back).unwrap_err().code(),
+        ErrorCode::NoEarlierRelease
+    );
+}
+
+/// A permission that was taken back from the newer release stays off, and one
+/// that the newer release did not ask for comes back only with a yes to it.
+#[test]
+fn going_back_switches_no_permission_on_unseen() {
+    for yes in [false, true] {
+        let fixture = Fixture::new();
+        // Consent is replaced as a whole: both were allowed in `default`.
+        let archive = fixture.home.tmp.path().join(format!("{MONO}-1.0.0.glint"));
+        allow(
+            &fixture.home,
+            &archive,
+            &fixture.from,
+            "default",
+            &[READ, MEDIA],
+        );
+        let mut daemon = fixture.daemon();
+        let request = request(MONO, &fixture.newer, &fixture.from);
+        let digest = look(&mut daemon, &request).unwrap().to.digest;
+        let all = approved(&request, &digest, &[READ, WRITE]);
+        apply(&mut daemon, all, Ok(())).unwrap();
+        revoke(&mut daemon, &digest, READ);
+        let before = fixture.state(&daemon);
+
+        // The short way to the theme before cannot ask, so it is refused.
+        let error = daemon
+            .plan_apply(ApplyRequest::new(ApplyTarget::Previous))
+            .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::PermissionNotApproved);
+        for permission in [READ, MEDIA] {
+            assert!(error.to_string().contains(permission), "{error}");
+        }
+
+        let shown = look(&mut daemon, &back()).unwrap();
+        assert!(shown.added.is_empty() && shown.kept.is_empty(), "{shown:?}");
+        assert_eq!(shown.restored, [MEDIA]);
+        // The one that was taken back cannot come along.
+        let error = apply(
+            &mut daemon,
+            approved(&back(), &fixture.old, &[READ, MEDIA]),
+            Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::InvalidRequest);
+        // A way back that fails changes nothing, the consent included.
+        let answer: &[&str] = if yes { &[MEDIA] } else { &[] };
+        let answered = approved(&back(), &fixture.old, answer);
+        apply(&mut daemon, answered.clone(), Err("no window".to_owned())).unwrap_err();
+        assert_eq!(fixture.state(&daemon), before);
+
+        let undone = apply(&mut daemon, answered, Ok(())).unwrap();
+        assert_eq!(undone.restored, answer);
+        let installer = daemon.installer().unwrap();
+        assert_eq!(granted(installer, "default", &fixture.old), ids(answer));
+        assert_eq!(granted(installer, "work", &fixture.old), ids(&[]));
+    }
+}
+
+/// Two profiles that come to a release from different ones go back to where
+/// each of them was.
+#[test]
+fn each_profile_goes_back_to_its_own_release() {
+    let fixture = Fixture::new();
+    let middle = fixture.home.pack(MONO, "1.0.5", &["panel"], &[READ]);
+    let middle = install(&fixture.home, &middle, &fixture.from);
+    Installer::open(&fixture.home.paths)
+        .unwrap()
+        .create_profile("other", &middle)
+        .unwrap();
+    let mut daemon = fixture.daemon();
+    let base = |daemon: &Daemon, profile: &str| {
+        let profiles = daemon.installer().unwrap().profiles().unwrap();
+        let found = profiles.iter().find(|p| p.profile.id == profile).unwrap();
+        found
+            .profile
+            .base_theme
+            .as_ref()
+            .unwrap()
+            .version
+            .to_string()
+    };
+    for from in [&middle, &fixture.old] {
+        let request = request(from, &fixture.newer, &fixture.from);
+        let shown = look(&mut daemon, &request).unwrap();
+        let digest = shown.to.digest;
+        if shown.profiles.iter().any(|profile| profile.active) {
+            let all = approved(&request, &digest, &[READ, WRITE]);
+            apply(&mut daemon, all, Ok(())).unwrap();
+        } else {
+            look(&mut daemon, &approved(&request, &digest, &[WRITE])).unwrap();
+        }
+    }
+    for profile in ["default", "work", "other"] {
+        assert_eq!(base(&daemon, profile), "1.1.0", "{profile}");
+    }
+
+    let first = apply(
+        &mut daemon,
+        approved(&back(), &fixture.old, &[READ]),
+        Ok(()),
+    )
+    .unwrap();
+    assert_eq!(first.profiles.len(), 2);
+    assert_eq!(base(&daemon, "default"), "1.0.0");
+    assert_eq!(base(&daemon, "work"), "1.0.0");
+    assert_eq!(base(&daemon, "other"), "1.1.0");
+    look(&mut daemon, &approved(&back(), &middle, &[])).unwrap();
+    assert_eq!(base(&daemon, "other"), "1.0.5");
+    assert_eq!(
+        look(&mut daemon, &back()).unwrap_err().code(),
         ErrorCode::NoEarlierRelease
     );
 }
@@ -354,6 +486,19 @@ fn an_update_whose_surfaces_do_not_open_leaves_everything_as_it_was() {
     .unwrap_err();
     assert_eq!(error.code(), ErrorCode::ApplyFailed);
     assert_eq!(fixture.state(&daemon), before);
+
+    // Nor does it change what a newer release that is there already may do.
+    let all = approved(&request, &digest, &[READ, WRITE]);
+    apply(&mut daemon, all, Ok(())).unwrap();
+    let undo = approved(&back(), &fixture.old, &[READ]);
+    apply(&mut daemon, undo, Ok(())).unwrap();
+    let again = UpdateRequest {
+        theme: fixture.old.clone(),
+        ..approved(&request, &digest, &[WRITE])
+    };
+    let before = fixture.state(&daemon);
+    apply(&mut daemon, again, Err("no window".to_owned())).unwrap_err();
+    assert_eq!(fixture.state(&daemon), before);
 }
 
 /// A theme that needs what this computer does not have is not switched to.
@@ -375,6 +520,19 @@ fn an_update_that_cannot_run_here_is_refused() {
         Ok(()),
     )
     .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::ThemeIncompatible);
+    assert_eq!(fixture.state(&daemon), before);
+
+    // Nor for a profile that is not active: it could not be used any more.
+    drop(daemon);
+    {
+        let mut installer = Installer::open(&fixture.home.paths).unwrap();
+        let default = installer.ensure_bundled(&BUNDLED_DEFAULT_THEME).unwrap();
+        installer.use_theme(&default.digest).unwrap();
+    }
+    let mut daemon = fixture.daemon();
+    let before = fixture.state(&daemon);
+    let error = look(&mut daemon, &approved(&request, &shown.to.digest, &[WRITE])).unwrap_err();
     assert_eq!(error.code(), ErrorCode::ThemeIncompatible);
     assert_eq!(fixture.state(&daemon), before);
 }

@@ -767,7 +767,7 @@ impl Installer {
         let active = activate_in(&tx, &plan.profile_id, &plan.digest)?;
         store_documents(&tx, documents)?;
         if let Some(switch) = &plan.switch {
-            store_switch(&tx, switch, others)?;
+            store_switch(&tx, switch, others, Some(&plan.profile_id))?;
         }
         delete_apply_journal(&tx)?;
         // Dropping `tx` here (simulated crash) rolls it back.

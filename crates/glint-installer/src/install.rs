@@ -870,7 +870,8 @@ impl Installer {
 const PACKAGE_COLUMNS: &str = "digest, kind, package_id, version, archive_size, source_kind, \
      source_locator, installed_at, origin, registry, git_commit, local_path, signing, retrieved_at, \
      pinned, (SELECT r.version FROM theme_updates u JOIN packages r ON r.digest = u.replaced_digest \
-     WHERE u.digest = packages.digest)";
+     JOIN install_locks l ON l.profile_id = u.profile_id AND l.digest = u.digest \
+     WHERE u.digest = packages.digest ORDER BY u.updated_at DESC, u.rowid DESC LIMIT 1)";
 
 pub(crate) fn insert_package(
     conn: &glint_storage::rusqlite::Connection,

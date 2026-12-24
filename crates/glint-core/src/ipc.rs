@@ -504,6 +504,7 @@ fn update_reply(review: UpdateReview) -> ThemeUpdateReply {
         added: review.added.into_iter().map(str::to_owned).collect(),
         removed: review.removed,
         kept: review.kept,
+        restored: review.restored,
         profiles: review
             .profiles
             .into_iter()
