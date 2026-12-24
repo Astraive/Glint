@@ -16,6 +16,8 @@ glint-events = { path = "../glint-events" }
 # The apply journal's port for the desktop's preferences (INS-005).
 glint-installer = { path = "../glint-installer" }
 glint-platform = { path = "../glint-platform" }
+# Stable monitor keys (PRF-005).
+glint-surfaces = { path = "../glint-surfaces" }
 glint-system = { path = "../glint-system" }
 serde = { version = "1", features = ["derive"] }
 
@@ -23,6 +25,7 @@ serde = { version = "1", features = ["derive"] }
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     "Win32_NetworkManagement_IpHelper",
