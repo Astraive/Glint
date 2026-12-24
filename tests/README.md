@@ -8,6 +8,7 @@ QA-001. Most tests belong next to the code they test, in the crate's `src/` or `
 | `integration/` | Several crates together, in one process | Real core, daemon, installer and database on a `FakeHost`. One module per workflow, listed in `main.rs` |
 | `e2e/` | The built `glint` and `glint-daemon` programs | Drive them as a user would and assert only on output, exit codes and what a later command sees. One module per workflow |
 | `performance/` | `measure.mjs`: what the core and a theme cost on this computer | Prints numbers with the machine they belong to; see the [first ones](../docs/performance/baseline.md). It fails only for a theme that keeps a processor busy while nothing happens |
+| `visual/` | Pictures of every surface of the default theme and the examples | Compared on Windows in a real WebView2 (`pnpm run test:visual`). CI prints a picture that is new or differs into its log; `show.mjs` writes it to a file. Look at it before you make it a baseline |
 | `fuzz-regressions/` | Minimised fuzz findings and their replay | See [fuzzing](../docs/security/fuzzing.md) |
 | `package-fixtures/`, `profile-fixtures/` | Committed input shared by crates and by the TypeScript packages | See their README files |
 | `fixtures/` | Recorded input for CI gates | See its README files |

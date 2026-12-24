@@ -809,6 +809,68 @@ mod tests {
         }
     }
 
+    /// DOC-006: every command that the guides for users and creators show is in
+    /// this program, takes these arguments and does something. A command is a
+    /// line of a code block, or a piece of inline code, that starts with `glint `.
+    #[test]
+    fn the_guides_show_only_commands_that_work() {
+        let guides = [
+            include_str!("../../../docs/user-guide.md"),
+            include_str!("../../../docs/publishing.md"),
+            include_str!("../../../docs/recipes.md"),
+            include_str!("../../../examples/README.md"),
+            include_str!("../../../examples/declarative-theme/README.md"),
+            include_str!("../../../examples/react-theme/README.md"),
+            include_str!("../../../examples/widget/README.md"),
+        ];
+        let mut seen = std::collections::BTreeSet::new();
+        for guide in guides {
+            let mut in_block = false;
+            for line in guide.lines() {
+                if line.trim_start().starts_with("```") {
+                    in_block = !in_block;
+                    continue;
+                }
+                let shown: Vec<&str> = if in_block {
+                    vec![line.trim()]
+                } else {
+                    line.split('`').skip(1).step_by(2).collect()
+                };
+                for command in shown
+                    .into_iter()
+                    .filter_map(|text| text.strip_prefix("glint "))
+                {
+                    match parse(&args(command)).action {
+                        Ok(Action::Run(invocation)) => {
+                            assert_eq!(
+                                invocation.command.status,
+                                super::Status::Implemented,
+                                "glint {command}"
+                            );
+                            seen.insert(invocation.command.path);
+                        }
+                        Ok(Action::Help(_) | Action::Version) => {}
+                        // Named without what it takes: "`glint theme install` gets it".
+                        Err(error) if !in_block => {
+                            let named = COMMANDS
+                                .iter()
+                                .filter(|known| known.status == super::Status::Implemented)
+                                .any(|known| known.path.join(" ") == command);
+                            assert!(
+                                named || GROUPS.iter().any(|(group, _)| *group == command),
+                                "glint {command}: {}",
+                                error.message
+                            );
+                        }
+                        Err(error) => panic!("glint {command}: {}", error.message),
+                    }
+                }
+            }
+        }
+        // The guides cover using, mixing, sharing and getting out of trouble.
+        assert!(seen.len() >= 20, "{seen:?}");
+    }
+
     fn usage_code(line: &str) -> String {
         match parse(&args(line)).action {
             Err(error) => {

@@ -1,0 +1,30 @@
+.launcher input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--glint-space-lg);
+  border: var(--glint-border-width) solid var(--glint-border-default);
+  border-radius: 20px;
+  background: var(--glint-background-default);
+  font-size: var(--glint-font-size-large);
+}
+
+.launcher input::placeholder {
+  color: var(--glint-text-muted);
+}
+
+.launcher ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.launcher button {
+  width: 100%;
+  min-height: 32px;
+  text-align: start;
+}
+
+/* Enter runs the first one. */
+.launcher li:first-child button {
+  background: var(--glint-surface-raised);
+}
