@@ -170,6 +170,8 @@ async function theme(folder) {
   const renderers = async () => (await browser.processes()).filter(({ type }) => type === "renderer").map(({ id }) => id);
   const bare = (await renderers()).length;
   const stage = await browser.open(url, { width: 1920, height: 1080 });
+  // Each frame gets another number when a stage opens.
+  await stage.until(`document.querySelector("iframe")`);
   const state = async () => (await fetch(`${url}state`)).json();
   const desktop = async () => (await state()).desktops[0];
   const pageOf = ({ url: address, id }) => browser.frame(`${new URL(address).pathname}?frame=${id}`);
