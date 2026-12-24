@@ -33,11 +33,12 @@ describe("a registry that cannot be reached", () => {
               name: "official",
               url: "https://github.com/Astraive/glint-library.git",
               default: true,
+              official: true,
               title: "Fixture library",
               state: "stale",
               synced_at: 0,
               problem,
-              themes: [{ id: "official.mono", name: "Mono", version: "1.0.0", platforms: ["windows"], archive: true }],
+              themes: [{ id: "official.mono", name: "Mono", version: "1.0.0", platforms: ["windows"] }],
             },
           ],
         },
@@ -117,11 +118,12 @@ describe("a core that refuses this window", () => {
       name: "official",
       url: "https://github.com/Astraive/glint-library.git",
       default: true,
+      official: true,
       title: "Fixture library",
       state: "updated",
       synced_at: 0,
       problem: null,
-      themes: [{ id: "official.mono", name: "Mono", version: "1.0.0", platforms: ["windows"], archive: true }],
+      themes: [{ id: "official.mono", name: "Mono", version: "1.0.0", platforms: ["windows"] }],
     } as const;
     const discovered = { host: "windows", registries: [{ ...registry, themes: registry.themes.map((theme) => ({ ...theme, platforms: [...theme.platforms] })) }] };
     const get = (html: string) => /<button[^>]*aria-label="Get Mono 1.0.0"[^>]*>/.exec(html)?.[0] ?? "";

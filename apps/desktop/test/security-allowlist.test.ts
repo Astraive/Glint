@@ -41,6 +41,8 @@ async function callAll(invoke: Invoke): Promise<string[]> {
   await bridge.removeTheme("d", false);
   await bridge.exportTheme("d");
   await bridge.revertTheme();
+  await bridge.lookForUpdate("d");
+  await bridge.updateTheme("d", null, null);
   await bridge.safeMode();
   await bridge.recover();
   await bridge.profiles();
@@ -52,6 +54,9 @@ async function callAll(invoke: Invoke): Promise<string[]> {
   await bridge.discover("cached");
   await bridge.discoverPreview("official", "a.b", "1.0.0");
   await bridge.discoverGet("official", "a.b", "1.0.0");
+  await bridge.lookAtSource("https://example.org/a.glint");
+  await bridge.getSource("https://example.org/a.glint");
+  await bridge.addRegistry("friend", "https://github.com/friend/themes.git");
   await bridge.stopCore();
   await bridge.systemReport();
   await bridge.saveReport();

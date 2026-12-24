@@ -608,6 +608,7 @@ pub fn package_info(package: &InstalledPackage) -> PackageInfo {
         is_bundled(package),
     )
     .with_commit(package.git_commit.clone())
+    .with_updated_from(package.updated_from.clone())
 }
 
 /// The wire form of the active profile.

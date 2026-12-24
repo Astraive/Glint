@@ -6,7 +6,7 @@ This file lists every third-party dependency recorded in `Cargo.lock` and the in
 
 It is an inventory of declared package metadata, not legal advice and not a release notice bundle. Where a package declares an `OR` expression, the license column shows the whole expression; the policy accepts a package when at least one alternative is on the allow-list. No Glint release exists yet, so no release-time NOTICE file has been produced (planned under REL-009).
 
-## Rust crates (462)
+## Rust crates (467)
 
 Source: `cargo metadata --locked --all-features`, which covers every target platform and optional dependency in `Cargo.lock`, excluding Glint's own workspace crates. Enforced by `deny.toml`.
 
@@ -34,6 +34,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | block2 | 0.6.2 | MIT |
 | bumpalo | 3.20.4 | MIT OR Apache-2.0 |
 | byteorder | 1.5.0 | Unlicense OR MIT |
+| byteorder-lite | 0.1.0 | Unlicense OR MIT |
 | bytes | 1.12.2 | MIT |
 | cairo-rs | 0.22.11 | MIT |
 | cairo-sys-rs | 0.22.9 | MIT |
@@ -174,6 +175,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | ident_case | 1.0.1 | MIT/Apache-2.0 |
 | idna | 1.1.0 | MIT OR Apache-2.0 |
 | idna_adapter | 1.2.2 | Apache-2.0 OR MIT |
+| image-webp | 0.2.5 | MIT OR Apache-2.0 |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
 | infer | 0.22.0 | MIT |
 | interprocess | 2.4.11 | 0BSD OR Apache-2.0 |
@@ -266,6 +268,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | precomputed-hash | 0.1.1 | MIT |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
+| quick-error | 2.0.1 | MIT/Apache-2.0 |
 | quick-xml | 0.42.0 | MIT |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | r-efi | 5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
@@ -474,6 +477,8 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | zip | 9.10.0 | MIT |
 | zlib-rs | 0.6.8 | Zlib |
 | zmij | 1.0.23 | MIT |
+| zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib |
+| zune-jpeg | 0.5.19 | MIT OR Apache-2.0 OR Zlib |
 
 ## npm packages (70)
 

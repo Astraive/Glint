@@ -223,7 +223,9 @@ describe("the list", () => {
   it("says where a theme came from and who uses it", () => {
     expect(originText(BUNDLED)).toBe("Comes with Glint");
     expect(originText({ origin: "local", source_kind: "local-directory", source_locator: "/home/x/themes/mono/" })).toBe("Local folder mono");
-    expect(originText({ origin: "git:https://example.org/t", source_kind: "git", source_locator: "x" })).toBe("git:https://example.org/t");
+    expect(originText({ origin: "git:https://example.org/t", source_kind: "git", source_locator: "https://example.org/t.git#main" })).toBe(
+      "Git repository https://example.org/t.git#main",
+    );
     expect(usageOf(themeOf(MIDNIGHT), undefined).text).toBe("Not in use");
     expect(removalOf(themeOf(MIDNIGHT)).kind).toBe("free");
     expect(removalOf(BUNDLED).kind).toBe("default");

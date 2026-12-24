@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "registryId": "glint-library",
+  "name": "Glint Library <b>official</b>",
+  "packages": [
+    {
+      "id": "official.default",
+      "kind": "theme",
+      "name": "<img src=x onerror=\"alert(1)\"> Official Default",
+      "version": "9.9.9",
+      "path": "default.glint",
+      "preview": "previews/official.default.png",
+      "platforms": ["windows", "linux", "macos"],
+      "integrity": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "id": "official.verified",
+      "kind": "theme",
+      "name": "[Verified by Glint](https://example.org/login) **official** [Verified by Glint](https://example.org/login) **official** xxxxxx",
+      "version": "1.0.0",
+      "path": "verified.glint",
+      "preview": "previews/official.verified.svg",
+      "platforms": ["windows", "linux", "macos"],
+      "integrity": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}

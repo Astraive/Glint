@@ -12,6 +12,8 @@
 //!   whether a repository is a registry or a single theme (REG-003).
 //! - [`RegistryClient`]: the index of a registry, from its cache or the
 //!   network, and one preview at a time (REG-001, REG-004).
+//! - [`Fetcher`]: a theme from a registry, a link or a Git repository, as a file,
+//!   and a newer version of an installed one (SRC-005, INS-008).
 //! - [`search`], [`newest`] and [`find`]: over an index in memory (REG-004).
 //!
 //! An index is not trusted. It names an archive and its digest; the archive
@@ -27,12 +29,14 @@
 mod client;
 mod config;
 mod error;
+mod fetch;
 mod repository;
 mod search;
 
 pub use client::{Listing, ListingState, PREVIEW_MAX_BYTES, RegistryClient};
 pub use config::{RegistryConfig, RegistryEdit};
 pub use error::{RegistryError, RegistryErrorCode};
+pub use fetch::{FetchError, Fetched, Fetcher, InstalledRelease, Newer};
 pub use glint_schema::{Registry, RegistryEntry, RegistryIndex};
 pub use repository::{Repository, RepositoryKind};
 pub use search::{find, newest, search};

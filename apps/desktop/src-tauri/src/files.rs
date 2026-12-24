@@ -14,7 +14,7 @@ use serde::Serialize;
 use tempfile::TempDir;
 
 use crate::bridge::Problem;
-use crate::discover::Listed;
+use crate::sources::Download;
 
 /// The code for an offer that is gone.
 pub const OFFER_GONE: &str = "GLINT_DESKTOP_OFFER_GONE";
@@ -29,6 +29,9 @@ pub struct Offer {
     pub id: u32,
     /// The file name, without its directory.
     pub name: String,
+    /// It was downloaded from the registry that comes with Glint.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub official: bool,
 }
 
 /// What happens to files over the window, for the page.
@@ -50,8 +53,8 @@ pub enum FileEvent {
 struct Offered {
     id: u32,
     path: PathBuf,
-    /// What its registry says about a downloaded file.
-    listed: Option<Listed>,
+    /// Where a downloaded file came from.
+    download: Option<Download>,
     /// Holds a file that the manager wrote itself; removed with it.
     _copy: Option<TempDir>,
 }
@@ -85,21 +88,21 @@ impl Offers {
         Ok(self.push(path, None, Some(copy)))
     }
 
-    /// Offer the file `path` in `folder` that was downloaded from a registry.
-    pub fn add_download(&mut self, path: PathBuf, listed: Listed, folder: TempDir) -> Offer {
-        self.push(path, Some(listed), Some(folder))
+    /// Offer a file that was downloaded into `folder`.
+    pub fn add_download(&mut self, file: Download, folder: TempDir) -> Offer {
+        self.push(file.path.clone(), Some(file), Some(folder))
     }
 
-    /// The path behind an offer, and what its registry says about it.
+    /// The path behind an offer, and where it came from if it was downloaded.
     ///
     /// # Errors
     ///
     /// [`OFFER_GONE`].
-    pub fn file(&self, id: u32) -> Result<(PathBuf, Option<Listed>), Problem> {
+    pub fn file(&self, id: u32) -> Result<(PathBuf, Option<Download>), Problem> {
         self.files
             .iter()
             .find(|file| file.id == id)
-            .map(|file| (file.path.clone(), file.listed.clone()))
+            .map(|file| (file.path.clone(), file.download.clone()))
             .ok_or_else(|| Problem {
                 category: "unavailable",
                 ..Problem::own(
@@ -119,7 +122,7 @@ impl Offers {
         self.files.clear();
     }
 
-    fn push(&mut self, path: PathBuf, listed: Option<Listed>, copy: Option<TempDir>) -> Offer {
+    fn push(&mut self, path: PathBuf, download: Option<Download>, copy: Option<TempDir>) -> Offer {
         let id = self.next;
         self.next = self.next.wrapping_add(1);
         let name = path
@@ -127,16 +130,17 @@ impl Offers {
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
+        let official = download.as_ref().is_some_and(|file| file.official);
         self.files.push_back(Offered {
             id,
             path,
-            listed,
+            download,
             _copy: copy,
         });
         if self.files.len() > MAX_OFFERS {
             self.files.pop_front();
         }
-        Offer { id, name }
+        Offer { id, name, official }
     }
 }
 
@@ -222,8 +226,8 @@ mod tests {
         ] {
             let offer = offers.add_content(name, b"content").unwrap();
             assert_eq!(offer.name, kept);
-            let (path, listed) = offers.file(offer.id).unwrap();
-            assert_eq!(listed, None);
+            let (path, download) = offers.file(offer.id).unwrap();
+            assert!(download.is_none());
             assert_eq!(std::fs::read(&path).unwrap(), b"content");
             assert!(path.starts_with(std::env::temp_dir()), "{}", path.display());
             offers.remove(offer.id);

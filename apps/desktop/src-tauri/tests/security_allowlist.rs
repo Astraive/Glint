@@ -68,6 +68,16 @@ fn cases() -> Vec<(&'static str, Value, &'static str)> {
             "activates the theme that was active before",
         ),
         (
+            "theme_update_look",
+            json!({ "digest": digest }),
+            "asks where an installed release came from for a newer one; installs nothing",
+        ),
+        (
+            "theme_update",
+            json!({ "digest": digest, "offer": null, "approval": null }),
+            "says what an update changes; makes it only for the package and permissions the user approved",
+        ),
+        (
             "safe_mode",
             json!({}),
             "activates the bundled default theme in its own profile",
@@ -119,6 +129,21 @@ fn cases() -> Vec<(&'static str, Value, &'static str)> {
             "downloads a listed theme into a private temporary folder; installs nothing",
         ),
         (
+            "source_look",
+            json!({ "address": "./a.glint" }),
+            "reads what is at an https address the user typed; downloads no theme",
+        ),
+        (
+            "source_get",
+            json!({ "address": "./a.glint" }),
+            "downloads the theme there into a private temporary folder; installs nothing",
+        ),
+        (
+            "registry_add",
+            json!({ "name": "friend", "address": "./a.glint" }),
+            "adds a registry the user typed to config.toml, after its list was read",
+        ),
+        (
             "core_stop",
             json!({}),
             "asks the user's own core to stop cleanly",
@@ -136,7 +161,7 @@ fn cases() -> Vec<(&'static str, Value, &'static str)> {
         (
             "preview_open",
             json!({ "themes": [digest], "platform": "windows" }),
-            "shows installed releases on a simulated desktop, in a window without commands",
+            "shows installed releases, and an update on offer, on a simulated desktop, in a window without commands",
         ),
         ("preview_state", json!({}), "reads what the preview shows"),
         (
