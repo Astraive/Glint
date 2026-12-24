@@ -99,6 +99,7 @@ fn the_desktop_stays_usable_whatever_happens_to_a_theme() {
     let preview = ThemeRuntime::new(sandbox.paths())
         .preview(
             &[(&imported.package.digest, "local")],
+            None,
             CapabilityFixture::default(),
         )
         .unwrap();
