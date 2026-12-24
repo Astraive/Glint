@@ -4,7 +4,7 @@ What Glint was seen to do, and where. Each claim belongs to one tested
 environment, never to a system in general ([DOC-003], [ADR 0002](adr/0002-windows-11-only-hands-on-test-host.md)).
 **No system is supported yet**: Glint shows no theme on any desktop.
 
-Last read: 2026-12-23, Glint `b2a3d9c`.
+Last read: 2026-12-23, Glint `b2a3d9c`; the macOS providers 2026-12-24, `7c42429`.
 
 ## How to read it
 
@@ -26,7 +26,7 @@ everything a user needs, and there is none.
 | **W1** | Windows 11 Home 10.0.26300, signed-in desktop | Laptop, one monitor 1920x1080 at 125 % | `6b924e8` and later spikes; no product build since | [app bar](research/spikes/windows-appbar.md), [system providers](research/spikes/windows-system-providers.md) |
 | **W2** | Windows Server 2025 10.0.26100, image `windows-2025-vs2026` 20261213.340.1, signed-in desktop | Virtual machine, one virtual display, no sound, no battery | `b2a3d9c` | [run 51432898606][run], job "Rust workspace (windows-latest)" |
 | **L1** | Ubuntu 26.04.1, image `ubuntu-26.04` 20261214.36.1, no desktop session | Virtual machine, no display, no sound | `b2a3d9c` | [run 51432898606][run], job "Rust workspace (ubuntu-latest)" |
-| **M1** | macOS 26.7.3, image `macos-26-arm64` 20261215.0569.1 | Apple Silicon, virtual machine | `b2a3d9c` | [run 51432898606][run], job "Rust workspace (macos-latest)" |
+| **M1** | macOS 26.7.3, image `macos-26-arm64` 20261215.0569.1 | Apple Silicon, virtual machine, one virtual display, no battery | `b2a3d9c`; volume, battery and wallpaper `7c42429` | [run 51432898606][run], job "Rust workspace (macos-latest)"; [run 51502083238][run-macos], job "Rust workspace (macos-latest, compile-only platform)" |
 
 A row is one exact environment. For another build of the system, another desktop
 or a real Windows 11 in place of the server, add a row and leave the old one.
@@ -41,10 +41,10 @@ or a real Windows 11 in place of the server, add a row and leave the old one.
 | A theme's page kept inside its package | seen as a spike | hosted, WebView2 | not run in this job | not run in this job |
 | Space at a screen edge (app bar, layer-shell) | seen as a spike | [hosted as a spike](research/spikes/windows-appbar.md#hosted-runner-follow-up-2026-12-22) | [hosted as a spike](research/spikes/linux-layer-shell.md) | [hosted as a spike](research/spikes/macos-overlay.md) |
 | A theme on the desktop | not built | not built | not built | not built |
-| Volume | seen as a spike | refused: no output | hosted, PulseAudio with a null output | not built |
-| Battery | seen as a spike | refused: none | simulated | not built |
+| Volume | seen as a spike | refused: no output | hosted, PulseAudio with a null output | hosted, the output of the virtual Mac |
+| Battery | seen as a spike | refused: none | simulated | refused: none |
 | Network state | seen as a spike | hosted | simulated | not built |
-| Wallpaper, set and brought back | not run | hosted, one display | simulated | not built |
+| Wallpaper, set and brought back | not run | hosted, one display | simulated | hosted, one display |
 | GTK preferences | - | - | hosted, `gsettings` with a private file | - |
 | Plasma preferences | - | - | simulated | - |
 | Workspaces | no public interface | no public interface | simulated: Hyprland, Sway, Niri | no public interface |
@@ -95,4 +95,5 @@ the [test matrix](quality/test-matrix.md#recording-environment-evidence-for-spik
 describes.
 
 [run]: https://github.com/Astraive/Glint/actions/runs/51432898606
+[run-macos]: https://github.com/Astraive/Glint/actions/runs/51502083238
 [DOC-003]: https://github.com/Astraive/Glint/issues/247
