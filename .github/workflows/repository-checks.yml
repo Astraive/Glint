@@ -139,9 +139,22 @@ jobs:
         run: cargo test --workspace --locked
       # CRT-001, CRT-002, CRT-004: create, build, check and pack themes with
       # Node.js, then import them without it and look at them in a browser.
+      # THM-005: the same for the themes in examples/.
       - name: Take new themes from an idea to somebody else's computer
         if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
-        run: cargo test --locked -p glint-cli --test theme_build --test creator_roundtrip --test theme_dev -- --ignored
+        run: cargo test --locked -p glint-cli --test theme_build --test creator_roundtrip --test examples_roundtrip --test theme_dev -- --ignored
+      # THM-005: once more where there is no network but this computer itself.
+      - name: Hand the example themes over without a network (Linux)
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
+        run: |
+          program=$(cargo test --locked -p glint-cli --test examples_roundtrip --no-run --message-format=json | python3 -c '
+          import json, sys
+          built = map(json.loads, sys.stdin)
+          print(next(b["executable"] for b in built if b.get("executable") and b["target"]["name"] == "examples_roundtrip"))')
+          sudo unshare --net bash -c '
+            ip link set lo up
+            if curl --silent --max-time 5 https://github.com > /dev/null; then echo "there is a network"; exit 1; fi
+            exec sudo -u "$1" env PATH="$2" "$3" --ignored' _ "$USER" "$PATH" "$program"
       # RND-007, CRT-005, CRT-006, RND-004, RND-006: the preview in a real browser,
       # with the default theme, a hostile one and one that hangs. Prints what it sees.
       - name: Look at the theme preview in a browser
@@ -166,6 +179,20 @@ jobs:
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
         timeout-minutes: 10
         run: node apps/desktop/e2e/window.mjs target/debug
+
+      # QA-008: in a real WebView2, without the host that WIN-004 will be.
+      # Pictures that differ are printed into the log.
+      - name: Compare pictures of the themes in a WebView2
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          pnpm --filter "./examples/*" build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p glint-windows --example blank_webview
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:CHROME_BIN = "$PWD\target\debug\examples\blank_webview.exe"
+          pnpm run test:visual
 
       # SEC-002: these tests need a second OS account, so `cargo test` ignores
       # them. Hosted runners allow `sudo` (Unix) and new local accounts
@@ -344,6 +371,11 @@ jobs:
         run: pnpm --filter @glint/sdk run docs:check
       - name: Run theme build tool tests
         run: pnpm --filter @glint/theme-build test
+      # DOC-005: every recipe points into one of these.
+      - name: Type-check and build the example themes
+        run: |
+          pnpm --filter "./examples/*" typecheck
+          pnpm --filter "./examples/*" build
       - name: Type-check the default theme
         run: pnpm --filter @glint/theme-default typecheck
       # The binary embeds the committed dist/. When it is stale, the step prints
