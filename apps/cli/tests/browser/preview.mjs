@@ -359,6 +359,17 @@ async function needs(browser) {
       }
       return found;
     };
+    // It starts with what this browser says of its own user, and Windows Server asks for
+    // less motion. Then each control in turn, as the stage has all of them in one request.
+    const asked = await stage.evaluate(`matchMedia("(prefers-reduced-motion: reduce)").matches`);
+    await waitFor("the settings of the browser", async () => (await preview.state()).needs.motion === asked);
+    const want = async (id, on) => {
+      await stage.until(`document.querySelector("#${id}").checked === ${(await preview.state()).needs[id]}`);
+      await stage.evaluate(`(() => { const e = document.querySelector("#${id}"); if (e.checked !== ${on}) e.click(); })()`);
+      await waitFor(id, async () => (await preview.state()).needs[id] === on);
+      await stage.until(`document.querySelector("#${id}").checked === ${on}`);
+    };
+    await want("motion", false);
     const before = new Map();
     for (const [surface, page] of await pages()) {
       if (folder === stubborn) await page.until(`document.getAnimations().some((it) => it.animationName === "pulse")`);
@@ -366,8 +377,7 @@ async function needs(browser) {
     }
 
     // Without loading again: less motion and more contrast.
-    for (const id of ["motion", "contrast"]) await stage.evaluate(`document.querySelector("#${id}").click()`);
-    await waitFor("the settings", async () => (await preview.state()).needs.contrast);
+    for (const id of ["motion", "contrast"]) await want(id, true);
     await sleep(500);
     for (const [surface, page] of await pages()) {
       const seen = await page.evaluate(LOOK);
