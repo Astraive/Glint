@@ -7,7 +7,7 @@ import { Button } from "@ui-sdk/react/button";
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Ask, AskDialog } from "../AskDialog.tsx";
 import { surfaceName } from "../integrations/words.ts";
-import type { Bridge, InstalledTheme, Place, PreviewState } from "../ipc.ts";
+import type { Bridge, InstalledTheme, Offer, Place, PreviewState } from "../ipc.ts";
 import { Notices, ToneText } from "../parts.tsx";
 import { QUESTIONS } from "../settings/SettingsPage.tsx";
 import { UNREACHABLE } from "../status.ts";
@@ -174,10 +174,13 @@ export interface PreviewViewProps {
   heading?: RefObject<HTMLHeadingElement | null>;
   onAsk: (question: PreviewQuestion, opener: HTMLElement) => void;
   onEnter: () => Promise<unknown>;
+  /** Back to the question about the update that is shown. */
+  onReturn?: (() => void) | undefined;
 }
 
-export function PreviewView({ state, model, plate, heading, onAsk, onEnter }: PreviewViewProps) {
-  const { themes, theme, other, platform, shown, notice } = state;
+export function PreviewView({ state, model, plate, heading, onAsk, onEnter, onReturn }: PreviewViewProps) {
+  const { themes, theme, other, offer, platform, shown, notice } = state;
+  const compared = other !== null || offer !== null;
   const change = (question: PreviewQuestion, label: string, name: string, value: string, able: boolean) => (
     <li>
       <strong>{label}</strong>
@@ -190,8 +193,13 @@ export function PreviewView({ state, model, plate, heading, onAsk, onEnter }: Pr
   return (
     <>
       <header className="page-header">
-        <h1>Preview</h1>
+        <h1 tabIndex={-1}>Preview</h1>
         <div className="section-actions">
+          {onReturn && (
+            <Button className="button metal" onClick={onReturn}>
+              Back to the update
+            </Button>
+          )}
           <Button className="button" onClick={(event) => onAsk("revert", event.currentTarget)}>
             Theme before
           </Button>
@@ -210,7 +218,7 @@ export function PreviewView({ state, model, plate, heading, onAsk, onEnter }: Pr
         <Notices notice={notice} />
         {theme !== null && (
           <>
-            <div className="plate screen" data-themes={other === null ? 1 : 2}>
+            <div className="plate screen" data-themes={compared ? 2 : 1}>
               <div ref={plate}>
                 <p>{shown === null ? "Opening..." : "The preview is here when this place is fully in view."}</p>
               </div>
@@ -218,7 +226,7 @@ export function PreviewView({ state, model, plate, heading, onAsk, onEnter }: Pr
             <div className="plate section">
               <ul className="facts surfaces" aria-label="What the preview shows">
                 {change("theme", "Theme", "Change the theme", themeText(themes, theme), (themes?.length ?? 0) > 1)}
-                {change("compare", "Compared with", "Change what it is compared with", themeText(themes, other), (themes?.length ?? 0) > 1)}
+                {change("compare", "Compared with", "Change what it is compared with", offer === null ? themeText(themes, other) : `${offer.name}, which is not installed`, (themes?.length ?? 0) > 1)}
                 {change("platform", "Platform", "Change the platform", shown?.platforms.find(({ id }) => id === platform)?.name ?? platform, shown !== null)}
               </ul>
               <p>With the keyboard: go in, and F6 comes back out.</p>
@@ -237,8 +245,20 @@ export function PreviewView({ state, model, plate, heading, onAsk, onEnter }: Pr
   );
 }
 
-export function PreviewPage({ bridge }: { bridge: Bridge }) {
-  const [model] = useState(() => new PreviewModel(bridge));
+/** An installed theme and an update of it, shown before the user decides. */
+export interface Comparison {
+  digest: string;
+  offer: Offer;
+}
+
+export interface PreviewPageProps {
+  bridge: Bridge;
+  comparison?: Comparison | null;
+  onReturn?: () => void;
+}
+
+export function PreviewPage({ bridge, comparison = null, onReturn }: PreviewPageProps) {
+  const [model] = useState(() => new PreviewModel(bridge, comparison === null ? {} : { theme: comparison.digest, offer: comparison.offer }));
   const state = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
   const plate = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -264,6 +284,7 @@ export function PreviewPage({ bridge }: { bridge: Bridge }) {
         model={model}
         plate={plate}
         heading={heading}
+        onReturn={comparison === null ? undefined : onReturn}
         onAsk={(next, element) => {
           opener.current = element;
           model.ask(next);

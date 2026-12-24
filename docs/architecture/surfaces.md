@@ -159,9 +159,13 @@ packages. If neither qualifies, an optional surface is omitted; a required
 surface reports any typed rejection reasons. This does not opt out of the
 theme activation capability gate. With those bundled definitions present,
 a launcher-only theme can supply the launcher while requests for panel,
-control center, and notifications select the compatible defaults. The
-current bundled manifest supplies only the panel; the full matrix in the
-tests uses synthetic bundled definitions.
+control center, and notifications select the compatible defaults.
+
+The core follows the same rules through the profile resolver: a surface that the
+theme does not have comes from the bundled default theme, a theme that needs what
+the host lacks gives way to that theme as a whole, and a surface that the host
+cannot show is left out with its reason
+(`crates/glint-daemon/tests/theme_fallback.rs`, `daemon.rs`, `profile_lock.rs`).
 
 For a crash reported on a mounted surface, `glint_surfaces::recover_surface`
 releases the old allocation (including its reservation) before creating

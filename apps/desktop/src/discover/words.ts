@@ -1,8 +1,9 @@
 // The words of the Discover page (MGR-005). Pure, so that an old list is
 // never worded as a current one and an ID never as a checked author.
 
+import { claimed } from "../claimed.ts";
 import { platformName } from "../installed/words.ts";
-import type { Discovered, InstalledTheme, ListedTheme, RegistryList } from "../ipc.ts";
+import type { Discovered, InstalledTheme, ListedTheme, RegistryList, SourceFound } from "../ipc.ts";
 import { plural, type Tone } from "../status.ts";
 
 /** One theme of the gallery with the registry that lists it. */
@@ -56,14 +57,25 @@ export function authorText({ id }: ListedTheme): string {
   return `By ${id.slice(0, id.lastIndexOf("."))}, as its ID says. Not verified.`;
 }
 
+/** The name on this computer decides; what a registry calls itself stands beside it. */
 export function sourceText({ name, title }: RegistryList): string {
-  return title === null || title === name ? `From ${name}` : `From ${title} (${name})`;
+  return title === null || title === name ? `From ${name}` : `From ${name}, which calls itself “${claimed(title)}”`;
+}
+
+/** Glint's own registry is told by its address. No name, ID or title makes one official. */
+export function sourceBadge({ official }: RegistryList): Badge {
+  return official ? { text: "Glint's registry", tone: "ok" } : { text: "External source", tone: "attention" };
+}
+
+/** A name or ID from elsewhere that borrows Glint's. */
+export function borrowedName({ official }: RegistryList, { id, name }: ListedTheme): string | null {
+  if (official || !/official|glint|verified/i.test(`${id} ${name}`)) return null;
+  return "Words like “official” or “verified” in a name prove nothing. Glint has not checked this theme.";
 }
 
 /** Why a theme cannot be installed from here, or null when it can. */
 export function obstacle(theme: ListedTheme, host: string): string | null {
   if (!theme.platforms.includes(host)) return `It is not made for ${platformName(host)}, the system you are on.`;
-  if (!theme.archive) return "Its registry lists a folder, not a .glint. Only glint theme install can install that yet.";
   return null;
 }
 
@@ -126,4 +138,31 @@ export function leadOf(discovered: Discovered | null, failed: boolean): string {
       : "No registry answers, and none was read before. You can still install a .glint file you have.";
   }
   return "Themes your registries list. Glint reads small lists only; a picture or a theme is fetched when you ask for it, and nothing is installed before you saw its review.";
+}
+
+/** A name for a new registry, from its address: letters, digits and hyphens. */
+export function registryName(address: string): string {
+  const [, owner = ""] = address.replace(/^https:\/\//, "").split("/");
+  return owner.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "registry";
+}
+
+/** What is at an address, before anything is downloaded. All of it is the owner's word. */
+export function foundFacts(found: SourceFound): { label: string; value: string }[] {
+  const { kind, source_kind, address, host, reference, directory, id, version, name, themes } = found;
+  const what =
+    kind === "registry"
+      ? `A registry with ${plural(themes ?? 0, "theme")}`
+      : id !== null
+        ? `The theme ${id} ${version ?? ""}`.trim()
+        : source_kind === "git"
+          ? "A Git repository. What is in it is only known after the download."
+          : "A file. What is in it is only known after the download.";
+  return [
+    { label: "What", value: what },
+    ...(name === null ? [] : [{ label: "Calls itself", value: claimed(name) }]),
+    { label: "Address", value: address },
+    { label: "Server", value: host },
+    ...(source_kind === "git" ? [{ label: "Version", value: reference === null ? "The newest on its default branch" : `The branch, tag or commit ${reference}` }] : []),
+    ...(directory === null ? [] : [{ label: "Folder", value: directory }]),
+  ];
 }
