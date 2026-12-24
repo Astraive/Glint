@@ -27,8 +27,8 @@ An older engine gets no code of installed themes:
   A saved report has them too, and so should every statement about what a theme
   runs on: the engine's version is part of the evidence.
 
-Only the Windows host asks today, because it is the only host. The Linux floor is in
-the code for LNX-003 to use, and `glint doctor` reports no engine there yet.
+The Windows and the Linux host ask. `glint doctor` names the engine on Windows only:
+on Linux the program would have to load WebKitGTK for that.
 
 ## Updates
 

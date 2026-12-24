@@ -5,8 +5,8 @@ cannot (RND-001, RND-002), and how it talks to Glint (RND-003). The rules live i
 [`glint-renderer`](../../crates/glint-renderer/src/lib.rs), which knows no webview. A
 native adapter asks it about every request and does what it says. On Windows that
 is the [surface host](../architecture/surfaces.md#the-windows-host-win-003-win-004-win-005-win-008)
-(WIN-004); on Linux and macOS (LNX-003, MAC-002) the policy runs in tests and in
-the host spikes. This page covers threats B4.3 and B4.4 of the
+(WIN-004), on Linux the [GTK host](../architecture/surfaces.md#the-linux-host-lnx-003-lnx-009-lnx-010)
+(LNX-003); on macOS (MAC-002) the policy runs in tests and in the host spike. This page covers threats B4.3 and B4.4 of the
 [threat model](threat-model.md#b4-renderer-and-sdk-bridge).
 
 ## The asset origin
@@ -147,7 +147,8 @@ A page talks to Glint in one way only: JSON messages through `window.glintHost`
    show the bundled default theme only when it is [too old](webview-runtimes.md).
 10. Tell `RendererSupervisor` about each crash and do what it answers.
 
-`crates/glint-windows/src/host/page.rs` does all ten for WebView2.
+`crates/glint-windows/src/host/page.rs` does all ten for WebView2, and
+`crates/glint-linux/src/host/page.rs` for WebKitGTK.
 
 ```bash
 cargo test -p glint-renderer

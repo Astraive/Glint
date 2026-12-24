@@ -303,11 +303,10 @@ impl<S: ShellService> BridgeHost for Host<'_, S> {
             .map_err(|error| system_error(&error))
     }
 
-    fn switch_workspace(&mut self, _index: u32) -> Result<Workspaces, BridgeError> {
-        Err(BridgeError::new(
-            BridgeErrorKind::Unsupported,
-            "this host cannot switch workspaces",
-        ))
+    fn switch_workspace(&mut self, index: u32) -> Result<Workspaces, BridgeError> {
+        self.system
+            .switch_workspace(index)
+            .map_err(|error| system_error(&error))
     }
 }
 

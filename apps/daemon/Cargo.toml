@@ -12,6 +12,12 @@ publish.workspace = true
 name = "glint-daemon"
 path = "src/main.rs"
 
+[features]
+# Opens the theme's surfaces on Linux (LNX-003). Off by default, because it needs
+# the GTK 4, gtk4-layer-shell and WebKitGTK 6.0 development packages; without it
+# the core runs there and shows nothing.
+linux-host = ["glint-linux/gtk"]
+
 [dependencies]
 glint-core = { path = "../../crates/glint-core" }
 glint-linux = { path = "../../crates/glint-linux" }

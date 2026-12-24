@@ -1,0 +1,101 @@
+name: Native surface hosts
+
+# LNX-003, LNX-009, LNX-010, MAC-002: builds the product's surface hosts and has
+# the real `glint-daemon` show the default theme in the sessions that hosted
+# runners offer. That shows the code path works. It is not hands-on evidence and
+# never marks a platform supported (ADR 0002, docs/quality/test-matrix.md).
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/native-hosts.yml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'apps/daemon/**'
+      - 'crates/**'
+      - 'themes/default/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux surface host (hosted, virtual sessions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install GTK, layer-shell, WebKitGTK, compositors and window managers
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends libgtk-4-dev libgtk4-layer-shell-dev \
+            libwebkitgtk-6.0-dev bubblewrap xdg-dbus-proxy dbus fonts-dejavu-core jq \
+            sway foot grim weston xvfb x11-utils xterm xdotool imagemagick openbox xfwm4 icewm \
+            gnome-shell libglib2.0-bin
+          dpkg-query -W libgtk-4-1 libgtk4-layer-shell0 libwebkitgtk-6.0-4 sway weston gnome-shell openbox xfwm4 icewm
+      - name: Install pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - name: Try the docks with real window managers
+        shell: bash # with pipefail
+        run: |
+          X11_TESTS=$(cargo test --locked -p glint-linux --test x11 --no-run --message-format=json-render-diagnostics |
+            jq -r 'select(.executable and .target.name == "x11") | .executable')
+          export X11_TESTS
+          crates/glint-linux/tests/x11-window-managers.sh openbox xfwm4 icewm
+      - name: Lint and test with the GTK host
+        if: ${{ !cancelled() }}
+        run: |
+          cargo clippy --locked -p glint-linux --features gtk --all-targets -- -D warnings
+          cargo test --locked -p glint-linux --features gtk
+      - name: Build the core with its surface host
+        if: ${{ !cancelled() }}
+        run: cargo build --locked -p glint-daemon-app --features linux-host
+      # WebKitGTK 6 always runs its web process in a bubblewrap sandbox, which
+      # needs user namespaces. Ubuntu's AppArmor restricts them; the sandbox
+      # stays on and the restriction is lifted on this disposable runner only if
+      # bubblewrap cannot start.
+      - name: Check that the WebKitGTK sandbox can start
+        if: ${{ !cancelled() }}
+        run: |
+          bwrap --unshare-all --ro-bind / / true ||
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / true
+      - name: Open and close surfaces of a synthetic theme
+        if: ${{ !cancelled() }}
+        env:
+          XDG_SESSION_TYPE: x11
+        run: |
+          xvfb-run -a dbus-run-session -- \
+            cargo test --locked -p glint-linux --features gtk --test surface_host -- --ignored --nocapture
+      - name: Show the default theme in Sway (layer-shell)
+        if: ${{ !cancelled() }}
+        run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" sway
+      - name: Show it in GNOME (Wayland without layer-shell)
+        if: ${{ !cancelled() }}
+        run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" gnome
+      - name: Show it in Weston (no layer-shell either)
+        if: ${{ !cancelled() }}
+        run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" weston
+      - name: Show it on X11 with two window managers
+        if: ${{ !cancelled() }}
+        run: |
+          for manager in openbox xfwm4; do
+            apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" "$manager"
+          done
+      - name: Print the pictures
+        if: ${{ !cancelled() }}
+        run: |
+          for picture in "$RUNNER_TEMP"/surfaces/*.png; do
+            [ -f "$picture" ] || continue
+            echo "--- $(basename "$picture")"
+            convert "$picture" -resize 1280x -colors 64 png8:- | base64 -w 0
+            echo
+          done

@@ -182,13 +182,13 @@ fn main() -> ExitCode {
 
 /// What shows the surfaces of themes in this session.
 fn surface_backend(session: &PlatformSession) -> Box<dyn SurfaceBackend> {
-    let off = std::env::var_os("GLINT_SURFACES").is_some_and(|value| value == "off");
+    if std::env::var_os("GLINT_SURFACES").is_some_and(|value| value == "off") {
+        return Box::new(HeadlessBackend::new());
+    }
     let host = GlintPaths::resolve()
         .ok()
-        .filter(|_| !off)
-        .and_then(|paths| {
-            glint_windows::surface_host(session, &paths.cache_dir().join("webview2"))
-        });
+        .and_then(|paths| glint_windows::surface_host(session, &paths.cache_dir().join("webview2")))
+        .or_else(|| glint_linux::surface_host(session));
     match host {
         Some(Ok(host)) => host,
         Some(Err(error)) => {
@@ -251,7 +251,9 @@ fn run(args: &Args) -> Option<ExitCode> {
     let requests = stop_requests(&session, &signal);
     let backend = surface_backend(&session);
     let mut runtime = native_runtime(adapter, preferences, backend, RuntimeOptions::resolve());
-    if let Some(system) = glint_windows::system_backend(&session) {
+    let system =
+        glint_windows::system_backend(&session).or_else(|| glint_linux::system_backend(&session));
+    if let Some(system) = system {
         runtime = runtime.with_system(system);
     }
     let mut runtime = runtime.with_observer(move |event| {

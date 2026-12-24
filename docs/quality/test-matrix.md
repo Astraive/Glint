@@ -43,6 +43,8 @@ A pending row stays `not-run` until someone runs it on real hardware and attache
 
 The [native host spikes](../../.github/workflows/native-host-spikes.yml) go one step further and open windows on hosted runners: a headless Sway 1.11 on `ubuntu-latest`, the login session of `macos-latest` and the desktop of `windows-latest`. They change no row above. Those machines have no GPU, no real display and no person, and none is a pinned environment, so their results count as `ci` and are recorded only in the [spike reports](../research/spikes/README.md).
 
+[Native surface hosts](../../.github/workflows/native-hosts.yml) does the same with the product: the real `glint-daemon` shows the default theme in Sway, GNOME Shell, Weston, Openbox and xfwm4 sessions without a screen. What a person still has to see is [in the architecture page](../architecture/surfaces.md#still-to-be-seen-on-a-real-linux-desktop).
+
 ## Pinned toolchains
 
 | Tool | Pin | Where it is pinned |

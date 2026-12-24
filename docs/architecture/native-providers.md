@@ -76,9 +76,9 @@ first, and a failure or a crash puts it back and names what could not be.
 
 ## Not there yet
 
-- Themes get readings on Windows only, through the bridge of their
-  [pages](surfaces.md#the-windows-host-win-003-win-004-win-005-win-008). On Linux
-  and macOS `NativeSystem` is used by tests only until a host opens a page there.
+- Themes get readings on Windows and Linux, through the bridge of their
+  [pages](surfaces.md#the-linux-host-lnx-003-lnx-009-lnx-010). On macOS there is no provider.
+- Workspaces are read and switched on X11 only (LNX-010).
 - Bluetooth and media players have no topic or method in the SDK either.
 - Profiles and themes cannot name these preferences (`integrations` in a manifest
   is refused until SCH-005, #95), and no command or page offers them. Callers of
