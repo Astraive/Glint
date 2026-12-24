@@ -174,7 +174,7 @@ fn a_restarted_surface_comes_back_as_it_was_wanted() {
     let mut runtime = presenting(&home, &backend);
     runtime.desktop_changed(glint_core::DesktopContext {
         locked: true,
-        fullscreen: None,
+        ..glint_core::DesktopContext::default()
     });
     let now = Instant::now();
     runtime.renderer_crashed("dock", now);

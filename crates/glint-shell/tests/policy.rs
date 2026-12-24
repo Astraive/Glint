@@ -33,6 +33,7 @@ fn full_screen(app: &str) -> DesktopContext {
             app: Some(app.to_owned()),
             workspace: None,
         }),
+        ..DesktopContext::default()
     }
 }
 
@@ -113,7 +114,7 @@ fn a_surface_that_does_not_hide_on_a_locked_session_is_tried_again() {
     backend.fail_hide("dock", Some(hung));
     let locked = || DesktopContext {
         locked: true,
-        fullscreen: None,
+        ..DesktopContext::default()
     };
     assert_eq!(shell.desktop_changed(locked())[0].id, "dock");
     assert_eq!(backend.visible_surfaces(), ["dock"]);

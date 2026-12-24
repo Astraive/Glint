@@ -93,6 +93,7 @@ fn surfaces_hide_for_a_full_screen_application_unless_the_user_keeps_them() {
             app: app.map(str::to_owned),
             workspace: workspace.map(str::to_owned),
         }),
+        ..DesktopContext::default()
     };
     let policy = FullscreenPolicy {
         keep_over_apps: ["editor.exe".to_owned()].into(),
@@ -117,7 +118,7 @@ fn surfaces_hide_for_a_full_screen_application_unless_the_user_keeps_them() {
     // Signing in and unlocking are the system's: no setting changes that.
     let locked = DesktopContext {
         locked: true,
-        fullscreen: None,
+        ..DesktopContext::default()
     };
     assert!(never.hides(&locked));
 }
