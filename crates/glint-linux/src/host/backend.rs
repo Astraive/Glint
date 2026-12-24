@@ -279,11 +279,7 @@ impl Shared {
 
     fn displays_changed(self: &Rc<Self>) {
         let shared = self.clone();
-        let settle = std::env::var("GLINT_TRY_SETTLE")
-            .ok()
-            .and_then(|ms| ms.parse().ok())
-            .map_or(SETTLE, Duration::from_millis);
-        glib::timeout_add_local_once(settle, move || shared.displays.set(true));
+        glib::timeout_add_local_once(SETTLE, move || shared.displays.set(true));
     }
 
     /// Follows the size and the scale of `monitor`.
@@ -428,6 +424,7 @@ impl Ui {
             ),
             _ => (None, None),
         };
+        window::settle_font_resolution();
         window::load_style();
         let shared = Rc::new(Shared {
             events,
@@ -560,18 +557,7 @@ impl Ui {
             );
             let backdrop =
                 window::on_outside_click(&self.plan, definition, &window, &place, &reporter);
-            match std::env::var("GLINT_TRY_LATE")
-                .ok()
-                .and_then(|ms| ms.parse().ok())
-            {
-                Some(ms) => {
-                    let reporter = reporter.clone();
-                    glib::timeout_add_local_once(Duration::from_millis(ms), move || {
-                        reporter.wants_page();
-                    });
-                }
-                None => reporter.wants_page(),
-            }
+            reporter.wants_page();
             surface.windows.push(PageWindow {
                 page,
                 place,
@@ -653,9 +639,9 @@ impl Ui {
         Ok(())
     }
 
-    /// Builds every surface again for the displays there are now. A window that
-    /// is moved to another display, or whose scale changes, keeps its old
-    /// picture in WebKitGTK; a new one does not (SPK-003).
+    /// Builds every surface again for the displays there are now. Everything about
+    /// a window can be different then: its display, place, scale and context, and
+    /// whether it is there at all.
     fn displays_changed(&mut self) {
         let topology = window::topology(&window::displays());
         if !self.shared.replaced.take() && topology == self.topology {

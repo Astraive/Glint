@@ -252,6 +252,19 @@ pub(super) fn edge(anchor: Option<Anchor>) -> x11::Edge {
     }
 }
 
+/// Gives pages a font resolution if the desktop names none. WebKitGTK then takes
+/// the one of the display, once something about the displays has changed, and
+/// zooms every page by it: endlessly on a display that reports no size in
+/// millimetres, as virtual ones and some projectors do.
+pub(super) fn settle_font_resolution() {
+    const PER_INCH: i32 = 96 * 1024;
+    if let Some(settings) = gtk4::Settings::default()
+        && settings.gtk_xft_dpi() <= 0
+    {
+        settings.set_gtk_xft_dpi(PER_INCH);
+    }
+}
+
 /// Loads the style of Glint's mark. Theme code has no part in it.
 pub(super) fn load_style() {
     if let Some(display) = gdk::Display::default() {

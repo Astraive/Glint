@@ -92,28 +92,6 @@ impl Document {
                 &[],
             ));
         }
-        if std::env::var_os("GLINT_TRY_JS").is_some() {
-            self.content.add_script(&UserScript::new(
-                r#"(() => {
-  let frames = 0;
-  const count = () => { frames++; requestAnimationFrame(count); };
-  requestAnimationFrame(count);
-  const say = (when) => {
-    const e = document.elementFromPoint(20, 20);
-    const all = [...document.querySelectorAll('body *')].slice(0, 12).map((x) => {
-      const r = x.getBoundingClientRect(); const c = getComputedStyle(x);
-      return x.tagName + '.' + x.className + ' ' + [r.x, r.y, r.width, r.height].map(Math.round) + ' o' + c.opacity + ' ' + c.color + ' ' + c.backgroundColor;
-    });
-    window.webkit.messageHandlers.glint.postMessage('diag ' + JSON.stringify({ when, path: location.pathname, w: innerWidth, h: innerHeight, dpr: devicePixelRatio, vis: document.visibilityState, frames, at: e?.tagName, text: document.body?.innerText?.slice(0, 60), root: document.documentElement.outerHTML.slice(0, 200), dark: matchMedia('(prefers-color-scheme: dark)').matches, all }));
-  };
-  setTimeout(() => say(300), 300); setTimeout(() => say(3000), 3000);
-})();"#,
-                UserContentInjectedFrames::TopFrame,
-                UserScriptInjectionTime::Start,
-                &[],
-                &[],
-            ));
-        }
         self.expected.set(true);
         self.view.load_uri(&self.url.borrow());
     }
@@ -138,10 +116,6 @@ fn content(
     content.connect_script_message_received(Some("glint"), move |_, value| {
         // A frame could post as well, but the policy never lets one load.
         let text = value.to_str();
-        if text.starts_with("diag ") {
-            eprintln!("{text}");
-            return;
-        }
         if !policy.borrow_mut().observe_message(&text) {
             events.message(&text);
         }
