@@ -830,6 +830,7 @@ fn profile_schema_matches_the_parser() {
             "wallpaper",
             "layout",
             "monitors",
+            "workspaces",
             "tokenOverrides"
         ])
     );
