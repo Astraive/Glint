@@ -34,6 +34,17 @@ export interface AskDialogProps {
   finalFocus: () => HTMLElement | null;
 }
 
+/** Text that needs scrolling can have the focus, so that the arrow keys scroll it. */
+function reachable(body: HTMLElement | null) {
+  if (body === null || typeof ResizeObserver === "undefined") return;
+  const resize = new ResizeObserver(() => {
+    if (body.scrollHeight > body.clientHeight) body.tabIndex = 0;
+    else body.removeAttribute("tabindex");
+  });
+  resize.observe(body);
+  return () => resize.disconnect();
+}
+
 export function AskDialog({ ask, onDismiss, finalFocus }: AskDialogProps) {
   // The last question stays readable while the dialog closes.
   const last = useRef<Ask | null>(null);
@@ -68,7 +79,12 @@ export function AskDialog({ ask, onDismiss, finalFocus }: AskDialogProps) {
               <DialogDescription className="dialog-lead">{shown.description}</DialogDescription>
             </header>
             {(shown.details || shown.choices) && (
-              <div className="dialog-body" key={shown.title}>
+              <section
+                className="dialog-body"
+                key={shown.title}
+                ref={reachable}
+                aria-label="Details"
+              >
                 {shown.details}
                 {shown.choices && (
                   <ul className="choices">
@@ -81,7 +97,7 @@ export function AskDialog({ ask, onDismiss, finalFocus }: AskDialogProps) {
                     ))}
                   </ul>
                 )}
-              </div>
+              </section>
             )}
             <footer className="dialog-answers">
               <DialogClose className="button">

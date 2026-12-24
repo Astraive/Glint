@@ -368,6 +368,20 @@ const NAME = `(e) => e.getAttribute("aria-label") ?? (e.labels?.[0] ?? e).innerT
  * control and shows where it is, and nothing moves once motion is off.
  */
 async function accessible(page, title) {
+  try {
+    await audit(page, title);
+  } catch (error) {
+    if (!(error instanceof assert.AssertionError)) throw error;
+    // The other pages are looked at all the same, and the run fails at its end.
+    console.log(`${title}: ${error.message}`);
+    mistakes.push(title);
+    await page.send("Emulation.setEmulatedMedia", { features: [] });
+  }
+}
+
+const mistakes = [];
+
+async function audit(page, title) {
   await page.run(axe);
   for (const scheme of ["dark", "light"]) {
     await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "prefers-reduced-motion", value: "reduce" }] });
@@ -1077,6 +1091,7 @@ async function main() {
   await again.press("Check again");
   await again.waitWords("Everything from official.default");
 
+  assert.deepEqual(mistakes, [], "everybody can use every page and question");
   console.log("\nPASS: the manager works in its real window");
 }
 
