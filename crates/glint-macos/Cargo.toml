@@ -1,6 +1,6 @@
 [package]
 name = "glint-macos"
-description = "Glint macOS capability discovery and owned status item lifecycle."
+description = "Glint macOS surface host, capability discovery and owned status item lifecycle."
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
