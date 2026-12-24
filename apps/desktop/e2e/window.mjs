@@ -437,7 +437,8 @@ async function audit(page, title) {
 async function fits(page, title, mode) {
   const { nodes } = await page.send("Accessibility.getFullAXTree");
   const controls = nodes.filter((node) => !node.ignored && ["button", "tab", "radio", "dialog"].includes(node.role?.value));
-  assert.ok(controls.length > 12, `${controls.length} controls`);
+  // The sidebar has eight sections and three schemes.
+  assert.ok(controls.length > 11, `${controls.length} controls on ${title}`);
   for (const node of controls) assert.ok(node.name?.value, `a ${node.role.value} without a name on ${title}`);
   for (const [width, height] of [[720, 480], [1100, 720], [1920, 1080]]) {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });

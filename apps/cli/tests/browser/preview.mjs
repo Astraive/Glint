@@ -90,10 +90,9 @@ async function sample(browser) {
   const preview = await start("preview", join(repository, "themes/default"), "--platform", "linux:hyprland");
   const stage = await browser.open(preview.url, size);
   const panel = await browser.frame("/dist/panel/index.html");
-  await panel.until(`document.body.innerText.includes("30 %")`);
-  const text = await panel.text();
-  console.log(JSON.stringify(text));
-  assert.ok(text.includes("80 %"), "the battery");
+  // Volume and battery: each reading comes by itself.
+  for (const percent of [30, 80]) await panel.until(`document.body.innerText.includes("${percent} %")`);
+  console.log(JSON.stringify(await panel.text()));
   const workspaces = `[...document.querySelectorAll("[aria-label^='Workspace ']")]`;
   assert.equal(await panel.evaluate(`${workspaces}.length`), 3);
   await panel.evaluate(`${workspaces}[1].click()`);
