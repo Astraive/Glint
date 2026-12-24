@@ -39,6 +39,8 @@ glint-registry = { path = "../../../crates/glint-registry" }
 glint-schema = { path = "../../../crates/glint-schema" }
 glint-sources = { path = "../../../crates/glint-sources" }
 glint-storage = { path = "../../../crates/glint-storage" }
+# Stable monitor keys for the layout editor (PRF-005).
+glint-surfaces = { path = "../../../crates/glint-surfaces" }
 # The sign-ins of the credential manager, for a private repository (SRC-004).
 glint-windows = { path = "../../../crates/glint-windows" }
 # Preview pictures are decoded here and drawn again as PNG (MGR-013).

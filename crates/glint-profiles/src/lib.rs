@@ -23,7 +23,8 @@
 //! 4. [`Layer::User`]: token overrides (validated against the closed token
 //!    registry) and the wallpaper choice.
 //! 5. [`Layer::Monitor`]: per-monitor placement and visibility, validated by
-//!    `glint-surfaces` on top of the theme's own placement.
+//!    `glint-surfaces` on top of the theme's own placement; then per
+//!    workspace, where the host has them.
 //! 6. [`Layer::HostRestriction`]: reduced motion, contrast safety and
 //!    capability enforcement. Always wins.
 //!
@@ -103,7 +104,7 @@ pub use plan::{
     Fallback, Layer, MonitorOverride, ResolvedPlan, ResolvedSurface, ResolvedToken,
     ResolvedWallpaper, SurfaceStatus, WallpaperSource,
 };
-pub use resolve::{REDUCED_MOTION_DURATION, WALLPAPER_ASSET, resolve};
+pub use resolve::{REDUCED_MOTION_DURATION, WALLPAPER_ASSET, WORKSPACES_CAPABILITY, resolve};
 
 /// Stability label of the resolver's precedence and plan shape. It stays
 /// `"proposed"` until stabilized by tests and an ADR.

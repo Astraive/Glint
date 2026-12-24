@@ -136,6 +136,23 @@
         }
       }
     },
+    "workspaces": {
+      "description": "Per-workspace placement overrides, only where the host has workspaces: the workspace's number, then surface ID, then a placement object as under monitors.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[1-9][0-9]?$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "maxLength": 136,
+          "pattern": "^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|custom:[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)+)$"
+        },
+        "additionalProperties": {
+          "type": "object"
+        }
+      }
+    },
     "tokenOverrides": {
       "description": "Semantic token overrides, e.g. background.default.",
       "type": "object",

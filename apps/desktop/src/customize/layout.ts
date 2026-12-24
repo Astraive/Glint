@@ -25,6 +25,8 @@ export interface Display {
   safe: Rect;
   /** False for a monitor that is not there now, drawn with a common size. */
   connected: boolean;
+  /** It is the main monitor now. */
+  main: boolean;
 }
 
 /** Everything snaps to this grid. */
@@ -40,7 +42,12 @@ const NOMINAL = { width: 360, height: 240 };
 
 const ABSENT: Pick<Display, "width" | "height" | "safe"> = { width: 1920, height: 1080, safe: { x: 0, y: 0, width: 1920, height: 1080 } };
 
-/** The two roles a profile can name on every computer, and any other monitor in `named`. */
+const ORDER = ["second", "third", "fourth"];
+
+/**
+ * The two roles a profile can name on every computer, then the connected monitors
+ * by themselves (PRF-005) and any other one in `named`.
+ */
 export function displaysOf(monitors: readonly Monitor[] | null, named: readonly string[] = []): Display[] {
   const shape = (monitor: Monitor | undefined) => {
     if (monitor === undefined) return { ...ABSENT, connected: false };
@@ -54,11 +61,18 @@ export function displaysOf(monitors: readonly Monitor[] | null, named: readonly 
     };
   };
   const all = monitors ?? [];
+  const main = all.find(({ primary }) => primary);
+  // The core counts them in the order of their keys.
+  const others = all.filter(({ primary }) => !primary).sort((a, b) => ((a.key ?? "") < (b.key ?? "") ? -1 : 1));
+  const own = [...(main ? [main] : []), ...others].flatMap((monitor) => (monitor.key ? [{ ...monitor, key: monitor.key }] : []));
+  const now = (monitor: Monitor) => (monitor.primary ? "main" : (ORDER[others.findIndex(({ key }) => key === monitor.key)] ?? "another one"));
+  const roles = ["primary", "secondary", ...own.map(({ key }) => key)];
   return [
-    { key: "primary", title: "Main monitor", ...shape(all.find(({ primary }) => primary)) },
-    { key: "secondary", title: "Second monitor", ...shape(all.find(({ primary }) => !primary)) },
+    { key: "primary", title: "Main monitor", main: true, ...shape(main) },
+    { key: "secondary", title: "Second monitor", main: false, ...shape(others[0]) },
+    ...own.map((monitor) => ({ key: monitor.key, title: `${monitor.width} × ${monitor.height}, now ${now(monitor)}`, main: monitor.primary, ...shape(monitor) })),
     // Which one it is only that monitor's own computer can tell.
-    ...named.filter((key) => key !== "primary" && key !== "secondary").map((key) => ({ key, title: `Monitor ${key}`, ...shape(undefined) })),
+    ...named.filter((key) => !roles.includes(key)).map((key) => ({ key, title: `Monitor ${key}`, main: false, ...shape(undefined) })),
   ];
 }
 

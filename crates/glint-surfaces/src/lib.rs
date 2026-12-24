@@ -19,6 +19,8 @@
 //!   discovery and an OS-free [`HeadlessBackend`] (SRF-002);
 //! - a pure [`SurfacePlacement::resolve`] geometry pass over a host display
 //!   snapshot (SRF-003);
+//! - stable monitor keys ([`display_keys`]) and the user's places for single
+//!   monitors and workspaces over that snapshot ([`SurfacePlaces`], PRF-005);
 //! - portable [`select_surface`] fallback selection and [`recover_surface`]
 //!   backend recovery following a renderer crash (SRF-004);
 //! - **TypeScript types** ([`typescript_module`]) for
@@ -121,6 +123,7 @@ mod error;
 mod fallback;
 mod json;
 mod layout;
+mod monitors;
 mod placement;
 mod policy;
 mod typegen;
@@ -152,6 +155,10 @@ pub use fallback::{
 pub use layout::{
     DisplayGeometry, DisplayRotation, DisplayTopology, LayoutError, LayoutRequest, LogicalPoint,
     LogicalRect, LogicalSize, PhysicalInsets, PhysicalRect, ResolvedPlacement,
+};
+pub use monitors::{
+    DisplayIdentity, DisplayPlace, PRIMARY_MONITOR, PlaceOverride, SECONDARY_MONITOR,
+    SurfacePlaces, display_keys,
 };
 pub use placement::{
     Anchor, MAX_LOGICAL_PX, MAX_MARGIN_PX, MonitorTarget, PLACEMENT_FIELDS, PlacementKind,

@@ -20,8 +20,8 @@ use glint_platform::{
 };
 use glint_profiles::{
     Diagnostic, HostEnvironment, HostFacts, LockedThemes, ResolvedPlan, SurfaceReport,
-    SurfaceStatus, ThemeInput, ThemeLookup, ThemeProvider, ThemeSet, Unavailable, check_lock,
-    generate_lock, inspect, resolve,
+    SurfaceStatus, ThemeInput, ThemeLookup, ThemeProvider, ThemeSet, Unavailable,
+    WORKSPACES_CAPABILITY, check_lock, generate_lock, inspect, resolve,
 };
 use glint_schema::{
     MAX_TOKENS_BYTES, PackageKey, PackageKind, PackageOrigin, PackageRelease, Profile, ProfileLock,
@@ -409,6 +409,7 @@ fn selection(
     let mut surfaces = Vec::new();
     let mut skipped = Vec::new();
     let mut grants = BTreeMap::new();
+    let mut places = BTreeMap::new();
     for surface in plan.surfaces.values() {
         let digest = store_digest(&surface.theme.digest);
         // The default theme fills in what the user's theme does not have. Where
@@ -455,6 +456,9 @@ fn selection(
                 }
                 _ => {
                     grants.insert(surface.id.clone(), allowed);
+                    if !surface.monitors.is_empty() || !surface.workspaces.is_empty() {
+                        places.insert(surface.id.clone(), surface.places());
+                    }
                     surfaces.push(surface.definition.clone());
                 }
             },
@@ -473,6 +477,7 @@ fn selection(
         activation,
         surfaces,
         grants,
+        places,
         skipped,
         resolution,
     })
@@ -534,7 +539,7 @@ fn default_input() -> Result<ThemeInput, DaemonError> {
 /// that is not usable now.
 fn environment(snapshot: &CapabilitySnapshot) -> HostEnvironment {
     registry::registered_ids()
-        .filter(|id| id.starts_with("surface."))
+        .filter(|id| id.starts_with("surface.") || *id == WORKSPACES_CAPABILITY)
         .filter(|id| capability(id).is_none_or(|id| !snapshot.availability(&id).is_usable()))
         .fold(HostEnvironment::new(), |host, id| {
             host.with_unusable_capability(id)

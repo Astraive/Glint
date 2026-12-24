@@ -238,7 +238,7 @@ fn glint_has_no_part_in_signing_in_or_unlocking() {
     assert_eq!(backend.visible_surfaces(), [FAKE]);
     let locked = DesktopContext {
         locked: true,
-        fullscreen: None,
+        ..DesktopContext::default()
     };
     assert!(shell.desktop_changed(locked).is_empty());
     assert!(backend.visible_surfaces().is_empty());
