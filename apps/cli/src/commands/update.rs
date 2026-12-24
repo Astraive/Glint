@@ -71,19 +71,14 @@ pub fn update(
             "name the theme to update; `glint theme update --check` looks at all of them",
         ));
     };
-    if undo {
-        if yes || allow.is_some() {
-            return Err(CliError::usage(
-                "`--undo` asks nothing: the earlier version has the permissions it had",
-            ));
-        }
-        return go_back(theme);
-    }
     let allow: Vec<&str> = allow
         .into_iter()
         .flat_map(|list| list.split(','))
         .map(str::trim)
         .collect();
+    if undo {
+        return go_back(theme, yes, &allow, json, terminal);
+    }
     update_one(theme, yes, &allow, json, terminal)
 }
 
@@ -231,6 +226,7 @@ fn look(
         let source = parse_theme_source(&package.source_locator)
             .map_err(|error| source_url_error(&error))?;
         if let ThemeSource::Git { url, reference, .. } = &source {
+            registries.allow_git()?;
             let commit = registries
                 .git()
                 .resolve(url, reference.as_deref())
@@ -475,15 +471,59 @@ fn update_one(
 }
 
 /// `glint theme update --undo THEME`: the version that the last update
-/// replaced, in every profile that has the newer one.
-fn go_back(theme: &str) -> Result<Success, CliError> {
-    let (look, _) = send(theme, None, None)?;
+/// replaced, in the profiles it changed. Asks only when that version had a
+/// permission that the newer one does not ask for.
+fn go_back(
+    theme: &str,
+    yes: bool,
+    allow: &[&str],
+    json: bool,
+    terminal: Terminal,
+) -> Result<Success, CliError> {
+    let (look, route) = send(theme, None, None)?;
+    let shown = update_json(&look, "available");
+    let mut permissions = look.kept.clone();
+    if yes {
+        permissions.extend(allow.iter().map(|id| (*id).to_owned()));
+    } else if !look.restored.is_empty() {
+        let (newer, earlier) = (&look.from.version, &look.to.version);
+        let question = format!(
+            "{}\nGo back from {} {newer} to {earlier} and allow it again: {}?",
+            changes(&look),
+            look.to.id,
+            look.restored.join(", "),
+        );
+        let needs = format!(
+            "`glint theme update --undo` changes {} from {newer} to {earlier}, which was allowed \
+             what {newer} does not ask for; that stays off without `--allow {}`",
+            look.to.id,
+            look.restored.join(","),
+        );
+        let agreed = super::confirm(&question, &needs, json, terminal)
+            .map_err(|error| error.with_detail("update", shown.clone()))?;
+        if !agreed {
+            let mut data = update_json(&look, "declined");
+            data["route"] = json!(route);
+            return Ok(Success {
+                data,
+                text: format!("{} {newer} stays as it is", look.to.id),
+            });
+        }
+        permissions.extend(look.restored.iter().cloned());
+    }
     let approval = UpdateApproval {
         digest: look.to.digest,
-        permissions: Vec::new(),
+        permissions,
     };
-    let (done, route) = send(&look.from.digest, None, Some(approval))?;
-    Ok(finished(&done, "undone", route))
+    let (done, route) = send(&look.from.digest, None, Some(approval))
+        .map_err(|error| error.with_detail("update", shown))?;
+    let mut undone = finished(&done, "undone", route);
+    for id in &look.restored {
+        if !done.restored.contains(id) {
+            undone.text.push_str(&format!("\n  stays off: {id}"));
+        }
+    }
+    Ok(undone)
 }
 
 fn finished(done: &ThemeUpdateReply, state: &str, route: &str) -> Success {
@@ -494,7 +534,7 @@ fn finished(done: &ThemeUpdateReply, state: &str, route: &str) -> Success {
         done.to.version,
         changes(done)
     );
-    if state == "updated" {
+    if state == "updated" && !done.profiles.is_empty() {
         text.push_str(&format!(
             "\n  {} stays installed; `glint theme update --undo {}` goes back to it.",
             done.from.version, done.to.id
@@ -512,8 +552,8 @@ fn finished(done: &ThemeUpdateReply, state: &str, route: &str) -> Success {
 /// What an update changes, for a person.
 fn changes(update: &ThemeUpdateReply) -> String {
     let mut lines = Vec::new();
-    for id in &update.added {
-        let line = update
+    let explained = |id: &String| {
+        update
             .to
             .permissions
             .iter()
@@ -528,8 +568,13 @@ fn changes(update: &ThemeUpdateReply) -> String {
                         permission.reason
                     )
                 },
-            );
-        lines.push(format!("  new permission: {line}"));
+            )
+    };
+    for id in &update.added {
+        lines.push(format!("  new permission: {}", explained(id)));
+    }
+    for id in &update.restored {
+        lines.push(format!("  allowed again: {}", explained(id)));
     }
     for id in &update.kept {
         lines.push(format!("  still allowed: {id}"));
@@ -584,13 +629,15 @@ fn surface(change: &SurfaceChange) -> String {
 fn update_json(update: &ThemeUpdateReply, state: &str) -> Value {
     let release =
         |review: &ThemeReviewReply| json!({ "version": review.version, "digest": review.digest });
-    let added: Vec<Value> = update
-        .to
-        .permissions
-        .iter()
-        .filter(|permission| update.added.contains(&permission.id))
-        .map(permission_json)
-        .collect();
+    let explained = |ids: &[String]| -> Vec<Value> {
+        update
+            .to
+            .permissions
+            .iter()
+            .filter(|permission| ids.contains(&permission.id))
+            .map(permission_json)
+            .collect()
+    };
     let profiles: Vec<Value> = update
         .profiles
         .iter()
@@ -619,9 +666,10 @@ fn update_json(update: &ThemeUpdateReply, state: &str) -> Value {
         "from": release(&update.from),
         "to": release(&update.to),
         "permissions": {
-            "added": added,
+            "added": explained(&update.added),
             "removed": update.removed,
             "kept": update.kept,
+            "restored": explained(&update.restored),
         },
         "profiles": profiles,
     })

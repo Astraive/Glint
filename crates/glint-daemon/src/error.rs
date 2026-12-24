@@ -47,8 +47,8 @@ pub enum ErrorCode {
     /// The package is not an update of the installed theme: another theme,
     /// another source, or not a newer version. Nothing was changed.
     NotAnUpdate,
-    /// The update asks for more permissions than the user approved (INS-008).
-    /// Nothing was changed.
+    /// The update asks for more permissions than the user approved (INS-008),
+    /// or going back would allow some again. Nothing was changed.
     PermissionNotApproved,
     /// No update of the theme is left to go back from.
     NoEarlierRelease,
@@ -135,7 +135,8 @@ pub enum DaemonError {
     NativeNotApproved(Vec<SettingRef>),
     /// The package is not an update of the installed theme, and why.
     NotAnUpdate(String),
-    /// These permissions are new, or now required, and were not approved.
+    /// These permissions are new, now required, or would be allowed again, and
+    /// were not approved.
     PermissionNotApproved(Vec<&'static str>),
     /// There is no update of this theme to go back from.
     NoEarlierRelease(String),
@@ -289,7 +290,7 @@ impl fmt::Display for DaemonError {
             DaemonError::NotAnUpdate(detail) => f.write_str(detail),
             DaemonError::PermissionNotApproved(permissions) => write!(
                 f,
-                "the update needs your approval for {}; nothing was changed",
+                "this needs your approval for {}; nothing was changed",
                 permissions.join(", ")
             ),
             DaemonError::NoEarlierRelease(theme) => write!(

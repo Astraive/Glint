@@ -127,6 +127,52 @@ fn an_update_is_shown_approved_made_and_taken_back() {
     }
 }
 
+/// A permission that the newer version did not ask for is not switched on again
+/// by going back, unless the user says so.
+#[test]
+fn going_back_asks_before_it_allows_a_permission_again() {
+    for with_core in [false, true] {
+        let (fixture, _) = Fixture::new();
+        let core = with_core.then(|| Daemon::start(&fixture.home.root()));
+        fixture.glint(&["theme", "install", "official/mono"], OK, None);
+        fixture.glint(&["theme", "use", "official.mono"], OK, None);
+        let update = ["theme", "update", "official.mono", "--yes"];
+        list(&fixture, &[("1.1.0", &["surface.panel", WRITE])]);
+        let allowed = [&update[..], &["--allow", WRITE]].concat();
+        fixture.glint(&allowed, OK, None);
+        list(&fixture, &[("1.2.0", &["surface.panel"])]);
+        fixture.glint(&update, OK, None);
+        let before = fixture.home.state();
+
+        let undo = ["theme", "update", "--undo", "official.mono"];
+        let asked = fixture.glint(&undo, USAGE, None);
+        assert_eq!(asked["error"]["code"], "GLINT_CLI_CONFIRMATION_REQUIRED");
+        let shown = &asked["error"]["details"]["update"]["permissions"];
+        assert_eq!(shown["restored"][0]["id"], WRITE);
+        assert_eq!(shown["added"], json!([]));
+        let revert = fixture.error(&["theme", "revert"], PERMISSION_DENIED);
+        assert_eq!(revert, "GLINT_DAEMON_PERMISSION_NOT_APPROVED");
+        assert_eq!(fixture.home.state(), before, "asking changes nothing");
+
+        // One route says yes to it, the other one leaves it off.
+        let mut answer = [&undo[..], &["--yes"]].concat();
+        if with_core {
+            answer.extend(["--allow", WRITE]);
+        }
+        let undone = fixture.glint(&answer, OK, Some("themeUpdate"));
+        assert_eq!(undone["data"]["state"], "undone");
+        assert_eq!(active(&fixture)["version"], "1.1.0");
+        let back = undone["data"]["permissions"]["restored"]
+            .as_array()
+            .unwrap();
+        assert_eq!(back.len(), usize::from(with_core));
+        let list = fixture.glint(&["permissions", "list"], OK, Some("permissionGrants"));
+        let grants = list["data"]["grants"].as_array().unwrap();
+        assert_eq!(grants.len(), usize::from(with_core), "{list}");
+        drop(core);
+    }
+}
+
 /// PRF-007: a theme that its registry no longer has stays as it is.
 #[test]
 fn a_theme_that_was_deleted_at_its_source_stays() {
@@ -181,6 +227,21 @@ fn a_moved_branch_is_an_update_only_with_a_new_version() {
     let now = active(&fixture);
     assert_eq!(now["version"], "1.1.0");
     assert_eq!(now["source"]["commit"], second);
+
+    // Themes from registries only: its server is not even asked.
+    let config = home.root().join("config");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("config.toml"),
+        "[packages]\nallow_external_git = false\n",
+    )
+    .unwrap();
+    fixture.internet.requests();
+    assert_eq!(
+        fixture.error(&update, PERMISSION_DENIED),
+        "GLINT_CLI_GIT_NOT_ALLOWED"
+    );
+    assert!(fixture.internet.requests().is_empty(), "nobody is asked");
 }
 
 /// A file has no source, and says so.

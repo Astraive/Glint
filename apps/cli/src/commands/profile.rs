@@ -160,7 +160,14 @@ fn change(what: &str, request: GlintRequest) -> Result<Success, CliError> {
 /// `glint theme revert`: the theme that was active before, in the profile it
 /// was active in. A second revert comes back.
 pub fn revert() -> Result<Success, CliError> {
-    let (body, route) = ask(GlintRequest::ThemeRevert)?;
+    let (body, route) = ask(GlintRequest::ThemeRevert).map_err(|mut error| {
+        if error.code == "GLINT_DAEMON_PERMISSION_NOT_APPROVED" {
+            error.message.push_str(
+                "; `glint theme update --undo THEME` or `glint theme update THEME` shows it and asks",
+            );
+        }
+        error
+    })?;
     Ok(theme::activation(&theme::activation_reply(body)?, route))
 }
 

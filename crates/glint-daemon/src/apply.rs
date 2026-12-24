@@ -182,13 +182,20 @@ fn base_of(
 
 /// What to activate to go back: the base release of before, in the profile
 /// that was active then. The rest of that profile is as it is now.
-fn previous(installer: &Installer) -> Result<ApplyTarget, DaemonError> {
+fn previous(
+    installer: &mut Installer,
+    snapshot: &CapabilitySnapshot,
+) -> Result<ApplyTarget, DaemonError> {
     let before = installer.previous_theme()?;
     if before.profile_id == SAFE_MODE_PROFILE {
         return Ok(ApplyTarget::SafeMode);
     }
     let package = installer.find(&before.package_digest)?;
     let mut profile = installer.editable_profile(&before.profile_id)?;
+    // A present release that is gone allows nothing, and cannot be compared.
+    if let Ok(present) = base_of(installer, snapshot, &profile) {
+        update::refuse_unseen(installer, &before.profile_id, &present, &package)?;
+    }
     let release = package
         .release()
         .ok_or_else(|| InstallError::StoreCorrupt {
@@ -244,7 +251,7 @@ fn plan_target(
 ) -> Result<DesiredState, DaemonError> {
     let mut whole_profile = None;
     let target = match request.target {
-        ApplyTarget::Previous => previous(installer)?,
+        ApplyTarget::Previous => previous(installer, snapshot)?,
         ApplyTarget::Stored(id) => ApplyTarget::Profile(Box::new(installer.editable_profile(&id)?)),
         ApplyTarget::Surface {
             profile,
