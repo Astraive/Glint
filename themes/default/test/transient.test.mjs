@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { audit, everything, focused, host, manifest, names, open, settle } from "./host.mjs";
+import { audit, everything, focused, host, manifest, names, open, settle, shows } from "./host.mjs";
 
 const without = (...ids) =>
   Object.fromEntries(Object.entries(everything).filter(([id]) => !ids.includes(id)));
@@ -20,7 +20,7 @@ test("a message shows itself for a moment and never takes the focus", async () =
 
   mock.setReading({ topic: "battery", percent: 18, charging: false });
   await page.until("document.body.innerText.includes('Battery low')");
-  assert.ok(mock.shown.has("notification"));
+  await shows(mock, "notification");
   // There is nothing to reach, and the focus stays where it was.
   assert.equal(await page.evaluate("document.activeElement === document.body"), true);
   assert.equal(
@@ -166,7 +166,7 @@ for (const [level, reading, write, louder] of [
     await tell(mock, level);
     await page.until("document.body.innerText.includes('55 %')");
     assert.ok((await page.text()).includes(louder));
-    assert.ok(mock.shown.has(id));
+    await shows(mock, id);
     assert.equal(await page.evaluate("document.activeElement === document.body"), true);
     await settle(page, 250);
     await audit(page, id);
