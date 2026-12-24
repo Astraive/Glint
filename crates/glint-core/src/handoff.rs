@@ -192,6 +192,39 @@ pub fn hand_over(
     wait: Duration,
 ) -> Result<ResponseBody, HandoffError> {
     let request = intent.request().map_err(HandoffError::Intent)?;
+    send(paths, &request, wait)
+}
+
+/// Asks the core that runs on `paths` to stop and waits until it has given its
+/// place up, each at most `wait` long. `Ok(false)` when none runs.
+///
+/// # Errors
+///
+/// [`HandoffError`]. The core is never ended by force.
+pub fn stop_running_core(paths: &GlintPaths, wait: Duration) -> Result<bool, HandoffError> {
+    match send(paths, &GlintRequest::Shutdown, wait) {
+        Ok(_) => {}
+        Err(HandoffError::NoCore) => return Ok(false),
+        Err(error) => return Err(error),
+    }
+    let started = Instant::now();
+    while !matches!(probe_instance(paths), Ok(InstanceProbe::Free)) {
+        if started.elapsed() >= wait {
+            return Err(HandoffError::Unreachable {
+                waited: wait,
+                last: IpcError::new(IpcCode::Timeout, "the core did not finish stopping"),
+            });
+        }
+        std::thread::sleep(HANDOFF_RETRY);
+    }
+    Ok(true)
+}
+
+fn send(
+    paths: &GlintPaths,
+    request: &GlintRequest,
+    wait: Duration,
+) -> Result<ResponseBody, HandoffError> {
     let started = Instant::now();
     loop {
         // Its own answer can take as long as the core lets an operation run.

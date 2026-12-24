@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" role="img" aria-labelledby="title">
+  <title id="title">Mercury preview: a round graphite clock with a ring of chrome</title>
+  <defs>
+    <linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#3b3e45"/>
+      <stop offset=".4" stop-color="#f5f6f7"/>
+      <stop offset=".55" stop-color="#c4c7cd"/>
+      <stop offset="1" stop-color="#2e3036"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="#141518"/>
+  <circle cx="320" cy="180" r="130" fill="#1b1c20"/>
+  <circle cx="320" cy="180" r="125" fill="none" stroke="url(#chrome)" stroke-width="7"/>
+  <g fill="#f5f6f7">
+    <path d="M262 150h26l4 4-4 4h-26l-4-4zM256 160l4 4v18l-4 4-4-4v-18zM294 160l4 4v18l-4 4-4-4v-18z"/>
+    <path d="M262 188h26l4 4-4 4h-26l-4-4zM322 160l4 4v28l-4 4-4-4v-28zM310 164l4 5-4 5-4-5zM310 180l4 5-4 5-4-5z"/>
+    <path d="M340 150h26l4 4-4 4h-26l-4-4zM340 188h26l4 4-4 4h-26l-4-4zM372 160l4 4v28l-4 4-4-4v-28z"/>
+  </g>
+  <rect x="268" y="214" width="104" height="8" rx="2" fill="#a9adb5"/>
+</svg>
