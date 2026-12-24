@@ -226,7 +226,7 @@ impl SystemBackend for LinuxSystem {
             Topic::Network => {
                 network::online(&mut self.system()?).map(|online| SystemEvent::Network { online })
             }
-            Topic::Clock | Topic::Workspaces => Err(no_provider(topic)),
+            Topic::Clock | Topic::Workspaces | Topic::Brightness => Err(no_provider(topic)),
         }
     }
 
@@ -235,7 +235,7 @@ impl SystemBackend for LinuxSystem {
             Topic::Audio => audio::watch(&self.audio, changed),
             Topic::Battery => watch::service(&self.system_bus, power::SERVICE, changed),
             Topic::Network => watch::service(&self.system_bus, network::SERVICE, changed),
-            Topic::Clock | Topic::Workspaces => Err(no_provider(topic)),
+            Topic::Clock | Topic::Workspaces | Topic::Brightness => Err(no_provider(topic)),
         }
     }
 }

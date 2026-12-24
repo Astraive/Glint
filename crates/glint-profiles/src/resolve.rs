@@ -303,7 +303,7 @@ fn resolve_surfaces<'a, P: ThemeProvider + ?Sized>(
         let mut layout = Map::new();
         if let Some(keys) = profile.layout.get(id) {
             let pointer = child_pointer("/layout", id);
-            match refine_placement(id, surface, keys.clone()) {
+            match SurfaceDefinition::refined(id, surface, &[keys]) {
                 Ok(refined) if !keys.is_empty() => {
                     definition = refined;
                     placement_layer = Layer::User;
@@ -737,9 +737,8 @@ fn apply_monitors(
             }
             let mut placement = surface.definition.placement.clone();
             if !placement_keys.is_empty() {
-                let mut keys = theme_surface.layout.clone();
-                keys.extend(placement_keys);
-                match refine_placement(id, theme_surface.theme, keys) {
+                let layers = [&theme_surface.layout, &placement_keys];
+                match SurfaceDefinition::refined(id, theme_surface.theme, &layers) {
                     Ok(refined) => {
                         placement = refined.placement;
                         changed = true;
@@ -793,22 +792,4 @@ fn invalid_placement(
             err.message()
         ),
     )
-}
-
-/// The theme's own placement with the user's or a monitor's keys laid over
-/// it, validated (with the theme's behaviour) by `glint-surfaces`.
-fn refine_placement(
-    id: &str,
-    theme_surface: &Surface,
-    keys: Map<String, Value>,
-) -> Result<SurfaceDefinition, glint_surfaces::SurfaceError> {
-    let mut placement = theme_surface.placement.clone().unwrap_or_default();
-    placement.extend(keys);
-    let mut object = Map::new();
-    object.insert("entry".into(), Value::String(theme_surface.entry.clone()));
-    object.insert("placement".into(), Value::Object(placement));
-    if let Some(behavior) = &theme_surface.behavior {
-        object.insert("behavior".into(), Value::Object(behavior.clone()));
-    }
-    SurfaceDefinition::parse(id, &Value::Object(object))
 }

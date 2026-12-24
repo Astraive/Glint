@@ -50,7 +50,7 @@ describe("settings defaults", () => {
       "Glint does not start by itself yet.",
       "The one Glint asks first, branch main",
       "by itself, every 1 day",
-      "Only the command line reads these sources so far",
+      "The Discover page lists what they offer.",
       "empty",
       "schema 7, quick_check ok",
       "no interrupted install, removal or apply",

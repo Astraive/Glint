@@ -1,0 +1,57 @@
+.calendar {
+  gap: var(--glint-space-md);
+  padding: var(--glint-space-lg);
+}
+
+.today {
+  font-size: calc(var(--glint-font-size-large) * 1.4);
+}
+
+.weekday {
+  display: block;
+  color: var(--glint-text-secondary);
+  font-size: var(--glint-font-size-base);
+}
+
+.month {
+  display: flex;
+  align-items: center;
+  gap: var(--glint-space-xs);
+}
+
+.month h2 {
+  flex: 1;
+}
+
+.month button {
+  justify-content: center;
+  min-width: 28px;
+}
+
+table {
+  flex: 1;
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+  text-align: center;
+}
+
+th {
+  color: var(--glint-text-secondary);
+  font-size: var(--glint-font-size-small);
+  font-weight: var(--glint-font-weight-regular);
+}
+
+[aria-current="date"] {
+  border-radius: var(--glint-radius-md);
+  background: var(--metal);
+  color: var(--glint-text-on-accent);
+  font-weight: var(--glint-font-weight-strong);
+}
+
+@media (forced-colors: active) {
+  [aria-current="date"] {
+    outline: 2px solid Highlight;
+  }
+}

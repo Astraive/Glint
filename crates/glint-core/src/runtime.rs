@@ -9,8 +9,9 @@ use glint_daemon::{
     FlushReport, LockChange, StateReport, ThemeOperation, ThemeOrigin, ThemeOutcome,
     ThemeSelection, UserConfig,
 };
-use glint_installer::{StoredProfile, SurfaceHost};
+use glint_installer::{SAFE_MODE_PROFILE, StoredProfile, SurfaceHost};
 use glint_profiles::{ResolveCode, Severity};
+use glint_renderer::{RecoveryAction, RendererSupervisor};
 use glint_shell::{
     CloseReport, DesktopContext, FullscreenPolicy, PresentReport, PresentRequest, ShellError,
     ShellService, ShellStatus, SurfaceFailure,
@@ -24,7 +25,7 @@ use crate::lifecycle::{
     warnings,
 };
 use crate::operations::{OperationError, OperationInbox, OperationReport};
-use crate::signal::{PanicSwitch, ShutdownSignal};
+use crate::signal::{CrashReports, PanicSwitch, ShutdownSignal};
 
 /// How often [`Runtime::run_serving`] checks the shutdown signal while no
 /// operation is queued.
@@ -221,6 +222,10 @@ pub struct Runtime<D: DaemonService, S: ShellService> {
     ready: Option<ReadyReport>,
     instance: Option<InstanceLock>,
     panic: PanicSwitch,
+    crashes: CrashReports,
+    supervisor: RendererSupervisor,
+    /// Surfaces to open again, and when.
+    restarts: Vec<(String, Instant)>,
 }
 
 impl<D: DaemonService, S: ShellService> fmt::Debug for Runtime<D, S> {
@@ -246,7 +251,17 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             ready: None,
             instance: None,
             panic: PanicSwitch::new(),
+            crashes: CrashReports::default(),
+            // `stage_config` puts the user's number here.
+            supervisor: RendererSupervisor::new(1),
+            restarts: Vec::new(),
         }
+    }
+
+    /// Where the surface host reports dead renderers (RND-004).
+    /// [`run_serving`](Self::run_serving) follows it.
+    pub fn crash_reports(&self) -> CrashReports {
+        self.crashes.clone()
     }
 
     /// The user's emergency switch (SRF-005), for the host's shortcut.
@@ -499,6 +514,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 .cloned()
                 .collect(),
         });
+        self.supervisor = RendererSupervisor::new(shell.safe_mode_after_crashes);
         let summary = match report.user_config {
             UserConfig::Absent => "bundled defaults",
             UserConfig::Applied => "user config applied",
@@ -628,6 +644,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             .shell
             .present(present_request(theme))
             .map_err(|error| CoreError::shell(Some(stage), &error))?;
+        self.presented(theme);
         self.warn_surfaces(&report.failed);
         self.completed(
             stage,
@@ -687,9 +704,14 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             if self.panic.take() {
                 self.toggle_surfaces();
             }
+            for surface in self.crashes.take() {
+                self.renderer_crashed(&surface, Instant::now());
+            }
             if self.panic.take_recover() {
                 self.recover();
             }
+            // After the recovery, so that no surface of the theme before opens.
+            self.restart_due(Instant::now());
             if refreshed.elapsed() >= self.options.capability_refresh {
                 self.refresh_capabilities();
                 refreshed = Instant::now();
@@ -724,49 +746,114 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             return;
         }
         self.shell.resume();
-        let Some(theme) = self.ready.as_ref().map(|ready| ready.theme.clone()) else {
-            return;
-        };
-        match self.shell.present(present_request(&theme)) {
-            Ok(report) => {
-                self.warn_surfaces(&report.failed);
-                self.emit(LifecycleEvent::OperationCompleted {
-                    operation: SURFACES_ENABLE,
-                    summary: format!("{} surface(s) open again", report.opened.len()),
-                });
-                if let Some(ready) = self.ready.as_mut() {
-                    ready.shell = report;
+        let theme = self.ready.as_ref().map(|ready| ready.theme.clone());
+        let mut opened = 0;
+        if let Some(theme) = theme {
+            match self.shell.present(present_request(&theme)) {
+                Ok(report) => {
+                    self.warn_surfaces(&report.failed);
+                    opened = report.opened.len();
+                    if let Some(ready) = self.ready.as_mut() {
+                        ready.shell = report;
+                    }
                 }
+                Err(error) => self.warn(
+                    BootStage::StartShell,
+                    warnings::SURFACE_FAILED,
+                    format!("presenting {}: {error}", theme.theme_id),
+                ),
             }
-            Err(error) => self.warn(
-                BootStage::StartShell,
-                warnings::SURFACE_FAILED,
-                format!("presenting {}: {error}", theme.theme_id),
-            ),
         }
+        // Whatever opened: what else follows the switch (WIN-014) goes on.
+        self.emit(LifecycleEvent::OperationCompleted {
+            operation: SURFACES_ENABLE,
+            summary: format!("{opened} surface(s) open again"),
+        });
+    }
+
+    /// The renderer of `surface` died at `now` (RND-004). Its window goes at
+    /// once. The surface opens again after a pause, by
+    /// [`restart_due`](Self::restart_due); after
+    /// `shell.safe_mode_after_crashes` crashes the core enters safe mode instead,
+    /// where the default theme has the surface.
+    pub fn renderer_crashed(&mut self, surface: &str, now: Instant) {
+        if self.state != LifecycleState::Ready {
+            return;
+        }
+        match self.shell.renderer_lost(surface) {
+            Ok(true) => {}
+            // A host may report one death more than once: as unresponsive and
+            // then as ended, or for each window. It is closed and counted.
+            Ok(false) => return,
+            Err(error) => {
+                // Not a surface of this presentation, or its window is stuck.
+                self.warn_surfaces(&[SurfaceFailure::new(surface, error)]);
+                return;
+            }
+        }
+        let action = self.supervisor.on_crash(surface, now);
+        let count = self.supervisor.crashes(surface);
+        let mut theme = None;
+        let consequence = match action {
+            RecoveryAction::Restart { after } => {
+                self.restarts.push((surface.to_owned(), now + after));
+                format!("it opens again in {} ms", after.as_millis())
+            }
+            RecoveryAction::SafeMode => match self.perform(ThemeOperation::SafeMode) {
+                Ok(report) => {
+                    theme = report.theme.map(Box::new);
+                    "safe mode is on".to_owned()
+                }
+                Err(error) => format!("safe mode did not start, so it stays closed: {error}"),
+            },
+            _ => "it stays closed, because the default theme itself crashes".to_owned(),
+        };
+        self.emit(LifecycleEvent::RendererCrashed {
+            surface: surface.to_owned(),
+            message: format!("{surface} crashed ({count} times); {consequence}"),
+            theme,
+        });
     }
 
     /// Turn safe mode on, whatever is shown now (WIN-013). Surfaces that the
     /// emergency switch keeps closed are allowed again, so that the default
     /// theme comes back.
     pub fn recover(&mut self) {
-        let were_off = self.shell.status() == ShellStatus::Disabled;
-        if were_off {
+        if self.shell.status() == ShellStatus::Disabled {
             self.shell.resume();
-        }
-        let result = self.perform(ThemeOperation::SafeMode);
-        if were_off && result.is_ok() {
+            // Also when safe mode fails below: surfaces are allowed again.
             self.emit(LifecycleEvent::OperationCompleted {
                 operation: SURFACES_ENABLE,
-                summary: "surfaces may open again; the default theme is back".to_owned(),
+                summary: "surfaces may open again".to_owned(),
             });
         }
-        if let Err(error) = result {
-            self.warn(
+        match self.perform(ThemeOperation::SafeMode) {
+            Ok(report) => {
+                if let Some(theme) = report.theme {
+                    self.emit(LifecycleEvent::Recovered {
+                        theme: Box::new(theme),
+                    });
+                }
+            }
+            Err(error) => self.warn(
                 BootStage::SelectTheme,
                 warnings::RECOVERY_FAILED,
                 format!("safe mode is not on: {error}"),
-            );
+            ),
+        }
+    }
+
+    /// Open the surfaces again whose pause is over at `now`.
+    pub fn restart_due(&mut self, now: Instant) {
+        let (due, waiting) = std::mem::take(&mut self.restarts)
+            .into_iter()
+            .partition(|(_, at)| *at <= now);
+        self.restarts = waiting;
+        let due: Vec<(String, Instant)> = due;
+        for (surface, _) in due {
+            if let Err(error) = self.shell.reload_surface(&surface) {
+                self.warn_surfaces(&[SurfaceFailure::new(surface, error)]);
+            }
         }
     }
 
@@ -860,21 +947,20 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 surface,
                 theme,
             } if self.stored_profile(&profile).is_some_and(|p| p.active) => {
-                let request = ApplyRequest::new(ApplyTarget::Surface {
+                let target = ApplyTarget::Surface {
                     profile: profile.clone(),
                     surface,
                     theme,
-                });
-                let mut report = self.run_apply(name, request, &mut |_| false)?;
-                if let ThemeOutcome::Activated { activated, .. } = &report.outcome
-                    && let Some(stored) = self.stored_profile(&profile)
-                {
-                    report.outcome = ThemeOutcome::ProfileChanged {
-                        warnings: activated.warnings.clone(),
-                        profile: Box::new(stored),
-                    };
-                }
-                return Ok(report);
+                };
+                return self.change_active(name, &profile, target);
+            }
+            ThemeOperation::ProfileSave { profile, revision }
+                if self
+                    .stored_profile(&profile.id)
+                    .is_some_and(|stored| stored.active && stored.revision == revision) =>
+            {
+                let id = profile.id.clone();
+                return self.change_active(name, &id, ApplyTarget::Profile(profile));
             }
             _ => {}
         }
@@ -905,6 +991,26 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         }
         let theme = self.reselect_theme();
         Ok(self.operation_report(name, outcome, theme))
+    }
+
+    /// Change the active profile as one transaction, and answer with what is
+    /// stored then.
+    fn change_active(
+        &mut self,
+        name: &'static str,
+        profile: &str,
+        target: ApplyTarget,
+    ) -> Result<OperationReport, OperationError> {
+        let mut report = self.run_apply(name, ApplyRequest::new(target), &mut |_| false)?;
+        if let ThemeOutcome::Activated { activated, .. } = &report.outcome
+            && let Some(stored) = self.stored_profile(profile)
+        {
+            report.outcome = ThemeOutcome::ProfileChanged {
+                warnings: activated.warnings.clone(),
+                profile: Box::new(stored),
+            };
+        }
+        Ok(report)
     }
 
     fn stored_profile(&mut self, profile: &str) -> Option<StoredProfile> {
@@ -1099,6 +1205,9 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         selection: ThemeSelection,
         shell: Option<PresentReport>,
     ) -> Option<ThemeSelection> {
+        if shell.is_some() {
+            self.presented(&selection);
+        }
         if let Some(ready) = self.ready.as_mut() {
             ready.theme = selection.clone();
             if let Some(shell) = shell {
@@ -1106,6 +1215,15 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             }
         }
         Some(selection)
+    }
+
+    /// Crashes of the surfaces before no longer count.
+    fn presented(&mut self, selection: &ThemeSelection) {
+        self.restarts.clear();
+        self.supervisor.presented(matches!(
+            &selection.origin,
+            ThemeOrigin::Installed { profile_id, .. } if profile_id == SAFE_MODE_PROFILE
+        ));
     }
 
     /// Shut down: close the shell (releasing every surface and work-area

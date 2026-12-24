@@ -10,6 +10,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The rest of the default theme (`[THM-003]`, `[THM-006]`), version 0.3.0: messages, volume and brightness displays, a calendar, a dock, a workspace switcher and a power menu that asks first. A profile whose theme has no dock now shows this one from the start, also in safe mode; there is no way to switch a single surface off yet. `@glint/sdk` gains `surfaces.show`, `useBrightness`, `system.brightness.set` and `system.power`. No native host shows themes yet.
+- The manager's Discover page (`[MGR-005]`): the themes your registries list, with the systems they are for, who lists them and what is left offline; one press downloads a theme for its review.
+- The manager explains what went wrong and what is still as it was (`[MGR-010]`): an unreachable registry, a missing capability by name, a crashed theme, a refused window and an invalid package, with a report to save.
+- An editor for profiles in the manager (`[MGR-007]`, `[MGR-008]`): theme, surfaces, colours and places on a draft that says what it would change before you apply it, with every drag on the keyboard too.
+- Variants, asset dependencies and integration wishes in `glint.json` (`[SCH-005]`): a theme can change values, files and places for a system, a colour scheme or a need, but never ask for more. See [ADR 0023](docs/adr/0023-variants-dependencies-integrations.md).
+- Optional status colours for themes (`[THM-007]`): `status.success`, `warning`, `danger` and `info`. A theme without them takes its own accent and text. See [design tokens](docs/architecture/design-tokens.md#status-colours).
+- `glint theme preview` and `glint theme dev` (`[RND-007]`, `[CRT-005]`, `[CRT-006]`, `[SRF-006]`): a theme on a simulated Windows, Hyprland or macOS desktop in the browser, with made-up data and no way to change anything; `dev` builds and loads again only the surfaces that changed, and says where a manifest is wrong.
+- The Preview page of the manager (`[MGR-003]`): installed themes on a simulated desktop, one or two at a time, in a window that can call nothing, with the theme before and safe mode always one step away.
+- Crash handling for renderers (`[RND-004]`): a surface comes back after a pause that grows, the others stay, and the fifth crash in a row is safe mode. `shell.safe_mode_after_crashes` is 5 now.
+- Ways out of a theme's page that no CSP covers are closed for WebView2 (`[RND-009]`), and a hostile theme attacks the bridge in a real one (`[RND-006]`).
 - Native providers for volume, power, network and more on Windows (`[WIN-006]`, `[WIN-007]`), Linux (`[LNX-004]`) and macOS (`[MAC-005]`, `[MAC-008]`), with events, typed reasons for what is missing and macOS permissions that are asked for once.
 - Wallpaper and desktop preferences in the apply journal: per monitor on Windows (`[WIN-002]`) with slideshows (`[WIN-014]`), macOS (`[MAC-003]`), GNOME and Plasma (`[LNX-005]`), GTK colour scheme and cursor (`[LNX-012]`), Plasma colours and global theme (`[LNX-008]`). A failure or a crash puts the old value back.
 - Ctrl+Alt+Shift+R turns safe mode on in Windows (`[WIN-013]`), whatever the theme does.

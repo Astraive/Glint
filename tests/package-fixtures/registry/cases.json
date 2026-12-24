@@ -1509,6 +1509,56 @@
       }
     },
     {
+      "name": "a name that turns the words after it around",
+      "pointer": "/packages/0/name",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Synthetic test registry",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern\u202e",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a registry name that turns the words after it around",
+      "pointer": "/name",
+      "index": {
+        "schemaVersion": 1,
+        "registryId": "sample",
+        "name": "Library \u2067",
+        "packages": [
+          {
+            "id": "dev.example.lantern",
+            "kind": "theme",
+            "name": "Lantern",
+            "version": "1.2.3-rc.1+fixture",
+            "path": "themes/lantern-1.2.3.glint",
+            "preview": "images/Lantern Preview.png",
+            "platforms": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "integrity": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      }
+    },
+    {
       "name": "a version number out of range",
       "pointer": "/packages/0/version",
       "index": {

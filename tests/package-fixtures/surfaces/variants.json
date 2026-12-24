@@ -1,0 +1,36 @@
+{
+  "$comment": "Placements of variants laid over the theme's own (SCH-005). Each `variants` is JSON text, so that number literals reach both validators unchanged. Run by crates/glint-surfaces/tests/surface_manifest.rs and packages/theme-schema/test/surfaces.test.ts.",
+  "surfaces": "{\"panel\":{\"entry\":\"dist/panel/index.html\",\"placement\":{\"anchor\":\"top\",\"height\":44}},\"launcher\":{\"entry\":\"dist/launcher/index.html\",\"placement\":{\"width\":640}}}",
+  "valid": [
+    { "name": "another thickness", "variants": "{\"compact\":{\"surfaces\":{\"panel\":{\"placement\":{\"height\":32}}}}}" },
+    { "name": "another edge drops the old thickness", "variants": "{\"windows\":{\"surfaces\":{\"panel\":{\"placement\":{\"anchor\":\"left\"}}}}}" },
+    { "name": "another edge with its thickness", "variants": "{\"windows\":{\"surfaces\":{\"panel\":{\"placement\":{\"anchor\":\"left\",\"width\":64}}}}}" },
+    { "name": "another size of a popup", "variants": "{\"compact\":{\"surfaces\":{\"launcher\":{\"placement\":{\"width\":480,\"margin\":8}}}}}" }
+  ],
+  "invalid": [
+    {
+      "name": "a size the edge has no use for",
+      "variants": "{\"compact\":{\"surfaces\":{\"panel\":{\"placement\":{\"width\":64}}}}}",
+      "code": "GLINT_SURFACE_CONFLICT",
+      "pointer": "/variants/compact/surfaces/panel/placement/width"
+    },
+    {
+      "name": "a size out of range",
+      "variants": "{\"dark\":{\"surfaces\":{\"panel\":{\"placement\":{\"height\":0}}}}}",
+      "code": "GLINT_SURFACE_OUT_OF_RANGE",
+      "pointer": "/variants/dark/surfaces/panel/placement/height"
+    },
+    {
+      "name": "an integral float is not an integer",
+      "variants": "{\"dark\":{\"surfaces\":{\"panel\":{\"placement\":{\"height\":32.0}}}}}",
+      "code": "GLINT_SURFACE_INVALID_TYPE",
+      "pointer": "/variants/dark/surfaces/panel/placement/height"
+    },
+    {
+      "name": "variants are checked in the order they apply",
+      "variants": "{\"compact\":{\"surfaces\":{\"panel\":{\"placement\":{\"height\":0}}}},\"windows\":{\"surfaces\":{\"panel\":{\"placement\":{\"anchor\":\"middle\"}}}}}",
+      "code": "GLINT_SURFACE_INVALID_VALUE",
+      "pointer": "/variants/windows/surfaces/panel/placement/anchor"
+    }
+  ]
+}

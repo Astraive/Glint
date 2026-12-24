@@ -319,6 +319,14 @@ fn every_request_type_is_listed_and_round_trips() {
             surface: "dock".into(),
             theme: Some("dev.example.midnight".into()),
         },
+        GlintRequest::ProfileInspect {
+            profile: "work".into(),
+            document: None,
+        },
+        GlintRequest::ProfileSave {
+            revision: 3,
+            document: serde_json::json!({ "schemaVersion": 1, "id": "work", "name": "Work" }),
+        },
         GlintRequest::ProfileUse {
             profile: "work".into(),
         },

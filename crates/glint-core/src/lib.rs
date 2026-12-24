@@ -108,7 +108,7 @@ pub use operations::{
     OperationError, OperationInbox, OperationReport, OperationSender, operation_channel,
 };
 pub use runtime::{CAPABILITY_REFRESH, ReadyReport, Runtime, RuntimeOptions, ShutdownReport};
-pub use signal::{PanicSwitch, ShutdownSignal};
+pub use signal::{CrashReports, PanicSwitch, ShutdownSignal};
 
 /// The runtime Glint runs today: the real daemon over the capability adapter
 /// the app selected for the session (CAP-007), and the shell over the headless

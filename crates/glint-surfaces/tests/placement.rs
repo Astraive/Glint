@@ -494,3 +494,36 @@ fn no_surface_above_the_desktop_can_cover_a_whole_display() {
     );
     assert_eq!((tall.width, tall.height), (600.0, 900.0));
 }
+
+/// MGR-008: the manager's layout editor draws a surface where the desktop puts
+/// it. Its own geometry (`apps/desktop/src/customize/layout.ts`) is held to the
+/// same cases in `apps/desktop/test/layout-editor.test.ts`.
+#[test]
+fn the_layout_editor_and_the_desktop_agree() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/editor-layout.json")).unwrap();
+    assert!(cases.len() > 10);
+    for case in cases {
+        let number = |value: &Value| u32::try_from(value.as_u64().unwrap()).unwrap();
+        let shape = &case["display"];
+        let mut display = display("primary", point(0.0, 0.0), shape["scale"].as_f64().unwrap());
+        display.native_size = (number(&shape["native"][0]), number(&shape["native"][1]));
+        let work = &shape["work"];
+        display.work_area = physical(
+            number(&work[0]),
+            number(&work[1]),
+            number(&work[2]),
+            number(&work[3]),
+        );
+        let kind = case["placement"]["kind"].as_str().unwrap();
+        let placement = request(kind, case["placement"].clone());
+        let bounds = only(&topology(vec![display]), &LayoutRequest::new(&placement)).bounds;
+        let expected: Vec<f64> = serde_json::from_value(case["bounds"].clone()).unwrap();
+        for (found, expected) in [bounds.x, bounds.y, bounds.width, bounds.height]
+            .into_iter()
+            .zip(expected)
+        {
+            assert!((found - expected).abs() < 0.001, "{case}: {bounds:?}");
+        }
+    }
+}

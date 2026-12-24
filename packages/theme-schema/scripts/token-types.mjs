@@ -17,15 +17,23 @@ function kindOf(name, property, defs) {
   return kind;
 }
 
-/** `properties` as documented interface members; each must be required. */
+/** `[name, stand-in]` of every token a file may leave out; the others are required. */
+function fallbacks(section) {
+  return Object.entries(section.properties)
+    .filter(([name]) => !section.required.includes(name))
+    .map(([name, property]) => {
+      const other = property["x-glint-fallback"];
+      if (!section.required.includes(other)) throw new Error(`token ${name} is optional and has no fallback`);
+      return [name, other];
+    });
+}
+
+/** `properties` as documented interface members. */
 function members(section, typeOf) {
-  const names = Object.keys(section.properties);
-  const optional = names.filter((name) => !section.required.includes(name));
-  if (optional.length > 0) throw new Error(`optional tokens are not supported: ${optional.join(", ")}`);
-  return names
-    .map((name) => {
-      const property = section.properties[name];
-      return `  /** ${property.description} */\n  ${JSON.stringify(name)}: ${typeOf(name, property)};\n`;
+  return Object.entries(section.properties)
+    .map(([name, property]) => {
+      const mark = section.required.includes(name) ? "" : "?";
+      return `  /** ${property.description} */\n  ${JSON.stringify(name)}${mark}: ${typeOf(name, property)};\n`;
     })
     .join("");
 }
@@ -37,6 +45,7 @@ export function renderTokenTypes(schema) {
   const schemes = Object.keys(colorSchemes.properties);
   const typeOf = (name, property) =>
     ({ string: "string", integer: "number", number: "number" })[defs[kindOf(name, property, defs)].type];
+  if (fallbacks(tokens).length > 0) throw new Error("only colours can be optional");
   const list = (names) => names.map((name) => `  ${JSON.stringify(name)},\n`).join("");
   const kinds = Object.entries(tokens.properties)
     .map(([name, property]) => `  ${JSON.stringify(name)}: ${JSON.stringify(kindOf(name, property, defs))},\n`)
@@ -49,6 +58,10 @@ export const COLOR_SCHEMES = [${schemes.map((name) => JSON.stringify(name)).join
 /** Every colour token, in contract order. */
 export const COLOR_TOKENS = [
 ${list(Object.keys(colors.properties))}] as const;
+
+/** The colour tokens a file may leave out, with the token that stands in for each. */
+export const COLOR_FALLBACKS = {
+${fallbacks(colors).map(([name, other]) => `  ${JSON.stringify(name)}: ${JSON.stringify(other)},\n`).join("")}} as const satisfies { [name in ColorTokenName]?: ColorTokenName };
 
 /** Every other token, in contract order, with its value grammar. */
 export const VALUE_TOKENS = {

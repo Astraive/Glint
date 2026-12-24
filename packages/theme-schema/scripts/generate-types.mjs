@@ -32,7 +32,7 @@ const BANNER = [
 // enforced by the validator in src/validate.ts, so dropping them here keeps
 // the generated types readable (`not` would otherwise widen string to
 // `string | undefined`).
-const VALIDATION_ONLY = ["not", "if", "then", "else", "pattern", "propertyNames"];
+const VALIDATION_ONLY = ["not", "if", "then", "else", "pattern", "propertyNames", "maxProperties"];
 
 // Objects exported as named interfaces (JSON Pointer in the schema -> name).
 const NAMED = {
@@ -40,6 +40,8 @@ const NAMED = {
   "/properties/compatibility": "Compatibility",
   "/properties/renderer": "Renderer",
   "/$defs/surface": "Surface",
+  "/$defs/variant": "Variant",
+  "/$defs/variantSurface": "VariantSurface",
 };
 
 /**
