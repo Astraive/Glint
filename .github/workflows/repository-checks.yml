@@ -273,6 +273,11 @@ jobs:
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
         run: cargo test --locked -p glint-windows --test discover --test webview_policy --test bridge_hostile --test exfiltration_channels --test panic_shortcut --test audio --test power_network --test wallpaper --test recovery -- --nocapture --test-threads=1
 
+      # MAC-003, MAC-005, MAC-008: the same for the virtual Mac.
+      - name: Show what the macOS providers read and changed
+        if: steps.workspace.outputs.present == 'true' && matrix.os == 'macos-latest'
+        run: cargo test --locked -p glint-macos -- --nocapture --test-threads=1
+
       # PRJ-003: a green job here is hosted-runner evidence only. It never marks
       # a platform supported; see docs/quality/test-matrix.md.
       - name: Record what this result does and does not show
