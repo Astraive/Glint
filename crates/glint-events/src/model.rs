@@ -7,6 +7,7 @@ use std::sync::Arc;
 pub enum Topic {
     Audio,
     Battery,
+    Brightness,
     Clock,
     Network,
     Workspaces,
@@ -81,6 +82,22 @@ impl Battery {
     }
 }
 
+/// Brightness of the display in whole percent.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct Brightness {
+    percent: u8,
+}
+
+impl Brightness {
+    pub fn new(percent: u8) -> Option<Self> {
+        (percent <= 100).then_some(Self { percent })
+    }
+
+    pub fn percent(self) -> u8 {
+        self.percent
+    }
+}
+
 /// Workspace ordinals are one-based within this snapshot, never native IDs.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct Workspaces {
@@ -106,6 +123,7 @@ impl Workspaces {
 pub enum SystemEvent {
     Volume(Volume),
     Battery(Battery),
+    Brightness(Brightness),
     Clock { unix_seconds: i64 },
     Network { online: bool },
     Workspaces(Workspaces),
@@ -116,17 +134,19 @@ impl SystemEvent {
         match self {
             Self::Volume(_) => Topic::Audio,
             Self::Battery(_) => Topic::Battery,
+            Self::Brightness(_) => Topic::Brightness,
             Self::Clock { .. } => Topic::Clock,
             Self::Network { .. } => Topic::Network,
             Self::Workspaces(_) => Topic::Workspaces,
         }
     }
 
-    // Only pending volume readings are replaceable. Other readings remain
+    // Only pending volume and brightness readings are replaceable. Other readings remain
     // ordered; they disappear only on an explicitly signalled resync.
     pub(crate) fn coalescing_key(self) -> Option<Topic> {
         match self {
             Self::Volume(_) => Some(Topic::Audio),
+            Self::Brightness(_) => Some(Topic::Brightness),
             Self::Battery(_) | Self::Clock { .. } | Self::Network { .. } | Self::Workspaces(_) => {
                 None
             }

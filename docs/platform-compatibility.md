@@ -25,8 +25,8 @@ everything a user needs, and there is none.
 |---|---|---|---|---|
 | **W1** | Windows 11 Home 10.0.26300, signed-in desktop | Laptop, one monitor 1920x1080 at 125 % | `6b924e8` and later spikes; no product build since | [app bar](research/spikes/windows-appbar.md), [system providers](research/spikes/windows-system-providers.md) |
 | **W2** | Windows Server 2025 10.0.26100, image `windows-2025-vs2026` 20261213.340.1, signed-in desktop | Virtual machine, one virtual display, no sound, no battery | `b2a3d9c` | [run 51432898606][run], job "Rust workspace (windows-latest)" |
-| **L1** | Ubuntu 26.04.1, image `ubuntu-26.04`, no desktop session | Virtual machine, no display, no sound | `b2a3d9c` | [run 51432898606][run], job "Rust workspace (ubuntu-latest)" |
-| **M1** | macOS 26.7.3, image `macos-26-arm64` | Apple Silicon, virtual machine | `b2a3d9c` | [run 51432898606][run], job "Rust workspace (macos-latest)" |
+| **L1** | Ubuntu 26.04.1, image `ubuntu-26.04` 20261214.36.1, no desktop session | Virtual machine, no display, no sound | `b2a3d9c` | [run 51432898606][run], job "Rust workspace (ubuntu-latest)" |
+| **M1** | macOS 26.7.3, image `macos-26-arm64` 20261215.0569.1 | Apple Silicon, virtual machine | `b2a3d9c` | [run 51432898606][run], job "Rust workspace (macos-latest)" |
 
 A row is one exact environment. For another build of the system, another desktop
 or a real Windows 11 in place of the server, add a row and leave the old one.
@@ -39,7 +39,7 @@ or a real Windows 11 in place of the server, add a row and leave the old one.
 | Core, command line and local connection between them | not run | hosted | hosted | hosted |
 | Manager window | not run | hosted, WebView2 | none is built | none is built |
 | A theme's page kept inside its package | seen as a spike | hosted, WebView2 | not run in this job | not run in this job |
-| Space at a screen edge (app bar, layer-shell) | seen as a spike | hosted as a spike | [hosted as a spike](research/spikes/linux-layer-shell.md) | [hosted as a spike](research/spikes/macos-overlay.md) |
+| Space at a screen edge (app bar, layer-shell) | seen as a spike | [hosted as a spike](research/spikes/windows-appbar.md#hosted-runner-follow-up-2026-12-22) | [hosted as a spike](research/spikes/linux-layer-shell.md) | [hosted as a spike](research/spikes/macos-overlay.md) |
 | A theme on the desktop | not built | not built | not built | not built |
 | Volume | seen as a spike | refused: no output | hosted, PulseAudio with a null output | not built |
 | Battery | seen as a spike | refused: none | simulated | not built |
@@ -49,7 +49,7 @@ or a real Windows 11 in place of the server, add a row and leave the old one.
 | Plasma preferences | - | - | simulated | - |
 | Workspaces | no public interface | no public interface | simulated: Hyprland, Sway, Niri | no public interface |
 | Shortcuts that work in every program | not run | hosted | not built | not built |
-| Passwords for private Git servers | not run | hosted | hosted | hosted |
+| Passwords for private Git servers | not run | hosted | simulated | hosted |
 
 "Seen as a spike" is code that was written to learn something and is not part of
 Glint.

@@ -35,7 +35,7 @@ function validAudioChange({ percent, muted }: AudioChange): boolean {
 }
 
 /** A write answers with the reading it led to, never with the request. */
-function decodeResult<Topic extends "audio" | "workspaces">(
+function decodeResult<Topic extends "audio" | "brightness" | "workspaces">(
   topic: Topic,
   raw: unknown,
 ): Result<Extract<EventReading, { topic: Topic }>> {
@@ -78,7 +78,7 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
     }
   }
 
-  const surface = (method: "surfaces.toggle" | "surfaces.close") => (id: SurfaceKind) =>
+  const surface = (method: `surfaces.${"toggle" | "show" | "close"}`) => (id: SurfaceKind) =>
     typeof id === "string" && validSurface(id)
       ? request({ method, params: { id } }, acknowledged)
       : Promise.resolve(failed("unsupported", "Invalid surface ID."));
@@ -103,7 +103,11 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
           : Promise.resolve(failed("unsupported", "Unknown capability ID.")),
       subscribe: (ids, listener) => subscribeCapabilities(bridge, ids, listener, timeoutMs),
     },
-    surfaces: { toggle: surface("surfaces.toggle"), close: surface("surfaces.close") },
+    surfaces: {
+      toggle: surface("surfaces.toggle"),
+      show: surface("surfaces.show"),
+      close: surface("surfaces.close"),
+    },
     system: {
       audio: {
         set: (change) =>
@@ -119,6 +123,25 @@ export function createGlintClient(bridge: Bridge, options: ClientOptions = {}): 
                 (raw) => decodeResult("audio", raw),
               )
             : Promise.resolve(failed("unsupported", "Supply a volume of 0–100 or a mute state.")),
+      },
+      brightness: {
+        set: (percent) =>
+          Number.isInteger(percent) && percent >= 0 && percent <= 100
+            ? request({ method: "system.brightness.set", params: { percent } }, (raw) =>
+                decodeResult("brightness", raw),
+              )
+            : Promise.resolve(failed("unsupported", "Supply a brightness of 0–100.")),
+      },
+      power: {
+        sleep: () => request({ method: "system.power.sleep", params: {} }, acknowledged),
+        shutDown: (options) =>
+          request(
+            {
+              method: "system.power.shutdown",
+              params: { restart: options?.restart === true },
+            },
+            acknowledged,
+          ),
       },
     },
     desktop: {

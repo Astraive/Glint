@@ -1,25 +1,18 @@
 // The Customize page: profiles that mix themes per surface (PRF-004). Every
 // surface says which theme it comes from, and changing one leaves the others
-// alone. Colours, assets and monitor layout are not built yet.
+// alone. The editor behind "Edit" changes everything else (MGR-007, MGR-008).
 
 import { Button } from "@ui-sdk/react/button";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { type Ask, AskDialog } from "../AskDialog.tsx";
 import { surfaceName } from "../integrations/words.ts";
-import { ReviewDetails } from "../installed/QuestionDialog.tsx";
-import type { Bridge, Profile, ProfileTheme } from "../ipc.ts";
+import type { Profile } from "../ipc.ts";
 import { Notices, ToneText } from "../parts.tsx";
+import { refusal, SAFE_MODE } from "../states.ts";
 import { UNREACHABLE } from "../status.ts";
-import { CustomizeModel, type CustomizeQuestion, type CustomizeState, type Lender } from "./model.ts";
-
-/** The core keeps this one for safe mode; nobody edits it. */
-const SAFE_MODE = "safe-mode";
-
-const DEFAULT_THEME = "The theme that comes with Glint";
-
-function themeText(theme: ProfileTheme | null): string {
-  return theme === null ? DEFAULT_THEME : `${theme.id} ${theme.version}`;
-}
+import { DEFAULT_THEME, lenderText, reviewAsk, surfaceAsk, themeText } from "./asks.tsx";
+import { type CustomizeModel, type CustomizeQuestion, type CustomizeState, type Lender } from "./model.ts";
+import { ProfileEditor } from "./ProfileEditor.tsx";
 
 /** Every surface the profile has or another installed theme could give it. */
 export function surfacesOf(profile: Profile, lenders: readonly Lender[]): { id: string; from: string; own: boolean }[] {
@@ -49,11 +42,15 @@ function lead({ profiles, problem }: CustomizeState): string {
 interface ProfilePlateProps {
   profile: Profile;
   lenders: readonly Lender[];
+  /** The ID of the text that says why nothing can be changed, if so. */
+  refused: string | undefined;
+  onEdit: () => void;
   onUse: (opener: HTMLElement) => Promise<void>;
   onSurface: (surface: string, opener: HTMLElement) => void;
 }
 
-function ProfilePlate({ profile, lenders, onUse, onSurface }: ProfilePlateProps) {
+function ProfilePlate({ profile, lenders, refused, onEdit, onUse, onSurface }: ProfilePlateProps) {
+  const off = refused !== undefined;
   const surfaces = surfacesOf(profile, lenders);
   const fixed = profile.id === SAFE_MODE;
   return (
@@ -62,9 +59,14 @@ function ProfilePlate({ profile, lenders, onUse, onSurface }: ProfilePlateProps)
         <h3>{profile.name}</h3>
         <ToneText tone={profile.active ? "ok" : "down"} text={profile.active ? "In use" : "Not in use"} />
         {!fixed && (
-          <Button className="button quiet" aria-label={`Use ${profile.id}`} disabled={profile.active} onClick={(event) => onUse(event.currentTarget)}>
-            Use
-          </Button>
+          <div className="section-actions">
+            <Button className="button quiet" aria-label={`Edit ${profile.id}`} aria-describedby={refused} disabled={off} onClick={onEdit}>
+              Edit
+            </Button>
+            <Button className="button quiet" aria-label={`Use ${profile.id}`} aria-describedby={refused} disabled={off || profile.active} onClick={(event) => onUse(event.currentTarget)}>
+              Use
+            </Button>
+          </div>
         )}
       </div>
       <p>
@@ -79,6 +81,8 @@ function ProfilePlate({ profile, lenders, onUse, onSurface }: ProfilePlateProps)
               <Button
                 className="button quiet"
                 aria-label={`Change ${surfaceName(id)} of ${profile.id}`}
+                aria-describedby={refused}
+                disabled={off}
                 onClick={(event) => onSurface(id, event.currentTarget)}
               >
                 Change
@@ -91,68 +95,11 @@ function ProfilePlate({ profile, lenders, onUse, onSurface }: ProfilePlateProps)
   );
 }
 
-/** Two themes can have the same name, so the ID is always there. */
-function lenderText({ name, version, id }: Lender): string {
-  return `${name} ${version} (${id})`;
-}
-
-/**
- * The themes a surface can come from; the one it comes from now is left out,
- * and so is what the core refuses: a profile takes one version of a theme.
- */
-export function surfaceAsk(
-  { profile, surface }: Extract<CustomizeQuestion, { kind: "surface" }>,
-  lenders: readonly Lender[],
-  setSurface: (theme: string | null) => Promise<void>,
-): Ask {
-  const now = profile.surfaces[surface] ?? null;
-  const base = profile.base_theme;
-  const same = (lender: Lender, theme: ProfileTheme | null) => lender.id === theme?.id && lender.version === theme.version;
-  const { [surface]: _, ...others } = profile.surfaces;
-  const fixed = [base, ...Object.values(others)];
-  const able = lenders.filter((lender) => lender.surfaces.includes(surface) && !same(lender, now ?? base) && !same(lender, base));
-  const offered = able.filter(({ id, version }) => !fixed.some((theme) => theme?.id === id && theme.version !== version));
-  const choices = [
-    ...(now ? [{ text: `The profile's own theme, ${themeText(base)}`, act: () => setSurface(null) }] : []),
-    ...offered.map((lender) => ({ key: lender.digest, text: lenderText(lender), act: () => setSurface(lender.digest) })),
-  ];
-  return {
-    title: `${surfaceName(surface)} from which theme?`,
-    description: [
-      choices.length === 0
-        ? "No other installed theme can give this surface."
-        : `Only this surface of ${profile.name} changes. The profile is locked to the exact version you choose.`,
-      ...(offered.length < able.length ? ["Other versions of the themes it already uses are left out: a profile takes one version of each."] : []),
-    ].join(" "),
-    choices,
-    answers: [],
-  };
-}
-
-/** The Installed page's review of every theme that comes into use. */
-export function reviewAsk({ plan, reviews, again }: Extract<CustomizeQuestion, { kind: "review" }>, confirm: () => Promise<void>): Ask {
-  const { profile, change } = plan;
-  const what = change ? `Change ${surfaceName(change.surface)} of ${profile}?` : `Use ${profile}?`;
-  const which = reviews.length === 1 ? "A theme comes into use that is not in use now." : `${reviews.length} themes come into use that are not in use now.`;
-  return {
-    title: again ? `The themes changed. ${what}` : what,
-    description: `${which} You can change back at any time.`,
-    details: reviews.map((review) => (
-      <section key={review.digest} aria-label={`${review.name} ${review.version}`}>
-        <h3>
-          {review.name} {review.version}
-        </h3>
-        <ReviewDetails review={review} />
-      </section>
-    )),
-    answers: [{ text: change ? "Change it" : "Use this profile", act: confirm }],
-  };
-}
-
-export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: Partial<CustomizeState> }) {
-  const [model] = useState(() => new CustomizeModel(bridge, initial));
+export function CustomizePage({ model }: { model: CustomizeModel }) {
   const state = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
   const [name, setName] = useState("");
+  /** The profile that the user came back from. */
+  const [edited, setEdited] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLElement | null>(null);
 
@@ -165,12 +112,21 @@ export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: P
     model.ask(question);
   };
 
-  const { question, lenders, profiles, notice } = state;
+  const { question, lenders, profiles, notice, editor } = state;
 
   // The button that was pressed is off once its profile is in use.
   useEffect(() => {
     if (notice !== null && question === null && opener.current?.matches(":disabled")) heading.current?.focus();
   }, [notice, question]);
+
+  // Back from the editor: where it was opened from.
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (editor === null && edited !== null) list.current?.querySelector<HTMLElement>(`[aria-label="Edit ${edited}"]`)?.focus();
+  }, [editor, edited]);
+
+  const refused = refusal(state.problem);
+  const refusedId = useId();
 
   const shown: Ask | null =
     question === null
@@ -204,8 +160,20 @@ export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: P
               answers: [],
             };
 
+  if (editor !== null) {
+    return (
+      <ProfileEditor
+        model={editor}
+        lenders={lenders}
+        onLeave={() => {
+          setEdited(editor.profile);
+          void model.leave();
+        }}
+      />
+    );
+  }
   return (
-    <div className="stage home beside">
+    <div className="stage home beside" ref={list}>
       <header className="page-header">
         <h1>Customize</h1>
         <div className="section-actions">
@@ -214,7 +182,8 @@ export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: P
           </Button>
           <Button
             className="button"
-            disabled={profiles === null}
+            aria-describedby={refused === null ? undefined : refusedId}
+            disabled={profiles === null || refused !== null}
             onClick={(event) => {
               setName("");
               ask({ kind: "create" }, event.currentTarget);
@@ -231,6 +200,11 @@ export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: P
         <p className="lead" aria-live="polite">
           {lead(state)}
         </p>
+        {refused !== null && (
+          <p className="aside" id={refusedId}>
+            {refused}
+          </p>
+        )}
         <Notices notice={notice} />
         {profiles !== null && profiles.length > 0 && (
           <ul className="profile-list" aria-label="Profiles">
@@ -239,6 +213,8 @@ export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: P
                 key={profile.id}
                 profile={profile}
                 lenders={lenders}
+                refused={refused === null ? undefined : refusedId}
+                onEdit={() => model.edit(profile.id)}
                 onUse={(element) => {
                   opener.current = element;
                   return model.use(profile);
@@ -248,7 +224,6 @@ export function CustomizePage({ bridge, initial }: { bridge: Bridge; initial?: P
             ))}
           </ul>
         )}
-        <p className="aside">Colours, pictures and monitor layout cannot be changed here yet (MGR-007, MGR-008).</p>
       </section>
       <AskDialog
         ask={shown}

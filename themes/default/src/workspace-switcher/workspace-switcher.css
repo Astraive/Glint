@@ -1,0 +1,26 @@
+.switcher {
+  justify-content: center;
+  gap: var(--glint-space-lg);
+  padding: var(--glint-space-lg);
+  text-align: center;
+}
+
+.places {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--glint-space-md);
+  margin: 0;
+  border: 0;
+  overflow-y: auto;
+  padding: var(--glint-space-xs);
+}
+
+.places button {
+  justify-content: center;
+  width: 96px;
+  height: 64px;
+  border-color: var(--glint-border-default);
+  font-size: calc(var(--glint-font-size-large) * 1.4);
+  font-variant-numeric: tabular-nums;
+}

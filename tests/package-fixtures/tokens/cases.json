@@ -29,9 +29,39 @@
     ["text.on-accent", "accent.default", 4.5],
     ["focus.ring", "background.default", 3],
     ["focus.ring", "surface.default", 3],
-    ["focus.ring", "surface.raised", 3]
+    ["focus.ring", "surface.raised", 3],
+    ["status.success.on-fill", "status.success.fill", 4.5],
+    ["status.success.text", "background.default", 4.5],
+    ["status.success.text", "surface.default", 4.5],
+    ["status.success.text", "surface.raised", 4.5],
+    ["status.success.text", "surface.overlay", 4.5],
+    ["status.warning.on-fill", "status.warning.fill", 4.5],
+    ["status.warning.text", "background.default", 4.5],
+    ["status.warning.text", "surface.default", 4.5],
+    ["status.warning.text", "surface.raised", 4.5],
+    ["status.warning.text", "surface.overlay", 4.5],
+    ["status.danger.on-fill", "status.danger.fill", 4.5],
+    ["status.danger.text", "background.default", 4.5],
+    ["status.danger.text", "surface.default", 4.5],
+    ["status.danger.text", "surface.raised", 4.5],
+    ["status.danger.text", "surface.overlay", 4.5],
+    ["status.info.on-fill", "status.info.fill", 4.5],
+    ["status.info.text", "background.default", 4.5],
+    ["status.info.text", "surface.default", 4.5],
+    ["status.info.text", "surface.raised", 4.5],
+    ["status.info.text", "surface.overlay", 4.5]
   ],
   "valid": [
+    {
+      "name": "without status colours, the accent and the text stand in",
+      "edits": [],
+      "values": {"status.danger.fill": "#d0d0d0", "status.danger.on-fill": "#111111", "status.success.text": "#fafafa", "status.info.text": "#fafafa"}
+    },
+    {
+      "name": "status colours of its own",
+      "edits": [["\"focus.ring\": \"#e0e0e0\"", "\"focus.ring\": \"#e0e0e0\", \"status.danger.fill\": \"#8C1D18\", \"status.danger.on-fill\": \"#ffffff\", \"status.danger.text\": \"#ffb4ab\""]],
+      "values": {"status.danger.fill": "#8c1d18", "status.danger.text": "#ffb4ab", "status.success.fill": "#d0d0d0"}
+    },
     {
       "name": "base document",
       "edits": [],
@@ -366,6 +396,14 @@
       "problems": [
         {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/text.muted"},
         {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/text.muted"}
+      ]
+    },
+    {
+      "name": "status colours need contrast, also against a stand-in",
+      "edits": [["\"focus.ring\": \"#e0e0e0\"", "\"focus.ring\": \"#e0e0e0\", \"status.info.fill\": \"#222222\", \"status.warning.fill\": \"#c0c0c0\", \"status.warning.on-fill\": \"#aaaaaa\""]],
+      "problems": [
+        {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/status.warning.on-fill"},
+        {"code": "GLINT_TOKENS_LOW_CONTRAST", "pointer": "/colorSchemes/dark/status.info.on-fill"}
       ]
     },
     {

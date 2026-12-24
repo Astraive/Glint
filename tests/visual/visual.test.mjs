@@ -6,8 +6,9 @@
 //   UPDATE_BASELINES=1 pnpm run test:visual                replaces the pictures
 //
 // CHROME_BIN names the program: target/debug/examples/blank_webview.exe. The
-// runtime and the fonts are those of the hosted Windows runner, so CI is the judge. A picture that differs, or is new, is printed as text, because CI
-// uploads nothing: copy it from the log into `node show.mjs`.
+// runtime and the fonts are those of the hosted Windows runner, so CI is the
+// judge. A picture that differs, or is new, is printed as text, because CI uploads
+// nothing: copy it from the log into `node show.mjs`.
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -26,14 +27,29 @@ const PANEL_HEIGHT = 40;
 const readings = [
   { topic: "audio", percent: 40, muted: false },
   { topic: "battery", percent: 80, charging: true },
+  { topic: "brightness", percent: 70 },
   { topic: "clock", unixSeconds: 1_766_480_400 },
   { topic: "network", online: true },
   { topic: "workspaces", active: 2, count: 4 },
 ];
-// Nobody would see less than this, and text is not drawn the same to the last
-// shade by two versions of the engine.
+// These show nothing until something happens.
+const HAPPENS = {
+  "default-notification": (mock) => mock.setReading({ topic: "network", online: false }),
+  "default-volume-osd": (mock) => levelChanged(mock, "volume"),
+  "default-brightness-osd": (mock) => levelChanged(mock, "brightness"),
+};
+const levelChanged = (mock, level) =>
+  mock.bridge.request({
+    version: 1,
+    requestId: "visual",
+    method: "theme.channel.publish",
+    params: { channel: "level", value: level },
+  });
+
+// Text is not drawn the same to the last shade by two versions of the engine. One
+// other digit in a panel is more than this many pixels, whatever the size.
 const SHADE = 40;
-const SHARE = 0.002;
+const PIXELS = 20;
 
 let browser;
 before(async () => {
@@ -63,7 +79,7 @@ async function compare(page, before, now) {
       return context.getImageData(0, 0, image.width, image.height);
     };
     const [a, b] = [await pixels(${JSON.stringify(before)}), await pixels(${JSON.stringify(now)})];
-    if (a.width !== b.width || a.height !== b.height) return { share: 1 };
+    if (a.width !== b.width || a.height !== b.height) return { differing: Infinity };
     // What differs is white, the rest a shadow of the picture.
     let differing = 0;
     for (let at = 0; at < a.data.length; at += 4) {
@@ -75,14 +91,14 @@ async function compare(page, before, now) {
     const canvas = new OffscreenCanvas(b.width, b.height);
     canvas.getContext("2d").putImageData(b, 0, 0);
     const bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
-    return { share: differing / (a.width * a.height), picture: bytes.toBase64() };
+    return { differing, picture: bytes.toBase64() };
   })()`);
 }
 
 const print = (name, data) => console.log(`::group::picture ${name}\nPNG ${name} ${data}\n::endgroup::`);
 
 /** A picture of one surface as its manifest places it. */
-async function draw(folder, id, seen = readings) {
+async function draw(folder, id, { seen = readings, happens } = {}) {
   const theme = here(`../../${folder}`);
   const manifest = JSON.parse(readFileSync(`${theme}/glint.json`, "utf8"));
   const server = await serve(theme);
@@ -105,6 +121,10 @@ async function draw(folder, id, seen = readings) {
   });
   await page.until("!document.querySelector('#root') || document.querySelector('#root').childElementCount > 0");
   await page.evaluate("document.fonts.ready.then(() => new Promise((done) => setTimeout(done, 500)))");
+  if (happens) {
+    happens(mock);
+    await new Promise((done) => setTimeout(done, 300));
+  }
   const started = performance.now();
   const picture = await page.screenshot();
   console.log(`${folder} ${id}: ${Math.round(performance.now() - started)} ms to draw`);
@@ -127,7 +147,7 @@ for (const folder of THEMES) {
     const name = `${basename(folder)}-${id.split(".").at(-1).replace("custom:", "")}`;
     expected.add(`${name}.png`);
     test(name, async () => {
-      const now = await draw(folder, id);
+      const now = await draw(folder, id, { happens: HAPPENS[name] });
       const file = here(`baselines/${name}.png`);
       if (process.env.UPDATE_BASELINES) {
         writeFileSync(file, now, "base64");
@@ -137,25 +157,30 @@ for (const folder of THEMES) {
         print(name, now);
         assert.fail(`${name} has no baseline`);
       }
-      const { share, picture } = await difference(readFileSync(file, "base64"), now);
-      console.log(`${name}: ${(share * 100).toFixed(3)} % differ`);
-      if (share > SHARE) {
+      const { differing, picture } = await difference(readFileSync(file, "base64"), now);
+      console.log(`${name}: ${differing} pixels differ`);
+      if (differing > PIXELS) {
         print(name, now);
         if (picture) print(`${name}-difference`, picture);
-        assert.fail(`${name} looks different: ${(share * 100).toFixed(2)} % of it`);
+        assert.fail(`${name} looks different: ${differing} pixels`);
       }
     });
   }
 }
 
 test("one minute later is a difference, and the same minute is none", async () => {
-  const clock = ["examples/widget", "custom:example.mercury.clock"];
-  const now = await draw(...clock);
-  const later = readings.map((it) => (it.topic === "clock" ? { ...it, unixSeconds: it.unixSeconds + 60 } : it));
-  assert.ok((await difference(now, await draw(...clock))).share <= SHARE);
-  const { share, picture } = await difference(now, await draw(...clock, later));
-  assert.ok(share > SHARE, `${share}`);
-  assert.ok(picture.length > 0);
+  const seen = readings.map((it) => (it.topic === "clock" ? { ...it, unixSeconds: it.unixSeconds + 60 } : it));
+  for (const clock of [
+    ["examples/widget", "custom:example.mercury.clock"],
+    ["themes/default", "panel"],
+  ]) {
+    const now = await draw(...clock);
+    assert.ok((await difference(now, await draw(...clock))).differing <= PIXELS);
+    const { differing, picture } = await difference(now, await draw(...clock, { seen }));
+    console.log(`${clock.join(" ")}: ${differing} pixels in another minute`);
+    assert.ok(differing > PIXELS, `${differing}`);
+    assert.ok(picture.length > 0);
+  }
 });
 
 test("every baseline is of a surface that exists", () => {

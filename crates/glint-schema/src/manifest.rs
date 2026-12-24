@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::compat::ManifestVersions;
 use crate::error::ManifestWarning;
+use crate::variants::{Integrations, Variant, VariantName};
 
 /// An accepted manifest together with the non-fatal diagnostics found while
 /// parsing it, as returned by [`crate::parse_theme_manifest_with_diagnostics`].
@@ -75,6 +76,12 @@ pub struct ThemeManifest {
     pub layouts: BTreeMap<String, String>,
     /// Surface ID (e.g. `panel`, `custom:dev.example.clock`) to surface definition.
     pub surfaces: BTreeMap<String, Surface>,
+    /// Selective overrides for a system, a colour scheme or a need of the user.
+    pub variants: BTreeMap<VariantName, Variant>,
+    /// Asset packages the theme uses, with the versions that fit.
+    pub dependencies: BTreeMap<String, VersionReq>,
+    /// What the theme would like system settings to be. Data only.
+    pub integrations: Integrations,
 }
 
 /// Package kinds. Only `theme` exists in v1; `widget`, `icon-pack`,

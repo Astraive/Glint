@@ -15,6 +15,11 @@ function baseName(locator: string): string {
   return locator.split(/[\\/]/).filter(Boolean).at(-1) ?? locator;
 }
 
+/** A repository's address as people write it. */
+export function addressText(url: string): string {
+  return url.replace(/^https:\/\//, "").replace(/\.git$/, "");
+}
+
 type Source = Pick<InstalledTheme, "origin" | "source_kind" | "source_locator">;
 
 /** Where a package came from, without the private part of a local path. */
@@ -25,6 +30,8 @@ export function originText({ origin, source_kind, source_locator }: Source): str
       return `Local file ${baseName(source_locator)}`;
     case "local-directory":
       return `Local folder ${baseName(source_locator)}`;
+    case "registry":
+      return `Registry ${addressText(source_locator)}`;
     default:
       return origin;
   }

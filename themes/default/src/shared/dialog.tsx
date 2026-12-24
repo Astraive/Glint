@@ -11,11 +11,14 @@ const REACHABLE =
 export function Dialog({
   id,
   label,
+  describedBy,
   className,
   children,
 }: {
-  readonly id: "launcher" | "control-center";
+  readonly id: "launcher" | "control-center" | "calendar" | "workspace-switcher" | "power-menu";
   readonly label: string;
+  /** The ID of a text to read with the name when the dialog opens. */
+  readonly describedBy?: string | undefined;
   readonly className: string;
   readonly children: ReactNode;
 }) {
@@ -48,6 +51,7 @@ export function Dialog({
       role="dialog"
       aria-modal="true"
       aria-label={label}
+      aria-describedby={describedBy}
       className={`dialog ${className}`}
     >
       {children}

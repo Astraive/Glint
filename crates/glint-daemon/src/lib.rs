@@ -66,7 +66,7 @@ pub use operations::{
     ActivationTarget, BUNDLED_DEFAULT_THEME, ReviewTarget, ThemeOperation, ThemeOutcome,
     ThemeReview, recover_apply,
 };
-pub use profiles::offline_operation;
+pub use profiles::{ProfileView, offline_operation};
 pub use resolution::{LockChange, LockMigration, ProfileResolution, ProfileWarning};
 pub use service::{
     CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FallbackReason, FlushReport,

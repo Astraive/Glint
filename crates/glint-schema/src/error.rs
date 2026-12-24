@@ -49,6 +49,8 @@ pub enum ErrorCode {
     InvalidCapability,
     /// The renderer kind or entrypoint version is not supported.
     UnsupportedRenderer,
+    /// A variant asks for something that needs a permission.
+    VariantEscalates,
 }
 
 impl ErrorCode {
@@ -73,6 +75,7 @@ impl ErrorCode {
         ErrorCode::InvalidPath,
         ErrorCode::InvalidCapability,
         ErrorCode::UnsupportedRenderer,
+        ErrorCode::VariantEscalates,
     ];
 
     /// The stable string form, e.g. `GLINT_MANIFEST_MISSING_ID`.
@@ -97,6 +100,7 @@ impl ErrorCode {
             ErrorCode::InvalidPath => "GLINT_MANIFEST_INVALID_PATH",
             ErrorCode::InvalidCapability => "GLINT_MANIFEST_INVALID_CAPABILITY",
             ErrorCode::UnsupportedRenderer => "GLINT_MANIFEST_UNSUPPORTED_RENDERER",
+            ErrorCode::VariantEscalates => "GLINT_MANIFEST_VARIANT_ESCALATES",
         }
     }
 }
@@ -172,16 +176,20 @@ pub enum WarningCode {
     /// not security-sensitive (see `docs/architecture/manifest-compatibility.md`)
     /// and was ignored.
     UnknownField,
+    /// An integration intent that this Glint does not know was dropped.
+    UnknownIntegration,
 }
 
 impl WarningCode {
     /// Every code, in declaration order.
-    pub const ALL: &'static [WarningCode] = &[WarningCode::UnknownField];
+    pub const ALL: &'static [WarningCode] =
+        &[WarningCode::UnknownField, WarningCode::UnknownIntegration];
 
     /// The stable string form, e.g. `GLINT_MANIFEST_WARN_UNKNOWN_FIELD`.
     pub const fn as_str(self) -> &'static str {
         match self {
             WarningCode::UnknownField => "GLINT_MANIFEST_WARN_UNKNOWN_FIELD",
+            WarningCode::UnknownIntegration => "GLINT_MANIFEST_WARN_UNKNOWN_INTEGRATION",
         }
     }
 }

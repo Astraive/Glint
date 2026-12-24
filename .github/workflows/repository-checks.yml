@@ -142,7 +142,7 @@ jobs:
       # THM-005: the same for the themes in examples/.
       - name: Take new themes from an idea to somebody else's computer
         if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
-        run: cargo test --locked -p glint-cli --test theme_build --test creator_roundtrip --test examples_roundtrip -- --ignored
+        run: cargo test --locked -p glint-cli --test theme_build --test creator_roundtrip --test examples_roundtrip --test theme_dev -- --ignored
       # THM-005: once more where there is no network but this computer itself.
       - name: Hand the example themes over without a network (Linux)
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'ubuntu-latest'
@@ -153,8 +153,14 @@ jobs:
           print(next(b["executable"] for b in built if b.get("executable") and b["target"]["name"] == "examples_roundtrip"))')
           sudo unshare --net bash -c '
             ip link set lo up
-            ! curl --silent --max-time 5 https://github.com
+            if curl --silent --max-time 5 https://github.com > /dev/null; then echo "there is a network"; exit 1; fi
             exec sudo -u "$1" env PATH="$2" "$3" --ignored' _ "$USER" "$PATH" "$program"
+      # RND-007, CRT-005, CRT-006, RND-004, RND-006: the preview in a real browser,
+      # with the default theme, a hostile one and one that hangs. Prints what it sees.
+      - name: Look at the theme preview in a browser
+        if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
+        timeout-minutes: 10
+        run: node apps/cli/tests/browser/preview.mjs target/debug
       # MGR-002, MGR-004, MGR-012: the binaries the tests just built, run
       # together: a real core and the manager's real WebView2 window, driven by
       # keyboard, mouse and a dropped file. Prints what it sees.
@@ -276,12 +282,12 @@ jobs:
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --locked -p glint-cli --test hostile_import --test theme_validate_tokens --test theme_validate_integrity -- --nocapture
 
-      # WIN-001, RND-002, WIN-002, WIN-006, WIN-007, WIN-013, WIN-014: again
-      # with their output, so that the log shows what this machine offers, what
-      # WebView2 refused and what the providers read and changed.
+      # WIN-001, RND-002, RND-006, RND-009, WIN-002, WIN-006, WIN-007, WIN-013,
+      # WIN-014: again with their output, so that the log shows what this machine
+      # offers, what WebView2 refused and what the providers read and changed.
       - name: Show the Windows capability map, the providers and the WebView2 policy log
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
-        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test panic_shortcut --test audio --test power_network --test wallpaper --test recovery -- --nocapture --test-threads=1
+        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test bridge_hostile --test exfiltration_channels --test panic_shortcut --test audio --test power_network --test wallpaper --test recovery -- --nocapture --test-threads=1
 
       # PRJ-003: a green job here is hosted-runner evidence only. It never marks
       # a platform supported; see docs/quality/test-matrix.md.

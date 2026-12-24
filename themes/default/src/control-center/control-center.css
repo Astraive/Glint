@@ -9,32 +9,6 @@ section {
   gap: var(--glint-space-md);
 }
 
-/* The volume as a ring of chrome that fills with the level. */
-.dial {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 148px;
-  margin: 0 auto;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px var(--glint-border-subtle);
-}
-
-.dial .ring {
-  position: absolute;
-  inset: 0;
-  mask:
-    conic-gradient(rgb(0 0 0) var(--level), transparent 0),
-    radial-gradient(closest-side, transparent 80%, rgb(0 0 0) 82% 99%, transparent);
-  mask-composite: intersect;
-}
-
-.level {
-  font-size: calc(var(--glint-font-size-large) * 1.6);
-  font-variant-numeric: tabular-nums;
-}
-
 .row {
   display: flex;
   align-items: center;

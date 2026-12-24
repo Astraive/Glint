@@ -61,6 +61,16 @@ pub struct SurfaceFailure {
     pub error: BackendError,
 }
 
+impl SurfaceFailure {
+    /// `error` for the surface with this ID.
+    pub fn new(id: impl Into<String>, error: BackendError) -> Self {
+        Self {
+            id: id.into(),
+            error,
+        }
+    }
+}
+
 /// A non-reserving placement suggested after an observed conflict. An offer
 /// is not a reservation, a user choice, or a change to the requested placement.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -258,6 +268,24 @@ pub trait ShellService {
     /// As [`show_surface`](Self::show_surface).
     fn toggle_surface(&mut self, id: &str) -> Result<(), BackendError>;
 
+    /// The renderer of a presented surface died (RND-004). Its window and
+    /// reservation are released at once; the surface stays part of the
+    /// presentation until [`reload_surface`](Self::reload_surface). Returns
+    /// `false` when it was lost already: one more report of the same death.
+    ///
+    /// # Errors
+    ///
+    /// As [`show_surface`](Self::show_surface).
+    fn renderer_lost(&mut self, id: &str) -> Result<bool, BackendError>;
+
+    /// Open a surface again whose renderer was [lost](Self::renderer_lost), as
+    /// it was wanted then. Does nothing for any other surface.
+    ///
+    /// # Errors
+    ///
+    /// The backend's error; the surface stays closed.
+    fn reload_surface(&mut self, id: &str) -> Result<(), BackendError>;
+
     /// The user's emergency switch: close everything and open nothing until
     /// [`resume`](Self::resume). A surface that does not close is
     /// reported and tried again by [`close_all`](Self::close_all).
@@ -286,14 +314,20 @@ struct OpenSurface {
     /// Hidden while a stage takes over its reservation or the desktop calls
     /// for it.
     suspended: bool,
-    /// Wanted by the user. A surface that closes on Escape or a click beside it
-    /// starts out hidden and is shown when somebody asks for it.
+    /// Wanted by the user. A surface that closes on Escape, on a click beside
+    /// it or by itself starts out hidden and is shown when somebody asks for it.
     wanted: bool,
+    /// What to allocate again after its renderer died.
+    definition: SurfaceDefinition,
+    layer: SurfaceLayer,
+    /// Its renderer died, so nothing is allocated for it.
+    lost: bool,
 }
 
-/// Whether a surface is there from the start: a panel is, a launcher is not.
+/// Whether a surface is there from the start: a panel is; a launcher, and a
+/// message that hides itself again, are not.
 fn starts_shown(definition: &SurfaceDefinition) -> bool {
-    definition.behavior.dismiss_on.is_empty()
+    definition.behavior.dismiss_on.is_empty() && definition.behavior.auto_hide_ms.is_none()
 }
 
 /// The shell over a [`SurfaceBackend`].
@@ -330,7 +364,7 @@ impl<B: SurfaceBackend> Shell<B> {
         let mut failed = Vec::new();
         for surface in &mut self.open {
             let hide = hide || !surface.wanted;
-            if surface.suspended == hide {
+            if surface.lost || surface.suspended == hide {
                 continue;
             }
             let shown = if hide {
@@ -416,6 +450,9 @@ impl<B: SurfaceBackend> Shell<B> {
         let mut report = CloseReport::default();
         let mut pending = Vec::new();
         while let Some(surface) = surfaces.pop() {
+            if surface.lost {
+                continue;
+            }
             match self.backend.destroy(&surface.key) {
                 Ok(()) => {
                     report.reservations_released += usize::from(surface.reserves_work_area);
@@ -502,20 +539,23 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         let mut seen = BTreeSet::new();
         for definition in &request.surfaces {
             let id = &definition.id;
-            if let Err(error) = self
+            let layer = match self
                 .admit(&request, definition, &mut seen)
                 .and_then(|layer| {
                     check_reservation(&self.backend, definition, &mut report.reservation_offers)?;
                     self.backend.check_placement(definition.placement.kind)?;
-                    self.backend.create(definition, layer)
-                })
-            {
-                report.failed.push(SurfaceFailure {
-                    id: id.clone(),
-                    error,
-                });
-                continue;
-            }
+                    self.backend.create(definition, layer)?;
+                    Ok(layer)
+                }) {
+                Ok(layer) => layer,
+                Err(error) => {
+                    report.failed.push(SurfaceFailure {
+                        id: id.clone(),
+                        error,
+                    });
+                    continue;
+                }
+            };
             let wanted = starts_shown(definition);
             if hidden || !wanted {
                 report.opened.push(id.clone());
@@ -525,6 +565,9 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
                     reserves_work_area: false,
                     suspended: true,
                     wanted,
+                    definition: definition.clone(),
+                    layer,
+                    lost: false,
                 });
                 continue;
             }
@@ -555,6 +598,9 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
                 reserves_work_area,
                 suspended: false,
                 wanted,
+                definition: definition.clone(),
+                layer,
+                lost: false,
             });
         }
         self.status = ShellStatus::Presenting;
@@ -599,27 +645,31 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
                 .admit(&request, definition, &mut seen)
                 .and_then(|layer| {
                     self.backend.check_placement(allocation.placement.kind)?;
-                    self.backend.create(&allocation, layer)
+                    self.backend.create(&allocation, layer)?;
+                    Ok(layer)
                 }) {
-                Ok(()) => hidden.push((definition, allocation.id)),
+                Ok(layer) => hidden.push((definition, allocation.id, layer)),
                 Err(error) => report.failed.push(SurfaceFailure {
                     id: definition.id.clone(),
                     error,
                 }),
             }
         }
-        let allocated = |definition: &SurfaceDefinition, key: &str| OpenSurface {
+        let allocated = |definition: &SurfaceDefinition, key: &str, layer| OpenSurface {
             id: definition.id.clone(),
             key: key.to_owned(),
             reserves_work_area: false,
             suspended: false,
             wanted: starts_shown(definition),
+            definition: definition.clone(),
+            layer,
+            lost: false,
         };
         if !report.failed.is_empty() && !partial {
             self.staged = Some(
                 hidden
                     .iter()
-                    .map(|(definition, key)| allocated(definition, key))
+                    .map(|(definition, key, layer)| allocated(definition, key, *layer))
                     .collect(),
             );
             report.failed.extend(self.discard());
@@ -628,7 +678,7 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         // 2. Free the work area the new surfaces are about to ask for.
         if hidden
             .iter()
-            .any(|(definition, _)| definition.behavior.reserve_work_area)
+            .any(|(definition, ..)| definition.behavior.reserve_work_area)
         {
             for surface in &mut self.open {
                 if surface.reserves_work_area {
@@ -645,8 +695,8 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         // 3. Show, unless the desktop calls for hiding everything.
         let stay_hidden = self.hidden();
         let mut staged = Vec::new();
-        for (definition, key) in &hidden {
-            let mut surface = allocated(definition, key);
+        for (definition, key, layer) in &hidden {
+            let mut surface = allocated(definition, key, *layer);
             if stay_hidden || !surface.wanted {
                 surface.suspended = true;
                 report.opened.push(definition.id.clone());
@@ -708,7 +758,7 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         let mut failed = closed.failed;
         let stay_hidden = self.hidden();
         for surface in &mut self.open {
-            if surface.suspended && surface.wanted && !stay_hidden {
+            if surface.suspended && surface.wanted && !stay_hidden && !surface.lost {
                 match self.backend.show(&surface.key) {
                     Ok(shown) => {
                         surface.suspended = false;
@@ -742,7 +792,7 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
             return Err(undeclared());
         };
         surface.wanted = true;
-        if hidden {
+        if hidden || surface.lost {
             // It comes back with the others.
             return Ok(());
         }
@@ -775,6 +825,41 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         } else {
             self.show_surface(id)
         }
+    }
+
+    fn renderer_lost(&mut self, id: &str) -> Result<bool, BackendError> {
+        let Some(surface) = self.open.iter_mut().find(|surface| surface.id == id) else {
+            return Err(undeclared());
+        };
+        if surface.lost {
+            return Ok(false);
+        }
+        self.backend.destroy(&surface.key)?;
+        surface.lost = true;
+        surface.suspended = true;
+        surface.reserves_work_area = false;
+        Ok(true)
+    }
+
+    fn reload_surface(&mut self, id: &str) -> Result<(), BackendError> {
+        let hidden = self.hidden();
+        let Some(surface) = self
+            .open
+            .iter_mut()
+            .find(|surface| surface.id == id && surface.lost)
+        else {
+            return Ok(());
+        };
+        let mut allocation = surface.definition.clone();
+        allocation.id.clone_from(&surface.key);
+        self.backend.create(&allocation, surface.layer)?;
+        surface.lost = false;
+        if surface.wanted && !hidden {
+            let shown = self.backend.show(&surface.key)?;
+            surface.suspended = false;
+            surface.reserves_work_area = shown.reserves_work_area;
+        }
+        Ok(())
     }
 
     fn disable(&mut self) -> CloseReport {

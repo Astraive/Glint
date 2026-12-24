@@ -80,6 +80,15 @@ Without a cached index the reason is the error: `GLINT_REGISTRY_OFFLINE`,
 fails, an invalid index included, never replaces a cached one. `glint registry
 sync` always asks, and fails when a registry could not be refreshed.
 
+The manager's Discover page (MGR-005) uses the same client in its own process:
+the list on this computer first, then `list`, and `refresh` for "Check again".
+It shows the ID's first part as the author's own claim, since an index names no
+author. With [`network.offline`](git-sources.md#offline-and-private) it asks
+nobody. A preview is fetched per theme on a press. "Get" downloads the archive
+into a private temporary folder, checks its digest, and hands it to the same
+review and import as a dropped file, with the registry as its origin. The core
+has no network code.
+
 ## What an index can do
 
 It is a list, not a proof. `glint theme install` downloads the archive an entry

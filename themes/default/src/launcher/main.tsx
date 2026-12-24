@@ -1,7 +1,14 @@
-import { useAudio, useGlint, useWorkspaces } from "@glint/sdk/react";
+import {
+  useAudio,
+  useBrightness,
+  useCapabilities,
+  useGlint,
+  useWorkspaces,
+} from "@glint/sdk/react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Dialog } from "../shared/dialog.tsx";
 import { Search } from "../shared/icons.tsx";
+import { type Level, LEVEL_CHANNEL } from "../shared/level.tsx";
 import { show } from "../shared/page.tsx";
 import "./launcher.css";
 
@@ -11,10 +18,22 @@ interface Action {
   readonly run: () => Promise<{ readonly ok: boolean }>;
 }
 
+/** The other surfaces that a computer may or may not be able to show. */
+const MORE = [
+  { id: "calendar", needs: "surface.calendar", title: "Open calendar" },
+  { id: "workspace-switcher", needs: "surface.workspace-switcher", title: "Show workspaces" },
+  { id: "power-menu", needs: "surface.power-menu", title: "Sleep, restart or shut down…" },
+] as const;
+
+const STEP = 10;
+const step = (percent: number, by: number) => Math.min(100, Math.max(0, percent + by));
+
 /** Only what works now is offered. */
 function useActions(): readonly Action[] {
   const glint = useGlint();
   const audio = useAudio();
+  const brightness = useBrightness();
+  const offered = useCapabilities(...MORE.map(({ needs }) => needs));
   const workspaces = useWorkspaces();
   const actions: Action[] = [
     {
@@ -24,13 +43,40 @@ function useActions(): readonly Action[] {
     },
     { title: "Hide or show the panel", hint: "Glint", run: () => glint.surfaces.toggle("panel") },
   ];
+  for (const { id, needs, title } of MORE) {
+    if (offered.stateOf(needs) !== "ready") continue;
+    if (id === "workspace-switcher" && !("value" in workspaces)) continue;
+    actions.push({ title, hint: "Glint", run: () => glint.surfaces.toggle(id) });
+  }
+  // The launcher closes, so the level shows for a moment in its own surface.
+  const change = async (level: Level, write: Promise<{ readonly ok: boolean }>) => {
+    const result = await write;
+    if (result.ok) void glint.theme.channels.publish(LEVEL_CHANNEL, level);
+    return result;
+  };
   if (audio.state === "ready") {
-    const { muted } = audio.value;
+    const { muted, percent } = audio.value;
+    const hint = "Sound";
     actions.push({
       title: muted ? "Turn sound on" : "Mute sound",
-      hint: "Sound",
-      run: () => audio.setMuted(!muted),
+      hint,
+      run: () => change("volume", audio.setMuted(!muted)),
     });
+    for (const [title, by] of [["Louder", STEP], ["Quieter", -STEP]] as const) {
+      if (step(percent, by) === percent) continue;
+      actions.push({ title, hint, run: () => change("volume", audio.setVolume(step(percent, by))) });
+    }
+  }
+  if (brightness.state === "ready") {
+    const { percent } = brightness.value;
+    for (const [title, by] of [["Brighter", STEP], ["Darker", -STEP]] as const) {
+      if (step(percent, by) === percent) continue;
+      actions.push({
+        title,
+        hint: "Display",
+        run: () => change("brightness", brightness.setBrightness(step(percent, by))),
+      });
+    }
   }
   if (workspaces.state === "ready") {
     const { active, count } = workspaces.value;
