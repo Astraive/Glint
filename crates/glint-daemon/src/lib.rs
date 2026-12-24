@@ -56,6 +56,7 @@ mod operations;
 mod profiles;
 mod resolution;
 mod service;
+mod update;
 
 pub use apply::{ApplyRequest, ApplyTarget, DesiredState, NativePreference, TASKBAR_SETTING};
 pub use daemon::{BUNDLED_DEFAULT_MANIFEST, Daemon, HEADLESS_ADAPTER};
@@ -72,3 +73,4 @@ pub use service::{
     CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FallbackReason, FlushReport,
     SkippedSurface, StateReport, ThemeOrigin, ThemeSelection, UserConfig,
 };
+pub use update::{ProfileUpdate, UpdateApproval, UpdateRequest, UpdateReview, UpdateTo};
