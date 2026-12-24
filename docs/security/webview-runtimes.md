@@ -13,7 +13,7 @@ covers threat B4.7 of the [threat model](threat-model.md#b4-renderer-and-sdk-bri
 | WKWebView (macOS) | **not decided** | The [spike](../research/spikes/macos-overlay.md) ran the default theme on macOS 26.7.3 | Apple's notes for Safari 27.3 do not mention CVE-2026-135055, so it is not known which macOS has the fix |
 
 The numbers are in [`runtime.rs`](../../crates/glint-renderer/src/runtime.rs).
-MAC-002 has to add macOS before a host there may show a theme from somebody else.
+Until macOS has a number there, the macOS host (MAC-002) shows the bundled default theme only.
 
 An older engine gets no code of installed themes:
 
