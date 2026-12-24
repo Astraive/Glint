@@ -182,8 +182,7 @@ impl SurfacePanel {
         definition: &SurfaceDefinition,
         layer: SurfaceLayer,
         release: &SurfaceContent,
-        display: &Display,
-        area: LogicalRect,
+        (display, area): (&Display, LogicalRect),
         page: &NSView,
         events: Rc<dyn WindowEvents>,
     ) -> Retained<Self> {
@@ -225,6 +224,10 @@ impl SurfacePanel {
                 | NSWindowCollectionBehavior::IgnoresCycle,
         );
         window.setHidesOnDeactivate(false);
+        // Its page decides what is behind it.
+        window.setOpaque(false);
+        window.setBackgroundColor(Some(&NSColor::clearColor()));
+        window.setHasShadow(false);
         window.setIgnoresMouseEvents(behavior.click_through);
         // The default theme's own bars are Glint itself.
         let own_bar = release.is_bundled() && definition.placement.kind == PlacementKind::Edge;

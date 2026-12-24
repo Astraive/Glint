@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -42,6 +43,8 @@ type Job = Box<dyn FnOnce(&mut Ui) + Send>;
 /// these at most. When the display server goes away, GTK ends the process.
 pub struct LinuxSurfaces {
     plan: HostPlan,
+    /// Why the engine may show the default theme only.
+    bundled_only: Option<String>,
     jobs: Sender<Job>,
     events: Receiver<SurfaceEvent>,
     thread: Option<JoinHandle<()>>,
@@ -72,7 +75,7 @@ impl LinuxSurfaces {
             .name("glint-surfaces".to_owned())
             .spawn(move || match Ui::new(for_thread, display, events) {
                 Ok(ui) => {
-                    let _ = started.send(Ok(()));
+                    let _ = started.send(Ok(outdated_engine()));
                     ui.run(&inbox);
                 }
                 Err(failure) => {
@@ -81,10 +84,11 @@ impl LinuxSurfaces {
             })
             .map_err(|error| failed(error.to_string()))?;
         match answer.recv_timeout(PATIENCE) {
-            Ok(Ok(())) => {
+            Ok(Ok(bundled_only)) => {
                 let _ = RUNNING.set(plan.clone());
                 Ok(Self {
                     plan,
+                    bundled_only,
                     jobs,
                     events: received,
                     thread: Some(thread),
@@ -116,21 +120,41 @@ impl LinuxSurfaces {
         job: impl FnOnce(&mut Ui) -> Result<T, BackendError> + Send + 'static,
     ) -> Result<T, BackendError> {
         let (reply, answer) = mpsc::channel();
+        let given_up = Arc::new(AtomicBool::new(false));
+        let late = given_up.clone();
         let sent = self.send(move |ui| {
-            let _ = reply.send(job(ui));
+            // Nobody waits any more, and nobody would know of the result.
+            if !late.load(Ordering::SeqCst) {
+                let _ = reply.send(job(ui));
+            }
         });
         if !sent {
             return Err(gone());
         }
         match answer.recv_timeout(PATIENCE) {
             Ok(result) => result,
-            Err(RecvTimeoutError::Timeout) => Err(BackendError::new(
-                BackendErrorKind::Timeout,
-                "the window host does not answer",
-            )),
+            Err(RecvTimeoutError::Timeout) => {
+                given_up.store(true, Ordering::SeqCst);
+                Err(BackendError::new(
+                    BackendErrorKind::Timeout,
+                    "the window host does not answer",
+                ))
+            }
             Err(RecvTimeoutError::Disconnected) => Err(gone()),
         }
     }
+}
+
+/// On the GTK thread: whether WebKitGTK is too old for other people's themes.
+fn outdated_engine() -> Option<String> {
+    let version = format!(
+        "{}.{}.{}",
+        webkit6::functions::major_version(),
+        webkit6::functions::minor_version(),
+        webkit6::functions::micro_version()
+    );
+    let checked = Engine::WebKitGtk.check(&version);
+    checked.err().map(|outdated| outdated.to_string())
 }
 
 fn failed(message: impl Into<String>) -> BackendError {
@@ -167,11 +191,8 @@ impl SurfaceBackend for LinuxSurfaces {
         &self,
         definition: &SurfaceDefinition,
     ) -> Result<ReservationObservation, BackendError> {
-        if let Some(limit) = self.plan.limit() {
-            return Err(backend_error(limit));
-        }
-        let definition = definition.clone();
-        self.ask(move |ui| ui.observe_reservation(&definition))
+        let edge = window::edge(definition.placement.anchor);
+        self.ask(move |ui| ui.observe_reservation(edge))
     }
 
     fn create(
@@ -183,7 +204,15 @@ impl SurfaceBackend for LinuxSurfaces {
         self.check_placement(definition.placement.kind)?;
         let content = content
             .cloned()
-            .ok_or_else(|| failed("the surface has no theme to show"))?;
+            .ok_or_else(|| failed("nobody said which package its page is in"))?;
+        if let Some(reason) = &self.bundled_only
+            && !content.is_bundled()
+        {
+            return Err(BackendError::new(
+                BackendErrorKind::Unsupported,
+                reason.clone(),
+            ));
+        }
         let definition = definition.clone();
         self.ask(move |ui| ui.create(definition, layer, content))
     }
@@ -212,14 +241,7 @@ impl SurfaceBackend for LinuxSurfaces {
     }
 
     fn bundled_only(&self) -> Option<String> {
-        let version = format!(
-            "{}.{}.{}",
-            webkit6::functions::major_version(),
-            webkit6::functions::minor_version(),
-            webkit6::functions::micro_version()
-        );
-        let checked = Engine::WebKitGtk.check(&version);
-        checked.err().map(|outdated| outdated.to_string())
+        self.bundled_only.clone()
     }
 
     fn load(&mut self, page: &str, script: &str) -> Result<(), BackendError> {
@@ -402,6 +424,7 @@ impl Ui {
             ),
             _ => (None, None),
         };
+        window::settle_font_resolution();
         window::load_style();
         let shared = Rc::new(Shared {
             events,
@@ -458,32 +481,21 @@ impl Ui {
         })
     }
 
-    fn observe_reservation(
-        &self,
-        definition: &SurfaceDefinition,
-    ) -> Result<ReservationObservation, BackendError> {
-        let Some(desktop) = &self.desktop else {
-            // The compositor puts one exclusive zone beside the other.
-            return Ok(ReservationObservation::Free);
-        };
-        if !desktop
-            .reserves_work_area()
-            .map_err(|error| backend_error(&error))?
-        {
-            return Ok(ReservationObservation::Unknown);
-        }
-        // X11 docks do not stack: two at one edge cover each other.
-        let edge = window::edge(definition.placement.anchor);
-        Ok(
-            if desktop
-                .is_edge_taken(edge)
-                .map_err(|error| backend_error(&error))?
-            {
-                ReservationObservation::Conflict
-            } else {
-                ReservationObservation::Free
-            },
-        )
+    /// Whether another bar is in the way. Where nobody can reserve space none is,
+    /// and [`show`](Self::show) says that nothing was reserved.
+    fn observe_reservation(&self, edge: x11::Edge) -> Result<ReservationObservation, BackendError> {
+        // A Wayland compositor puts one exclusive zone beside the other. X11
+        // docks do not stack: two at one edge cover each other.
+        let taken = self
+            .desktop
+            .as_ref()
+            .map_or(Ok(false), |desktop| desktop.is_edge_taken(edge))
+            .map_err(|error| backend_error(&error))?;
+        Ok(if taken {
+            ReservationObservation::Conflict
+        } else {
+            ReservationObservation::Free
+        })
     }
 
     fn create(
@@ -538,7 +550,7 @@ impl Ui {
                 &self.plan,
                 definition,
                 surface.layer,
-                &surface.content.name,
+                &surface.content,
                 &place,
                 &document.view,
                 &reporter,
@@ -627,9 +639,9 @@ impl Ui {
         Ok(())
     }
 
-    /// Builds every surface again for the displays there are now. A window that
-    /// is moved to another display, or whose scale changes, keeps its old
-    /// picture in WebKitGTK; a new one does not (SPK-003).
+    /// Builds every surface again for the displays there are now. Everything about
+    /// a window can be different then: its display, place, scale and context, and
+    /// whether it is there at all.
     fn displays_changed(&mut self) {
         let topology = window::topology(&window::displays());
         if !self.shared.replaced.take() && topology == self.topology {

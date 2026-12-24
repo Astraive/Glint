@@ -7,8 +7,8 @@ use glint_platform::CapabilityError;
 use glint_surfaces::{
     Anchor, BackendError, BackendErrorKind, DismissTrigger, DisplayGeometry, DisplayRotation,
     DisplayTopology, FocusPolicy, LayoutRequest, LogicalPoint, LogicalRect, MonitorTarget,
-    PhysicalInsets, PhysicalRect, PlacementKind, ResolvedPlacement, SurfaceDefinition,
-    SurfaceLayer, SurfacePlacement,
+    PhysicalInsets, PhysicalRect, PlacementKind, ResolvedPlacement, SurfaceContent,
+    SurfaceDefinition, SurfaceLayer, SurfacePlacement,
 };
 use gtk4::{cairo, gdk, glib, prelude::*};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -18,13 +18,12 @@ use crate::x11;
 
 /// Height of Glint's mark above a page, in logical pixels.
 const MARK_HEIGHT: i32 = 22;
-/// The longest theme name in the mark, in characters.
-const MARK_NAME: i32 = 40;
+/// The longest mark beside a page, in characters.
+const MARK_LENGTH: i32 = 40;
 
 const STYLE: &str = "
 window.glint-surface { background: transparent; }
-.glint-mark { background: #1b1c1f; color: #c9ccd1; font-size: 11px; padding: 0 10px; }
-.glint-mark .name { font-weight: 600; color: #f2f3f5; }
+.glint-mark { background: #141518; color: #c8ccd2; font-size: 12px; padding: 0 10px; }
 ";
 
 /// A display as GTK reports it.
@@ -135,19 +134,28 @@ pub(super) fn build(
     plan: &HostPlan,
     definition: &SurfaceDefinition,
     layer: SurfaceLayer,
-    theme: &str,
+    content: &SurfaceContent,
     (display, place): &(Display, ResolvedPlacement),
-    content: &impl IsA<gtk4::Widget>,
+    page: &impl IsA<gtk4::Widget>,
     events: &Rc<impl WindowEvents + 'static>,
 ) -> gtk4::Window {
     let window = gtk4::Window::new();
     window.add_css_class("glint-surface");
-    window.set_title(Some(&format!("Glint: {} ({theme})", definition.id)));
+    window.set_title(Some(&format!(
+        "Glint: {} ({})",
+        definition.id, content.name
+    )));
     window.set_decorated(plan.mode() == HostMode::Window);
     let size = |length: f64| length.round() as i32;
     let (width, height) = (size(place.bounds.width), size(place.bounds.height));
-    window.set_default_size(width, height);
-    window.set_child(Some(&marked(plan, definition, layer, theme, content)));
+    if plan.mode() == HostMode::Window {
+        // The title bar and the text above the page come on top.
+        page.set_size_request(-1, height);
+        window.set_default_size(width, -1);
+    } else {
+        window.set_default_size(width, height);
+    }
+    window.set_child(Some(&marked(plan, definition, layer, content, page)));
 
     if plan.mode() == HostMode::LayerShell {
         attach(&window, definition, layer, place, (width, height));
@@ -244,6 +252,19 @@ pub(super) fn edge(anchor: Option<Anchor>) -> x11::Edge {
     }
 }
 
+/// Gives pages a font resolution if the desktop names none. WebKitGTK then takes
+/// the one of the display, once something about the displays has changed, and
+/// zooms every page by it: endlessly on a display that reports no size in
+/// millimetres, as virtual ones and some projectors do.
+pub(super) fn settle_font_resolution() {
+    const PER_INCH: i32 = 96 * 1024;
+    if let Some(settings) = gtk4::Settings::default()
+        && settings.gtk_xft_dpi() <= 0
+    {
+        settings.set_gtk_xft_dpi(PER_INCH);
+    }
+}
+
 /// Loads the style of Glint's mark. Theme code has no part in it.
 pub(super) fn load_style() {
     if let Some(display) = gdk::Display::default() {
@@ -257,21 +278,23 @@ pub(super) fn load_style() {
     }
 }
 
-/// `content` with Glint's mark beside it where the rules ask for one (SEC-003):
-/// on a surface that stays above others or takes the keyboard. An ordinary
-/// window that stands in for a panel says why it is one.
+/// `page` with Glint's mark beside it where the rules ask for one (SEC-003): on
+/// a surface that stays above others or takes the keyboard, except for the
+/// panels of Glint's own default theme. An ordinary window that stands in for a
+/// panel says why it is one.
 fn marked(
     plan: &HostPlan,
     definition: &SurfaceDefinition,
     layer: SurfaceLayer,
-    theme: &str,
-    content: &impl IsA<gtk4::Widget>,
+    content: &SurfaceContent,
+    page: &impl IsA<gtk4::Widget>,
 ) -> gtk4::Widget {
-    let needed = layer == SurfaceLayer::AboveWindows
-        || definition.behavior.focus == FocusPolicy::Exclusive
-        || plan.limit().is_some();
-    if !needed {
-        return content.clone().upcast();
+    let own_bar = content.is_bundled() && definition.placement.kind == PlacementKind::Edge;
+    let needed = !own_bar
+        && (layer == SurfaceLayer::AboveWindows
+            || definition.behavior.focus == FocusPolicy::Exclusive);
+    if !needed && plan.limit().is_none() {
+        return page.clone().upcast();
     }
     // Beside a panel at the top or bottom, which has no height to spare.
     let beside = definition.placement.kind == PlacementKind::Edge
@@ -279,31 +302,26 @@ fn marked(
             definition.placement.anchor,
             Some(Anchor::Top | Anchor::Bottom)
         );
-    let limit = plan.limit().map(|limit| limit.message().to_owned());
-    let mark = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let mut text = format!("Glint \u{b7} {}", content.name);
+    if let Some(limit) = plan.limit() {
+        text = format!("{text}. {}", limit.message());
+    }
+    let mark = gtk4::Label::new(Some(&text));
     mark.add_css_class("glint-mark");
-    let name = gtk4::Label::new(Some("Glint"));
-    name.add_css_class("name");
-    mark.append(&name);
-    let about = gtk4::Label::new(Some(theme));
-    about.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    about.set_max_width_chars(MARK_NAME);
-    mark.append(&about);
-    let rows = if beside && limit.is_none() {
+    mark.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    mark.set_xalign(0.0);
+    let rows = if beside && plan.limit().is_none() {
+        mark.set_max_width_chars(MARK_LENGTH);
         gtk4::Box::new(gtk4::Orientation::Horizontal, 0)
     } else {
+        mark.set_tooltip_text(Some(&text));
         mark.set_size_request(-1, MARK_HEIGHT);
         gtk4::Box::new(gtk4::Orientation::Vertical, 0)
     };
-    if let Some(limit) = limit {
-        about.set_text(&format!("{theme}: {limit}"));
-        about.set_tooltip_text(Some(&limit));
-        about.set_max_width_chars(-1);
-    }
     rows.append(&mark);
-    content.set_hexpand(true);
-    content.set_vexpand(true);
-    rows.append(content);
+    page.set_hexpand(true);
+    page.set_vexpand(true);
+    rows.append(page);
     rows.upcast()
 }
 
@@ -438,7 +456,8 @@ pub(super) fn show(
         _ => x11::Role::Utility,
     };
     desktop.describe(id, role).map_err(refused)?;
-    let strut = reserve.then(|| {
+    let honoured = reserve && desktop.reserves_work_area().map_err(refused)?;
+    let strut = honoured.then(|| {
         let displays: Vec<x11::Rect> = displays
             .iter()
             .map(|display| {

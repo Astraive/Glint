@@ -27,9 +27,10 @@ for manager in "$@"; do
   # Without a bus of its own, xfwm4 waits for one.
   dbus-run-session -- "$manager" > "$work/$manager.log" 2>&1 &
   for _ in $(seq 100); do
-    xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q '#' && break
+    [[ $(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null) == *'#'* ]] && break
     sleep 0.1
   done
+  sleep 1 # Openbox says that it runs before it takes windows
   "${X11_TESTS:?the built test program}" --ignored --nocapture --test-threads=1 || {
     failures=$((failures + 1))
     tail -20 "$work/$manager.log"

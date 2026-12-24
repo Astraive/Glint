@@ -13,7 +13,7 @@ use glint_linux::x11::{Desktop, Edge, Level, Rect, Role};
 use glint_platform::CapabilityErrorCode as Code;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, WindowClass,
+    AtomEnum, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 
@@ -81,6 +81,23 @@ impl Client {
         self.connection.map_window(window).unwrap().check().unwrap();
     }
 
+    fn workspace(&self, window: u32) -> Option<u32> {
+        let property = self
+            .connection
+            .intern_atom(false, b"_NET_WM_DESKTOP")
+            .unwrap()
+            .reply()
+            .unwrap()
+            .atom;
+        self.connection
+            .get_property(false, window, property, AtomEnum::CARDINAL, 0, 1)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .value32()?
+            .next()
+    }
+
     fn position(&self, window: u32) -> (i32, i32) {
         let own = self
             .connection
@@ -124,7 +141,8 @@ fn a_dock_keeps_its_edge_free() {
         desktop.reserves_work_area().unwrap()
     );
     let client = Client::new();
-    let before = desktop.work_area().unwrap();
+    // Smaller than the screen when the window manager has a bar of its own.
+    let before = desktop.work_area().unwrap().unwrap();
     println!("work area before: {before:?}");
     assert!(!desktop.is_edge_taken(Edge::Top).unwrap());
 
@@ -144,19 +162,18 @@ fn a_dock_keeps_its_edge_free() {
     });
     let free = Rect {
         y: HEIGHT.cast_signed(),
-        height: client.size.height - HEIGHT,
-        ..client.size
+        height: before.height - HEIGHT,
+        ..before
     };
     eventually("the work area starts below the dock", || {
         desktop.work_area().unwrap() == Some(free)
     });
-    // Docks take no part in the window list that people see.
+    eventually("it is on every workspace", || {
+        client.workspace(dock) == Some(u32::MAX)
+    });
+    // It is no window that somebody would switch to.
     let listed = desktop.windows().unwrap();
-    assert!(
-        listed
-            .iter()
-            .all(|window| !window.active || window.id != dock)
-    );
+    assert!(listed.iter().all(|window| window.id != dock), "{listed:?}");
 
     client
         .connection
@@ -165,7 +182,7 @@ fn a_dock_keeps_its_edge_free() {
         .check()
         .unwrap();
     eventually("the work area is back", || {
-        desktop.work_area().unwrap() == before
+        desktop.work_area().unwrap() == Some(before)
     });
     client
         .connection
@@ -182,6 +199,8 @@ fn a_desktop_window_lies_below_the_others() {
     let client = Client::new();
     let ordinary = client.window();
     client.map(ordinary);
+    thread::sleep(Duration::from_millis(500));
+    println!("listed: {:?}", desktop.windows().unwrap());
     eventually("the window is listed", || {
         desktop
             .windows()

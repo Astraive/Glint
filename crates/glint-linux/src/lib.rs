@@ -24,6 +24,7 @@ mod dbus;
 #[cfg(target_os = "linux")]
 mod environment;
 mod session;
+mod stop;
 #[cfg(target_os = "linux")]
 mod system;
 
@@ -36,7 +37,9 @@ pub mod wayland;
 #[cfg(target_os = "linux")]
 pub mod x11;
 
-pub use adapter::{SessionAdapter, native_adapters, platform_adapter, surface_backend};
+pub use adapter::{
+    SessionAdapter, native_adapters, platform_adapter, surface_host, system_backend,
+};
 pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};
 pub use credentials::git_credentials;
 #[cfg(target_os = "linux")]
@@ -45,6 +48,7 @@ pub use session::{
     Compositor, DesktopEnvironment, SessionDiscovery, SessionEnvironment, SessionKind,
 };
 
+pub use stop::watch_session_end;
 #[cfg(target_os = "linux")]
 pub use system::{Bluetooth, LinuxSystem, Media, MediaControl, Playback};
 

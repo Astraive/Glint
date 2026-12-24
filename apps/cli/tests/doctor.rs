@@ -606,8 +606,9 @@ fn doctor_and_status_read_a_running_core_over_ipc() {
     let presented = &status["data"]["theme"]["presented"];
     assert_eq!(presented["themeId"], "official.default");
     assert_eq!(presented["profile"], "safe-mode");
-    // The documented resolution fields, per surface (PRF-003). No surface
-    // host is wired, so this system cannot show the panel and says so.
+    // The documented resolution fields, per surface (PRF-003). Only
+    // Windows has a surface host; every other system says that it cannot show
+    // the panel.
     let panel = presented["resolution"]
         .as_array()
         .unwrap()
@@ -618,7 +619,12 @@ fn doctor_and_status_read_a_running_core_over_ipc() {
     assert_eq!(panel["override"], Value::Null);
     let host = panel["host"].as_str().unwrap();
     assert!(host.starts_with(std::env::consts::OS), "{host}");
-    assert_eq!(panel["capability"], "unknown-capability");
+    let capability = if cfg!(windows) {
+        "supported"
+    } else {
+        "unknown-capability"
+    };
+    assert_eq!(panel["capability"], capability);
     // The default theme asks like any other, and nobody has said yes here.
     let permissions = panel["permissions"].as_array().unwrap();
     assert!(

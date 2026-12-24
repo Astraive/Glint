@@ -81,9 +81,10 @@ not part of v1.
 | `shell.fullscreen_keep_over_apps` | up to 64 names | `[]` | |
 | `shell.fullscreen_keep_on_workspaces` | up to 64 names | `[]` | |
 
-The three settings about full-screen applications have no effect yet: nothing
-reports such an application or a workspace to the core. The native surface hosts
-have to, WIN-005 on Windows, LNX-003 on Linux and MAC-002 on macOS.
+The first two settings about full-screen applications work on Windows and, with
+X11, on Linux; under Wayland the compositor decides what such an application
+covers. Nothing reports a workspace to the core yet, and on macOS (MAC-002) no
+full-screen application either, since no surface can be shown there.
 
 A registry URL is also the registry's package origin under the *proposed*
 [ADR 0006](../adr/0006-package-identity-and-origin-collisions.md): pointing a

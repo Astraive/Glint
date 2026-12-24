@@ -7,11 +7,32 @@ use std::process::Command;
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
-    VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
+    VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_MENU, VK_SHIFT,
 };
 
 /// Presses Ctrl+Alt+Shift and `letter`, as a keyboard would.
 pub fn press(letter: u8) {
+    keys(&[
+        VK_CONTROL,
+        VK_MENU,
+        VK_SHIFT,
+        VIRTUAL_KEY(u16::from(letter)),
+    ]);
+}
+
+pub fn escape() {
+    keys(&[VK_ESCAPE]);
+}
+
+/// Windows lets a program come to the front only after input of the user. The
+/// Alt key counts as such for every program. Not for a window of the test: Alt
+/// opens its menu, and its thread stays there.
+pub fn allow_foreground() {
+    keys(&[VK_MENU]);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+}
+
+fn keys(keys: &[VIRTUAL_KEY]) {
     let key = |key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -22,12 +43,6 @@ pub fn press(letter: u8) {
             },
         },
     };
-    let keys = [
-        VK_CONTROL,
-        VK_MENU,
-        VK_SHIFT,
-        VIRTUAL_KEY(u16::from(letter)),
-    ];
     let press: Vec<INPUT> = keys
         .iter()
         .map(|k| key(*k, KEYBD_EVENT_FLAGS(0)))

@@ -320,8 +320,8 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | sha1-checked | 0.10.0 | MIT OR Apache-2.0 |
 | sha2 | 0.11.3 | MIT OR Apache-2.0 |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |
-| signal-hook | 0.4.6 | MIT OR Apache-2.0 |
-| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 |
+| signal-hook | 0.4.4 | MIT OR Apache-2.0 |
+| signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 |
 | simd_cesu8 | 1.2.1 | Apache-2.0 OR MIT |
 | simd-adler32 | 0.3.10 | MIT |
 | simdutf8 | 0.1.5 | MIT OR Apache-2.0 |

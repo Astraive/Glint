@@ -5,7 +5,9 @@
 use std::fs;
 use std::path::Path;
 
-use glint_diagnostics::{Findings, support_bundle};
+use glint_core::PlatformSession;
+use glint_diagnostics::{Engine, Findings, WebView, support_bundle};
+
 use glint_storage::GlintPaths;
 use serde_json::{Value, json};
 
@@ -64,10 +66,16 @@ pub fn doctor(
                 .collect()
         })
     });
+    let webview =
+        glint_windows::renderer_version(&PlatformSession::current()).map(|version| WebView {
+            engine: Engine::WebView2,
+            version: version.map_err(|error| error.message),
+        });
     let findings = glint_diagnostics::doctor(
         resolved.as_ref(),
         ipc::client_options(false),
         wayland.as_ref(),
+        webview.as_ref(),
         sensitive,
     );
     write_bundle(invocation, findings, sensitive)

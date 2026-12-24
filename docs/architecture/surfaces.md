@@ -269,16 +269,109 @@ neither a theme nor a native host can skip them.
 | The recovery switch turns safe mode on and lets surfaces open again, so the default theme comes back even when the emergency switch was used. It acts on the core's own thread, so a hung renderer does not stop it. On Windows it is **Ctrl+Alt+Shift+R**; a combination that another program holds is reported at the start | `PanicSwitch::recover`, `glint-windows` |
 | The system's taskbar, dock or panel is hidden only by a native change to `taskbar.visibility`. It needs the user's approval, a theme cannot ask for it, and an adapter that cannot undo it is refused | [apply](core-runtime.md#applying-a-profile) |
 
-What is missing: no adapter reports a full-screen application, a locked session or
-a workspace yet, so the rules for them have no effect outside tests, and only the headless backend exists, whose mark is simulated.
-Linux and macOS have no emergency shortcut. The native hosts (WIN-003, WIN-004,
-WIN-005, LNX-003, MAC-002) bring these.
+On Windows a [native host](#the-windows-host-win-003-win-004-win-005-win-008)
+applies them. What is missing there: it names no workspace, so
+`shell.fullscreen_keep_on_workspaces` has no effect. The
+[Linux host](#the-linux-host-lnx-003-lnx-009-lnx-010) applies them too, except that the
+compositor of a Wayland session decides what a full-screen window covers. Linux has
+no emergency shortcut. macOS has the headless backend only, whose mark is
+simulated; its host is MAC-002.
 
 `cargo test -p glint-surfaces --test conflicts --test placement`,
 `cargo test -p glint-shell --test policy --test overlay_spoofing`,
 `cargo test -p glint-core --test surface_policy` and, on Windows,
 `cargo test -p glint-windows --test panic_shortcut --test recovery`, which send
 the keys to the session, the second one while the window in front hangs.
+
+## The Windows host (WIN-003, WIN-004, WIN-005, WIN-008)
+
+`glint_windows::WindowsHost` opens the surfaces of the theme in use as real
+windows with a WebView2 page in each. `glint-daemon` uses it on Windows 11 and,
+as far as it goes, on Windows 10; `GLINT_SURFACES=off` in the environment leaves
+the desktop alone. It follows the proposed
+[ADR 0017](../adr/0017-renderer-and-host-backends.md).
+
+**Threads.** All windows and views belong to one thread with a message loop. The
+core gives it work and waits for the answer, at most ten seconds. That thread
+never waits for the core: it reports what happens as `SurfaceEvent`s, which the
+core reads about 50 times a second. So a hung page or a busy core cannot freeze
+the other. The core's side (`glint-core/src/pages.rs`) opens the
+[bridge](../security/renderer-policy.md#the-bridge) for each document, and a
+document never loads without a script and a token of its own.
+
+**Placement.**
+
+| Placement | Window |
+|---|---|
+| `edge` with `reserveWorkArea` | An application desktop toolbar (`SHAppBarMessage`). Explorer decides where it goes, beside its taskbar and other bars, and shrinks the work area |
+| `edge`, `floating` | A window among the others; above them only with the user's consent |
+| `overlay`, `popup` | Above the others, with Glint's mark. A popup opens on the display with the window in front |
+| `desktop` | Not possible. Windows documents no layer between the wallpaper and the icons, so `host.desktop-layer` is reported as unavailable and the default theme's clock stays closed |
+
+`monitor: all` opens one window per display. A display is known by a hash of its
+device path, so it keeps its name when it is plugged in elsewhere in the order.
+After a change of displays, resolution, rotation or scale the host waits 100 ms,
+measures again, moves every window to where it belongs now, opens or closes the
+ones of `all`, and the core prints `display.topology.changed`.
+
+**The mark.** Popups, overlays and everything that takes the keyboard have a
+strip of 20 logical pixels at the bottom with "Glint" and the name of the theme.
+A bar of an installed theme that stays above the other windows has it at its right end. The host
+paints it outside the page, in its own colors. The bundled default theme's own
+panel has none, and neither have ordinary windows, which other windows cover.
+
+**Focus.** Showing a panel or a notification never activates it. A popup does get
+the keyboard, and Escape closes it before its page sees the key; so does a click
+beside it. While another application fills the screen, surfaces hide, so
+nothing takes the keyboard from a game.
+
+**When something goes wrong.**
+
+| What | Then |
+|---|---|
+| Explorer restarts | Every bar registers again when the new taskbar says it is there |
+| A page crashes or does not answer | The window stays; the page starts again after 250 ms, then after twice as long each time. The third time (`shell.safe_mode_after_crashes`) with less than a minute between them, safe mode turns on, or, for the default theme itself, the surface stays empty |
+| Glint stops, by whatever [request](core-runtime.md#shutdown) | Windows close and every edge is given back |
+| The shutdown is stuck | After 4.5 s the edges are given back and the process ends with code 1 |
+| The process is killed | Windows destroys its windows, and Explorer gives the edges of windows that are gone back |
+| No WebView2 Runtime, or an [old one](../security/webview-runtimes.md) | Without one the core says so and runs without surfaces. With an old one it shows the bundled default theme only |
+
+Tests with real windows on the desktop of the session:
+
+```bash
+cargo test -p glint-windows --test surface_host --test live_core --test recovery -- --nocapture --test-threads=1
+cargo build -p glint-daemon-app
+pwsh apps/daemon/e2e/windows-surfaces.ps1 target/debug/glint-daemon.exe
+```
+
+The last one looks at the pixels of the panel, restarts Explorer and ends the
+core in seven ways. CI runs all of them on a hosted Windows Server with one
+display at 100 %.
+
+### Still to be seen on a real Windows 11 desktop
+
+A hosted runner has one virtual display, no other scale and nobody who looks at
+it. Close other work first; every step is safe to stop with
+**Ctrl+Alt+Shift+G**. Write down the Windows version, the graphics card and the
+WebView2 version that `glint doctor` prints.
+
+| # | What to do | What has to happen |
+|---|---|---|
+| 1 | `cargo build --release -p glint-daemon-app -p glint-cli`, then `pwsh apps/daemon/e2e/windows-surfaces.ps1 target/release/glint-daemon.exe -Pictures pictures` | It ends with "All of it worked." Look at the pictures |
+| 2 | Start `target\release\glint-daemon.exe` in a terminal. Maximise a window | The default panel is at the top, sharp, and the window ends below it |
+| 3 | Click the panel's controls, then press Escape; open one again and click elsewhere | The control center and the launcher open with the keyboard in them, have the "Glint" strip at the bottom, and close |
+| 4 | Settings > System > Display: change the scale to 125 % and 150 %, then the orientation to portrait and back | The panel keeps its size to the eye and its edge; the terminal prints `display.topology.changed` each time |
+| 5 | Plug in a second monitor with another scale. Make it the main display, move it to the other side, unplug it | The panel follows the main display. Nothing stays where the monitor was |
+| 6 | Restart "Windows Explorer" in the Task Manager | The taskbar and the panel come back; a maximised window ends below the panel |
+| 7 | Set the taskbar to hide itself, move the pointer to the bottom, set it back | It works as without Glint |
+| 8 | Start a full-screen game or a full-screen video, and record the screen with the Snipping Tool | The panel is away, the game keeps the keyboard, and the panel is back afterwards |
+| 9 | Lock the session with Windows+L and unlock it; close the lid or choose Sleep, and wake it | Nothing of Glint is on the lock screen. The panel is there afterwards, once, at its place |
+| 10 | Close the terminal window; start again and press Ctrl+C; start again and sign out, then in | Every time the panel is gone and a maximised window fills the screen again. `glint doctor` finds no stale lock |
+| 11 | Start again, end `glint-daemon.exe` in the Task Manager | The panel is gone. A maximised window fills the screen, at the latest after another window opens |
+| 12 | Import a theme whose page never answers (`while (true);` in its script), use it, press **Ctrl+Alt+Shift+R** | The default panel is back within a few seconds |
+
+WIN-008 stays open until steps 4 and 5 have been seen, and WIN-005 until step 8.
+The others look with a person's eyes at what CI has shown on the hosted machine.
 
 ## Error codes
 
@@ -328,3 +421,91 @@ drift; regenerate with
 - Optional provider capabilities follow each kind's role in the plan's
   surface table. Every catalog capability is in the frozen v1
   [capability registry](../spec/capabilities-v1.md) (`tests/registry.rs`).
+
+## The Linux host (LNX-003, LNX-009, LNX-010)
+
+`glint_linux::surface_host` opens the surfaces of the theme in use as GTK 4
+windows with a WebKitGTK 6 page in each. `glint-daemon` has it when it is built
+with `--features linux-host`, which needs the development files of GTK 4,
+gtk4-layer-shell and WebKitGTK 6.0; without that feature the core runs with no
+surfaces, as with `GLINT_SURFACES=off`. It follows the proposed
+[ADR 0017](../adr/0017-renderer-and-host-backends.md) and works as the
+[Windows host](#the-windows-host-win-003-win-004-win-005-win-008) does: one thread
+has all windows, reports `SurfaceEvent`s and never waits for the core.
+
+**What a session gets.** The host asks the compositor, not the name of the desktop:
+
+| Session | `HostMode` | Panels | Reserved edge | Desktop layer |
+|---|---|---|---|---|
+| Wayland with `zwlr_layer_shell_v1` (Sway, Hyprland, niri, KWin) | `LayerShell` | Layer surfaces | Exclusive zone | Bottom layer |
+| X11 with a window manager that knows EWMH | `X11` | Dock windows | `_NET_WM_STRUT_PARTIAL` | Desktop windows |
+| Any other Wayland, GNOME above all | `Window` | Ordinary windows with a title bar | None | Not possible |
+
+In the last case `host.layer-shell`, `host.desktop-layer` and
+`host.transparent-overlay` are `unsupported-session` with a text for the user
+(`glint doctor` shows it), every window says "Glint" and why it is no panel, and
+the default theme's clock stays closed. Glint does not claim to replace GNOME's top
+bar or message tray. A GNOME Shell extension could draw real panels. It would be a
+separate component with its own version that the user installs; none exists, and
+Glint neither installs nor needs one.
+
+Everything that works is `experimental`: no Linux computer has shown it to a person
+yet (ADR 0002).
+
+**X11 and privacy.** Every X11 program can see and control every other one. Glint
+asks for no more than it needs: the window list has the ID, the application's class,
+the workspace, and which window is active or fills the screen. Titles are never
+read, and no key or pointer event of another window. The page of a theme gets
+workspaces only, and only with the user's consent. Surfaces above other windows have
+Glint's mark, but another X11 program could draw the same.
+
+**Workspaces.** On X11 a page that may use `desktop.workspaces.read` and
+`desktop.workspaces.switch` sees and changes them. On Wayland there is no such
+provider yet.
+
+**When something goes wrong.**
+
+| What | Then |
+|---|---|
+| A display comes, goes, or changes size or scale | Windows and pages are built again for the displays there are |
+| Another X11 program fills the screen | Surfaces hide. Wayland compositors put such a window above layer surfaces themselves |
+| Another X11 dock has the edge | The surface stays closed and the core says why; two docks at one edge would cover each other. Layer-shell compositors put one below the other |
+| A page crashes | As on Windows |
+| Glint is killed | The compositor or X server closes its windows and frees the edges. WebKit's processes end by themselves |
+| WebKitGTK is [older than 2.54.3](../security/webview-runtimes.md) | The bundled default theme only |
+
+Tests, all without a screen or a person:
+
+```bash
+cargo test -p glint-linux --test layer_host --test gnome     # which session gets what, anywhere
+crates/glint-linux/tests/x11-window-managers.sh openbox xfwm4 icewm   # X11_TESTS is the built tests/x11.rs
+xvfb-run cargo test -p glint-linux --features gtk --test surface_host -- --ignored
+cargo build -p glint-daemon-app --features linux-host
+apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon out sway   # or gnome, weston, openbox, xfwm4
+```
+
+The last one starts the session itself, looks at the panel from the compositor's
+side and ends the core with SIGTERM, SIGINT and `kill -9`. The workflow "Native
+surface hosts" runs all of them.
+
+### Still to be seen on a real Linux desktop
+
+Build with `cargo build --release -p glint-daemon-app -p glint-cli --features
+glint-daemon-app/linux-host`. Write down the distribution, the desktop and its
+version, the graphics card and driver, and the versions of GTK, gtk4-layer-shell and
+WebKitGTK. Stopping `glint-daemon` with Ctrl+C takes everything away.
+
+| # | Where | What to do | What has to happen |
+|---|---|---|---|
+| 1 | Sway or Hyprland | Start `target/release/glint-daemon` in a terminal | The default panel is at the top, sharp, and windows start below it |
+| 2 | same | Click the panel's Glint button, type, press Escape; open it again and click elsewhere | The launcher has the keyboard and the "Glint" strip, and closes both times |
+| 3 | same | Set the scale to 1.25, 1.5 and 2 | Text and lines stay sharp, with no unpainted strip at the edges |
+| 4 | same | Plug in a second monitor with another scale, unplug it | The panel follows; nothing stays behind |
+| 5 | same | Watch a full-screen video for a minute, then lock the session, sleep and wake | The panel is not over the video or the lock screen, and is back afterwards |
+| 6 | same | `kill -9` the core, start it again, press Ctrl+C, start it again, log out and in | Each time the panel is gone and windows fill the screen |
+| 7 | KDE Plasma (Wayland) | Steps 1 to 6 beside Plasma's own panel, once at the same edge | Both are visible; Plasma's panel is unchanged afterwards |
+| 8 | GNOME (Wayland) | Step 1 | An ordinary window that says why it is no panel. The top bar is unchanged |
+| 9 | An X11 session, for example Xfce or Openbox | Steps 1 to 6, and click a workspace number in the panel | As above, and the workspace changes |
+| 10 | any | Leave it on for an hour and read `ps -o rss,pcpu` of `glint-daemon` and `WebKitWebProcess` | Write the numbers down. There is no limit yet |
+
+Steps 1 to 7 decide LNX-003, 8 LNX-009, 9 LNX-010.
