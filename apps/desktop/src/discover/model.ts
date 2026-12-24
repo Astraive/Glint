@@ -3,6 +3,7 @@
 // answer keeps its last list. A theme that the user picks becomes a file on
 // offer, so its review and its installation are the Installed page's.
 
+import { claimed, claimedAddress } from "../claimed.ts";
 import type { Bridge, Discovered, InstalledTheme, Offer, Problem, SourceFound } from "../ipc.ts";
 import { type Notice, Store } from "../store.ts";
 import { type GalleryEntry, registryName } from "./words.ts";
@@ -73,9 +74,10 @@ export class DiscoverModel extends Store<DiscoverState> {
   /** Download a theme and hand it over for its review. */
   async get({ registry, theme }: GalleryEntry): Promise<void> {
     this.note(null);
+    const name = claimed(theme.name);
     const offer = await this.#bridge.discoverGet(registry.name, theme.id, theme.version);
-    if (offer.ok) this.#onOffer({ ...offer.value, name: `${theme.name} ${theme.version}` });
-    else this.note({ kind: "failed", text: `${theme.name} was not downloaded. Nothing changed.`, problem: offer.problem });
+    if (offer.ok) this.#onOffer({ ...offer.value, name: `${name} ${theme.version}` });
+    else this.note({ kind: "failed", text: `${name} was not downloaded. Nothing changed.`, problem: offer.problem });
   }
 
   askSource(): void {
@@ -114,7 +116,7 @@ export class DiscoverModel extends Store<DiscoverState> {
         void this.#bridge.forgetFile(offer.value.id);
       } else {
         this.dismissSource();
-        this.#onOffer({ ...offer.value, name: address });
+        this.#onOffer({ ...offer.value, name: claimedAddress(address) });
       }
       return;
     }

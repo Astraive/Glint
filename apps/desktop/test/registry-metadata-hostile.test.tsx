@@ -9,9 +9,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { App } from "../src/App.tsx";
 import { claimed } from "../src/claimed.ts";
+import { lenderText, Reviews } from "../src/customize/asks.tsx";
+import { DiscoverModel } from "../src/discover/model.ts";
 import { borrowedName, sourceBadge } from "../src/discover/words.ts";
 import { ReviewDetails } from "../src/installed/QuestionDialog.tsx";
-import type { RegistryList } from "../src/ipc.ts";
+import type { Offer, RegistryList } from "../src/ipc.ts";
 import { fakeBridge, MIDNIGHT } from "./fake-bridge.ts";
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
@@ -74,6 +76,28 @@ describe("a hostile registry", () => {
 });
 
 describe("a hostile package", () => {
+  it("cannot do so in the review of a profile's themes or on the way to a download either", async () => {
+    const name = "Mono\u202Egnilaever\u2066\n";
+    const plain = "Monognilaever 1.2.0";
+    const review = { ...MIDNIGHT, name };
+    expect(lenderText({ digest: "d", id: "a.b", version: "1.2.0", name, surfaces: [] })).toBe(`${plain} (a.b)`);
+    const shown = renderToStaticMarkup(<Reviews reviews={[review]} />);
+    expect(shown).toContain(`aria-label="${plain}"><h3>${plain}</h3>`);
+    expect(shown).not.toMatch(/[\u202E\u2066]/);
+
+    const [theme] = LIST.themes;
+    if (theme === undefined) throw new Error("the registry lists nothing");
+    const entry = { key: "friend/a", registry: LIST, theme: { ...theme, name, version: "1.2.0" } };
+    const offers: Offer[] = [];
+    const works = fakeBridge({ discoverGet: async () => ({ ok: true, value: { id: 1, name: "theme.glint" } }) });
+    await new DiscoverModel(works, (offer) => offers.push(offer)).get(entry);
+    expect(offers).toEqual([{ id: 1, name: plain }]);
+    const problem = { code: "GLINT_SOURCE_HASH_MISMATCH", category: "failure" as const, message: "another file" };
+    const fails = new DiscoverModel(fakeBridge({ discoverGet: async () => ({ ok: false, problem }) }), () => {});
+    await fails.get(entry);
+    expect(fails.snapshot().notice?.text).toBe("Monognilaever was not downloaded. Nothing changed.");
+  });
+
   it("shows its whole address as text and nothing to press", () => {
     const url = `https://github.com.${"a".repeat(200)}.example.org/login`;
     const html = renderToStaticMarkup(

@@ -11,15 +11,25 @@ export function nothingNewer(state: Exclude<UpdateLook["state"], "available">, n
     case "no-source":
       return `${name} came from a file, so there is no place to look for a newer one. Choose a newer file to install it.`;
     case "current":
-      return `${name} is the newest version its source has.`;
+      return `The source of ${name} has nothing newer.`;
     case "changed":
       return `The source of ${name} has something else under the same version now, or another theme. Glint keeps what you installed.`;
   }
 }
 
+/** What a permission that needs a yes is: `state` says why it needs one. */
+export interface AskedPermission extends PermissionInfo {
+  state: "New" | "Required now" | "Allowed before";
+}
+
 /** The permissions that need a yes, with Glint's own words for each. */
-export function addedPermissions({ added, to }: ThemeUpdate): PermissionInfo[] {
-  return to.permissions.filter(({ id }) => added.includes(id));
+export function askedPermissions({ added, restored, from, to }: ThemeUpdate): AskedPermission[] {
+  const known = new Set(from.permissions.map(({ id }) => id));
+  return to.permissions.flatMap((permission) => {
+    if (restored.includes(permission.id)) return [{ ...permission, state: "Allowed before" as const }];
+    if (!added.includes(permission.id)) return [];
+    return [{ ...permission, state: known.has(permission.id) ? ("Required now" as const) : ("New" as const) }];
+  });
 }
 
 /** What works differently on this system, or that nothing does. */

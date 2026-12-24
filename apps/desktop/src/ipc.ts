@@ -230,6 +230,8 @@ export interface ThemeUpdate {
   added: string[];
   removed: string[];
   kept: string[];
+  /** On the way back: allowed in `to` and not asked for by `from`. Off without a yes; once done, those that are allowed again. */
+  restored: string[];
   profiles: { id: string; active: boolean; surfaces: SurfaceChange[] }[];
   /** False when this only says what would change. */
   applied: boolean;
