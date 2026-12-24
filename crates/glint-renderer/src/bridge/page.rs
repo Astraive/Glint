@@ -169,8 +169,10 @@ impl Token {
 
 pub(super) struct Page<L> {
     pub(super) scope: PageScope,
-    /// The settings of the system that the page is drawn with.
+    /// The settings of the system that the page was told last.
     pub(super) settings: Accessibility,
+    /// Those in its script, until it listens.
+    pub(super) drawn: Option<Accessibility>,
     pub(super) ports: BTreeMap<String, Port<L>>,
     token: Option<Token>,
     /// The one before, for requests that were on their way during a renewal.
@@ -189,6 +191,7 @@ impl<L> Page<L> {
         Ok(Self {
             scope,
             settings,
+            drawn: Some(settings),
             ports: BTreeMap::new(),
             token: Some(Token::new(now)?),
             previous: None,
