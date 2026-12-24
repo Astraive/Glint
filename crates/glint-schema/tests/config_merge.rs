@@ -49,6 +49,37 @@ fn assert_err(err: &ConfigError, code: ConfigErrorCode, pointer: &str) {
 
 // --------------------------------------------------------- defaults
 
+/// REL-008: nothing is measured, and only the library of themes is asked.
+#[test]
+fn bundled_defaults_measure_nothing_and_name_one_server() {
+    let config = include_str!("../../../config/default.toml");
+    let settings: Vec<&str> = config
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect();
+    let addresses: Vec<&str> = settings
+        .iter()
+        .copied()
+        .filter(|line| line.contains("://"))
+        .collect();
+    assert_eq!(
+        addresses,
+        ["url = \"https://github.com/Astraive/glint-library.git\""]
+    );
+    for word in [
+        "telemetry",
+        "metric",
+        "analytic",
+        "usage",
+        "measure",
+        "statistic",
+        "crash_report",
+        "diagnostic",
+    ] {
+        assert!(!settings.iter().any(|line| line.contains(word)), "{word}");
+    }
+}
+
 #[test]
 fn bundled_defaults_are_complete_safe_and_quiet() {
     let defaults = bundled_defaults();

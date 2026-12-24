@@ -9,6 +9,7 @@ private route in [SECURITY.md](../../SECURITY.md), never a public issue.
 | [Theme renderer policy](renderer-policy.md) | RND-001, RND-002 | What theme code may load, what each engine enforces and the gaps; no product host yet |
 | [Package fixtures](package-fixtures.md) | PKG-002 | Hostile archives and their expected error codes |
 | [Fuzzing](fuzzing.md) | SEC-007 | Runs in CI; how to handle a finding |
+| [Audit before 1.0](audit-1.0.md) | SEC-006 | Not passed: what is missing, and the script that checks the rest |
 
 ## Maintaining the threat model
 
