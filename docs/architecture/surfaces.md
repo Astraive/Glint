@@ -274,8 +274,8 @@ applies them. What is missing there: it names no workspace, so
 `shell.fullscreen_keep_on_workspaces` has no effect. The
 [Linux host](#the-linux-host-lnx-003-lnx-009-lnx-010) applies them too, except that the
 compositor of a Wayland session decides what a full-screen window covers. Linux has
-no emergency shortcut. macOS has the headless backend only, whose mark is
-simulated; its host is MAC-002.
+no emergency shortcut, and neither has macOS, whose [host](#the-macos-host-mac-002) knows of
+no full-screen application.
 
 `cargo test -p glint-surfaces --test conflicts --test placement`,
 `cargo test -p glint-shell --test policy --test overlay_spoofing`,
@@ -509,3 +509,69 @@ WebKitGTK. Stopping `glint-daemon` with Ctrl+C takes everything away.
 | 10 | any | Leave it on for an hour and read `ps -o rss,pcpu` of `glint-daemon` and `WebKitWebProcess` | Write the numbers down. There is no limit yet |
 
 Steps 1 to 7 decide LNX-003, 8 LNX-009, 9 LNX-010.
+
+## The macOS host (MAC-002)
+
+`glint_macos::surface_host` opens the surfaces of the theme in use as borderless
+AppKit panels with a WKWebView page in each. `glint-daemon` uses it in a login
+session; over SSH, or with `GLINT_SURFACES=off`, it runs without surfaces. It
+follows the proposed [ADR 0017](../adr/0017-renderer-and-host-backends.md).
+
+**Threads.** AppKit belongs to the main thread of a process, so
+`glint_macos::with_application` keeps that one and gives the core another. Only
+plain data crosses: the core sends work to the main queue and waits for the answer,
+at most 20 seconds, and the main thread reports `SurfaceEvent`s and never waits for
+the core. The windows and pages are in a `thread_local` of the main thread, so no
+other thread can touch them.
+
+**Placement.** macOS lets no program reserve screen space. A panel is therefore an
+overlay below the menu bar and the camera housing: the host lays surfaces out in the
+visible frame of the display and answers that nothing is reserved. It never touches
+the menu bar or the Dock.
+
+| Placement | Window |
+|---|---|
+| `edge`, `floating` | A panel among the windows, or above them where the [rules](#what-a-theme-may-do-on-the-desktop-srf-005-sec-003) allow it, on every Space |
+| `overlay`, `popup` | Above the others, with Glint's mark. It gets the keyboard without making Glint the active application |
+| `desktop` | Above the wallpaper, below the icons |
+
+**Readings.** Pages get the clock and nothing else: this build has no macOS provider
+for volume, power or network, and says so (`glint_macos::MacosSystem`).
+
+**Limits.** All of it is `experimental`. Only the bundled default theme is shown,
+because nobody knows yet which macOS version is
+[safe enough](../security/webview-runtimes.md) for other people's code. The host does
+not report full-screen applications or a locked session: a panel is not on the Space
+of a full-screen application, and the lock screen covers everything. WebKit has no public way to make a page
+transparent; the host uses `_setDrawsBackground:`, as other applications do, and
+the corners stay white if a macOS version drops it.
+
+**When it ends.** SIGTERM, SIGINT and SIGHUP stop the core cleanly, and so does
+AppKit's own question at log-out, restart and shutdown: the host passes it on as
+SIGTERM and lets macOS wait for the core. A page that crashes starts again as on
+Windows. When Glint is killed, the window server removes its windows and WebKit ends
+its processes.
+
+```bash
+cargo test -p glint-macos --test surface_host     # opens panels for a few seconds
+cargo build -p glint-daemon-app
+apps/daemon/e2e/macos-surfaces.sh target/debug/glint-daemon out
+```
+
+The workflow "Native surface hosts" runs both on a hosted virtual Mac.
+
+### Still to be seen on a real Mac
+
+MAC-006 collects this. Write down the model, the macOS version and the displays.
+Stopping `glint-daemon` with Ctrl+C takes everything away.
+
+| # | What to do | What has to happen |
+|---|---|---|
+| 1 | `cargo build --release -p glint-daemon-app`, then start `target/release/glint-daemon` in Terminal | The default panel is below the menu bar, sharp, and covers neither the menu bar nor the camera housing. No icon in the Dock |
+| 2 | Click the panel's Glint button, type, press Escape; open it again and click elsewhere | The launcher has the keyboard and the "Glint" strip, and closes both times. Terminal stays the active application |
+| 3 | Change the resolution; plug in a second display, make it the main one, unplug it | The panel follows the main display |
+| 4 | Change the Space, open Mission Control, make a video full screen | The panel is on every Space, stays still in Mission Control and is not over the video |
+| 5 | Hide the menu bar and the Dock automatically, and undo it | The panel stays at the top of the free area |
+| 6 | Lock the screen, sleep and wake | The panel is not on the lock screen and is there once afterwards |
+| 7 | `kill -9` the core; start it again and log out | The panel is gone; the log-out is not held up |
+| 8 | Leave it on for an hour and read the energy impact in Activity Monitor | Write it down. There is no limit yet |

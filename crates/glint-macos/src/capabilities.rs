@@ -1,4 +1,5 @@
 use glint_platform::{Availability, Capability, UnavailableKind, registry};
+use glint_surfaces::StandardSurface;
 use serde::Serialize;
 
 pub(crate) const STATUS_ITEM_CAPABILITY: &str = "native.status-item.create";
@@ -88,6 +89,14 @@ impl MacosCapabilityMap {
         }
     }
 
+    /// The same with a surface host at work in this process. It ran on hosted
+    /// virtual Macs only, so what it offers is experimental (ADR 0002).
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn with_host(mut self) -> Self {
+        self.owned_windows = Availability::Experimental;
+        self
+    }
+
     /// The availability of the given adapter-local family.
     pub fn availability(&self, family: MacosCapabilityFamily) -> &Availability {
         match family {
@@ -117,6 +126,54 @@ impl MacosCapabilityMap {
                         )
                     })
             })
+            .chain(self.surfaces())
             .collect()
+    }
+
+    /// What the surface host shows. Nothing without one: Glint's own windows are
+    /// no reason to announce a surface as missing.
+    fn surfaces(&self) -> Vec<Capability> {
+        if self.owned_windows != Availability::Experimental {
+            return Vec::new();
+        }
+        StandardSurface::ALL
+            .iter()
+            .map(|kind| kind.entry().capability)
+            .chain([
+                "surface.custom",
+                "host.desktop-layer",
+                "host.transparent-overlay",
+            ])
+            .filter_map(registry::lookup)
+            .map(|spec| {
+                Capability::new(
+                    spec.capability_id(),
+                    self.owned_windows.clone(),
+                    spec.effect,
+                )
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_running_host_offers_every_surface_as_experimental() {
+        let without = MacosCapabilityMap::without_providers();
+        let offered = MacosCapabilityMap::without_providers().with_host();
+        let surfaces = offered.surfaces();
+
+        assert!(without.surfaces().is_empty());
+        assert_eq!(surfaces.len(), StandardSurface::ALL.len() + 3);
+        for surface in &surfaces {
+            assert_eq!(surface.availability, Availability::Experimental);
+        }
+        assert_eq!(
+            offered.registered_capabilities().len(),
+            without.registered_capabilities().len() + surfaces.len()
+        );
     }
 }
