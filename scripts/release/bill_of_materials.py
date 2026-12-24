@@ -114,21 +114,25 @@ class PlainText(HTMLParser):
 
 
 def standard_library() -> dict:
-    documents = Path(run("rustc", "--print", "sysroot").strip()) / "share/doc/rust"
+    share = Path(run("rustc", "--print", "sysroot").strip()) / "share"
+    documents = share / "doc/rust"
     notices = documents / "COPYRIGHT-library.html"
-    if not notices.is_file():
-        raise SystemExit(f"{notices} is missing: the notices of Rust's standard library")
-    text = PlainText(notices.read_text(encoding="utf-8")).text
-    # The page names the licences of the library's own files; the texts are beside it.
-    named = [path for path in sorted((documents / "licenses").glob("*.txt")) if path.stem in text]
-    if not {"Apache-2.0", "MIT"} <= {path.stem for path in named}:
-        raise SystemExit(f"{documents / 'licenses'} lacks the texts of Apache-2.0 or MIT")
+    if notices.is_file():
+        text = PlainText(notices.read_text(encoding="utf-8")).text
+        # The page names the licences of the library's own files; the texts are beside it.
+        named = [path for path in sorted((documents / "licenses").glob("*.txt")) if path.stem in text]
+        texts = [(notices.name, text)]
+    else:
+        # Arch keeps the licences of its rust package elsewhere, and not that page.
+        named = [path for path in sorted((share / "licenses/rust").rglob("*")) if path.is_file()]
+        texts = []
+    texts += [(path.name, path.read_text(encoding="utf-8", errors="replace").strip()) for path in named]
+    if not all(any(title in text for _, text in texts) for title in ("Apache License", "Permission is hereby granted")):
+        there = [str(path) for folder in (documents, share / "licenses/rust") for path in folder.rglob("*")]
+        raise SystemExit(f"no licence texts of Rust's standard library; there is only: {there}")
     version = re.search(r"^release: (.+)$", run("rustc", "-vV"), re.MULTILINE)[1]
-    entry = component("generic", "rust-std", version, "MIT OR Apache-2.0", documents / "licenses")
-    entry["texts"] = [(notices.name, text)] + [
-        (path.name, path.read_text(encoding="utf-8").strip()) for path in named
-    ]
-    return entry | {"own": False, "root": True}
+    entry = component("generic", "rust-std", version, "MIT OR Apache-2.0", share)
+    return entry | {"texts": texts, "own": False, "root": True}
 
 
 def npm_packages(workspace_package: str) -> list[dict]:
