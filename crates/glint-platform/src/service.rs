@@ -23,6 +23,7 @@
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 
+use glint_schema::Accessibility;
 use serde::{Deserialize, Serialize};
 
 use crate::capabilities::{
@@ -42,6 +43,12 @@ pub trait CapabilityAdapter {
     /// [`CapabilityErrorCode::Timeout`] or
     /// [`CapabilityErrorCode::AdapterFailure`].
     fn discover(&self) -> Result<Vec<Capability>, CapabilityError>;
+
+    /// What the user asked the system for, so that they can see and use the desktop
+    /// (A11Y-004). A setting that cannot be read is as if it were off.
+    fn accessibility(&self) -> Accessibility {
+        Accessibility::default()
+    }
 }
 
 impl<T: CapabilityAdapter + ?Sized> CapabilityAdapter for std::sync::Arc<T> {
@@ -51,6 +58,10 @@ impl<T: CapabilityAdapter + ?Sized> CapabilityAdapter for std::sync::Arc<T> {
 
     fn discover(&self) -> Result<Vec<Capability>, CapabilityError> {
         (**self).discover()
+    }
+
+    fn accessibility(&self) -> Accessibility {
+        (**self).accessibility()
     }
 }
 
@@ -109,7 +120,8 @@ impl CapabilityChange {
 ///
 /// JSON form: `{"generation": n, "adapter": "...", "capabilities": [...],
 /// "adapterError": {...}}` with capabilities sorted by ID and
-/// `adapterError` omitted when the last discovery succeeded.
+/// `adapterError` omitted when the last discovery succeeded. The accessibility
+/// settings are not part of it: they are for the core, not for a reader.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawSnapshot", into = "RawSnapshot")]
 pub struct CapabilitySnapshot {
@@ -117,6 +129,7 @@ pub struct CapabilitySnapshot {
     adapter: String,
     capabilities: BTreeMap<CapabilityId, Capability>,
     adapter_error: Option<CapabilityError>,
+    accessibility: Accessibility,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -138,6 +151,7 @@ impl TryFrom<RawSnapshot> for CapabilitySnapshot {
             capabilities: index(&raw.adapter, raw.capabilities)?,
             adapter: raw.adapter,
             adapter_error: raw.adapter_error,
+            accessibility: Accessibility::default(),
         })
     }
 }
@@ -189,7 +203,21 @@ impl CapabilitySnapshot {
             adapter: adapter.into(),
             capabilities: BTreeMap::new(),
             adapter_error: None,
+            accessibility: Accessibility::default(),
         }
+    }
+
+    /// The same capabilities with these accessibility settings, for a host that is
+    /// not read by an adapter, such as a preview.
+    #[must_use]
+    pub fn with_accessibility(mut self, accessibility: Accessibility) -> Self {
+        self.accessibility = accessibility;
+        self
+    }
+
+    /// What the user asked the system for. It wins over every theme and profile.
+    pub fn accessibility(&self) -> Accessibility {
+        self.accessibility
     }
 
     /// Increases whenever the snapshot's content changes; 0 means no
@@ -358,6 +386,7 @@ impl<A: CapabilityAdapter> CapabilityService<A> {
             adapter: name,
             capabilities,
             adapter_error: error.clone(),
+            accessibility: self.adapter.accessibility(),
         };
         let changes = if next == self.snapshot {
             Vec::new()

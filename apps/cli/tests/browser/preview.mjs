@@ -1,12 +1,14 @@
 // `glint theme preview` and `glint theme dev` in a real browser: the default theme
 // with made-up data (RND-007), another platform (CRT-006), an edit (CRT-005), a
-// hostile theme (RND-006) and themes whose renderer dies or hangs (RND-004).
+// hostile theme (RND-006), a person's accessibility settings against every theme
+// (A11Y-004) and themes whose renderer dies or hangs (RND-004).
 //
 //   node apps/cli/tests/browser/preview.mjs <folder with glint>
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -15,6 +17,7 @@ import { launch } from "../../../../packages/theme-build/browser.mjs";
 
 const glint = resolve(process.argv[2] ?? "target/debug", "glint");
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
+const axe = readFileSync(createRequire(join(repository, "themes/default/package.json")).resolve("axe-core/axe.min.js"), "utf8");
 const work = mkdtempSync(join(tmpdir(), "glint-preview-"));
 const step = (text) => console.log(`\n== ${text}`);
 
@@ -297,6 +300,102 @@ async function hostile(browser) {
   server.close();
 }
 
+/** Everything on a page that is cut off, hangs out or still moves. */
+const LOOK = `(() => {
+  const text = (e) => [...e.childNodes].some((node) => node.nodeType === 3 && node.data.trim() !== "");
+  const spoken = (e) => e.closest(".spoken, title, script, style") !== null;
+  const said = [...document.querySelectorAll("body *")].filter((e) => text(e) && !spoken(e) && e.checkVisibility());
+  const scrolls = (e) => { for (let at = e; at; at = at.parentElement) if (/auto|scroll/.test(getComputedStyle(at).overflowY)) return true; return false; };
+  const cut = said.filter((e) => {
+    const box = e.getBoundingClientRect();
+    const inner = document.createRange();
+    inner.selectNodeContents(e);
+    const words = inner.getBoundingClientRect();
+    const out = words.right > innerWidth + 1 || words.left < -1 || ((words.bottom > innerHeight + 1 || words.top < -1) && !scrolls(e));
+    return out || (getComputedStyle(e).overflowX !== "visible" && words.width > box.width + 1);
+  });
+  const root = getComputedStyle(document.documentElement);
+  return {
+    cut: cut.map((e) => e.tagName.toLowerCase() + ": " + e.innerText.slice(0, 40)),
+    moving: document.getAnimations().filter((it) => it.playState === "running").map((it) => it.animationName ?? it.transitionProperty),
+    duration: root.getPropertyValue("--glint-motion-duration-normal").trim(),
+    size: parseFloat(root.getPropertyValue("--glint-font-size-base")),
+  };
+})()`;
+
+async function needs(browser) {
+  step("what a person asked their system for wins over every theme");
+  // A theme that says the opposite of each setting, in every way a page can.
+  const stubborn = theme("stubborn", ["panel", "launcher"], {
+    "own.css": `:root { --glint-motion-duration-normal: 900ms; --glint-font-size-base: 10px; --glint-text-secondary: #5a5c61; --glint-background-default: #101114; }
+      body { margin: 0; background: var(--glint-background-default); color: var(--glint-text-secondary); font-size: var(--glint-font-size-base); }
+      p { animation: pulse 700ms infinite; } @keyframes pulse { to { opacity: 0.99; } }`,
+    ...Object.fromEntries(["panel", "launcher"].map((id) => [`${id}.html`, `<!doctype html><html lang="en"><head><title>${id}</title><link rel="stylesheet" href="own.css"><script src="${id}.js"></script></head><body><main><p>${id}</p></main></body></html>`])),
+    "panel.js": `document.documentElement.style.setProperty("--glint-font-size-base", "9px");`,
+  });
+  const declared = join(work, "declared");
+  const made = spawnSync(glint, ["theme", "create", "--template", "declarative", "declared"], { cwd: work, encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+  // The examples that are built, or need no build.
+  const examples = join(repository, "examples");
+  const samples = existsSync(examples)
+    ? readdirSync(examples, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && (existsSync(join(examples, entry.name, "dist")) || !existsSync(join(examples, entry.name, "src"))))
+        .map((entry) => join(examples, entry.name))
+    : [];
+  for (const folder of [join(repository, "themes/default"), stubborn, declared, ...samples]) {
+    const preview = await start("preview", folder, "--platform", "linux:hyprland");
+    const stage = await browser.open(preview.url, size);
+    const name = (await preview.state()).desktops[0].title;
+    const pages = async () => {
+      const { frames } = (await preview.state()).desktops[0];
+      const found = [];
+      for (const { id, surface, url } of frames) {
+        const page = await browser.frame(new URL(url).pathname + `?frame=${id}`);
+        await page.until(`document.readyState === "complete"`);
+        found.push([surface, page]);
+      }
+      return found;
+    };
+    const before = new Map();
+    for (const [surface, page] of await pages()) before.set(surface, await page.evaluate(LOOK));
+
+    // Without loading again: less motion and more contrast.
+    for (const id of ["motion", "contrast"]) await stage.evaluate(`document.querySelector("#${id}").click()`);
+    await waitFor("the settings", async () => (await preview.state()).needs.contrast);
+    await sleep(500);
+    for (const [surface, page] of await pages()) {
+      const seen = await page.evaluate(LOOK);
+      assert.equal(seen.duration, "0ms", `${surface} of ${name}`);
+      assert.deepEqual(seen.moving, [], `nothing moves in ${surface} of ${name}`);
+      await page.evaluate(axe);
+      const { violations, passes, unclear } = await page.evaluate(`axe.run(document, { runOnly: ["color-contrast", "color-contrast-enhanced"] }).then(({ violations, passes, incomplete }) => ({
+        violations: violations.flatMap(({ id, nodes }) => nodes.map(({ html, failureSummary }) => id + ": " + html.slice(0, 160) + " " + failureSummary)),
+        passes: passes.flatMap(({ nodes }) => nodes).length,
+        unclear: incomplete.flatMap(({ nodes }) => nodes).length,
+      }))`);
+      console.log(`${name}, ${surface}: ${passes} texts with enough contrast, ${unclear} on a gradient or nothing`);
+      assert.deepEqual(violations, [], `${surface} of ${name}`);
+    }
+
+    // Text of twice the size, in windows that have grown with it.
+    await stage.evaluate(`(() => { const e = document.querySelector("#text"); e.value = "200"; e.dispatchEvent(new Event("change")); })()`);
+    await waitFor("the size of text", async () => (await preview.state()).needs.text === 200);
+    for (const [surface, page] of await pages()) {
+      await sleep(300);
+      const seen = await page.evaluate(LOOK);
+      const usual = before.get(surface);
+      // What the theme's own rules say is 10 and 9 px; the token's size is 13.
+      if (name.startsWith("stubborn")) assert.equal(seen.size, 26);
+      else if (usual.size) assert.equal(seen.size, 2 * usual.size, `${surface} of ${name}`);
+      assert.deepEqual(seen.cut.filter((what) => !usual.cut.includes(what)), [], `nothing is cut off in ${surface} of ${name}`);
+      console.log(`${name}, ${surface}: base text ${usual.size || "(none)"} px, then ${seen.size} px`);
+    }
+    await stage.close();
+    await preview.stop();
+  }
+}
+
 async function crashes(browser) {
   step("a renderer that dies and one that hangs are replaced, and safe mode ends it");
   const preview = await start("preview", theme("broken", ["panel"], {}));
@@ -331,6 +430,7 @@ const browser = await launch();
 try {
   await sample(browser);
   await edits(browser);
+  await needs(browser);
   await hostile(browser);
   await crashes(browser);
   console.log("\nPASS: the preview shows themes and holds them");

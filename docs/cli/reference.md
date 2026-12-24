@@ -419,6 +419,9 @@ nothing on this computer changes.
 - `--monitors 2560x1440@1.5,1920x1080` places up to four monitors with their scale
   side by side.
 - `--compare PATH` (`preview` only) shows a second theme or version beside the first.
+- *Less motion*, *More contrast* and *Text size* on the page show what somebody sees
+  who asked their system for that; it [wins over the theme](../architecture/design-tokens.md#the-users-accessibility-settings).
+  The first two start as your browser reports them.
 
 `dev` takes a folder, builds it if it has sources, and does so again when a file
 changes. Only the surfaces whose files changed are loaded again. When the new state

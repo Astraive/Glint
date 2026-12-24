@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use glint_schema::{
     CONTRAST_REQUIREMENTS, ColorScheme, Profile, Rgba, Surface, TOKEN_REGISTRY, ThemeRef,
-    TokenErrorCode, TokenKind, TokenValue, Wallpaper, contrast_ratio, validate_token_value,
+    TokenErrorCode, TokenValue, Wallpaper, contrast_ratio, validate_token_value,
 };
 use glint_surfaces::SurfaceDefinition;
 use serde_json::{Map, Value};
@@ -18,9 +18,6 @@ use crate::plan::{
 
 /// The asset name a theme uses for its wallpaper.
 pub const WALLPAPER_ASSET: &str = "wallpaper";
-
-/// The value a duration token takes under reduced motion.
-pub const REDUCED_MOTION_DURATION: &str = "0ms";
 
 /// Resolve `profile` into a [`ResolvedPlan`].
 ///
@@ -590,32 +587,27 @@ fn resolve_tokens(
         }
     }
 
-    // Layer 6: reduced motion zeroes every duration.
-    if host.reduced_motion {
-        for spec in TOKEN_REGISTRY
-            .iter()
-            .filter(|s| s.kind == TokenKind::Duration)
-        {
-            if let Some(pointer) = overridden.get(spec.name) {
-                restrictions.push(Diagnostic::new(
-                    ResolveCode::OverrideRestricted,
-                    pointer.as_str(),
-                    None,
-                    format!(
-                        "reduced motion is on: {} is {REDUCED_MOTION_DURATION}",
-                        spec.name
-                    ),
-                ));
-            }
-            tokens.insert(
-                spec.name.to_owned(),
-                ResolvedToken {
-                    value: REDUCED_MOTION_DURATION.to_owned(),
-                    layer: Layer::HostRestriction,
-                    theme: None,
-                },
-            );
+    // Layer 6: the user's accessibility settings, whatever anybody chose.
+    let changed = host
+        .accessibility
+        .restrict(|name| tokens.get(name).map(|token| token.value.as_str()));
+    for (name, value) in changed {
+        if let Some(pointer) = overridden.get(name) {
+            restrictions.push(Diagnostic::new(
+                ResolveCode::OverrideRestricted,
+                pointer.as_str(),
+                None,
+                format!("the system's accessibility settings make {name} {value}"),
+            ));
         }
+        tokens.insert(
+            name.to_owned(),
+            ResolvedToken {
+                value,
+                layer: Layer::HostRestriction,
+                theme: None,
+            },
+        );
     }
     (scheme, tokens)
 }

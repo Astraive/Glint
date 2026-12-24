@@ -148,6 +148,12 @@ jobs:
         if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
         timeout-minutes: 10
         run: node apps/cli/tests/browser/preview.mjs target/debug
+      # PERF-001, PERF-002: numbers for this machine and build, not a target. A
+      # theme that keeps a processor busy while nothing happens fails.
+      - name: Measure the core and the default theme
+        if: steps.workspace.outputs.present == 'true' && matrix.os != 'macos-latest'
+        timeout-minutes: 10
+        run: node tests/performance/measure.mjs target/debug
       # MGR-002, MGR-004, MGR-012: the binaries the tests just built, run
       # together: a real core and the manager's real WebView2 window, driven by
       # keyboard, mouse and a dropped file. Prints what it sees.
@@ -256,11 +262,11 @@ jobs:
         run: cargo test --locked -p glint-cli --test hostile_import --test theme_validate_tokens --test theme_validate_integrity -- --nocapture
 
       # WIN-001, RND-002, RND-006, RND-009, WIN-002, WIN-006, WIN-007, WIN-013,
-      # WIN-014: again with their output, so that the log shows what this machine
+      # WIN-014, A11Y-004: again with their output, so that the log shows what this machine
       # offers, what WebView2 refused and what the providers read and changed.
       - name: Show the Windows capability map, the providers and the WebView2 policy log
         if: steps.workspace.outputs.present == 'true' && matrix.os == 'windows-latest'
-        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test bridge_hostile --test exfiltration_channels --test panic_shortcut --test audio --test power_network --test wallpaper --test recovery -- --nocapture --test-threads=1
+        run: cargo test --locked -p glint-windows --test discover --test webview_policy --test bridge_hostile --test exfiltration_channels --test panic_shortcut --test accessibility --test audio --test power_network --test wallpaper --test recovery -- --nocapture --test-threads=1
 
       # PRJ-003: a green job here is hosted-runner evidence only. It never marks
       # a platform supported; see docs/quality/test-matrix.md.

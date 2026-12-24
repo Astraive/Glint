@@ -47,12 +47,20 @@ const REQUEST_PREFIX: &str = "glint.bridge ";
 /// Starts the text that gives a page its next token.
 const TOKEN_PREFIX: &str = "glint.token ";
 
-/// Puts `window.glintHost` on the page. `TOKEN` is replaced per document and
-/// `PORT` by [`WEBVIEW_PORT`].
+/// Starts the text that gives a page the style sheet of the user's accessibility
+/// settings.
+const STYLE_PREFIX: &str = "glint.style ";
+
+/// Puts `window.glintHost` on the page and, before the first thing is drawn, the
+/// style sheet of the user's accessibility settings (A11Y-004). `TOKEN` and `STYLE`
+/// are replaced per document and `PORT` by [`WEBVIEW_PORT`].
 const PAGE_SCRIPT: &str = "(() => {
   const host = PORT;
   if (!host) return;
   const post = host.postMessage.bind(host);
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(STYLE);
+  document.adoptedStyleSheets.push(sheet);
   let token = 'TOKEN';
   const port = {
     onmessage: null,
@@ -61,6 +69,7 @@ const PAGE_SCRIPT: &str = "(() => {
   const receive = (text) => {
     if (typeof text !== 'string') return;
     if (text.startsWith('glint.token ')) token = text.slice(12);
+    else if (text.startsWith('glint.style ')) sheet.replaceSync(text.slice(12));
     else port.onmessage?.(text);
   };
   window.chrome?.webview?.addEventListener('message', (event) => receive(event.data));
@@ -257,9 +266,11 @@ impl<P: Provider> Bridge<P> {
         scope: PageScope,
         now: Instant,
     ) -> Result<(PageId, String), BridgeError> {
-        let page = Page::new(scope, now)?;
+        let settings = self.capabilities.accessibility();
+        let page = Page::new(scope, settings, now)?;
         let script = PAGE_SCRIPT
             .replace("PORT", WEBVIEW_PORT)
+            .replace("STYLE", &json!(page.scope.style(settings)).to_string())
             .replace("TOKEN", page.token());
         self.next += 1;
         let id = PageId(self.next);
@@ -280,7 +291,9 @@ impl<P: Provider> Bridge<P> {
         }
     }
 
-    /// What the system offers now. [`poll`](Self::poll) tells the pages.
+    /// What the system offers now, and what the user needs to see it.
+    /// [`poll`](Self::poll) tells the pages; one that is open keeps the tokens it
+    /// read, but is drawn with the new ones.
     pub fn set_capabilities(&mut self, capabilities: CapabilitySnapshot) {
         self.capabilities = capabilities;
     }
@@ -474,8 +487,10 @@ impl<P: Provider> Bridge<P> {
             }
             Method::GetContext => page
                 .scope
-                .context_json(|id| availability(&page.scope, &self.capabilities, id).is_usable()),
-            Method::GetTokens => page.scope.tokens_json(),
+                .context_json(self.capabilities.accessibility(), |id| {
+                    availability(&page.scope, &self.capabilities, id).is_usable()
+                }),
+            Method::GetTokens => page.scope.tokens_json(self.capabilities.accessibility()),
             Method::Publish(channel, value) => {
                 self.publish(id, channel, value)?;
                 Value::Null
@@ -557,7 +572,12 @@ impl<P: Provider> Bridge<P> {
     /// tokens.
     pub fn poll(&mut self, now: Instant) -> Vec<Outgoing> {
         let mut out = std::mem::take(&mut self.outbox);
+        let settings = self.capabilities.accessibility();
         for (id, page) in &mut self.pages {
+            if page.settings != settings {
+                page.settings = settings;
+                out.push((*id, format!("{STYLE_PREFIX}{}", page.scope.style(settings))));
+            }
             // Without random numbers the old token runs out, and the page with it.
             if page.token_is_old(now) && page.renew(now, true).is_ok() {
                 out.push((*id, token_message(page.token())));

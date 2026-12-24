@@ -98,7 +98,7 @@ pub use plan::{
     Fallback, Layer, MonitorOverride, ResolvedPlan, ResolvedSurface, ResolvedToken,
     ResolvedWallpaper, SurfaceStatus, WallpaperSource,
 };
-pub use resolve::{REDUCED_MOTION_DURATION, WALLPAPER_ASSET, resolve};
+pub use resolve::{WALLPAPER_ASSET, resolve};
 
 /// Stability label of the resolver's precedence and plan shape. It stays
 /// `"proposed"` until stabilized by tests and an ADR.
