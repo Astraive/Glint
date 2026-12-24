@@ -69,6 +69,46 @@ describe("a place", () => {
   });
 });
 
+describe("a monitor's own key", () => {
+  const shape = { width: 2560, height: 1440, scale: 1 };
+  const desk = { ...shape, key: "display-00a1" };
+  const laptop = { width: 1920, height: 1200, scale: 1.5, key: "display-00b2" };
+
+  it("is offered beside the roles, and stays when the roles change", () => {
+    const docked = displaysOf([
+      { ...laptop, primary: false },
+      { ...desk, primary: true },
+    ]);
+    expect(docked.map(({ key, title, main }) => [key, title, main])).toEqual([
+      ["primary", "Main monitor", true],
+      ["secondary", "Second monitor", false],
+      ["display-00a1", "2560 × 1440, now main", true],
+      ["display-00b2", "1920 × 1200, now second", false],
+    ]);
+    const undocked = displaysOf([{ ...laptop, primary: true }], ["display-00a1"]);
+    expect(undocked.map(({ key, main, connected }) => [key, main, connected])).toEqual([
+      ["primary", true, true],
+      ["secondary", false, false],
+      ["display-00b2", true, true],
+      ["display-00a1", false, false],
+    ]);
+  });
+
+  it("decides which other monitor is the second, as in the core", () => {
+    const three = displaysOf([
+      { ...shape, key: "display-00c3", primary: false },
+      { ...laptop, primary: false },
+      { ...desk, primary: true },
+    ]);
+    expect(three[1]).toMatchObject({ key: "secondary", width: 1280 });
+    expect(three.map(({ title }) => title).slice(2)).toEqual(["2560 × 1440, now main", "1920 × 1200, now second", "2560 × 1440, now third"]);
+  });
+
+  it("is left out where the system does not say which monitor it is", () => {
+    expect(displaysOf([{ ...shape, key: null, primary: true }]).map(({ key }) => key)).toEqual(["primary", "secondary"]);
+  });
+});
+
 describe("the keyboard", () => {
   it("reaches every place and every edge", () => {
     const route: [Direction, string][] = [

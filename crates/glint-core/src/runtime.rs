@@ -121,6 +121,7 @@ fn present_request(selection: &ThemeSelection) -> PresentRequest {
         selection.surfaces.clone(),
     )
     .with_grants(selection.grants.clone())
+    .with_places(selection.places.clone())
 }
 
 /// `id@version sha256:... -> sha256:...` per changed pin.

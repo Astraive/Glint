@@ -46,6 +46,13 @@ pub enum ResolveCode {
     MonitorSurfaceUnknown,
     /// A monitor override is malformed or produces an invalid placement.
     MonitorOverrideInvalid,
+    /// A workspace override names a surface that is not in the plan.
+    WorkspaceSurfaceUnknown,
+    /// A workspace override is malformed or produces an invalid placement.
+    WorkspaceOverrideInvalid,
+    /// The host does not say which workspace is in use, so no workspace
+    /// override applies.
+    WorkspacesUnavailable,
     /// The selected wallpaper asset is not provided by the base theme.
     WallpaperAssetMissing,
     /// A surface fell back from an unusable override theme to the base
@@ -76,6 +83,9 @@ impl ResolveCode {
         ResolveCode::LayoutInvalid,
         ResolveCode::MonitorSurfaceUnknown,
         ResolveCode::MonitorOverrideInvalid,
+        ResolveCode::WorkspaceSurfaceUnknown,
+        ResolveCode::WorkspaceOverrideInvalid,
+        ResolveCode::WorkspacesUnavailable,
         ResolveCode::WallpaperAssetMissing,
         ResolveCode::FallbackToBase,
         ResolveCode::FallbackToDefault,
@@ -101,6 +111,9 @@ impl ResolveCode {
             ResolveCode::LayoutInvalid => "GLINT_RESOLVE_LAYOUT_INVALID",
             ResolveCode::MonitorSurfaceUnknown => "GLINT_RESOLVE_MONITOR_SURFACE_UNKNOWN",
             ResolveCode::MonitorOverrideInvalid => "GLINT_RESOLVE_MONITOR_OVERRIDE_INVALID",
+            ResolveCode::WorkspaceSurfaceUnknown => "GLINT_RESOLVE_WORKSPACE_SURFACE_UNKNOWN",
+            ResolveCode::WorkspaceOverrideInvalid => "GLINT_RESOLVE_WORKSPACE_OVERRIDE_INVALID",
+            ResolveCode::WorkspacesUnavailable => "GLINT_RESOLVE_WORKSPACES_UNAVAILABLE",
             ResolveCode::WallpaperAssetMissing => "GLINT_RESOLVE_WALLPAPER_ASSET_MISSING",
             ResolveCode::FallbackToBase => "GLINT_RESOLVE_FALLBACK_TO_BASE",
             ResolveCode::FallbackToDefault => "GLINT_RESOLVE_FALLBACK_TO_DEFAULT",
@@ -125,10 +138,14 @@ impl ResolveCode {
             | ResolveCode::LayoutInvalid
             | ResolveCode::MonitorSurfaceUnknown
             | ResolveCode::MonitorOverrideInvalid
+            | ResolveCode::WorkspaceSurfaceUnknown
+            | ResolveCode::WorkspaceOverrideInvalid
             | ResolveCode::WallpaperAssetMissing
             | ResolveCode::FallbackToBase
             | ResolveCode::FallbackToDefault => Severity::Warning,
-            ResolveCode::SchemeUnavailable | ResolveCode::OverrideRestricted => Severity::Info,
+            ResolveCode::SchemeUnavailable
+            | ResolveCode::OverrideRestricted
+            | ResolveCode::WorkspacesUnavailable => Severity::Info,
         }
     }
 }

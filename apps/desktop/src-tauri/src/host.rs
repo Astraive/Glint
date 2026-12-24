@@ -20,6 +20,7 @@ use glint_ipc::{
     ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
     ThemeReviewReply, ThemeUpdateReply, UpdateApproval,
 };
+use glint_surfaces::{DisplayIdentity, display_keys};
 use serde_json::Value;
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::webview::NewWindowResponse;
@@ -479,10 +480,12 @@ async fn core_stop<R: Runtime>(app: AppHandle<R>) -> Result<bool, Problem> {
 fn monitors<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Vec<Monitor>> {
     let place = |monitor: &tauri::window::Monitor| *monitor.position();
     let primary = window.primary_monitor()?.as_ref().map(place);
-    Ok(window
-        .available_monitors()?
+    let connected = window.available_monitors()?;
+    let keys = monitor_keys(connected.iter().map(|monitor| monitor.name()));
+    Ok(connected
         .iter()
-        .map(|monitor| {
+        .zip(keys)
+        .map(|(monitor, key)| {
             let area = monitor.work_area();
             let inset = |at: i32, from: i32| u32::try_from(at - from).unwrap_or(0);
             Monitor {
@@ -496,9 +499,23 @@ fn monitors<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Vec<Monitor>
                     area.size.height,
                 ],
                 primary: Some(place(monitor)) == primary,
+                key,
             }
         })
         .collect())
+}
+
+/// The profile key of each monitor, by the name the system gives its device;
+/// none where one of them cannot be told.
+fn monitor_keys<'a>(devices: impl Iterator<Item = Option<&'a String>>) -> Vec<Option<String>> {
+    let identities: Vec<Option<DisplayIdentity>> = devices
+        .map(|device| glint_windows::display_identity(device?))
+        .collect();
+    let count = identities.len();
+    match identities.into_iter().collect::<Option<Vec<_>>>() {
+        Some(identities) => display_keys(&identities).into_iter().map(Some).collect(),
+        None => vec![None; count],
+    }
 }
 
 /// `glint doctor` for the page: the redacted report, the cache and the

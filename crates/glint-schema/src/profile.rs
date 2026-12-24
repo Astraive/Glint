@@ -41,6 +41,9 @@ pub const MAX_PROFILE_BYTES: usize = 1024 * 1024;
 /// monitor key is treated as machine-specific and local-only.
 pub const PORTABLE_MONITOR_KEYS: &[&str] = &["primary", "secondary"];
 
+/// The highest workspace number a profile can name.
+pub const MAX_WORKSPACE: u32 = 99;
+
 const PROFILE_FIELDS: &[&str] = &[
     "$schema",
     "schemaVersion",
@@ -52,6 +55,7 @@ const PROFILE_FIELDS: &[&str] = &[
     "wallpaper",
     "layout",
     "monitors",
+    "workspaces",
     "tokenOverrides",
 ];
 const LOCK_FIELDS: &[&str] = &["$schema", "schemaVersion", "profile", "packages"];
@@ -260,6 +264,10 @@ pub struct Profile {
     /// Monitor key to surface id to placement override. The placement shape is
     /// owned by the surface/layout engine (SRF) and kept as raw JSON.
     pub monitors: BTreeMap<String, BTreeMap<String, Map<String, Value>>>,
+    /// Workspace number (1 to [`MAX_WORKSPACE`]) to surface id to placement
+    /// override, like [`monitors`](Self::monitors) (PRF-005). Numbers only: a
+    /// workspace's name is the user's own words.
+    pub workspaces: BTreeMap<u32, BTreeMap<String, Map<String, Value>>>,
     /// Semantic token name (e.g. `background.default`) to override value.
     pub token_overrides: BTreeMap<String, TokenValue>,
 }
@@ -348,6 +356,7 @@ impl Profile {
             wallpaper: None,
             layout: BTreeMap::new(),
             monitors: BTreeMap::new(),
+            workspaces: BTreeMap::new(),
             token_overrides: BTreeMap::new(),
         })
     }
@@ -378,22 +387,23 @@ impl Profile {
                 (name.clone(), value)
             })
             .collect();
+        let places = |surfaces: &PlacementMap| -> Map<String, Value> {
+            surfaces
+                .iter()
+                .map(|(surface, keys)| (surface.clone(), Value::Object(keys.clone())))
+                .collect()
+        };
         let monitors: Map<String, Value> = self
             .monitors
             .iter()
-            .map(|(monitor, surfaces)| {
-                let surfaces = surfaces
-                    .iter()
-                    .map(|(surface, keys)| (surface.clone(), Value::Object(keys.clone())))
-                    .collect();
-                (monitor.clone(), Value::Object(surfaces))
-            })
+            .map(|(monitor, surfaces)| (monitor.clone(), Value::Object(places(surfaces))))
             .collect();
-        let layout: Map<String, Value> = self
-            .layout
+        let workspaces: Map<String, Value> = self
+            .workspaces
             .iter()
-            .map(|(surface, keys)| (surface.clone(), Value::Object(keys.clone())))
+            .map(|(number, surfaces)| (number.to_string(), Value::Object(places(surfaces))))
             .collect();
+        let layout = places(&self.layout);
         let object = |map: Map<String, Value>| (!map.is_empty()).then_some(Value::Object(map));
         let fields = [
             ("schemaVersion", Some(json!(self.schema_version))),
@@ -416,6 +426,7 @@ impl Profile {
             ),
             ("layout", object(layout)),
             ("monitors", object(monitors)),
+            ("workspaces", object(workspaces)),
             ("tokenOverrides", object(tokens)),
         ];
         // The top level is written by hand so its order never depends on
@@ -694,6 +705,7 @@ pub fn parse_profile(text: &str) -> Result<Profile> {
         .transpose()?
         .unwrap_or_default();
     let monitors = monitors(&root)?;
+    let workspaces = workspaces(&root)?;
     let token_overrides = token_overrides(&root)?;
 
     let profile = Profile {
@@ -706,6 +718,7 @@ pub fn parse_profile(text: &str) -> Result<Profile> {
         wallpaper,
         layout,
         monitors,
+        workspaces,
         token_overrides,
     };
     // One version of a theme per profile (ADR 0006: one active version).
@@ -903,6 +916,33 @@ fn monitors(root: &Obj<'_>) -> Result<MonitorMap> {
             ));
         }
         out.insert(monitor.clone(), placements(&as_object(value, pointer)?)?);
+    }
+    Ok(out)
+}
+
+fn workspaces(root: &Obj<'_>) -> Result<BTreeMap<u32, PlacementMap>> {
+    let mut out = BTreeMap::new();
+    let Some(obj) = root.optional_object("workspaces")? else {
+        return Ok(out);
+    };
+    for (workspace, value) in obj.map {
+        let pointer = obj.child(workspace);
+        let number = workspace
+            .parse::<u32>()
+            .ok()
+            .filter(|number| (1..=MAX_WORKSPACE).contains(number))
+            // One spelling per number: no sign and no zeros in front.
+            .filter(|number| number.to_string() == *workspace);
+        let Some(number) = number else {
+            return Err(ProfileError::new(
+                ProfileErrorCode::InvalidValue,
+                pointer,
+                format!(
+                    "{workspace:?} is not a workspace: use its number, from 1 to {MAX_WORKSPACE}"
+                ),
+            ));
+        };
+        out.insert(number, placements(&as_object(value, pointer)?)?);
     }
     Ok(out)
 }

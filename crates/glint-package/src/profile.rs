@@ -56,7 +56,7 @@ fn theme_entry(digest: &Sha256Digest) -> String {
 
 /// `profile` as it may be given to somebody else, and the JSON Pointers of the
 /// values left out of it: everything local-only
-/// ([`Profile::local_only_refs`]), and every layout, monitor and token value
+/// ([`Profile::local_only_refs`]), and every layout, monitor, workspace and token value
 /// that Glint does not know. Glint ignores the latter in the user's own file,
 /// so nobody misses them, and they could say anything, a path included.
 pub fn portable_profile(profile: &Profile) -> (Profile, Vec<String>) {
@@ -83,6 +83,15 @@ pub fn portable_profile(profile: &Profile) -> (Profile, Vec<String>) {
     for (monitor, surfaces) in &mut portable.monitors {
         for (surface, placement) in surfaces {
             keep_known(placement, format!("/monitors/{monitor}/{surface}"), true);
+        }
+    }
+    for (workspace, surfaces) in &mut portable.workspaces {
+        for (surface, placement) in surfaces {
+            keep_known(
+                placement,
+                format!("/workspaces/{workspace}/{surface}"),
+                true,
+            );
         }
     }
     portable.token_overrides.retain(|name, value| {
