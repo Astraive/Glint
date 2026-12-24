@@ -183,6 +183,19 @@ first.
    attach it to an [issue](../SUPPORT.md) if you ask for help. Only
    `--include-sensitive` shows the real values.
 
+## Start at sign-in
+
+Once you have started an installed Glint, it starts again each time you sign in.
+If you do not want that, put this into `config.toml` and start Glint once more, or
+switch Glint off among the startup programs of your system:
+
+```toml
+[app]
+startup = "manual"
+```
+
+Hyprland, Sway and Niri start such programs only with a tool like `dex`.
+
 ## Without a network
 
 Installed themes, the default theme and `import` never need one. To make Glint ask
@@ -200,6 +213,23 @@ offline = true
 | Windows | `%APPDATA%\Glint` | `%LOCALAPPDATA%\Glint\data` | `%LOCALAPPDATA%\Glint\cache` |
 | Linux | `~/.config/glint` | `~/.local/share/glint` | `~/.cache/glint` |
 | macOS | `~/Library/Application Support/Glint` | the same, in `data` | `~/Library/Caches/Glint` |
+
+## Remove Glint
+
+On Windows, remove Glint in Settings, under Installed apps. On Linux and macOS, each
+person who used it runs this first, and then the package or the app can go:
+
+```sh
+glint-daemon --uninstall
+```
+
+On macOS that program is inside the app, at
+`/Applications/Glint.app/Contents/MacOS/glint-daemon`.
+
+This stops Glint and keeps it from starting at sign-in. A change that was cut short is
+undone, and the wallpapers from before a slideshow come back. The Windows
+uninstaller does the same. Your themes, profiles and settings stay;
+[Packaging](../packaging/README.md#the-same-everywhere) says how to delete them too.
 
 [What can be set](architecture/application-config.md) · [Make your own theme](publishing.md)
 · [Recipes](recipes.md) · [What was tested where](platform-compatibility.md)
