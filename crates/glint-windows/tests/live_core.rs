@@ -8,12 +8,13 @@ mod support;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use glint_core::{
-    Daemon, Runtime, RuntimeOptions, Shell, ShutdownReason, ShutdownSignal, ThemeOperation,
-    operation_channel,
+    Daemon, PlatformSession, Runtime, RuntimeOptions, Shell, ShutdownReason, ShutdownSignal,
+    ThemeOperation, operation_channel,
 };
 use glint_platform::mock::MockAdapter;
 use glint_platform::{Availability, Capability, CapabilityId, IntegrationEffect};
@@ -143,6 +144,9 @@ fn stop_renderers(data: &Path) -> bool {
 
 /// Runs the core with the theme and has `user` act once its page is there.
 fn with_theme(script: &str, user: impl FnOnce(&Path) + Send + 'static) -> Vec<String> {
+    // One test at a time: there is one desktop.
+    static DESKTOP: Mutex<()> = Mutex::new(());
+    let _desktop = DESKTOP.lock().unwrap_or_else(PoisonError::into_inner);
     let tmp = tempfile::tempdir().unwrap();
     let source = tmp.path().join("theme");
     write_theme(&source, script);
@@ -157,7 +161,8 @@ fn with_theme(script: &str, user: impl FnOnce(&Path) + Send + 'static) -> Vec<St
         Daemon::new(adapter),
         Shell::new(WindowsHost::start(data.path()).unwrap()),
         RuntimeOptions::with_paths(paths),
-    );
+    )
+    .with_system(glint_windows::system_backend(&PlatformSession::current()).unwrap());
     runtime.start().unwrap();
     assert!(only("Glint Default"), "{:?}", shown());
     runtime

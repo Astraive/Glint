@@ -1,0 +1,64 @@
+name: Fuzzing
+
+# SEC-007: short runs on pull requests that touch a parser of untrusted input,
+# long runs every week. Procedure for findings: docs/security/fuzzing.md.
+on:
+  pull_request:
+    paths:
+      - 'crates/glint-package/**'
+      - 'crates/glint-platform/**'
+      - 'crates/glint-schema/**'
+      - 'crates/glint-surfaces/**'
+      - 'fuzz/**'
+      - 'tests/fuzz-regressions/**'
+      - 'tests/harness/fuzz_checks.rs'
+      - 'scripts/fuzz.sh'
+      - '.github/workflows/fuzz.yml'
+  schedule:
+    - cron: '7 5 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parsers:
+    name: Fuzz the parsers and the archive reader
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      # Per target; there are four.
+      FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && 60 || 1500 }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The fuzz workspace has its own lockfile, held to the same policy.
+      - name: Check the fuzz workspace's dependencies
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: fuzz/Cargo.toml
+          command: check advisories licenses bans sources
+          arguments: --locked
+      - name: Install pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-workspaces: |
+            .
+            fuzz
+          # A new nightly warning is not a finding.
+          rustflags: ''
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
+      - name: Prove that a planted panic is found and replayed
+        run: scripts/fuzz.sh --planted-panic
+      - name: Fuzz every target
+        env:
+          # The archive target works on real files; keep them in memory.
+          TMPDIR: /dev/shm
+        run: scripts/fuzz.sh "$FUZZ_SECONDS" "$GITHUB_RUN_NUMBER"

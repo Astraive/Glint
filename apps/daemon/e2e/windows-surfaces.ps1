@@ -17,14 +17,16 @@
 param(
     [Parameter(Mandatory)] [string] $Daemon,
     # Where to keep a picture of every step.
-    [string] $Pictures
+    [string] $Pictures,
+    # For the script itself: a process, and what to do in its console.
+    [uint32[]] $Console
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 
-Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Runtime.InteropServices, Microsoft.Win32.Primitives, System.Private.Windows.GdiPlus, System.Private.Windows.Core -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Runtime.InteropServices, System.Diagnostics.Process, System.ComponentModel.Primitives, System.IO.Pipes, System.Threading.Thread, Microsoft.Win32.Primitives, System.Private.Windows.GdiPlus, System.Private.Windows.Core -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -67,7 +69,6 @@ public static class Desk {
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool AttachConsole(uint process);
     [DllImport("kernel32.dll")] static extern bool FreeConsole();
     [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
-    [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GenerateConsoleCtrlEvent(uint what, uint group);
 
     public static void KnowPixels() {
@@ -117,33 +118,19 @@ public static class Desk {
         keybd_event(key, 0, 2, IntPtr.Zero);
     }
 
-    /// Ctrl+C (0) or Ctrl+Break (1) in the console of a process.
-    public static void Control(uint process, uint what) {
-        Attached(process, () => {
-            if (!GenerateConsoleCtrlEvent(what, 0)) throw new Win32Exception();
-            System.Threading.Thread.Sleep(300);
-        });
-    }
-
-    /// The close button of its console window.
-    public static void CloseConsole(uint process) {
-        Attached(process, () => {
-            if (GetConsoleWindow() == IntPtr.Zero) throw new Exception("the console has no window");
-            PostMessageW(GetConsoleWindow(), 0x10, IntPtr.Zero, IntPtr.Zero);
-            System.Threading.Thread.Sleep(300);
-        });
-    }
-
-    static void Attached(uint process, Action what) {
-        // This process must not end with the other one.
-        SetConsoleCtrlHandler(IntPtr.Zero, true);
+    /// Leaves the own console for the one of `process` and does there what a
+    /// person would: Ctrl+C (0), Ctrl+Break (1) or the close button (2).
+    public static void Console(uint process, uint what) {
         FreeConsole();
-        try {
-            if (!AttachConsole(process)) throw new Win32Exception();
-            what();
-        } finally {
-            FreeConsole();
+        if (!AttachConsole(process)) throw new Win32Exception();
+        var window = GetConsoleWindow();
+        if (what != 2) {
+            if (!GenerateConsoleCtrlEvent(what, 0)) throw new Win32Exception();
+            return;
         }
+        FreeConsole();
+        if (window == IntPtr.Zero) throw new Exception("the console has no window");
+        PostMessageW(window, 0x10, IntPtr.Zero, IntPtr.Zero);
     }
 }
 
@@ -195,6 +182,10 @@ public class Core {
 }
 '@
 
+if ($Console) {
+    [Desk]::Console($Console[0], $Console[1])
+    exit
+}
 [Desk]::KnowPixels()
 $Daemon = (Resolve-Path $Daemon).Path
 $root = Join-Path ([IO.Path]::GetTempPath()) "glint-surfaces-$PID"
@@ -291,16 +282,22 @@ function Start-Core {
     } | Out-Null
 }
 
-function Wait-End([string] $Reason, [int] $Code = 0) {
+function Wait-End([string] $Reason, [int[]] $Codes = 0) {
     Wait-For 'the core has ended' { $core.Process.HasExited } 15 | Out-Null
     $log = Log
     if ($Reason) {
         Check "it stopped cleanly, $Reason" ($log -match "shutdown $Reason" -and $log -match 'stopping -> stopped') `
             (($log -split "`n" | Select-Object -Last 3) -join ' | ').Trim()
-        Check 'its exit code' ($core.Process.ExitCode -eq $Code) $core.Process.ExitCode
+        Check 'its exit code' ($Codes -contains $core.Process.ExitCode) $core.Process.ExitCode
     }
     Wait-For 'the work area is what it was' { "$([Desk]::WorkArea())" -eq $before } 15 | Out-Null
-    Check 'no window is left' ((Surfaces -Hidden).Count -eq 0)
+    Check 'no window is left' (@(Surfaces -Hidden).Count -eq 0)
+}
+
+# In a process of its own, because it reaches every process of that console.
+function Use-Console([uint32] $What) {
+    Start-Process pwsh -WindowStyle Hidden -Wait -ArgumentList '-NoProfile', '-Command', `
+        "& '$PSCommandPath' x -Console $($core.Process.Id),$What"
 }
 
 function Stop-Pages {
@@ -325,7 +322,7 @@ try {
     Check 'it did not take the keyboard' ([Desk]::GetForegroundWindow() -ne $panel.Handle)
     $taskbar = [Desk]::Windows() | Where-Object Class -EQ 'Shell_TrayWnd'
     Check "Explorer's taskbar is still there" ($taskbar.Visible) $taskbar.Area
-    Check 'nothing else is open' ((Surfaces).Count -eq 1)
+    Check 'nothing else is open' (@(Surfaces).Count -eq 1)
     Log | Select-String -Pattern '(?m)^.*(surface|host|display|error|warning).*$' -AllMatches |
         ForEach-Object { $_.Matches.Value.Trim() } | ForEach-Object { Write-Host "       $_" }
 
@@ -334,12 +331,18 @@ try {
     Wait-Page { Popup } 'popup'
     $popup = Popup
     Check 'it has the keyboard' ([Desk]::GetForegroundWindow() -eq $popup.Handle) $popup.Title
+    $strip = [Area] $popup.Area
+    $strip.Top = $strip.Bottom - 8 * ($strip.Right - $strip.Left) / 360
+    $mark = Look $strip 'mark'
+    Check "Glint's mark is under the page" ($mark.Most -eq '141518') "#$($mark.Most)"
     [Desk]::Key(0x1b)
     Wait-For 'it is closed' { -not (Popup) } 10 | Out-Null
     $middle = [Desk]::At(($popup.Area.Left + $popup.Area.Right) / 2, ($popup.Area.Top + $popup.Area.Bottom) / 2)
     Check 'a click there reaches what is behind it' ($middle -ne $popup.Handle)
 
-    Step 'A full-screen application'
+    Step 'A full-screen application, while the control center is open'
+    [Desk]::Click($panel.Area.Right - 24, ($panel.Area.Top + $panel.Area.Bottom) / 2)
+    Wait-For 'the control center is open' { Popup } | Out-Null
     $game = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', @'
 Add-Type -AssemblyName System.Windows.Forms
 $form = [Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'Manual'; TopMost = $true; Text = 'Glint test: full screen'; BackColor = 'Navy' }
@@ -353,8 +356,12 @@ $form.Add_Shown({ $form.Activate() })
         $top = [Desk]::Windows() | Where-Object Title -EQ 'Glint test: full screen'
         $top -and [Desk]::At($x, $y) -eq $top.Handle
     } | Out-Null
+    Check 'and has the keyboard' ([Desk]::GetForegroundWindow() -eq ([Desk]::Windows() | Where-Object Title -EQ 'Glint test: full screen').Handle)
+    Wait-For 'the control center is closed' { -not (Popup) } 10 | Out-Null
+    Wait-For 'the panel is hidden' { -not (Panel) } 10 | Out-Null
     Stop-Process -Id $game.Id -Force
-    Wait-For 'the panel is in front again' { [Desk]::At($x, $y) -eq (Panel).Handle } | Out-Null
+    Wait-For 'the panel is in front again' { $now = Panel; $now -and [Desk]::At($x, $y) -eq $now.Handle } | Out-Null
+    Wait-For 'it has its edge again' { "$([Desk]::WorkArea())" -eq $held } | Out-Null
 
     Step 'Explorer restarts'
     $old = [Desk]::Windows() | Where-Object Class -EQ 'Shell_TrayWnd'
@@ -377,7 +384,7 @@ $form.Add_Shown({ $form.Activate() })
 
     Step 'The page of the panel crashes'
     Check 'ended the pages' ((Stop-Pages) -gt 0)
-    Wait-For 'the core noticed' { (Log) -match 'renderer' } | Out-Null
+    Wait-For 'the core noticed' { (Log) -match 'its page stopped' } | Out-Null
     Start-Sleep 2
     Wait-Page { Panel } 'panel-after-crash'
     Check 'the core goes on' (-not $core.Process.HasExited)
@@ -393,9 +400,9 @@ $form.Add_Shown({ $form.Activate() })
         $id = [uint32] $core.Process.Id
         $hidden = { [Desk]::Windows() | Where-Object { $_.Class -eq 'GlintSession' -and $_.Process -eq $id } }
         switch ($way) {
-            'Ctrl+C' { [Desk]::Control($id, 0); }
-            'Ctrl+Break' { [Desk]::Control($id, 1) }
-            'the console window closes' { [Desk]::CloseConsole($id) }
+            'Ctrl+C' { Use-Console 0 }
+            'Ctrl+Break' { Use-Console 1 }
+            'the console window closes' { Use-Console 2 }
             'the session ends' {
                 # What Windows sends at a logoff: every window is asked, then told.
                 foreach ($window in [Desk]::Windows() | Where-Object Process -EQ $id) {
@@ -407,7 +414,10 @@ $form.Add_Shown({ $form.Activate() })
             }
             default { [Desk]::PostMessageW((& $hidden).Handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
         }
-        Wait-End 'session-ending'
+        # Windows ends a process whose console is closed itself, with this code,
+        # as soon as the core has said that it is done.
+        $codes = if ($way -eq 'the console window closes') { 0, -1073741510 } else { 0 }
+        Wait-End 'session-ending' $codes
     }
 
     Step 'Asked again and again'

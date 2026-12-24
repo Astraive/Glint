@@ -424,6 +424,7 @@ impl Ui {
             ),
             _ => (None, None),
         };
+        window::settle_font_resolution();
         window::load_style();
         let shared = Rc::new(Shared {
             events,
@@ -638,9 +639,9 @@ impl Ui {
         Ok(())
     }
 
-    /// Builds every surface again for the displays there are now. A window that
-    /// is moved to another display, or whose scale changes, keeps its old
-    /// picture in WebKitGTK; a new one does not (SPK-003).
+    /// Builds every surface again for the displays there are now. Everything about
+    /// a window can be different then: its display, place, scale and context, and
+    /// whether it is there at all.
     fn displays_changed(&mut self) {
         let topology = window::topology(&window::displays());
         if !self.shared.replaced.take() && topology == self.topology {

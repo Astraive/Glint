@@ -6,7 +6,7 @@ This file lists every third-party dependency recorded in `Cargo.lock` and the in
 
 It is an inventory of declared package metadata, not legal advice and not a release notice bundle. Where a package declares an `OR` expression, the license column shows the whole expression; the policy accepts a package when at least one alternative is on the allow-list. No Glint release exists yet, so no release-time NOTICE file has been produced (planned under REL-009).
 
-## Rust crates (469)
+## Rust crates (470)
 
 Source: `cargo metadata --locked --all-features`, which covers every target platform and optional dependency in `Cargo.lock`, excluding Glint's own workspace crates. Enforced by `deny.toml`.
 
@@ -241,6 +241,7 @@ Source: `cargo metadata --locked --all-features`, which covers every target plat
 | objc2-foundation | 0.3.2 | MIT |
 | objc2-io-surface | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-javascript-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-metal | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-security | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-ui-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |

@@ -1805,7 +1805,8 @@
                     "recovery",
                     "core",
                     "capabilities",
-                    "theme"
+                    "theme",
+                    "renderer"
                   ]
                 },
                 "status": {
@@ -2223,6 +2224,28 @@
               "webview": {
                 "type": "string",
                 "minLength": 1
+              },
+              "version": {
+                "description": "The version of the engine, or null when it is missing.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "minimum": {
+                "description": "The oldest version that may run themes from somebody else (RND-010).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "none",
+                  "missing",
+                  "outdated",
+                  "supported"
+                ]
               }
             }
           },

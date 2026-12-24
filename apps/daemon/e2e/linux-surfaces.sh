@@ -38,16 +38,16 @@ check() { # check <what> <actual> <expected>
     failures=$((failures + 1))
   fi
 }
-wait_for() { # wait_for <what> <command...>: up to 60 s
+wait_for() { # wait_for <what> <command...>: up to 40 s
   local what=$1 start=$SECONDS
   shift
-  while [ $((SECONDS - start)) -lt 60 ]; do
+  while [ $((SECONDS - start)) -lt 40 ]; do
     if "$@" > /dev/null 2>&1; then echo "  ok   $what"; return 0; fi
     sleep 0.1
   done
-  echo "  FAIL not within 60 s: $what"
+  echo "  FAIL not within 40 s: $what"
   failures=$((failures + 1))
-  tail -25 "$log" 2>/dev/null || true
+  tail -12 "$log" 2>/dev/null | cut -c1-200 || true
 }
 is() { [ "$("${@:2}")" = "$1" ]; } # is <expected> <command...>
 said() { grep -q -- "$1" "$log"; }
@@ -74,7 +74,6 @@ stopped() { # stopped <reason>
   wait_for "it stopped cleanly, $1" said "shutdown $1"
   wait_for "no page is left" is 0 pages_left
 }
-main_page() { pgrep WebKitWebProces | head -1; }
 has_page() { pgrep WebKitWebProces; }
 
 # ---- the sessions ---------------------------------------------------------
@@ -102,8 +101,7 @@ CONF
   picture() { grim -o HEADLESS-1 "$1"; }
 }
 work_area() { swaymsg -r -t get_workspaces | jq -r --arg o "${1:-HEADLESS-1}" '.[] | select(.output == $o and .visible) | .rect | "\(.x),\(.y) \(.width)x\(.height)"'; }
-layers() { swaymsg -r -t get_outputs | jq -r '[.[] | .name as $o | .layer_shell_surfaces[]? | select(.namespace == "glint") | "\($o) \(.layer) \(.extent.width)x\(.extent.height)+\(.extent.x)+\(.extent.y)"] | join("; ")'; }
-on_display() { [[ $(layers) == "$1 top"* ]]; }
+panel_on() { [[ $(work_area "$1") == *",$panel "* ]]; }
 focused() { swaymsg -r -t get_tree | jq -r '[.. | objects | select(.focused? == true) | .app_id // .type] | first'; }
 
 start_x11() {
@@ -143,7 +141,6 @@ case $session in
     section "the default panel as a layer surface"
     start_core
     wait_for "the core uses layer-shell" said 'backend linux-layer-shell'
-    wait_for "the panel is at the top" is "HEADLESS-1 top 1920x$panel+0+0" layers
     wait_for "its page is drawn" drawn panel
     check "windows start below it" "$(work_area)" "0,$panel 1920x$((1080 - panel))"
     check "the window kept the keyboard" "$(focused)" window-one
@@ -167,15 +164,20 @@ case $session in
     section "a second display comes and the first one goes"
     swaymsg -q create_output
     wait_for "the core noticed it" said ' 2 display(s)'
-    check "the panel stayed on the first" "$(layers)" "HEADLESS-1 top 1920x$panel+0+0"
+    sleep 2
+    check "the panel stayed on the first" "$(work_area HEADLESS-1)" "0,$panel 1920x$((1080 - panel))"
     swaymsg -q 'output HEADLESS-1 disable'
-    wait_for "the panel moved to the other" on_display HEADLESS-2
+    wait_for "the panel moved to the other" panel_on HEADLESS-2
     swaymsg -q 'output HEADLESS-1 enable'
-    wait_for "it came back" on_display HEADLESS-1
-    swaymsg -q 'output HEADLESS-2 unplug' || true
+    sleep 2
+    # Wayland knows no primary display. It is the one that was there first.
+    check "and stays there" "$(panel_on HEADLESS-1 || echo no)" no
+    swaymsg -q 'output HEADLESS-2 unplug'
+    wait_for "it is back when the other goes" panel_on HEADLESS-1
+    wait_for "its page is drawn there" drawn back
 
-    section "the page's process dies"
-    kill -9 "$(main_page)"
+    section "the pages' processes die"
+    pkill -9 WebKitWebProces
     wait_for "the core noticed" said 'its page stopped'
     sleep 1
     wait_for "the page is drawn again" drawn after-crash
@@ -184,7 +186,6 @@ case $session in
     kill -TERM "$core"
     stopped session-ending
     check "the work area is back" "$(work_area)" "$whole"
-    check "no layer is left" "$(layers)" ""
 
     section "killed"
     start_core

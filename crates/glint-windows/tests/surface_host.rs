@@ -1,6 +1,6 @@
-//! WIN-003, WIN-004, WIN-005: real windows with real WebView2 pages on the
-//! desktop of this session. The themes are synthetic. It moves the work area
-//! and takes the keyboard for a moment.
+//! WIN-003, WIN-004, WIN-005, WIN-008: real windows with real WebView2 pages on the
+//! desktop of this session. The themes are synthetic. It moves the work area,
+//! changes the resolution and takes the keyboard for a moment.
 //!
 //! The same with the real core and the default theme:
 //! `apps/daemon/e2e/windows-surfaces.ps1`.
@@ -25,6 +25,10 @@ use glint_windows::WindowsHost;
 use serde_json::{Value, json};
 use themes::{ENTRY, Home};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{
+    CDS_TYPE, ChangeDisplaySettingsExW, DEVMODEW, DISP_CHANGE_SUCCESSFUL, ENUM_CURRENT_SETTINGS,
+    ENUM_DISPLAY_SETTINGS_MODE, EnumDisplaySettingsW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, DispatchMessageW, EnumWindows, GWL_EXSTYLE, GetClassNameW,
     GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
@@ -32,7 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW,
     WINDOW_EX_STYLE, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
 };
-use windows::core::{BOOL, w};
+use windows::core::{BOOL, PCWSTR, w};
 
 const PATIENCE: Duration = Duration::from_secs(60);
 const TOKENS: &str = include_str!("../../../tests/package-fixtures/tokens/base.json");
@@ -346,6 +350,98 @@ fn a_page_stays_in_its_window_and_the_window_goes_with_the_host() {
     assert!(windows().is_empty());
 }
 
+/// The size of the primary display, and the modes that it can have.
+fn modes() -> (DEVMODEW, Vec<DEVMODEW>) {
+    let read = |which| {
+        let mut mode = DEVMODEW {
+            dmSize: size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        // SAFETY: no name means the display of this thread; one out-pointer.
+        unsafe { EnumDisplaySettingsW(PCWSTR::null(), which, &mut mode) }
+            .as_bool()
+            .then_some(mode)
+    };
+    let all = (0..).map_while(|index| read(ENUM_DISPLAY_SETTINGS_MODE(index)));
+    (read(ENUM_CURRENT_SETTINGS).unwrap(), all.collect())
+}
+
+/// Changes the mode until the next restart or `None`.
+fn change_mode(mode: Option<&DEVMODEW>) -> bool {
+    // SAFETY: a mode that Windows listed, for the display of this thread.
+    let result = unsafe {
+        ChangeDisplaySettingsExW(
+            PCWSTR::null(),
+            mode.map(std::ptr::from_ref),
+            None,
+            CDS_TYPE(0),
+            None,
+        )
+    };
+    result == DISP_CHANGE_SUCCESSFUL
+}
+
+#[test]
+fn a_new_resolution_moves_the_bar_and_is_reported() {
+    let _desktop = desktop();
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            change_mode(None);
+        }
+    }
+    let home = Home::new();
+    let content = content(&home.install("fixture.modes", &[]));
+    let data = tempfile::tempdir().unwrap();
+    let mut pages = Pages::new(&data, "window.chrome.webview.postMessage('ready:');");
+    let panel = surface(
+        "panel",
+        json!({
+            "placement": { "kind": "edge", "anchor": "top", "height": 40 },
+            "behavior": { "reserveWorkArea": true },
+        }),
+    );
+    pages
+        .host
+        .create(&panel, SurfaceLayer::WithWindows, Some(&content))
+        .unwrap();
+    pages.host.show("panel").unwrap();
+    pages.message("panel", "ready:");
+    let before = (windows()[0].2, work_area());
+
+    let (now, all) = modes();
+    let Some(other) = all.iter().find(|mode| {
+        mode.dmPelsWidth != now.dmPelsWidth
+            && mode.dmPelsWidth >= 800
+            && mode.dmBitsPerPel == now.dmBitsPerPel
+    }) else {
+        println!("this display has one mode only: nothing to see");
+        return;
+    };
+    let _restore = Restore;
+    assert!(change_mode(Some(other)));
+    let width = other.dmPelsWidth as i32;
+    println!("{} pixels wide, then {width}", now.dmPelsWidth);
+    let reported = pages.wait("the new display", |event| match event {
+        SurfaceEvent::Displays(topology) => Some(topology.displays[0].clone()),
+        _ => None,
+    });
+    println!("{reported:?}");
+    until("the bar has the new width", || {
+        let rect = windows()[0].2;
+        (rect.left, rect.right) == (0, width)
+    });
+    // The page is told its new size with a new document.
+    pages.message("panel", "ready:");
+    assert_eq!(work_area()[1], before.1[1], "it still has its edge");
+
+    change_mode(None);
+    until("everything is back", || {
+        (windows()[0].2, work_area()) == before
+    });
+    drop(pages);
+}
+
 /// Kills the renderer processes of this WebView2 data folder, as a crash would.
 fn kill_renderers(data: &tempfile::TempDir) {
     let folder = data
@@ -420,7 +516,8 @@ fn only_a_popup_takes_the_keyboard_and_escape_closes_it() {
          addEventListener('keydown', (event) => event.stopImmediatePropagation(), true);",
     );
 
-    // Somebody is typing somewhere.
+    // Somebody is typing somewhere. This process stays in front from here on.
+    support::allow_foreground();
     // SAFETY: a plain window of a system class on this thread.
     let editor = unsafe {
         let editor = CreateWindowExW(
@@ -439,7 +536,6 @@ fn only_a_popup_takes_the_keyboard_and_escape_closes_it() {
         )
         .unwrap();
         let _ = ShowWindow(editor, SW_SHOW);
-        support::allow_foreground();
         let _ = SetForegroundWindow(editor);
         editor
     };
@@ -481,7 +577,6 @@ fn only_a_popup_takes_the_keyboard_and_escape_closes_it() {
     let dismissed = |event: &SurfaceEvent| {
         matches!(event, SurfaceEvent::Dismissed { page } if page == "control-center").then_some(())
     };
-    support::allow_foreground();
     pages.host.show("control-center").unwrap();
     until("the popup is in front", || in_front() != editor);
     thread::sleep(Duration::from_millis(500));
@@ -490,7 +585,6 @@ fn only_a_popup_takes_the_keyboard_and_escape_closes_it() {
     pages.host.hide("control-center").unwrap();
 
     // A click beside it, here on the editor.
-    support::allow_foreground();
     pages.host.show("control-center").unwrap();
     until("the popup is in front again", || in_front() != editor);
     // SAFETY: the window of this thread.

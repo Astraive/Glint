@@ -148,7 +148,13 @@ pub(super) fn build(
     window.set_decorated(plan.mode() == HostMode::Window);
     let size = |length: f64| length.round() as i32;
     let (width, height) = (size(place.bounds.width), size(place.bounds.height));
-    window.set_default_size(width, height);
+    if plan.mode() == HostMode::Window {
+        // The title bar and the text above the page come on top.
+        page.set_size_request(-1, height);
+        window.set_default_size(width, -1);
+    } else {
+        window.set_default_size(width, height);
+    }
     window.set_child(Some(&marked(plan, definition, layer, content, page)));
 
     if plan.mode() == HostMode::LayerShell {
@@ -243,6 +249,19 @@ pub(super) fn edge(anchor: Option<Anchor>) -> x11::Edge {
         Some(Anchor::Right) => x11::Edge::Right,
         Some(Anchor::Top) => x11::Edge::Top,
         _ => x11::Edge::Bottom,
+    }
+}
+
+/// Gives pages a font resolution if the desktop names none. WebKitGTK then takes
+/// the one of the display, once something about the displays has changed, and
+/// zooms every page by it: endlessly on a display that reports no size in
+/// millimetres, as virtual ones and some projectors do.
+pub(super) fn settle_font_resolution() {
+    const PER_INCH: i32 = 96 * 1024;
+    if let Some(settings) = gtk4::Settings::default()
+        && settings.gtk_xft_dpi() <= 0
+    {
+        settings.set_gtk_xft_dpi(PER_INCH);
     }
 }
 
