@@ -197,6 +197,7 @@ export function fakeBridge(own: Partial<Bridge> = {}): Bridge {
     pinTheme: unused,
     removeTheme: unused,
     exportTheme: unused,
+    revertTheme: unused,
     safeMode: unused,
     recover: unused,
     profiles: async () => ({ ok: true, value: { profiles: [] } }),
@@ -206,6 +207,12 @@ export function fakeBridge(own: Partial<Bridge> = {}): Bridge {
     stopCore: unused,
     systemReport: async () => ({ ok: true, value: SYSTEM }),
     saveReport: unused,
+    openPreview: unused,
+    previewState: async () => ({ ok: true, value: null }),
+    togglePreview: unused,
+    placePreview: async () => ({ ok: true, value: null }),
+    focusPreview: unused,
+    closePreview: async () => ({ ok: true, value: null }),
     ...own,
   };
 }

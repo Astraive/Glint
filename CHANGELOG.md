@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `glint theme preview` and `glint theme dev` (`[RND-007]`, `[CRT-005]`, `[CRT-006]`, `[SRF-006]`): a theme on a simulated Windows, Hyprland or macOS desktop in the browser, with made-up data and no way to change anything; `dev` builds and loads again only the surfaces that changed, and says where a manifest is wrong.
+- The Preview page of the manager (`[MGR-003]`): installed themes on a simulated desktop, one or two at a time, in a window that can call nothing, with the theme before and safe mode always one step away.
+- Crash handling for renderers (`[RND-004]`): a surface comes back after a pause that grows, the others stay, and the fifth crash in a row is safe mode. `shell.safe_mode_after_crashes` is 5 now.
+- Ways out of a theme's page that no CSP covers are closed for WebView2 (`[RND-009]`), and a hostile theme attacks the bridge in a real one (`[RND-006]`).
 - Native providers for volume, power, network and more on Windows (`[WIN-006]`, `[WIN-007]`) and Linux (`[LNX-004]`), with events and typed reasons for what is missing.
 - Wallpaper and desktop preferences in the apply journal: per monitor on Windows (`[WIN-002]`) with slideshows (`[WIN-014]`), GNOME and Plasma (`[LNX-005]`), GTK colour scheme and cursor (`[LNX-012]`), Plasma colours and global theme (`[LNX-008]`). A failure or a crash puts the old value back.
 - Ctrl+Alt+Shift+R turns safe mode on in Windows (`[WIN-013]`), whatever the theme does.

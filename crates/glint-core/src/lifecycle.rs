@@ -322,4 +322,7 @@ pub mod warnings {
     pub const RECOVERY_FAILED: &str = "GLINT_CORE_WARN_RECOVERY_FAILED";
     /// The surface backend failed to open a surface.
     pub const SURFACE_FAILED: &str = "GLINT_CORE_WARN_SURFACE_FAILED";
+    /// The renderer of a surface died (RND-004); the message says what the core
+    /// does about it.
+    pub const RENDERER_CRASHED: &str = "GLINT_CORE_WARN_RENDERER_CRASHED";
 }

@@ -172,6 +172,24 @@ immediately restart itself. Every outcome is returned as a typed crash
 diagnostic. The caller still owns renderer event routing, package loading,
 and presentation state; the helpers do not wire themselves into a desktop.
 
+### A renderer that dies (RND-004)
+
+A host tells the running core which surface lost its renderer
+(`Runtime::crash_reports`). `glint_renderer::RendererSupervisor` counts the crashes
+of each surface and says what happens next:
+
+| Crash in a row | What happens |
+|---|---|
+| 1st to 4th | The surface comes back after 0.5 s, 1 s, 2 s, 4 s. The other surfaces stay |
+| 5th (`shell.safe_mode_after_crashes`) | Safe mode: the default theme replaces the theme |
+| 5th in safe mode | The surface stays closed. Nothing restarts it by itself |
+
+A surface that ran for ten minutes counts from the start again. Each crash is a
+`GLINT_CORE_WARN_RENDERER_CRASHED` warning in the core's snapshot. There is no native
+host yet, so only the in-memory one and the preview report crashes today
+(`crates/glint-core/tests/renderer_crash.rs`, `crates/glint-renderer/tests/supervisor.rs`).
+The limits on memory and processor time are SEC-004.
+
 `cargo test -p glint-surfaces --test fallback` covers the portable matrix
 with synthetic definitions and a headless backend, not native windows.
 

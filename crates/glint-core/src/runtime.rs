@@ -9,8 +9,9 @@ use glint_daemon::{
     FlushReport, LockChange, StateReport, ThemeOperation, ThemeOrigin, ThemeOutcome,
     ThemeSelection, UserConfig,
 };
-use glint_installer::{StoredProfile, SurfaceHost};
+use glint_installer::{SAFE_MODE_PROFILE, StoredProfile, SurfaceHost};
 use glint_profiles::{ResolveCode, Severity};
+use glint_renderer::{RecoveryAction, RendererSupervisor};
 use glint_shell::{
     CloseReport, DesktopContext, FullscreenPolicy, PresentReport, PresentRequest, ShellError,
     ShellService, ShellStatus, SurfaceFailure,
@@ -24,7 +25,7 @@ use crate::lifecycle::{
     warnings,
 };
 use crate::operations::{OperationError, OperationInbox, OperationReport};
-use crate::signal::{PanicSwitch, ShutdownSignal};
+use crate::signal::{CrashReports, PanicSwitch, ShutdownSignal};
 
 /// How often [`Runtime::run_serving`] checks the shutdown signal while no
 /// operation is queued.
@@ -221,6 +222,10 @@ pub struct Runtime<D: DaemonService, S: ShellService> {
     ready: Option<ReadyReport>,
     instance: Option<InstanceLock>,
     panic: PanicSwitch,
+    crashes: CrashReports,
+    supervisor: RendererSupervisor,
+    /// Surfaces to open again, and when.
+    restarts: Vec<(String, Instant)>,
 }
 
 impl<D: DaemonService, S: ShellService> fmt::Debug for Runtime<D, S> {
@@ -246,7 +251,17 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             ready: None,
             instance: None,
             panic: PanicSwitch::new(),
+            crashes: CrashReports::default(),
+            // `stage_config` puts the user's number here.
+            supervisor: RendererSupervisor::new(1),
+            restarts: Vec::new(),
         }
+    }
+
+    /// Where the surface host reports dead renderers (RND-004).
+    /// [`run_serving`](Self::run_serving) follows it.
+    pub fn crash_reports(&self) -> CrashReports {
+        self.crashes.clone()
     }
 
     /// The user's emergency switch (SRF-005), for the host's shortcut.
@@ -499,6 +514,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 .cloned()
                 .collect(),
         });
+        self.supervisor = RendererSupervisor::new(shell.safe_mode_after_crashes);
         let summary = match report.user_config {
             UserConfig::Absent => "bundled defaults",
             UserConfig::Applied => "user config applied",
@@ -628,6 +644,7 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             .shell
             .present(present_request(theme))
             .map_err(|error| CoreError::shell(Some(stage), &error))?;
+        self.presented(theme);
         self.warn_surfaces(&report.failed);
         self.completed(
             stage,
@@ -687,9 +704,14 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             if self.panic.take() {
                 self.toggle_surfaces();
             }
+            for surface in self.crashes.take() {
+                self.renderer_crashed(&surface, Instant::now());
+            }
             if self.panic.take_recover() {
                 self.recover();
             }
+            // After the recovery, so that no surface of the theme before opens.
+            self.restart_due(Instant::now());
             if refreshed.elapsed() >= self.options.capability_refresh {
                 self.refresh_capabilities();
                 refreshed = Instant::now();
@@ -746,6 +768,52 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         }
     }
 
+    /// The renderer of `surface` died at `now` (RND-004). Its window goes at
+    /// once. The surface opens again after a pause, by
+    /// [`restart_due`](Self::restart_due); after
+    /// `shell.safe_mode_after_crashes` crashes the core enters safe mode instead,
+    /// where the default theme has the surface.
+    pub fn renderer_crashed(&mut self, surface: &str, now: Instant) {
+        if self.state != LifecycleState::Ready {
+            return;
+        }
+        match self.shell.renderer_lost(surface) {
+            Ok(true) => {}
+            // A host may report one death more than once: as unresponsive and
+            // then as ended, or for each window. It is closed and counted.
+            Ok(false) => return,
+            Err(error) => {
+                // Not a surface of this presentation, or its window is stuck.
+                self.warn_surfaces(&[SurfaceFailure::new(surface, error)]);
+                return;
+            }
+        }
+        let action = self.supervisor.on_crash(surface, now);
+        let count = self.supervisor.crashes(surface);
+        let consequence = match action {
+            RecoveryAction::Restart { after } => {
+                self.restarts.push((surface.to_owned(), now + after));
+                format!("it opens again in {} ms", after.as_millis())
+            }
+            RecoveryAction::SafeMode => "safe mode follows".to_owned(),
+            _ => "it stays closed, because the default theme itself crashes".to_owned(),
+        };
+        self.warn(
+            BootStage::StartShell,
+            warnings::RENDERER_CRASHED,
+            format!("{surface} crashed ({count} times); {consequence}"),
+        );
+        if action == RecoveryAction::SafeMode
+            && let Err(error) = self.perform(ThemeOperation::SafeMode)
+        {
+            self.warn(
+                BootStage::StartShell,
+                warnings::RENDERER_CRASHED,
+                format!("safe mode did not start, {surface} stays closed: {error}"),
+            );
+        }
+    }
+
     /// Turn safe mode on, whatever is shown now (WIN-013). Surfaces that the
     /// emergency switch keeps closed are allowed again, so that the default
     /// theme comes back.
@@ -767,6 +835,20 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
                 warnings::RECOVERY_FAILED,
                 format!("safe mode is not on: {error}"),
             );
+        }
+    }
+
+    /// Open the surfaces again whose pause is over at `now`.
+    pub fn restart_due(&mut self, now: Instant) {
+        let (due, waiting) = std::mem::take(&mut self.restarts)
+            .into_iter()
+            .partition(|(_, at)| *at <= now);
+        self.restarts = waiting;
+        let due: Vec<(String, Instant)> = due;
+        for (surface, _) in due {
+            if let Err(error) = self.shell.reload_surface(&surface) {
+                self.warn_surfaces(&[SurfaceFailure::new(surface, error)]);
+            }
         }
     }
 
@@ -1099,6 +1181,9 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
         selection: ThemeSelection,
         shell: Option<PresentReport>,
     ) -> Option<ThemeSelection> {
+        if shell.is_some() {
+            self.presented(&selection);
+        }
         if let Some(ready) = self.ready.as_mut() {
             ready.theme = selection.clone();
             if let Some(shell) = shell {
@@ -1106,6 +1191,15 @@ impl<D: DaemonService, S: ShellService> Runtime<D, S> {
             }
         }
         Some(selection)
+    }
+
+    /// Crashes of the surfaces before no longer count.
+    fn presented(&mut self, selection: &ThemeSelection) {
+        self.restarts.clear();
+        self.supervisor.presented(matches!(
+            &selection.origin,
+            ThemeOrigin::Installed { profile_id, .. } if profile_id == SAFE_MODE_PROFILE
+        ));
     }
 
     /// Shut down: close the shell (releasing every surface and work-area

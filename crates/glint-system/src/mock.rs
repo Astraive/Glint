@@ -70,6 +70,11 @@ impl Fixture {
         ])
     }
 
+    /// The readings, in order.
+    pub fn readings(&self) -> impl Iterator<Item = SystemEvent> + '_ {
+        self.readings.iter().copied()
+    }
+
     /// Simulate a failed provider start (for example, denied or unavailable).
     /// The error applies to this topic only and replaces its previous setting.
     #[must_use]
