@@ -49,7 +49,7 @@ untrusted_network_default = "deny"
 
 [shell]
 use_default_fallback = true
-safe_mode_after_crashes = 3
+safe_mode_after_crashes = 5
 # Hide Glint's surfaces while another application fills the screen, except over
 # these applications and on these workspaces (names as the system reports them).
 hide_on_fullscreen = true

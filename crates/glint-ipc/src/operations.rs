@@ -21,6 +21,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::snapshot::SurfaceResolution;
+
 /// One installed release, as `theme-list` and the operation replies report
 /// it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -445,7 +447,40 @@ impl ProfileListReply {
     }
 }
 
-/// The answer to `profile-create` and `profile-set-surface`.
+/// The answer to `profile-inspect` (MGR-007).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProfileInspectReply {
+    /// The profile, with the locks it has or would get.
+    pub profile: ProfileInfo,
+    /// Its `profile.json`, to edit and send back.
+    pub document: serde_json::Value,
+    /// The resolved plan: every token, surface and the wallpaper with the layer
+    /// that won, and the resolver's findings
+    /// (`docs/architecture/profile-format.md`).
+    pub plan: serde_json::Value,
+    /// Per-surface diagnostics (PRF-003).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolution: Vec<SurfaceResolution>,
+    /// The surfaces of every theme it names, by `id@version`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub offered: BTreeMap<String, Vec<String>>,
+}
+
+impl ProfileInspectReply {
+    /// A reply without diagnostics.
+    pub fn new(profile: ProfileInfo, document: serde_json::Value, plan: serde_json::Value) -> Self {
+        Self {
+            profile,
+            document,
+            plan,
+            resolution: Vec::new(),
+            offered: BTreeMap::new(),
+        }
+    }
+}
+
+/// The answer to `profile-create`, `profile-save` and `profile-set-surface`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ProfileChangeReply {

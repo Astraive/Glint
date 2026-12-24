@@ -22,7 +22,35 @@ export const COLOR_TOKENS = [
   "accent.default",
   "accent.subtle",
   "focus.ring",
+  "status.success.fill",
+  "status.success.on-fill",
+  "status.success.text",
+  "status.warning.fill",
+  "status.warning.on-fill",
+  "status.warning.text",
+  "status.danger.fill",
+  "status.danger.on-fill",
+  "status.danger.text",
+  "status.info.fill",
+  "status.info.on-fill",
+  "status.info.text",
 ] as const;
+
+/** The colour tokens a file may leave out, with the token that stands in for each. */
+export const COLOR_FALLBACKS = {
+  "status.success.fill": "accent.default",
+  "status.success.on-fill": "text.on-accent",
+  "status.success.text": "text.primary",
+  "status.warning.fill": "accent.default",
+  "status.warning.on-fill": "text.on-accent",
+  "status.warning.text": "text.primary",
+  "status.danger.fill": "accent.default",
+  "status.danger.on-fill": "text.on-accent",
+  "status.danger.text": "text.primary",
+  "status.info.fill": "accent.default",
+  "status.info.on-fill": "text.on-accent",
+  "status.info.text": "text.primary",
+} as const satisfies { [name in ColorTokenName]?: ColorTokenName };
 
 /** Every other token, in contract order, with its value grammar. */
 export const VALUE_TOKENS = {
@@ -91,6 +119,30 @@ export interface ColorTokens {
   "accent.subtle": string;
   /** Keyboard focus indicator (3:1 against surfaces). */
   "focus.ring": string;
+  /** Background of a badge or button that says that something worked. */
+  "status.success.fill"?: string;
+  /** Text and icons drawn on status.success.fill. */
+  "status.success.on-fill"?: string;
+  /** Text and icons on a surface that say that something worked. */
+  "status.success.text"?: string;
+  /** Background of a badge or button that says that something needs attention soon. */
+  "status.warning.fill"?: string;
+  /** Text and icons drawn on status.warning.fill. */
+  "status.warning.on-fill"?: string;
+  /** Text and icons on a surface that say that something needs attention soon. */
+  "status.warning.text"?: string;
+  /** Background of a badge or button that says that something failed or cannot be undone. */
+  "status.danger.fill"?: string;
+  /** Text and icons drawn on status.danger.fill. */
+  "status.danger.on-fill"?: string;
+  /** Text and icons on a surface that say that something failed or cannot be undone. */
+  "status.danger.text"?: string;
+  /** Background of a badge or button that says that there is something to know. */
+  "status.info.fill"?: string;
+  /** Text and icons drawn on status.info.fill. */
+  "status.info.on-fill"?: string;
+  /** Text and icons on a surface that say that there is something to know. */
+  "status.info.text"?: string;
 }
 
 /** The tokens that do not vary by colour scheme. */
@@ -153,7 +205,7 @@ export interface ValueTokens {
   "panel.height": string;
 }
 
-/** Values for the closed registry of semantic design tokens. Names describe roles (background.default, text.primary, focus.ring, panel.height), never brand colours. Colour tokens are per scheme (dark and/or light, each complete); all other tokens are scheme independent and required. */
+/** Values for the closed registry of semantic design tokens. Names describe roles (background.default, text.primary, focus.ring, panel.height), never brand colours. Colour tokens are per scheme (dark and/or light, each complete but for the optional status colours, which fall back to the token in x-glint-fallback); all other tokens are scheme independent and required. */
 export interface TokensFile {
   /** Editor hint only; Glint never dereferences it. */
   $schema?: string;

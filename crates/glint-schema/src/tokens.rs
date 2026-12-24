@@ -21,11 +21,13 @@
 //!
 //! (The example is abbreviated: every token is required.) Colour tokens live
 //! per scheme (`dark`, `light`; at least one) and every declared scheme must
-//! define every colour token. All other tokens are scheme independent and all
-//! are required. Colours are hexadecimal only (`#rgb`, `#rgba`, `#rrggbb`,
-//! `#rrggbbaa`); other values follow the small grammars of [`TokenKind`]. No
-//! value can carry a URL, a function other than `cubic-bezier`, or markup, so
-//! a token value can never fetch anything.
+//! define every colour token but the `status.*` ones, which may be left out: a
+//! file without them takes the theme's own accent and text ([`fallback_token`],
+//! ADR 0022). All other tokens are scheme independent and all are required.
+//! Colours are hexadecimal only (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`); other
+//! values follow the small grammars of [`TokenKind`]. No value can carry a URL,
+//! a function other than `cubic-bezier`, or markup, so a token value can never
+//! fetch anything.
 //!
 //! # Contrast
 //!
@@ -123,7 +125,7 @@ const fn spec(name: &'static str, kind: TokenKind, description: &'static str) ->
 }
 
 /// Every token of the contract, in the order CSS is generated. Groups:
-/// `background`, `surface`, `text`, `border`, `accent`, `focus` (colour);
+/// `background`, `surface`, `text`, `border`, `accent`, `focus`, `status` (colour);
 /// `font` (typography); `space`; `radius`; `elevation`; `motion`; `panel`.
 pub const TOKEN_REGISTRY: &[TokenSpec] = &[
     spec(
@@ -183,6 +185,66 @@ pub const TOKEN_REGISTRY: &[TokenSpec] = &[
         "focus.ring",
         TokenKind::Color,
         "Keyboard focus indicator (3:1 against surfaces).",
+    ),
+    spec(
+        "status.success.fill",
+        TokenKind::Color,
+        "Background of a badge or button that says that something worked.",
+    ),
+    spec(
+        "status.success.on-fill",
+        TokenKind::Color,
+        "Text and icons drawn on status.success.fill.",
+    ),
+    spec(
+        "status.success.text",
+        TokenKind::Color,
+        "Text and icons on a surface that say that something worked.",
+    ),
+    spec(
+        "status.warning.fill",
+        TokenKind::Color,
+        "Background of a badge or button that says that something needs attention soon.",
+    ),
+    spec(
+        "status.warning.on-fill",
+        TokenKind::Color,
+        "Text and icons drawn on status.warning.fill.",
+    ),
+    spec(
+        "status.warning.text",
+        TokenKind::Color,
+        "Text and icons on a surface that say that something needs attention soon.",
+    ),
+    spec(
+        "status.danger.fill",
+        TokenKind::Color,
+        "Background of a badge or button that says that something failed or cannot be undone.",
+    ),
+    spec(
+        "status.danger.on-fill",
+        TokenKind::Color,
+        "Text and icons drawn on status.danger.fill.",
+    ),
+    spec(
+        "status.danger.text",
+        TokenKind::Color,
+        "Text and icons on a surface that say that something failed or cannot be undone.",
+    ),
+    spec(
+        "status.info.fill",
+        TokenKind::Color,
+        "Background of a badge or button that says that there is something to know.",
+    ),
+    spec(
+        "status.info.on-fill",
+        TokenKind::Color,
+        "Text and icons drawn on status.info.fill.",
+    ),
+    spec(
+        "status.info.text",
+        TokenKind::Color,
+        "Text and icons on a surface that say that there is something to know.",
     ),
     spec(
         "font.family.base",
@@ -281,6 +343,18 @@ pub const TOKEN_REGISTRY: &[TokenSpec] = &[
 /// Look a token up by its semantic name.
 pub fn token_spec(name: &str) -> Option<&'static TokenSpec> {
     TOKEN_REGISTRY.iter().find(|spec| spec.name == name)
+}
+
+/// The token whose value stands in for `name` when a `tokens.json` leaves it
+/// out, or `None` for a token every file must have. Only the `status.*` tokens
+/// have one (ADR 0022): the stand-ins keep the contrast that is asked of them.
+pub fn fallback_token(name: &str) -> Option<&'static str> {
+    match name.strip_prefix("status.")?.rsplit_once('.')?.1 {
+        "fill" => Some("accent.default"),
+        "on-fill" => Some("text.on-accent"),
+        "text" => Some("text.primary"),
+        _ => None,
+    }
 }
 
 /// Whether `name` is a token of the contract.
@@ -441,6 +515,26 @@ pub const CONTRAST_REQUIREMENTS: &[ContrastRequirement] = &[
     contrast("focus.ring", "background.default", 3.0),
     contrast("focus.ring", "surface.default", 3.0),
     contrast("focus.ring", "surface.raised", 3.0),
+    contrast("status.success.on-fill", "status.success.fill", 4.5),
+    contrast("status.success.text", "background.default", 4.5),
+    contrast("status.success.text", "surface.default", 4.5),
+    contrast("status.success.text", "surface.raised", 4.5),
+    contrast("status.success.text", "surface.overlay", 4.5),
+    contrast("status.warning.on-fill", "status.warning.fill", 4.5),
+    contrast("status.warning.text", "background.default", 4.5),
+    contrast("status.warning.text", "surface.default", 4.5),
+    contrast("status.warning.text", "surface.raised", 4.5),
+    contrast("status.warning.text", "surface.overlay", 4.5),
+    contrast("status.danger.on-fill", "status.danger.fill", 4.5),
+    contrast("status.danger.text", "background.default", 4.5),
+    contrast("status.danger.text", "surface.default", 4.5),
+    contrast("status.danger.text", "surface.raised", 4.5),
+    contrast("status.danger.text", "surface.overlay", 4.5),
+    contrast("status.info.on-fill", "status.info.fill", 4.5),
+    contrast("status.info.text", "background.default", 4.5),
+    contrast("status.info.text", "surface.default", 4.5),
+    contrast("status.info.text", "surface.raised", 4.5),
+    contrast("status.info.text", "surface.overlay", 4.5),
 ];
 
 // ------------------------------------------------------------------ errors
@@ -610,7 +704,8 @@ type Result<T> = std::result::Result<T, TokenError>;
 pub struct TokenFile {
     /// Always [`SUPPORTED_TOKENS_SCHEMA_VERSION`].
     pub schema_version: u32,
-    /// Colour tokens per scheme; each scheme has every colour token.
+    /// Colour tokens per scheme; each scheme has every colour token, with the
+    /// stand-ins of [`fallback_token`] for those the file leaves out.
     pub colors: BTreeMap<ColorScheme, BTreeMap<String, String>>,
     /// Every non-colour token, normalised to its CSS text.
     pub values: BTreeMap<String, String>,
@@ -922,12 +1017,18 @@ fn color_schemes(
             colors.insert(name.clone(), validate_value(spec, value, &pointer)?);
         }
         for spec in TOKEN_REGISTRY.iter().filter(|s| s.kind == TokenKind::Color) {
-            if !colors.contains_key(spec.name) {
+            if !colors.contains_key(spec.name) && fallback_token(spec.name).is_none() {
                 problems.push(TokenError::new(
                     TokenErrorCode::MissingToken,
                     obj.child(spec.name),
                     format!("colour scheme {scheme_name:?} must define {:?}", spec.name),
                 ));
+            }
+        }
+        for spec in TOKEN_REGISTRY {
+            if let Some(value) = fallback_token(spec.name).and_then(|name| colors.get(name)) {
+                let value = value.clone();
+                colors.entry(spec.name.to_owned()).or_insert(value);
             }
         }
         check_contrast(&obj, scheme_name, &colors, problems);
@@ -944,6 +1045,14 @@ fn check_contrast(
 ) {
     let mut translucent = BTreeSet::new();
     for req in CONTRAST_REQUIREMENTS {
+        // A pair of stand-ins is a pair of the contract that is checked already.
+        let mut optional = [req.foreground, req.background]
+            .into_iter()
+            .filter(|name| fallback_token(name).is_some())
+            .peekable();
+        if optional.peek().is_some() && !optional.any(|name| scheme.map.contains_key(name)) {
+            continue;
+        }
         let parse = |name: &str| Rgba::parse_hex(colors.get(name)?);
         // A missing colour is already reported.
         let (Some(fg), Some(bg)) = (parse(req.foreground), parse(req.background)) else {

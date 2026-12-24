@@ -28,7 +28,7 @@ export type Result<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: BridgeError };
 
-export type { CapabilityAvailability } from "@glint/types";
+export type { CapabilityAvailability, CapabilityId, SurfaceKind } from "@glint/types";
 
 export interface RequestIdentity {
   readonly version: typeof BRIDGE_VERSION;
@@ -80,6 +80,7 @@ export interface ThemeClient {
 
 type Reading<Topic extends EventTopic> = Extract<EventReading, { topic: Topic }>;
 export type AudioReading = Reading<"audio">;
+export type BrightnessReading = Reading<"brightness">;
 export type WorkspacesReading = Reading<"workspaces">;
 
 /** At least one of both. */
@@ -87,6 +88,11 @@ export interface AudioChange {
   /** Whole percent, 0 to 100. */
   readonly percent?: number;
   readonly muted?: boolean;
+}
+
+export interface ShutDownOptions {
+  /** Start again afterwards. */
+  readonly restart: boolean;
 }
 
 export interface CapabilityReading {
@@ -97,11 +103,17 @@ export interface CapabilityReading {
 export type BridgeOperation =
   | { readonly method: "capabilities.get"; readonly params: { readonly id: CapabilityId } }
   | {
-      readonly method: "surfaces.toggle" | "surfaces.close";
+      readonly method: "surfaces.toggle" | "surfaces.show" | "surfaces.close";
       readonly params: { readonly id: SurfaceKind };
     }
   | { readonly method: "system.audio.set"; readonly params: AudioChange }
   | { readonly method: "desktop.workspaces.switch"; readonly params: { readonly index: number } }
+  | { readonly method: "system.brightness.set"; readonly params: { readonly percent: number } }
+  | {
+      readonly method: "system.power.sleep";
+      readonly params: Readonly<Record<string, never>>;
+    }
+  | { readonly method: "system.power.shutdown"; readonly params: ShutDownOptions }
   | { readonly method: "theme.storage.get"; readonly params: { readonly key: string } }
   | {
       readonly method: "theme.storage.set";
@@ -186,11 +198,20 @@ export interface GlintClient {
   };
   readonly surfaces: {
     toggle(id: SurfaceKind): Promise<Result<void>>;
+    /** One that is shown stays shown. */
+    show(id: SurfaceKind): Promise<Result<void>>;
     close(id: SurfaceKind): Promise<Result<void>>;
   };
   readonly system: {
     /** Answers with what the system reports after the change. */
     readonly audio: { set(change: AudioChange): Promise<Result<AudioReading>> };
+    /** Whole percent, 0 to 100. */
+    readonly brightness: { set(percent: number): Promise<Result<BrightnessReading>> };
+    /** Ask the user first: unsaved work can be lost. */
+    readonly power: {
+      sleep(): Promise<Result<void>>;
+      shutDown(options?: ShutDownOptions): Promise<Result<void>>;
+    };
   };
   readonly desktop: {
     readonly workspaces: { switchTo(index: number): Promise<Result<WorkspacesReading>> };

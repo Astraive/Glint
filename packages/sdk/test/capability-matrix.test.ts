@@ -14,6 +14,7 @@ import {
 import { createMockHost, type MockHost } from "../src/mock.ts";
 
 const audio = { topic: "audio", percent: 40, muted: false } as const;
+const brightness = { topic: "brightness", percent: 50 } as const;
 const workspaces = { topic: "workspaces", active: 2, count: 3 } as const;
 const readings: EventReading[] = [
   audio,
@@ -21,6 +22,7 @@ const readings: EventReading[] = [
   { topic: "battery", percent: 80, charging: true },
   { topic: "clock", unixSeconds: 1_700_000_000 },
   { topic: "network", online: true },
+  brightness,
 ];
 const all = {
   "system.audio.read": "supported",
@@ -29,6 +31,9 @@ const all = {
   "system.network.read": "supported",
   "desktop.workspaces.read": "supported",
   "desktop.workspaces.switch": "supported",
+  "system.brightness.write": "supported",
+  "system.power.sleep": "supported",
+  "system.power.shutdown": "supported",
 } as const satisfies Partial<Record<CapabilityId, CapabilityAvailability["state"]>>;
 
 const host = () => createMockHost({ capabilities: all, readings, surfaces: ["launcher"] });
@@ -70,6 +75,11 @@ const matrix: Record<string, Row> = {
     method: "surfaces.toggle",
     expected: undefined,
   },
+  "surfaces.show": {
+    call: (glint) => glint.surfaces.show("launcher"),
+    method: "surfaces.show",
+    expected: undefined,
+  },
   "surfaces.close": {
     call: (glint) => glint.surfaces.close("launcher"),
     method: "surfaces.close",
@@ -80,6 +90,24 @@ const matrix: Record<string, Row> = {
     method: "system.audio.set",
     expected: { ...audio, percent: 55 },
     needs: "system.audio.write",
+  },
+  "system.brightness.set": {
+    call: (glint) => glint.system.brightness.set(70),
+    method: "system.brightness.set",
+    expected: { ...brightness, percent: 70 },
+    needs: "system.brightness.write",
+  },
+  "system.power.sleep": {
+    call: (glint) => glint.system.power.sleep(),
+    method: "system.power.sleep",
+    expected: undefined,
+    needs: "system.power.sleep",
+  },
+  "system.power.shutDown": {
+    call: (glint) => glint.system.power.shutDown({ restart: true }),
+    method: "system.power.shutdown",
+    expected: undefined,
+    needs: "system.power.shutdown",
   },
   "desktop.workspaces.switchTo": {
     call: (glint) => glint.desktop.workspaces.switchTo(3),
@@ -168,6 +196,7 @@ test("an answer that does not confirm the change is not a success", async () => 
     });
     assert.equal(errorOf(await glint.system.audio.set({ muted: true })), "failure");
     assert.equal(errorOf(await glint.desktop.workspaces.switchTo(1)), "failure");
+    assert.equal(errorOf(await glint.system.brightness.set(50)), "failure");
   }
   // Nor is a request that no host could carry out ever sent.
   const mock = host();
@@ -176,6 +205,7 @@ test("an answer that does not confirm the change is not a success", async () => 
     assert.equal(errorOf(await glint.system.audio.set(change)), "unsupported");
   }
   assert.equal(errorOf(await glint.desktop.workspaces.switchTo(0)), "unsupported");
+  assert.equal(errorOf(await glint.system.brightness.set(101)), "unsupported");
   assert.equal(mock.requests.length, 0);
 });
 

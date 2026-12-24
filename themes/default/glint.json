@@ -3,7 +3,7 @@
   "kind": "theme",
   "id": "official.default",
   "name": "Glint Default",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": { "name": "Astraive" },
   "description": "Bundled fallback theme: graphite and polished silver. Works offline and needs no system capability.",
   "license": "MIT",
@@ -19,12 +19,23 @@
     "surface.panel",
     "surface.launcher",
     "surface.control-center",
+    "surface.notification",
+    "surface.volume-osd",
+    "surface.brightness-osd",
+    "surface.calendar",
+    "surface.dock",
+    "surface.workspace-switcher",
+    "surface.power-menu",
     "surface.custom",
     "host.transparent-overlay",
     "system.audio.read",
     "system.audio.write",
+    "system.brightness.read",
+    "system.brightness.write",
     "system.battery.read",
     "system.network.read",
+    "system.power.sleep",
+    "system.power.shutdown",
     "desktop.workspaces.read",
     "desktop.workspaces.switch"
   ],
@@ -43,6 +54,34 @@
     "control-center": {
       "entry": "dist/control-center/index.html",
       "placement": { "width": 360, "height": 460, "margin": 8 }
+    },
+    "notification": {
+      "entry": "dist/notification/index.html",
+      "placement": { "width": 340, "height": 180, "margin": 12 }
+    },
+    "volume-osd": {
+      "entry": "dist/volume-osd/index.html",
+      "placement": { "width": 240, "height": 240, "margin": 48 }
+    },
+    "brightness-osd": {
+      "entry": "dist/brightness-osd/index.html",
+      "placement": { "width": 240, "height": 240, "margin": 48 }
+    },
+    "calendar": {
+      "entry": "dist/calendar/index.html",
+      "placement": { "anchor": "top", "width": 320, "height": 400, "margin": 8 }
+    },
+    "dock": {
+      "entry": "dist/dock/index.html",
+      "placement": { "width": 420, "height": 64, "margin": 12 }
+    },
+    "workspace-switcher": {
+      "entry": "dist/workspace-switcher/index.html",
+      "placement": { "width": 560, "height": 240 }
+    },
+    "power-menu": {
+      "entry": "dist/power-menu/index.html",
+      "placement": { "width": 360, "height": 300 }
     },
     "custom:official.default.clock": {
       "entry": "dist/clock/index.html",

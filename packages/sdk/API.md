@@ -126,14 +126,14 @@ if (followed.ok) followed.value.unsubscribe();
 
 ### `events.snapshot(topics)`
 
-- **Input:** distinct topics: `audio`, `battery`, `clock`, `network`, `workspaces`
+- **Input:** distinct topics: `audio`, `battery`, `brightness`, `clock`, `network`, `workspaces`
 - **Output:** `EventSnapshot`: a sequence number and one reading per topic that has one
-- **Capability:** `system.audio.read` for `audio`, `system.battery.read` for `battery`, `system.network.read` for `network`, `desktop.workspaces.read` for `workspaces`; none for `clock`
+- **Capability:** `system.audio.read` for `audio`, `system.battery.read` for `battery`, `system.brightness.read` for `brightness`, `system.network.read` for `network`, `desktop.workspaces.read` for `workspaces`; none for `clock`
 - **Permission:** the same capabilities, granted to the theme
 - **Systems:** no system has a provider yet, so it is `unavailable` everywhere except in the mock. `workspaces` needs a session with workspaces
 - **Errors:** `permission-denied` or `unavailable` when one topic is not allowed or not there, `unsupported` for an unknown topic, `timeout`, `failure` (malformed answer), `unavailable` (no host)
 - **Rate:** answers once; ask again only after something changed
-- **Privacy:** volume, charge, online state and the number of workspaces; no names of devices, networks or windows
+- **Privacy:** volume, charge, brightness, online state and the number of workspaces; no names of devices, networks or windows
 - **Fallback:** leave a topic out and ask again when one of them is refused
 
 ```ts
@@ -145,7 +145,7 @@ if (now.ok) console.log(now.value.values);
 
 - **Input:** distinct topics, and a listener
 - **Output:** an `EventSubscription`; the listener gets a snapshot first, then updates, and a new snapshot when readings were lost
-- **Capability:** `system.audio.read` for `audio`, `system.battery.read` for `battery`, `system.network.read` for `network`, `desktop.workspaces.read` for `workspaces`; none for `clock`
+- **Capability:** `system.audio.read` for `audio`, `system.battery.read` for `battery`, `system.brightness.read` for `brightness`, `system.network.read` for `network`, `desktop.workspaces.read` for `workspaces`; none for `clock`
 - **Permission:** the same capabilities, granted to the theme
 - **Systems:** no system has a provider yet, so it is `unavailable` everywhere except in the mock. `workspaces` needs a session with workspaces
 - **Errors:** as for `events.snapshot`; the listener gets one last error when the host closes it
@@ -177,6 +177,22 @@ if (watch.ok) watch.value.unsubscribe();
 
 ```ts
 await glint.surfaces.toggle("control-center");
+```
+
+### `surfaces.show(id)`
+
+- **Input:** the ID of a surface this theme declares
+- **Output:** nothing; the host shows the surface, and one that is shown stays
+- **Capability:** `surface.<id>` of that surface
+- **Permission:** what the surface itself needs: `overlay` and `popup` placement or `exclusive` focus need the user's consent
+- **Systems:** a system that cannot place the surface refuses it
+- **Errors:** `permission-denied` for a surface the theme does not declare, `timeout`, `failure` (malformed answer), `unavailable` (no host)
+- **Rate:** when there is something new to see; a message or a level that shows itself for a moment uses it, and `surfaces.close` afterwards
+- **Privacy:** nothing leaves the theme
+- **Fallback:** a surface that is not shown must not be the only place that says something
+
+```ts
+await glint.surfaces.show("notification");
 ```
 
 ### `surfaces.close(id)`
@@ -214,6 +230,56 @@ addEventListener("keydown", (event) => {
 ```ts
 const louder = await glint.system.audio.set({ percent: 60 });
 if (louder.ok) console.log(louder.value.percent); // what the system reports
+```
+
+### `system.brightness.set(percent)`
+
+- **Input:** a whole number from 0 to 100
+- **Output:** the `brightness` reading that the system reports after the change, which can differ from the request
+- **Capability:** `system.brightness.write`
+- **Permission:** `system.brightness.write`, granted to the theme
+- **Systems:** no system has a provider yet, so it is `unavailable` everywhere except in the mock. An external display often cannot be changed
+- **Errors:** `permission-denied`, `unavailable` without such a display, `unsupported` for invalid input or a host that cannot do it, `timeout`, `failure` (malformed answer), `unavailable` (no host)
+- **Rate:** each call is one write; use `useBrightness().setBrightness` for a slider, it merges them to one per 50 ms
+- **Privacy:** changes the display for everyone who looks at it
+- **Fallback:** show the value `read-only`
+
+```ts
+const dimmer = await glint.system.brightness.set(40);
+if (dimmer.ok) console.log(dimmer.value.percent); // what the system reports
+```
+
+### `system.power.sleep()`
+
+- **Input:** none
+- **Output:** nothing; an answer means that the system accepted it, not that it has happened
+- **Capability:** `system.power.sleep`
+- **Permission:** `system.power.sleep`, granted to the theme; its sensitivity is high
+- **Systems:** no system has a provider yet, so it is `unavailable` everywhere except in the mock, which only writes it down
+- **Errors:** `permission-denied`, `unavailable`, `unsupported` when the host cannot do it, `timeout`, `failure` (malformed answer), `unavailable` (no host)
+- **Rate:** one call per user action, after the user confirmed it in the theme
+- **Privacy:** ends or pauses the work of everyone who uses the computer
+- **Fallback:** hide the button
+
+```ts
+const slept = await glint.system.power.sleep();
+if (!slept.ok) console.log(slept.error.kind);
+```
+
+### `system.power.shutDown(options?)`
+
+- **Input:** `restart`, default `false`: start again afterwards
+- **Output:** nothing; an answer means that the system accepted it, not that it has happened
+- **Capability:** `system.power.shutdown`
+- **Permission:** `system.power.shutdown`, granted to the theme; its sensitivity is high
+- **Systems:** no system has a provider yet, so it is `unavailable` everywhere except in the mock, which only writes it down
+- **Errors:** `permission-denied`, `unavailable`, `unsupported` when the host cannot do it, `timeout`, `failure` (malformed answer), `unavailable` (no host)
+- **Rate:** one call per user action, after the user confirmed it in the theme
+- **Privacy:** ends or pauses the work of everyone who uses the computer
+- **Fallback:** hide the button
+
+```ts
+await glint.system.power.shutDown({ restart: true });
 ```
 
 ### `desktop.workspaces.switchTo(index)`
@@ -431,6 +497,23 @@ return <time>{new Date(clock.value.unixSeconds * 1000).toLocaleTimeString()}</ti
 ```tsx
 const battery = useBattery();
 return battery.state === "ready" ? <span>{battery.value.percent} %</span> : null;
+```
+
+### `useBrightness()`
+
+- **Input:** none
+- **Output:** `value` that the host confirmed, `pending`, `writeError`, and `setBrightness(percent)`
+- **Capability:** `system.brightness.read`; `system.brightness.write` to change it
+- **Permission:** `system.brightness.read`; `system.brightness.write` to change it, granted to the theme
+- **Systems:** no system has a provider yet, so it is `unavailable` everywhere except in the mock. An external display often reports none
+- **Errors:** `state` is `permission-denied` or `unavailable` with `error`, and the value is gone
+- **Rate:** renders on change; writes are merged as for `useAudio`
+- **Privacy:** one number; no name of the display
+- **Fallback:** `read-only` keeps the value and refuses changes; leave it out when there is none
+
+```tsx
+const brightness = useBrightness();
+return "value" in brightness ? <span>{brightness.value.percent} %</span> : null;
 ```
 
 ### `useNetwork()`

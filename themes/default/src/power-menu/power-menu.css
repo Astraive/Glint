@@ -1,0 +1,41 @@
+.power {
+  justify-content: center;
+  gap: var(--glint-space-md);
+  padding: var(--glint-space-xl);
+}
+
+.question {
+  font-size: calc(var(--glint-font-size-large) * 1.3);
+  font-weight: var(--glint-font-weight-strong);
+}
+
+.warning {
+  display: flex;
+  align-items: center;
+  gap: var(--glint-space-sm);
+  color: var(--glint-status-warning-text);
+}
+
+.actions {
+  display: grid;
+  gap: var(--glint-space-sm);
+}
+
+.actions button,
+.answers button {
+  justify-content: center;
+  min-height: 40px;
+  border-color: var(--glint-border-default);
+}
+
+.answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--glint-space-sm);
+}
+
+.answers .confirm,
+.answers .confirm:hover:not(:disabled) {
+  background: var(--glint-status-danger-fill);
+  color: var(--glint-status-danger-on-fill);
+}

@@ -1,6 +1,7 @@
 import type { BridgeError } from "@glint/sdk";
 import { useAudio, useBattery, useNetwork, useWorkspaces } from "@glint/sdk/react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
+import { Dial } from "../shared/dial.tsx";
 import { Dialog } from "../shared/dialog.tsx";
 import { Battery, Network, Sound } from "../shared/icons.tsx";
 import { show } from "../shared/page.tsx";
@@ -40,10 +41,7 @@ function Volume() {
   const fixed = audio.state !== "ready";
   return (
     <>
-      <div className="dial" style={{ "--level": `${value.percent}%` } as CSSProperties}>
-        <span className="ring" aria-hidden="true" />
-        <output className="level">{value.muted ? "Muted" : `${value.percent} %`}</output>
-      </div>
+      <Dial percent={value.percent}>{value.muted ? "Muted" : `${value.percent} %`}</Dial>
       <div className="row">
         <button
           type="button"

@@ -17,6 +17,8 @@ export type {
   Renderer,
   Surface,
   ThemeManifest,
+  Variant,
+  VariantSurface,
 } from "./generated/manifest.ts";
 export { isValidVersion, isValidVersionRequirement } from "./semver.ts";
 export type { SurfaceError } from "./surfaces.ts";

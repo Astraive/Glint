@@ -303,6 +303,66 @@
       "theme": "dev.example.mono",
       "value": "4px"
     },
+    "status.danger.fill": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#141518"
+    },
+    "status.danger.on-fill": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#f5f6f7"
+    },
+    "status.danger.text": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#141518"
+    },
+    "status.info.fill": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#dcdee2"
+    },
+    "status.info.on-fill": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#141518"
+    },
+    "status.info.text": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#3b3e45"
+    },
+    "status.success.fill": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#5b5f68"
+    },
+    "status.success.on-fill": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#ffffff"
+    },
+    "status.success.text": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#3b3e45"
+    },
+    "status.warning.fill": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#3b3e45"
+    },
+    "status.warning.on-fill": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#ffffff"
+    },
+    "status.warning.text": {
+      "layer": "base-theme",
+      "theme": "dev.example.mono",
+      "value": "#24262b"
+    },
     "surface.default": {
       "layer": "base-theme",
       "theme": "dev.example.mono",

@@ -7,7 +7,7 @@ use glint_shell::{
     BackendError, BackendErrorKind, DesktopContext, FullscreenApp, FullscreenPolicy,
     HeadlessBackend, PresentRequest, Shell, ShellService, ShellStatus,
 };
-use glint_surfaces::{MAX_SURFACES, SurfaceDefinition};
+use glint_surfaces::{MAX_SURFACES, SurfaceDefinition, SurfaceGrants};
 use serde_json::json;
 
 fn window(id: &str) -> SurfaceDefinition {
@@ -120,6 +120,38 @@ fn a_surface_that_does_not_hide_on_a_locked_session_is_tried_again() {
     backend.fail_hide("dock", None);
     assert!(shell.desktop_changed(locked()).is_empty());
     assert!(backend.visible_surfaces().is_empty());
+}
+
+/// THM-003: a message or a level display is there for a moment, so nothing of it
+/// is on the screen before it has something to say.
+#[test]
+fn what_hides_by_itself_waits_hidden() {
+    let backend = HeadlessBackend::new();
+    let mut shell = Shell::new(backend.clone());
+    let transient = |id| {
+        let entry = json!({ "entry": "dist/index.html" });
+        SurfaceDefinition::parse(id, &entry).unwrap()
+    };
+    let theme = request(vec![
+        window("panel"),
+        transient("notification"),
+        transient("volume-osd"),
+    ]);
+    let ids = theme.surfaces.iter().map(|surface| surface.id.clone());
+    let grants = ids.map(|id| (id, SurfaceGrants::ALL)).collect();
+    assert_eq!(
+        shell
+            .present(theme.with_grants(grants))
+            .unwrap()
+            .opened
+            .len(),
+        3
+    );
+    assert_eq!(backend.visible_surfaces(), ["panel"]);
+    shell.show_surface("notification").unwrap();
+    assert_eq!(backend.visible_surfaces(), ["notification", "panel"]);
+    shell.hide_surface("notification").unwrap();
+    assert_eq!(backend.visible_surfaces(), ["panel"]);
 }
 
 /// SDK-003: `surfaces.toggle` and `surfaces.close` of the bridge.

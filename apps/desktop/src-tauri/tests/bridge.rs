@@ -225,3 +225,33 @@ fn the_core_is_asked_to_stop_and_nothing_else() {
     server.stop();
     assert_eq!(bridge.stop_core().unwrap_err().category, "unavailable");
 }
+
+/// MGR-003: what cannot be previewed is a problem with a code, never an empty
+/// desktop.
+#[test]
+fn a_preview_needs_a_platform_a_core_and_an_installed_theme() {
+    let (_tmp, paths) = root();
+    let bridge = Bridge::new(paths.clone());
+    let digest = "0".repeat(64);
+    let code = |themes: &[String], platform: &str| {
+        bridge
+            .preview(themes, platform)
+            .err()
+            .map(|problem| problem.code)
+            .unwrap()
+    };
+    let one = [digest.clone()];
+    assert_eq!(code(&one, "beos"), "GLINT_PREVIEW_FIXTURE");
+    assert_eq!(code(&[], "windows"), "GLINT_DESKTOP_BRIDGE_FAILED");
+    assert!(code(&one, "windows").starts_with("GLINT_IPC_"));
+
+    let hub = Arc::new(Hub::new(CoreSnapshot::new(4242)));
+    let _server = serve(
+        &paths,
+        hub,
+        Arc::new(Refusing),
+        ServerOptions::named("glint-test/0"),
+    )
+    .unwrap();
+    assert_eq!(code(&one, "windows"), "GLINT_INSTALL_NOT_INSTALLED");
+}

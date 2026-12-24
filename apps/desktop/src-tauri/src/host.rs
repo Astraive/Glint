@@ -16,10 +16,12 @@ use std::process::ExitCode;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use glint_ipc::{
-    ApplyRecoveryReply, PackageInfo, ProfileChangeReply, ProfileListReply, ThemeActivationReply,
-    ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply, ThemeReviewReply,
+    ApplyRecoveryReply, PackageInfo, ProfileChangeReply, ProfileInspectReply, ProfileListReply,
+    ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
+    ThemeReviewReply,
 };
-use tauri::ipc::{Channel, InvokeBody, Request};
+use serde_json::Value;
+use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::webview::NewWindowResponse;
 use tauri::{
     AppHandle, DragDropEvent, Manager, RunEvent, Runtime, State, Url, WebviewUrl, WebviewWindow,
@@ -29,8 +31,10 @@ use tauri::{
 use crate::bridge::{
     Bridge, DaemonStatus, Monitor, PingResult, Problem, SavedReport, SystemReport,
 };
-use crate::files::{FileEvent, Offer, Offers};
+use crate::discover::{DiscoverMode, Discovered};
+use crate::files::{FileEvent, Offer, Offers, private_folder};
 use crate::navigation::{Refused, RefusedAction, check_navigation};
+use crate::preview_window::{self, Shown};
 
 /// The request header that names the file `offer_file` brings.
 pub const FILE_NAME_HEADER: &str = "glint-file-name";
@@ -108,7 +112,7 @@ impl FilesInner {
 }
 
 /// Run `work` with the bridge on a blocking worker.
-async fn blocking<R: Runtime, T: Send + 'static>(
+pub(crate) async fn blocking<R: Runtime, T: Send + 'static>(
     app: &AppHandle<R>,
     work: impl FnOnce(&Bridge) -> T + Send + 'static,
 ) -> Result<T, Problem> {
@@ -177,8 +181,12 @@ async fn theme_review<R: Runtime>(
 ) -> Result<ThemeReviewReply, Problem> {
     match (offer, digest) {
         (Some(offer), None) => {
-            let path = app.state::<Files>().lock().offers.path(offer)?;
-            blocking(&app, move |bridge| bridge.review_file(&path)).await?
+            let (path, listed) = app.state::<Files>().lock().offers.file(offer)?;
+            let review = blocking(&app, move |bridge| bridge.review_file(&path)).await??;
+            match listed {
+                Some(listed) => listed.check(review),
+                None => Ok(review),
+            }
         }
         (None, Some(digest)) => {
             blocking(&app, move |bridge| bridge.review_installed(&digest)).await?
@@ -194,8 +202,9 @@ async fn theme_import<R: Runtime>(
     offer: u32,
     digest: String,
 ) -> Result<ThemeImportReply, Problem> {
-    let path = app.state::<Files>().lock().offers.path(offer)?;
-    let imported = blocking(&app, move |bridge| bridge.import(&path, digest)).await??;
+    let (path, listed) = app.state::<Files>().lock().offers.file(offer)?;
+    let origin = listed.map(|listed| listed.origin());
+    let imported = blocking(&app, move |bridge| bridge.import(&path, digest, origin)).await??;
     app.state::<Files>().lock().offers.remove(offer);
     Ok(imported)
 }
@@ -237,6 +246,12 @@ async fn theme_export<R: Runtime>(
 ) -> Result<ThemeExportReply, Problem> {
     let folder = downloads(&app)?;
     blocking(&app, move |bridge| bridge.export(digest, &folder)).await?
+}
+
+/// Activate the theme that was active before.
+#[tauri::command]
+async fn theme_revert<R: Runtime>(app: AppHandle<R>) -> Result<ThemeActivationReply, Problem> {
+    blocking(&app, Bridge::revert).await?
 }
 
 /// Activate the bundled default theme in the safe-mode profile.
@@ -291,6 +306,75 @@ async fn profile_use<R: Runtime>(
     blocking(&app, move |bridge| bridge.use_profile(profile)).await?
 }
 
+/// What a profile gives on this computer, as it is stored or as it was edited.
+#[tauri::command]
+async fn profile_inspect<R: Runtime>(
+    app: AppHandle<R>,
+    profile: String,
+    document: Option<Value>,
+) -> Result<ProfileInspectReply, Problem> {
+    blocking(&app, move |bridge| {
+        bridge.inspect_profile(profile, document)
+    })
+    .await?
+}
+
+/// Replace a stored profile, if it still has the revision that was edited.
+#[tauri::command]
+async fn profile_save<R: Runtime>(
+    app: AppHandle<R>,
+    revision: u64,
+    document: Value,
+) -> Result<ProfileChangeReply, Problem> {
+    blocking(&app, move |bridge| bridge.save_profile(revision, document)).await?
+}
+
+/// What the configured registries list, from this computer or the network.
+#[tauri::command]
+async fn discover_list<R: Runtime>(
+    app: AppHandle<R>,
+    mode: DiscoverMode,
+) -> Result<Discovered, Problem> {
+    blocking(&app, move |bridge| bridge.discover(mode)).await?
+}
+
+/// The preview image of one listed theme, as bytes.
+#[tauri::command]
+async fn discover_preview<R: Runtime>(
+    app: AppHandle<R>,
+    registry: String,
+    id: String,
+    version: String,
+) -> Result<Response, Problem> {
+    let image = blocking(&app, move |bridge| {
+        bridge.registry_image(&registry, &id, &version)
+    })
+    .await??;
+    Ok(Response::new(image))
+}
+
+/// Download one listed theme and put it on offer. Nothing is installed.
+#[tauri::command]
+async fn discover_get<R: Runtime>(
+    app: AppHandle<R>,
+    registry: String,
+    id: String,
+    version: String,
+) -> Result<Offer, Problem> {
+    let folder = private_folder()?;
+    let ((path, listed), folder) = blocking(&app, move |bridge| {
+        bridge
+            .download(&registry, &id, &version, folder.path())
+            .map(|file| (file, folder))
+    })
+    .await??;
+    Ok(app
+        .state::<Files>()
+        .lock()
+        .offers
+        .add_download(path, listed, folder))
+}
+
 /// Ask the core to stop. Glint's surfaces close with it; the desktop itself
 /// was never changed.
 #[tauri::command]
@@ -305,11 +389,21 @@ fn monitors<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Vec<Monitor>
     Ok(window
         .available_monitors()?
         .iter()
-        .map(|monitor| Monitor {
-            width: monitor.size().width,
-            height: monitor.size().height,
-            scale: monitor.scale_factor(),
-            primary: Some(place(monitor)) == primary,
+        .map(|monitor| {
+            let area = monitor.work_area();
+            let inset = |at: i32, from: i32| u32::try_from(at - from).unwrap_or(0);
+            Monitor {
+                width: monitor.size().width,
+                height: monitor.size().height,
+                scale: monitor.scale_factor(),
+                work: [
+                    inset(area.position.x, monitor.position().x),
+                    inset(area.position.y, monitor.position().y),
+                    area.size.width,
+                    area.size.height,
+                ],
+                primary: Some(place(monitor)) == primary,
+            }
         })
         .collect())
 }
@@ -348,6 +442,7 @@ pub fn configure<R: Runtime>(
     builder
         .manage(bridge)
         .manage(Files::new(first))
+        .manage(Shown::default())
         .invoke_handler(tauri::generate_handler![
             daemon_status,
             daemon_ping,
@@ -361,15 +456,27 @@ pub fn configure<R: Runtime>(
             theme_pin,
             theme_remove,
             theme_export,
+            theme_revert,
             safe_mode,
             recover_apply,
             profile_list,
             profile_create,
             profile_set_surface,
             profile_use,
+            profile_inspect,
+            profile_save,
+            discover_list,
+            discover_preview,
+            discover_get,
             core_stop,
             system_report,
             save_report,
+            preview_window::preview_open,
+            preview_window::preview_state,
+            preview_window::preview_toggle,
+            preview_window::preview_place,
+            preview_window::preview_focus,
+            preview_window::preview_close,
         ])
 }
 
@@ -392,7 +499,7 @@ fn may_navigate(url: &Url) -> bool {
 
 /// No page gets a second window, and none can hand an address to the system
 /// browser: the manager has no command for it.
-fn refuse_window<R: Runtime>(url: &Url) -> NewWindowResponse<R> {
+pub(crate) fn refuse_window<R: Runtime>(url: &Url) -> NewWindowResponse<R> {
     log(&Refused::new(
         RefusedAction::NewWindow,
         url.scheme(),
@@ -402,29 +509,43 @@ fn refuse_window<R: Runtime>(url: &Url) -> NewWindowResponse<R> {
     NewWindowResponse::Deny
 }
 
-fn log(refused: &Refused) {
+pub(crate) fn log(refused: &Refused) {
     eprintln!("glint-desktop: {refused}");
 }
 
-/// Let `e2e/window.mjs` look into the page: a debug build listens on the
-/// WebView2 debugging port named in `GLINT_DESKTOP_DEBUG_PORT`. Release builds
-/// do not have this.
-#[cfg(debug_assertions)]
-fn with_debug_port<'a, R: Runtime, M: Manager<R>>(
+/// The features wry turns off when it is given no arguments of its own.
+const WEBVIEW2_FEATURES: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+/// Start the browser of `builder` with `arguments`, in `folder`: one folder is
+/// for one set of arguments. For `e2e/window.mjs`, a debug build listens on the
+/// WebView2 debugging port named in `GLINT_DESKTOP_DEBUG_PORT`, plus `offset`,
+/// and uses a temporary folder. Release builds do not have this.
+pub(crate) fn with_browser<'a, R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
+    offset: u16,
+    arguments: &str,
+    folder: Option<PathBuf>,
 ) -> WebviewWindowBuilder<'a, R, M> {
+    #[cfg(debug_assertions)]
     let port = std::env::var("GLINT_DESKTOP_DEBUG_PORT")
         .ok()
-        .and_then(|port| port.parse::<u16>().ok());
-    match port {
-        // The features are the ones wry turns off when it is given no
-        // arguments. Other arguments need another data directory.
-        Some(port) => builder
-            .additional_browser_args(&format!(
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-                 --remote-debugging-port={port} --remote-allow-origins=*"
-            ))
-            .data_directory(std::env::temp_dir().join(format!("glint-desktop-debug-{port}"))),
+        .and_then(|port| port.parse::<u16>().ok())
+        .map(|port| port + offset);
+    #[cfg(not(debug_assertions))]
+    let (port, _) = (None::<u16>, offset);
+    let (arguments, folder) = match port {
+        Some(port) => (
+            format!("{arguments} --remote-debugging-port={port} --remote-allow-origins=*"),
+            Some(std::env::temp_dir().join(format!("glint-desktop-debug-{port}"))),
+        ),
+        None => (arguments.to_owned(), folder),
+    };
+    if arguments.is_empty() {
+        return builder;
+    }
+    let builder = builder.additional_browser_args(&format!("{WEBVIEW2_FEATURES} {arguments}"));
+    match folder {
+        Some(folder) => builder.data_directory(folder),
         None => builder,
     }
 }
@@ -436,9 +557,7 @@ fn with_debug_port<'a, R: Runtime, M: Manager<R>>(
 /// Tauri's, when the window cannot be created.
 pub fn open_window<R: Runtime, M: Manager<R>>(app: &M) -> tauri::Result<WebviewWindow<R>> {
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()));
-    #[cfg(debug_assertions)]
-    let builder = with_debug_port(builder);
-    let window = builder
+    let window = with_browser(builder, 0, "", None)
         .title("Glint")
         .inner_size(1100.0, 720.0)
         .min_inner_size(720.0, 480.0)
@@ -446,10 +565,14 @@ pub fn open_window<R: Runtime, M: Manager<R>>(app: &M) -> tauri::Result<WebviewW
         .on_new_window(|url, _| refuse_window(&url))
         .build()?;
     let handle = window.app_handle().clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::DragDrop(event) = event {
-            handle.state::<Files>().on_drag(event);
-        }
+    window.on_window_event(move |event| match event {
+        WindowEvent::DragDrop(event) => handle.state::<Files>().on_drag(event),
+        WindowEvent::Moved(_)
+        | WindowEvent::Resized(_)
+        | WindowEvent::ScaleFactorChanged { .. } => preview_window::follow(&handle),
+        // The app ends with its last window.
+        WindowEvent::CloseRequested { .. } => preview_window::close(&handle),
+        _ => {}
     });
     Ok(window)
 }

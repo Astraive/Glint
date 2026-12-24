@@ -1,6 +1,6 @@
 // Drives a headless Chrome or Edge over its debugging port, for tests that have
 // to see a theme as an engine shows it. Needs nothing installed beside the browser.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -195,20 +195,66 @@ export async function launch() {
     };
   }
 
+  /** A document in a frame of another origin, which is a target of its own. */
+  async function frame(part) {
+    let found;
+    await until(async () => {
+      const { targetInfos } = await send("Target.getTargets");
+      found = targetInfos.find(({ type, url }) => type === "iframe" && url.includes(part));
+      return found;
+    }, `a frame with ${part}`);
+    const { sessionId } = await send("Target.attachToTarget", { targetId: found.targetId, flatten: true });
+    const call = (method, params) => send(method, params, sessionId);
+    const evaluate = async (expression) => {
+      const { result, exceptionDetails } = await call("Runtime.evaluate", {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+        userGesture: true,
+      });
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
+    };
+    return {
+      url: found.url,
+      evaluate,
+      text: () => evaluate("document.body.innerText"),
+      until: (expression) => until(() => evaluate(`Boolean(${expression})`), expression),
+      /** Ends the process that shows it, as an engine bug would. */
+      crash: () => call("Page.crash").catch(() => {}),
+    };
+  }
+
+  /** The addresses of everything that is open. */
+  const targets = async () => (await send("Target.getTargets")).targetInfos.map(({ type, url }) => `${type} ${url}`);
+
   return {
     open,
+    frame,
+    targets,
     async close() {
       const ended = new Promise((done) => process_.once("exit", done));
-      await send("Browser.close").catch(() => {});
+      if (process.platform === "win32") {
+        // A renderer in an endless loop outlives its browser there, so this one
+        // ends with the processes it started.
+        spawnSync("taskkill", ["/PID", String(process_.pid), "/T", "/F"]);
+      } else {
+        await send("Browser.close").catch(() => {});
+      }
       await ended;
       socket.close();
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch (error) {
+        // Windows keeps files of a process that is just ending.
+        console.log(`left behind: ${profile} (${error.code})`);
+      }
     },
   };
 }
 
 async function until(condition, what = "the page") {
-  for (let tries = 0; tries < 200; tries++) {
+  for (const end = Date.now() + 20_000; Date.now() < end; ) {
     if (await condition().catch(() => false)) return;
     await sleep(25);
   }

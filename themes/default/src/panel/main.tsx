@@ -1,6 +1,7 @@
 import {
   useAudio,
   useBattery,
+  useCapabilities,
   useGlint,
   useNetwork,
   useWorkspaces,
@@ -65,6 +66,12 @@ function Status() {
 function Panel() {
   const glint = useGlint();
   const now = useTime();
+  const calendar = useCapabilities("surface.calendar").stateOf("surface.calendar");
+  const time = now && (
+    <time dateTime={now.iso} title={now.date}>
+      {now.time}
+    </time>
+  );
   return (
     <main className="panel" aria-label="Glint panel">
       <div className="side">
@@ -74,11 +81,14 @@ function Panel() {
         </button>
         <Workspaces />
       </div>
-      {now && (
-        <time dateTime={now.iso} title={now.date}>
-          {now.time}
-        </time>
-      )}
+      {now && (calendar === "ready" ? (
+        <button type="button" onClick={() => void glint.surfaces.toggle("calendar")}>
+          <span className="spoken">Calendar</span>
+          {time}
+        </button>
+      ) : (
+        time
+      ))}
       <div className="side end">
         <button type="button" onClick={() => void glint.surfaces.toggle("control-center")}>
           <span className="spoken">Control center</span>

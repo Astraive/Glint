@@ -63,6 +63,11 @@ impl CoreSnapshot {
             Delta::Lifecycle { state } => self.lifecycle.clone_from(state),
             Delta::Daemon { status } => self.daemon.clone_from(status),
             Delta::Warning { warning } => {
+                if warning.surface.is_some() {
+                    self.warnings.retain(|old| {
+                        (&old.code, &old.surface) != (&warning.code, &warning.surface)
+                    });
+                }
                 if self.warnings.len() >= MAX_SNAPSHOT_WARNINGS {
                     self.warnings.remove(0);
                 }
@@ -85,7 +90,10 @@ impl CoreSnapshot {
             Delta::Capabilities { capabilities } => {
                 self.capabilities = Some(capabilities.clone());
             }
-            Delta::Theme { theme } => self.theme = Some(ThemeSummary::clone(theme)),
+            Delta::Theme { theme } => {
+                self.theme = Some(ThemeSummary::clone(theme));
+                self.warnings.retain(|warning| warning.surface.is_none());
+            }
         }
     }
 }
@@ -166,6 +174,11 @@ pub struct WarningInfo {
     /// about an installer failure. Older v1 cores omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
+    /// The surface of the presented theme that it is about (RND-004). A
+    /// snapshot keeps the newest warning with this code about this surface, and
+    /// none once another theme is presented. Older v1 cores omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
 }
 
 impl WarningInfo {
@@ -180,7 +193,15 @@ impl WarningInfo {
             code: code.into(),
             message: message.into(),
             failure: None,
+            surface: None,
         }
+    }
+
+    /// About this surface of the presented theme.
+    #[must_use]
+    pub fn about(mut self, surface: impl Into<String>) -> Self {
+        self.surface = Some(surface.into());
+        self
     }
 
     /// With this class.
