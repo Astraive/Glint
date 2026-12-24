@@ -1,1 +1,0 @@
-import{n as e,t}from"./page-X3svcXfs.js";import{t as n}from"./time-C9N_6ZMH.js";var r=e();t(r.jsx(function(){let e=n();return e?r.jsxs(`main`,{className:`clock`,children:[r.jsx(`span`,{className:`ring`,"aria-hidden":`true`}),r.jsx(`h1`,{children:r.jsx(`time`,{dateTime:e.iso,children:e.time})}),r.jsx(`p`,{children:e.date})]}):null},{}));

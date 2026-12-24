@@ -103,6 +103,17 @@ test("the tokens become custom properties for both schemes", () => {
   assert.match(css, /prefers-reduced-motion:reduce\)\{:root\{--glint-motion-duration-fast:0ms/);
 });
 
+test("the accent and the text stand in for status colours that a theme leaves out", () => {
+  const { colorSchemes, tokens } = JSON.parse(TOKENS);
+  const old = Object.entries(colorSchemes.light).filter(([name]) => !name.startsWith("status."));
+  const light = { ...Object.fromEntries(old), "status.info.text": "#123456" };
+  const css = tokensToCss({ colorSchemes: { light }, tokens });
+  assert.ok(css.includes(`--glint-status-danger-fill:${light["accent.default"]};`), css);
+  assert.ok(css.includes(`--glint-status-danger-on-fill:${light["text.on-accent"]};`), css);
+  assert.equal(css.match(/--glint-status-info-text:/g).length, 1);
+  assert.ok(css.includes("--glint-status-info-text:#123456"), css);
+});
+
 test("what is outside the browser baseline is named with its place in the source", async () => {
   const folder = theme({
     "src/shared.css": "body {\n  -webkit-backdrop-filter: blur(2px);\n}\n",

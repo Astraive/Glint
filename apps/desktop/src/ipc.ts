@@ -2,6 +2,9 @@
 // it (src-tauri/src/bridge.rs). Field names are the IPC wire names
 // (crates/glint-ipc), forwarded unchanged.
 
+import type { SurfaceBehavior, SurfacePlacement } from "@glint/types/surfaces";
+import type { ProfileDocument } from "./customize/document.ts";
+
 /** Why the core could not be read. Categories are never merged. */
 export type ProblemCategory = "unsupported" | "permission-denied" | "unavailable" | "timeout" | "failure";
 
@@ -105,6 +108,8 @@ export interface WarningInfo {
   message: string;
   /** Class in the installer error taxonomy (INS-006), if it has one. */
   failure?: string;
+  /** The surface of the theme that is shown now, for a warning about one. */
+  surface?: string;
 }
 
 export interface CoreSnapshot {
@@ -253,6 +258,47 @@ export interface ProfileChange {
   warnings?: string[];
 }
 
+/** A surface in the resolved plan (`ResolvedPlan::to_json`, docs/architecture/profile-format.md). */
+export interface PlannedSurface {
+  /** The layer whose theme supplies it. */
+  layer: string;
+  theme: { id: string; version: string; origin: string; digest: string };
+  placement: SurfacePlacement;
+  /** Set when the user's layout decides the placement. */
+  placementLayer?: string;
+  behavior: SurfaceBehavior;
+  monitors: Record<string, { visible: boolean; layer: string; placement: SurfacePlacement }>;
+  status: { state: "active" } | { state: "blocked"; capability: string };
+  fallback?: { requested: string; theme: string; reason: string; to: string };
+}
+
+/** Something in the profile that the resolver did not honour. */
+export interface Finding {
+  code: string;
+  severity: string;
+  /** A JSON Pointer into `profile.json`. */
+  pointer: string;
+  surface: string | null;
+}
+
+export interface ResolvedPlan {
+  colorScheme: string;
+  tokens: Record<string, { value: string; layer: string; theme?: string }>;
+  surfaces: Record<string, PlannedSurface>;
+  diagnostics: Finding[];
+}
+
+/** What a profile gives on this computer (`profile-inspect`, MGR-007). */
+export interface ProfileInspection {
+  /** With the locks it has or would get. */
+  profile: Profile;
+  document: ProfileDocument;
+  plan: ResolvedPlan;
+  resolution?: SurfaceResolution[];
+  /** The surfaces of every theme it names, by `id@version`. */
+  offered?: Record<string, string[]>;
+}
+
 export interface RecoveryReply {
   /** False when nothing was interrupted. */
   recovered: boolean;
@@ -284,6 +330,8 @@ export interface Monitor {
   width: number;
   height: number;
   scale: number;
+  /** What taskbars and docks leave free: x, y, width, height in physical pixels. */
+  work?: [number, number, number, number];
   primary: boolean;
 }
 
@@ -295,6 +343,43 @@ export interface SystemReport {
   /** Null when the system does not tell. */
   monitors: Monitor[] | null;
 }
+
+/** One theme as its registry lists it (`discover_list`, MGR-005). */
+export interface ListedTheme {
+  id: string;
+  name: string;
+  version: string;
+  platforms: string[];
+  /** Published as a `.glint`, the only form that can be installed. */
+  archive: boolean;
+}
+
+/** One configured registry and the newest version of every theme it lists. */
+export interface RegistryList {
+  /** Its name on this computer. */
+  name: string;
+  url: string;
+  default: boolean;
+  /** What it calls itself; null without a list. */
+  title: string | null;
+  /** Null without a list; `stale` is a list that could not be refreshed. */
+  state: "updated" | "unchanged" | "cached" | "stale" | null;
+  /** When the registry last sent or confirmed it, in Unix seconds. */
+  synced_at: number | null;
+  /** Why there is no list, or why it is not current. */
+  problem: Problem | null;
+  themes: ListedTheme[];
+}
+
+export interface Discovered {
+  /** The system the manager runs on. */
+  host: string;
+  /** The default one first. */
+  registries: RegistryList[];
+}
+
+/** `cached` uses no network, `current` asks for what is out of date, `refresh` asks for all. */
+export type DiscoverMode = "cached" | "current" | "refresh";
 
 /** A theme on the simulated desktop of a preview. */
 export interface PreviewDesktop {
@@ -372,6 +457,16 @@ export interface Bridge {
   /** `theme`: a digest, or null for the profile's own theme. */
   setSurface(profile: string, surface: string, theme: string | null): Promise<Result<ProfileChange>>;
   activateProfile(profile: string): Promise<Result<ActivationReply>>;
+  /** What a profile gives, as it is stored or as `document` says. Stores nothing. */
+  inspectProfile(profile: string, document?: ProfileDocument): Promise<Result<ProfileInspection>>;
+  /** Replace a stored profile, if it still has the revision that was edited. */
+  saveProfile(revision: number, document: ProfileDocument): Promise<Result<ProfileChange>>;
+  /** What the configured registries list. Needs no core. */
+  discover(mode: DiscoverMode): Promise<Result<Discovered>>;
+  /** The preview image of one listed theme. */
+  discoverPreview(registry: string, id: string, version: string): Promise<Result<ArrayBuffer>>;
+  /** Download one listed theme as a file on offer; nothing is installed. */
+  discoverGet(registry: string, id: string, version: string): Promise<Result<Offer>>;
   /** Ask the core to stop. */
   stopCore(): Promise<Result<boolean>>;
   /** Read by the pages that show it; nothing is sent anywhere. */
@@ -411,6 +506,11 @@ export const COMMANDS = [
   "profile_create",
   "profile_set_surface",
   "profile_use",
+  "profile_inspect",
+  "profile_save",
+  "discover_list",
+  "discover_preview",
+  "discover_get",
   "core_stop",
   "system_report",
   "save_report",
@@ -527,6 +627,11 @@ export function commandBridge(invoke: Invoke, openChannel: OpenChannel): Bridge 
     createProfile: (profile, theme) => call("profile_create", { profile, theme }),
     setSurface: (profile, surface, theme) => call("profile_set_surface", { profile, surface, theme }),
     activateProfile: (profile) => call("profile_use", { profile }),
+    inspectProfile: (profile, document) => call("profile_inspect", { profile, document: document ?? null }),
+    saveProfile: (revision, document) => call("profile_save", { revision, document }),
+    discover: (mode) => call("discover_list", { mode }),
+    discoverPreview: (registry, id, version) => call("discover_preview", { registry, id, version }),
+    discoverGet: (registry, id, version) => call("discover_get", { registry, id, version }),
     stopCore: () => call("core_stop"),
     systemReport: () => call("system_report"),
     saveReport: () => call("save_report"),

@@ -1,12 +1,13 @@
 //! Generate the SDK projection of the portable event model, not the IPC wire.
 use std::{fmt::Write, path::Path};
 
-use glint_events::{Battery, SystemEvent, Volume, Workspaces};
+use glint_events::{Battery, Brightness, SystemEvent, Volume, Workspaces};
 
 fn typescript() -> String {
     let readings = [
         SystemEvent::Volume(Volume::new(0, false).unwrap()),
         SystemEvent::Battery(Battery::new(0, false).unwrap()),
+        SystemEvent::Brightness(Brightness::new(0).unwrap()),
         SystemEvent::Clock { unix_seconds: 0 },
         SystemEvent::Network { online: false },
         SystemEvent::Workspaces(Workspaces::new(1, 1).unwrap()),
@@ -16,6 +17,7 @@ fn typescript() -> String {
         .map(|event| match event {
             SystemEvent::Volume(_) => ("audio", "percent: number; readonly muted: boolean"),
             SystemEvent::Battery(_) => ("battery", "percent: number; readonly charging: boolean"),
+            SystemEvent::Brightness(_) => ("brightness", "percent: number"),
             SystemEvent::Clock { unix_seconds: _ } => ("clock", "unixSeconds: number"),
             SystemEvent::Network { online: _ } => ("network", "online: boolean"),
             SystemEvent::Workspaces(_) => ("workspaces", "active: number; readonly count: number"),

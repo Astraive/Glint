@@ -187,6 +187,16 @@ pub enum LifecycleEvent {
         /// Detail (not stable).
         message: String,
     },
+    /// The renderer of a presented surface died (RND-004). Clients see it as
+    /// a [`warnings::RENDERER_CRASHED`] about that surface.
+    RendererCrashed {
+        /// The surface.
+        surface: String,
+        /// How often it crashed and what follows (not stable).
+        message: String,
+        /// The theme that is presented now, when safe mode took over.
+        theme: Option<Box<ThemeSelection>>,
+    },
     /// Shutdown began.
     ShutdownStarted {
         /// Why.
@@ -205,6 +215,12 @@ pub enum LifecycleEvent {
         operation: &'static str,
         /// A one-line summary (not stable).
         summary: String,
+    },
+    /// The recovery shortcut turned safe mode on (WIN-013). No client asked for
+    /// it, so this tells them what is presented now.
+    Recovered {
+        /// The default theme.
+        theme: Box<ThemeSelection>,
     },
     /// The host's capabilities changed while the core was serving (CAP-007).
     CapabilitiesChanged {
@@ -250,12 +266,21 @@ impl fmt::Display for LifecycleEvent {
                 code,
                 message,
             } => write!(f, "warning {stage} {code}: {message}"),
+            LifecycleEvent::RendererCrashed { message, .. } => write!(
+                f,
+                "warning {} {}: {message}",
+                BootStage::StartShell,
+                warnings::RENDERER_CRASHED
+            ),
             LifecycleEvent::ShutdownStarted { reason } => write!(f, "shutdown {reason}"),
             LifecycleEvent::ShutdownStepCompleted { stage, summary } => {
                 write!(f, "shutdown-step {stage}: {summary}")
             }
             LifecycleEvent::OperationCompleted { operation, summary } => {
                 write!(f, "operation {operation}: {summary}")
+            }
+            LifecycleEvent::Recovered { theme } => {
+                write!(f, "recovered; presenting {}", theme.theme_id)
             }
             LifecycleEvent::CapabilitiesChanged { report, theme } => {
                 write!(

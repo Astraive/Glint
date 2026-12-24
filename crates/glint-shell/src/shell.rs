@@ -314,8 +314,8 @@ struct OpenSurface {
     /// Hidden while a stage takes over its reservation or the desktop calls
     /// for it.
     suspended: bool,
-    /// Wanted by the user. A surface that closes on Escape or a click beside it
-    /// starts out hidden and is shown when somebody asks for it.
+    /// Wanted by the user. A surface that closes on Escape, on a click beside
+    /// it or by itself starts out hidden and is shown when somebody asks for it.
     wanted: bool,
     /// What to allocate again after its renderer died.
     definition: SurfaceDefinition,
@@ -324,9 +324,10 @@ struct OpenSurface {
     lost: bool,
 }
 
-/// Whether a surface is there from the start: a panel is, a launcher is not.
+/// Whether a surface is there from the start: a panel is; a launcher, and a
+/// message that hides itself again, are not.
 fn starts_shown(definition: &SurfaceDefinition) -> bool {
-    definition.behavior.dismiss_on.is_empty()
+    definition.behavior.dismiss_on.is_empty() && definition.behavior.auto_hide_ms.is_none()
 }
 
 /// The shell over a [`SurfaceBackend`].

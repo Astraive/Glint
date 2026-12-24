@@ -86,6 +86,15 @@ export function planSurfaces(theme, manifest) {
   return { surfaces, kept };
 }
 
+/** What stands in for the status colours that a theme does not define (ADR 0022). */
+const STATUS_FALLBACKS = Object.fromEntries(
+  ["success", "warning", "danger", "info"].flatMap((state) => [
+    [`status.${state}.fill`, "accent.default"],
+    [`status.${state}.on-fill`, "text.on-accent"],
+    [`status.${state}.text`, "text.primary"],
+  ]),
+);
+
 /** The custom properties of docs/architecture/design-tokens.md. */
 export function tokensToCss({ colorSchemes, tokens }) {
   const property = (name) => `--glint-${name.replaceAll(".", "-")}`;
@@ -95,7 +104,11 @@ export function tokensToCss({ colorSchemes, tokens }) {
       .join(";")}}\n`;
   const first = colorSchemes.dark ? "dark" : "light";
   const second = first === "dark" && colorSchemes.light ? "light" : undefined;
-  const colors = (scheme) => Object.entries(colorSchemes[scheme]);
+  const colors = (scheme) => {
+    const own = colorSchemes[scheme];
+    const rest = Object.entries(STATUS_FALLBACKS).filter(([name]) => !(name in own));
+    return [...Object.entries(own), ...rest.map(([name, other]) => [name, own[other]])];
+  };
   const still = Object.keys(tokens)
     .filter((name) => name.startsWith("motion.duration."))
     .map((name) => [name, "0ms"]);

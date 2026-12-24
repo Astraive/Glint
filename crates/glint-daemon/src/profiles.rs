@@ -3,11 +3,14 @@
 //! surface it names and locks the profile to exact releases again; the active
 //! profile is changed through the apply transaction ([`crate::apply`]).
 
+use std::collections::BTreeMap;
+
 use glint_installer::{
-    DEFAULT_ALIAS, DEFAULT_THEME_ID, InstallError, InstalledPackage, Installer, StoredProfile,
-    SurfaceHost,
+    ApplyPlan, DEFAULT_ALIAS, DEFAULT_THEME_ID, InstallError, InstalledPackage, Installer,
+    StoredProfile, SurfaceHost,
 };
 use glint_platform::CapabilitySnapshot;
+use glint_profiles::{ResolvedPlan, SurfaceReport};
 use glint_schema::{Profile, ThemeRef};
 
 use crate::apply::{self, ApplyRequest, ApplyTarget};
@@ -16,6 +19,7 @@ use crate::error::DaemonError;
 use crate::operations::{
     self, BUNDLED_DEFAULT_THEME, ThemeOperation, ThemeOutcome, installed_manifest,
 };
+use crate::resolution;
 
 /// The installed release `query` names; the bundled default theme is
 /// installed or repaired first.
@@ -100,6 +104,80 @@ pub(crate) fn set_surface(
     changed(installer, profile, warnings)
 }
 
+/// What a profile gives on this computer now.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ProfileView {
+    /// The profile that was looked at, with the lock it has or would get.
+    pub profile: StoredProfile,
+    /// Its surfaces, tokens and wallpaper, each with the layer that won.
+    pub plan: ResolvedPlan,
+    /// One report per surface, as in the diagnostics.
+    pub surfaces: Vec<SurfaceReport>,
+    /// The surfaces of every theme it names, by `id@version`.
+    pub offered: BTreeMap<String, Vec<String>>,
+}
+
+/// Resolve `profile` as it is stored, or as `edited`, without storing anything.
+pub(crate) fn inspect(
+    installer: &mut Installer,
+    snapshot: &CapabilitySnapshot,
+    profile: &str,
+    edited: Option<Profile>,
+) -> Result<ProfileView, DaemonError> {
+    let stored = stored(installer.profiles()?, profile)?;
+    let wanted = match edited {
+        Some(edited) => named(edited, profile)?,
+        None => installer.editable_profile(profile)?,
+    };
+    let base = base(installer, &wanted)?;
+    let mut plan = ApplyPlan::new(profile, base.digest);
+    plan.profile = Some(wanted);
+    let state = installer.planned_profile(&plan)?;
+    resolution::view(installer, snapshot, stored, state)
+}
+
+/// An edit keeps the ID: another one would be another profile.
+fn named(edited: Profile, profile: &str) -> Result<Profile, DaemonError> {
+    if edited.id == profile {
+        return Ok(edited);
+    }
+    Err(DaemonError::InvalidRequest(format!(
+        "the edited profile is called {:?}, not {profile:?}",
+        edited.id
+    )))
+}
+
+/// Refuse an edit that was made from another version of the profile: it would
+/// undo what changed in the meantime.
+pub(crate) fn check_revision(
+    installer: &Installer,
+    profile: &str,
+    revision: u64,
+) -> Result<(), DaemonError> {
+    let now = stored(installer.profiles()?, profile)?.revision;
+    if now == revision {
+        return Ok(());
+    }
+    Err(DaemonError::InvalidRequest(format!(
+        "{profile} was changed meanwhile (revision {now}, not {revision}); nothing was saved"
+    )))
+}
+
+/// Replace a profile that is not active.
+pub(crate) fn save(
+    installer: &mut Installer,
+    edited: Profile,
+    revision: u64,
+) -> Result<ThemeOutcome, DaemonError> {
+    check_revision(installer, &edited.id, revision)?;
+    installer.editable_profile(&edited.id)?;
+    let id = edited.id.clone();
+    let base = base(installer, &edited)?;
+    let warnings = installer.save_profile(edited, &base.digest)?;
+    changed(installer, &id, warnings)
+}
+
 /// The outcome of a change to `profile`: what is stored now.
 pub(crate) fn changed(
     installer: &Installer,
@@ -163,6 +241,12 @@ pub fn offline_operation(
                 },
             )?;
             changed(installer, &profile, warnings(outcome))
+        }
+        ThemeOperation::ProfileSave { profile, revision } if is_active(installer, &profile.id)? => {
+            check_revision(installer, &profile.id, revision)?;
+            let id = profile.id.clone();
+            let outcome = activate(installer, &snapshot, ApplyTarget::Profile(profile))?;
+            changed(installer, &id, warnings(outcome))
         }
         other => operations::run(installer, &snapshot, &mut [], other),
     };

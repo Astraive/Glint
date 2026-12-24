@@ -12,7 +12,7 @@ export interface Area {
 
 export const AREAS: readonly Area[] = [
   { id: "home", title: "Home", summary: "Core status read over local IPC.", owner: null },
-  { id: "discover", title: "Discover", summary: "Official and custom registries, filters and previews.", owner: "MGR-005" },
+  { id: "discover", title: "Discover", summary: "Themes from the official and your own registries.", owner: null },
   { id: "installed", title: "Installed", summary: "Installed themes, origins, versions, pin, remove and export.", owner: null },
   { id: "customize", title: "Customize", summary: "Profiles that mix themes per surface.", owner: null },
   { id: "preview", title: "Preview", summary: "Simulated safe desktop with capability emulation.", owner: null },

@@ -79,9 +79,13 @@ pub(super) enum Method {
     Snapshot(Vec<Topic>),
     SubscribeEvents(Vec<Topic>),
     ToggleSurface(String),
+    ShowSurface(String),
     CloseSurface(String),
     SetAudio(AudioParams),
+    SetBrightness(u8),
     SwitchWorkspace(u32),
+    Sleep,
+    ShutDown { restart: bool },
     GetSetting(String),
     SetSetting(String, Setting),
     GetContext,
@@ -122,8 +126,20 @@ pub(super) struct AudioParams {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct BrightnessParams {
+    percent: u8,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct IndexParams {
     index: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShutDownParams {
+    restart: bool,
 }
 
 #[derive(Deserialize)]
@@ -199,6 +215,7 @@ fn topics(value: &Value) -> Result<Vec<Topic>, BridgeError> {
         .map(|name| match name.as_str() {
             "audio" => Ok(Topic::Audio),
             "battery" => Ok(Topic::Battery),
+            "brightness" => Ok(Topic::Brightness),
             "clock" => Ok(Topic::Clock),
             "network" => Ok(Topic::Network),
             "workspaces" => Ok(Topic::Workspaces),
@@ -213,6 +230,7 @@ pub(super) fn topic_capability(topic: Topic) -> Option<&'static str> {
     match topic {
         Topic::Audio => Some("system.audio.read"),
         Topic::Battery => Some("system.battery.read"),
+        Topic::Brightness => Some("system.brightness.read"),
         Topic::Clock => None,
         Topic::Network => Some("system.network.read"),
         Topic::Workspaces => Some("desktop.workspaces.read"),
@@ -240,6 +258,7 @@ impl Method {
             "events.snapshot" => Self::Snapshot(topics(value)?),
             "events.subscribe" => Self::SubscribeEvents(topics(value)?),
             "surfaces.toggle" => Self::ToggleSurface(surface(value)?),
+            "surfaces.show" => Self::ShowSurface(surface(value)?),
             "surfaces.close" => Self::CloseSurface(surface(value)?),
             "system.audio.set" => {
                 let change: AudioParams = params(value)?;
@@ -252,11 +271,22 @@ impl Method {
                 }
                 Self::SetAudio(change)
             }
+            "system.brightness.set" => match params(value)? {
+                BrightnessParams { percent } if percent <= 100 => Self::SetBrightness(percent),
+                _ => return Err(BridgeError::unsupported("give a brightness of 0 to 100")),
+            },
             "desktop.workspaces.switch" => match params(value)? {
                 IndexParams { index: 0 } => {
                     return Err(BridgeError::unsupported("workspaces are counted from 1"));
                 }
                 IndexParams { index } => Self::SwitchWorkspace(index),
+            },
+            "system.power.sleep" => {
+                params::<NoParams>(value)?;
+                Self::Sleep
+            }
+            "system.power.shutdown" => Self::ShutDown {
+                restart: params::<ShutDownParams>(value)?.restart,
             },
             "theme.storage.get" => Self::GetSetting(name(params::<KeyParams>(value)?.key)?),
             "theme.storage.set" => {
@@ -295,11 +325,15 @@ impl Method {
                 .map(|id| (id, false))
                 .collect(),
             Self::SetAudio(_) => vec![("system.audio.write", true)],
+            Self::SetBrightness(_) => vec![("system.brightness.write", true)],
             Self::SwitchWorkspace(_) => vec![("desktop.workspaces.switch", true)],
+            Self::Sleep => vec![("system.power.sleep", true)],
+            Self::ShutDown { .. } => vec![("system.power.shutdown", true)],
             // About the theme itself, or, for a capability, only what it may do.
             Self::GetCapability(_)
             | Self::SubscribeCapabilities(_)
             | Self::ToggleSurface(_)
+            | Self::ShowSurface(_)
             | Self::CloseSurface(_)
             | Self::GetSetting(_)
             | Self::SetSetting(..)
@@ -320,6 +354,9 @@ pub(super) fn reading(event: SystemEvent) -> Value {
         }),
         SystemEvent::Battery(battery) => json!({
             "topic": "battery", "percent": battery.percent(), "charging": battery.charging(),
+        }),
+        SystemEvent::Brightness(brightness) => json!({
+            "topic": "brightness", "percent": brightness.percent(),
         }),
         SystemEvent::Clock { unix_seconds } => json!({
             "topic": "clock", "unixSeconds": unix_seconds,

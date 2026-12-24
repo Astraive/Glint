@@ -21,7 +21,8 @@ use serde_json::{Value, json};
 pub use remove_packages::remove_packages;
 
 pub const ALL: &str = r#""surface.panel", "surface.launcher", "surface.workspace-switcher",
-    "system.audio.read", "system.audio.write", "desktop.workspaces.read", "desktop.workspaces.switch""#;
+    "system.audio.read", "system.audio.write", "system.brightness.read", "system.brightness.write",
+    "system.power.sleep", "system.power.shutdown", "desktop.workspaces.read", "desktop.workspaces.switch""#;
 
 /// A folder with a theme of these surfaces. Each has a page, `NAME.html`, with a
 /// script and a style of its own; `shared.css` belongs to all.

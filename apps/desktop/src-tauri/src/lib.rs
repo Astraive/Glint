@@ -8,6 +8,8 @@
 //! - [`bridge`] reads the core's state and asks it for theme operations over
 //!   local IPC (`glint-ipc`), and turns every failure into a typed, honest
 //!   answer. It is portable and tested on every OS.
+//! - [`discover`] reads the registries and downloads the theme the user
+//!   picked; the core has no network code.
 //! - [`files`] keeps the files the user dropped, opened or chose; the page
 //!   only gets a number for each.
 //! - [`navigation`] is the window's navigation policy: only the app's own
@@ -25,6 +27,7 @@
 
 pub mod bridge;
 pub mod commands;
+pub mod discover;
 pub mod files;
 pub mod navigation;
 

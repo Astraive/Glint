@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "kind": "theme",
+  "id": "dev.example.variants",
+  "name": "Variants",
+  "version": "1.0.0",
+  "author": {
+    "name": "Example"
+  },
+  "license": "MIT",
+  "compatibility": {
+    "glint": ">=0.1.0",
+    "platforms": [
+      "windows",
+      "linux",
+      "macos"
+    ]
+  },
+  "renderer": {
+    "kind": "glint-web",
+    "entrypointVersion": 1
+  },
+  "requiredCapabilities": [
+    "surface.panel"
+  ],
+  "tokens": "theme/tokens.json",
+  "assets": {
+    "wallpaper": "assets/wallpaper.png"
+  },
+  "surfaces": {
+    "panel": {
+      "entry": "dist/panel/index.html"
+    }
+  },
+  "variants": {
+    "windows": {
+      "surfaces": {
+        "panel": {
+          "placement": {
+            "anchor": "bottom"
+          }
+        }
+      }
+    },
+    "linux": {},
+    "macos": {
+      "surfaces": {
+        "panel": {
+          "placement": {
+            "margin": 8
+          }
+        }
+      }
+    },
+    "light": {
+      "assets": {
+        "wallpaper": "assets/light.png"
+      },
+      "tokens": {
+        "accent.default": "#202228"
+      }
+    },
+    "dark": {
+      "assets": {
+        "wallpaper": "assets/dark.png"
+      }
+    },
+    "compact": {
+      "tokens": {
+        "space.md": "8px"
+      },
+      "surfaces": {
+        "panel": {
+          "placement": {
+            "height": 32
+          }
+        }
+      }
+    },
+    "high-contrast": {
+      "tokens": {
+        "text.primary": "#ffffff"
+      }
+    },
+    "reduce-motion": {
+      "tokens": {
+        "motion.duration.fast": "0ms"
+      }
+    }
+  },
+  "dependencies": {
+    "dev.example.icons": ">=1.0.0, <2.0.0"
+  },
+  "integrations": {
+    "windows": {
+      "wallpaper": "wallpaper"
+    },
+    "linux": {
+      "gtkColorScheme": "dark",
+      "kdeColorScheme": "BreezeDark",
+      "wallpaper": "wallpaper"
+    },
+    "macos": {
+      "wallpaper": "wallpaper"
+    }
+  }
+}
