@@ -238,12 +238,6 @@ fn every_unimplemented_command_exits_3_and_never_succeeds() {
             command["plannedIn"]
         );
     }
-    // Every command works now, but this one only looks for updates (INS-008).
-    let envelope = json(&["theme", "update"], UNSUPPORTED);
-    assert_eq!(error_kind(&envelope), "unsupported");
-    assert_eq!(envelope["error"]["code"], "GLINT_CLI_NOT_IMPLEMENTED");
-    assert_eq!(envelope["command"], "theme update");
-    assert_eq!(envelope["error"]["details"]["plannedIn"], "INS-008");
 }
 
 #[test]
@@ -430,7 +424,7 @@ fn missing_paths_exit_7() {
 #[test]
 fn failure_schema_pairs_each_kind_with_its_exit_code() {
     let schema = output_schema();
-    let mut envelope = json(&["theme", "update", "x"], UNSUPPORTED);
+    let mut envelope = json(&["theme", "import"], USAGE);
     for (expected, kind) in KINDS {
         envelope["error"]["kind"] = Value::from(kind);
         for code in 1..=18 {
@@ -448,7 +442,7 @@ fn failure_schema_pairs_each_kind_with_its_exit_code() {
 #[test]
 fn schema_checker_rejects_malformed_envelopes() {
     let schema = output_schema();
-    let good = json(&["theme", "update", "x"], UNSUPPORTED);
+    let good = json(&["theme", "import"], USAGE);
     let mut cases = Vec::new();
     let mut ok_with_error = good.clone();
     ok_with_error["ok"] = Value::Bool(true);

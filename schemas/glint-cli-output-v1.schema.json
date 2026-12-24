@@ -3061,6 +3061,270 @@
           }
         }
       },
+      "themeUpdate": {
+        "description": "`glint theme update THEME` and `glint theme update --undo THEME` (INS-008, PRF-007). When a confirmation is missing or the update is refused, `error.details.update` has the same without `route`, with the state `available`.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "installed",
+          "state",
+          "route"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "installed": {
+            "description": "The version the update started from.",
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "description": "`current`, `changed`: as in `themeUpdateCheck`; nothing was changed. `declined`: shown and refused; nothing was changed. `updated`, `undone`: the profiles have the release in `to` now.",
+            "enum": [
+              "current",
+              "changed",
+              "declined",
+              "updated",
+              "undone"
+            ]
+          },
+          "from": {
+            "description": "The release that was replaced. It stays installed.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "digest"
+            ],
+            "properties": {
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "digest": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "to": {
+            "description": "The release that takes its place.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "digest"
+            ],
+            "properties": {
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "digest": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "permissions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "added",
+              "removed",
+              "kept",
+              "restored"
+            ],
+            "properties": {
+              "added": {
+                "description": "New, or required now: each needed the user's approval.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "role",
+                    "access",
+                    "sensitivity",
+                    "reason"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "role": {
+                      "enum": [
+                        "required",
+                        "optional"
+                      ]
+                    },
+                    "access": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "sensitivity": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              "removed": {
+                "description": "No longer asked for.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "kept": {
+                "description": "Allowed before in some profile, and still allowed there.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "restored": {
+                "description": "Only with `--undo`: the earlier version was allowed it and the newer one does not ask for it. In the comparison, what a yes allows again; afterwards, what is allowed again.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "role",
+                    "access",
+                    "sensitivity",
+                    "reason"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "role": {
+                      "enum": [
+                        "required",
+                        "optional"
+                      ]
+                    },
+                    "access": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "sensitivity": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "profiles": {
+            "description": "Every profile that had the replaced release.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "active",
+                "surfaces"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "surfaces": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "surface",
+                      "before",
+                      "after",
+                      "effect",
+                      "moved",
+                      "blocked"
+                    ],
+                    "properties": {
+                      "surface": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "before": {
+                        "description": "The release that supplied it, `id@version`.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "after": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "effect": {
+                        "description": "`replaced`: the theme no longer has it, so the base theme or the default theme supplies it.",
+                        "enum": [
+                          "unchanged",
+                          "updated",
+                          "replaced",
+                          "added",
+                          "removed"
+                        ]
+                      },
+                      "moved": {
+                        "description": "Its place or size changes.",
+                        "type": "boolean"
+                      },
+                      "blocked": {
+                        "description": "The capability this host lacks, when it is not shown.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "warnings": {
+            "description": "Profile files that could not be written, or that were kept aside.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "route": {
+            "$ref": "#/$defs/data/route"
+          }
+        }
+      },
       "themeUpdateCheck": {
         "description": "`glint theme update --check [THEME]` (CLI-005): the newest installed version of each theme and what its source has. When a source cannot be asked the command fails, and `error.details.themes` has this list with `failed` entries.",
         "type": "object",

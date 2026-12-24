@@ -21,6 +21,7 @@ use crate::operations::{BUNDLED_DEFAULT_THEME, ThemeOutcome};
 use crate::profiles;
 use crate::resolution::{Candidate, LockChange, lock_changes, select};
 use crate::service::ThemeSelection;
+use crate::update::{self, Ready, UpdateRequest};
 
 /// What to activate.
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +39,10 @@ pub enum ApplyTarget {
     /// The profile and base theme that were active before the present ones
     /// (CLI-004).
     Previous,
+    /// An approved theme update, or the way back from one, that the active
+    /// profile takes part in (INS-008). Every other profile that uses the theme
+    /// moves in the same commit.
+    Update(UpdateRequest),
     /// A stored profile with one surface from another theme (PRF-004).
     Surface {
         /// The profile.
@@ -128,6 +133,7 @@ pub struct DesiredState {
     pub partial: bool,
     pub(crate) plan: ApplyPlan,
     pub(crate) package: InstalledPackage,
+    pub(crate) update: Option<Ready>,
 }
 
 impl DesiredState {
@@ -176,13 +182,20 @@ fn base_of(
 
 /// What to activate to go back: the base release of before, in the profile
 /// that was active then. The rest of that profile is as it is now.
-fn previous(installer: &Installer) -> Result<ApplyTarget, DaemonError> {
+fn previous(
+    installer: &mut Installer,
+    snapshot: &CapabilitySnapshot,
+) -> Result<ApplyTarget, DaemonError> {
     let before = installer.previous_theme()?;
     if before.profile_id == SAFE_MODE_PROFILE {
         return Ok(ApplyTarget::SafeMode);
     }
     let package = installer.find(&before.package_digest)?;
     let mut profile = installer.editable_profile(&before.profile_id)?;
+    // A present release that is gone allows nothing, and cannot be compared.
+    if let Ok(present) = base_of(installer, snapshot, &profile) {
+        update::refuse_unseen(installer, &before.profile_id, &present, &package)?;
+    }
     let release = package
         .release()
         .ok_or_else(|| InstallError::StoreCorrupt {
@@ -198,11 +211,47 @@ pub(crate) fn plan(
     installer: &mut Installer,
     snapshot: &CapabilitySnapshot,
     adapters: &mut [Box<dyn NativeAdapter>],
+    mut request: ApplyRequest,
+) -> Result<DesiredState, DaemonError> {
+    let ApplyTarget::Update(update) = &request.target else {
+        return plan_target(installer, snapshot, adapters, request, None);
+    };
+    let mut ready = update::begin(installer, snapshot, update)?;
+    let result = match ready.active.take() {
+        Some(profile) => {
+            request.target = ApplyTarget::Profile(Box::new(profile));
+            let theme = Some(ready.review.to.id.as_str());
+            plan_target(installer, snapshot, adapters, request, theme)
+        }
+        None => Err(DaemonError::InvalidRequest(
+            "the active profile does not use this theme".to_owned(),
+        )),
+    };
+    match result {
+        Ok(mut desired) => {
+            desired.plan.switch = Some(ready.switch.clone());
+            desired.update = Some(ready);
+            Ok(desired)
+        }
+        Err(error) => {
+            ready.abandon(installer);
+            Err(error)
+        }
+    }
+}
+
+/// Plan anything but an update. `updated` names the theme whose release alone
+/// changes: what is wrong with the profile's other themes was so before.
+fn plan_target(
+    installer: &mut Installer,
+    snapshot: &CapabilitySnapshot,
+    adapters: &mut [Box<dyn NativeAdapter>],
     request: ApplyRequest,
+    updated: Option<&str>,
 ) -> Result<DesiredState, DaemonError> {
     let mut whole_profile = None;
     let target = match request.target {
-        ApplyTarget::Previous => previous(installer)?,
+        ApplyTarget::Previous => previous(installer, snapshot)?,
         ApplyTarget::Stored(id) => ApplyTarget::Profile(Box::new(installer.editable_profile(&id)?)),
         ApplyTarget::Surface {
             profile,
@@ -232,7 +281,10 @@ pub(crate) fn plan(
             whole_profile = Some(*profile);
             (id, package)
         }
-        ApplyTarget::Stored(_) | ApplyTarget::Surface { .. } | ApplyTarget::Previous => {
+        ApplyTarget::Stored(_)
+        | ApplyTarget::Surface { .. }
+        | ApplyTarget::Previous
+        | ApplyTarget::Update(_) => {
             unreachable!("turned into a whole profile above")
         }
     };
@@ -245,11 +297,17 @@ pub(crate) fn plan(
     let desired = installer
         .planned_profile(&plan)
         .map_err(DaemonError::Operation)?;
-    installer
-        .verify(&package.digest)
-        .map_err(DaemonError::Operation)?;
+    let concerns = |theme: &str| updated.is_none_or(|updated| updated == theme);
+    if concerns(&package.id) {
+        installer
+            .verify(&package.digest)
+            .map_err(DaemonError::Operation)?;
+    }
     if plan.profile.is_some() && !request.partial {
         for release in &desired.lock.packages {
+            if !concerns(release.key.id()) {
+                continue;
+            }
             installer
                 .verify(store_digest(&release.digest))
                 .map_err(DaemonError::Operation)?;
@@ -285,14 +343,12 @@ pub(crate) fn plan(
         },
     )?;
     if !request.partial {
-        if let Some(refusal) = resolved
-            .refusals
-            .iter()
-            .find(|refusal| whole || refusal.theme_id() == package.id)
-        {
+        if let Some(refusal) = resolved.refusals.iter().find(|refusal| {
+            (whole || refusal.theme_id() == package.id) && concerns(refusal.theme_id())
+        }) {
             return Err(DaemonError::ActivationRefused(Box::new(refusal.clone())));
         }
-        if resolved.selection.is_fallback() {
+        if resolved.selection.is_fallback() && concerns(&package.id) {
             return Err(DaemonError::Operation(InstallError::StoreCorrupt {
                 digest: package.digest,
                 reason: "unusable installed manifest",
@@ -316,6 +372,7 @@ pub(crate) fn plan(
         partial: request.partial,
         plan,
         package,
+        update: None,
     })
 }
 
@@ -365,6 +422,28 @@ fn compare(
 /// Commit a plan. `approved` is the user's answer to the native changes the
 /// plan lists, irreversible ones included.
 pub(crate) fn commit(
+    installer: &mut Installer,
+    adapters: &mut [Box<dyn NativeAdapter>],
+    mut desired: DesiredState,
+    approved: bool,
+    surfaces: &mut dyn SurfaceHost,
+) -> Result<ThemeOutcome, DaemonError> {
+    let update = desired.update.take();
+    let result = commit_plan(installer, adapters, desired, approved, surfaces);
+    match (update, result) {
+        (None, result) => result,
+        (Some(update), Ok(ThemeOutcome::Activated { activated, .. })) => {
+            Ok(update.done(activated.warnings))
+        }
+        (Some(_), Ok(other)) => Ok(other),
+        (Some(update), Err(error)) => {
+            update.abandon(installer);
+            Err(error)
+        }
+    }
+}
+
+fn commit_plan(
     installer: &mut Installer,
     adapters: &mut [Box<dyn NativeAdapter>],
     mut desired: DesiredState,
