@@ -20,7 +20,7 @@ use crate::operations::{
     ApplyRecoveryReply, ImportOrigin, PermissionListReply, PermissionRevokeReply,
     ProfileChangeReply, ProfileExportReply, ProfileInspectReply, ProfileListReply, ReviewTarget,
     ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemePinReply,
-    ThemeRemoveReply, ThemeReviewReply,
+    ThemeRemoveReply, ThemeReviewReply, ThemeUpdateReply, UpdateApproval, UpdatePackage,
 };
 use crate::snapshot::{
     CapabilitySummary, ConfigSummary, CoreSnapshot, Delta, StateSummary, ThemeSummary,
@@ -274,6 +274,21 @@ pub enum GlintRequest {
     /// Go back to the theme that was active before the present one
     /// (CLI-004).
     ThemeRevert,
+    /// Replace a theme by a newer release from its own source, or go back to
+    /// the one the last update replaced (INS-008). Without `approval` it
+    /// changes nothing and says what would change: permissions, what the host
+    /// lacks and every surface of every profile that uses the theme.
+    ThemeUpdate {
+        /// `ID`, `ID@VERSION` or a digest.
+        theme: String,
+        /// What the client downloaded from the theme's source; absent to go
+        /// back. The core never downloads anything.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        package: Option<UpdatePackage>,
+        /// The user's answer to what was shown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approval: Option<UpdateApproval>,
+    },
     /// Every capability granted to an installed release (CLI-004).
     PermissionList,
     /// Take one granted capability back; the theme stays installed.
@@ -320,6 +335,7 @@ impl GlintRequest {
         "manager-open",
         "profile-export",
         "theme-revert",
+        "theme-update",
         "permission-list",
         "permission-revoke",
     ];
@@ -354,6 +370,7 @@ impl GlintRequest {
             GlintRequest::ManagerOpen => "manager-open",
             GlintRequest::ProfileExport { .. } => "profile-export",
             GlintRequest::ThemeRevert => "theme-revert",
+            GlintRequest::ThemeUpdate { .. } => "theme-update",
             GlintRequest::PermissionList => "permission-list",
             GlintRequest::PermissionRevoke { .. } => "permission-revoke",
         }
@@ -382,14 +399,16 @@ impl GlintRequest {
                 | GlintRequest::ManagerOpen
                 | GlintRequest::ProfileExport { .. }
                 | GlintRequest::ThemeRevert
+                | GlintRequest::ThemeUpdate { .. }
                 | GlintRequest::PermissionList
                 | GlintRequest::PermissionRevoke { .. }
         )
     }
 
     /// True for the operations that change state (everything but
-    /// `theme-list`, `theme-review`, `theme-export`, `profile-list`, `profile-inspect`,
-    /// `profile-export` and `permission-list`).
+    /// `theme-list`, `theme-review`, `theme-export`, `profile-list`,
+    /// `profile-inspect`, `profile-export`, `permission-list` and a
+    /// `theme-update` without an approval).
     pub const fn changes_state(&self) -> bool {
         matches!(
             self,
@@ -404,6 +423,10 @@ impl GlintRequest {
                 | GlintRequest::ProfileSave { .. }
                 | GlintRequest::ProfileUse { .. }
                 | GlintRequest::ThemeRevert
+                | GlintRequest::ThemeUpdate {
+                    approval: Some(_),
+                    ..
+                }
                 | GlintRequest::PermissionRevoke { .. }
         )
     }
@@ -554,6 +577,8 @@ pub enum ResponseBody {
     },
     /// For [`GlintRequest::ProfileExport`].
     ProfileExported(ProfileExportReply),
+    /// For [`GlintRequest::ThemeUpdate`].
+    ThemeUpdated(Box<ThemeUpdateReply>),
     /// For [`GlintRequest::PermissionList`].
     PermissionList(PermissionListReply),
     /// For [`GlintRequest::PermissionRevoke`].

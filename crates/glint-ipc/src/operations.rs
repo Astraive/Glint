@@ -56,9 +56,20 @@ pub struct PackageInfo {
     /// needs a fallback while there is one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<String>,
+    /// The version that the last update to it replaced, while a `theme-update`
+    /// can go back to it (INS-008).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_from: Option<String>,
 }
 
 impl PackageInfo {
+    /// With the version that the last update to it replaced.
+    #[must_use]
+    pub fn with_updated_from(mut self, version: Option<String>) -> Self {
+        self.updated_from = version;
+        self
+    }
+
     /// With whether the user keeps it and which profiles use it.
     #[must_use]
     pub fn with_use(mut self, pinned: bool, profiles: Vec<String>) -> Self {
@@ -100,6 +111,7 @@ impl PackageInfo {
             bundled,
             pinned: false,
             profiles: Vec::new(),
+            updated_from: None,
         }
     }
 }
@@ -739,6 +751,87 @@ pub struct ThemeReviewReply {
     pub profile_id: String,
     /// This very package is installed.
     pub installed: bool,
+}
+
+/// The package of a `theme-update`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdatePackage {
+    /// Absolute path of the downloaded archive.
+    pub path: String,
+    /// Where it came from: the source of the installed theme, or the update is
+    /// refused.
+    pub origin: ImportOrigin,
+}
+
+/// The user's answer to what a `theme-update` without one said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateApproval {
+    /// Digest of the release that was shown ([`ThemeUpdateReply::to`]); any
+    /// other one is refused.
+    pub digest: String,
+    /// What the release may have, out of `added`, `kept` and `restored`. Without
+    /// every one of `added` the update is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<String>,
+}
+
+/// One surface before and after a `theme-update`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SurfaceChange {
+    /// The surface ID.
+    pub surface: String,
+    /// The release that supplies it now, `id@version`.
+    pub before: Option<String>,
+    /// The release that would supply it; absent when nothing does.
+    pub after: Option<String>,
+    /// `unchanged`, `updated`, `replaced` (the theme no longer has it, so
+    /// another one supplies it), `added` or `removed`.
+    pub effect: String,
+    /// Its place or size changes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moved: bool,
+    /// The capability this host lacks, when it would not be shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
+}
+
+/// One profile in a `theme-update`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileUpdate {
+    /// The profile's ID.
+    pub id: String,
+    /// It is the active one.
+    pub active: bool,
+    /// Its surfaces, ordered by ID.
+    pub surfaces: Vec<SurfaceChange>,
+}
+
+/// The answer to `theme-update`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThemeUpdateReply {
+    /// The installed release that is replaced. It stays installed.
+    pub from: ThemeReviewReply,
+    /// The release that takes its place.
+    pub to: ThemeReviewReply,
+    /// Permissions that need the user's approval: `to` asks for them and
+    /// `from` did not, or did not require them.
+    pub added: Vec<String>,
+    /// Permissions it no longer asks for.
+    pub removed: Vec<String>,
+    /// Permissions the user allowed `from` that `to` asks for too, and on the
+    /// way back was allowed too.
+    pub kept: Vec<String>,
+    /// On the way back: permissions `to` was allowed and `from` never asked
+    /// for. Those that are not approved stay off; once applied, those that are
+    /// allowed again.
+    pub restored: Vec<String>,
+    /// Every profile that uses `from`.
+    pub profiles: Vec<ProfileUpdate>,
+    /// False when this only said what would change.
+    pub applied: bool,
+    /// Profile files that could not be written, or that were kept aside.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// The answer to `theme-export`.

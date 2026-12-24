@@ -298,6 +298,7 @@ fn run(args: &Args) -> Option<ExitCode> {
         .map(|paths| paths.data_dir().join("slideshows.json"));
     let (mut preferences, slideshows) = glint_windows::native_adapters(&session, record);
     preferences.extend(glint_linux::native_adapters(&session));
+    preferences.extend(glint_macos::native_adapters(&session));
 
     let ipc = match manager() {
         Some(manager) => CoreIpc::new().with_manager(manager),

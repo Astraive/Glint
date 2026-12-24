@@ -221,7 +221,7 @@ export const CAPABILITY_REGISTRY: { readonly [K in CapabilityId]: CapabilitySpec
     sensitivity: "low",
     effect: "glint-owned-ui",
     summary: "Read the default output device's volume and mute state, and receive change and device-change events.",
-    platformNotes: "Windows: supported (Core Audio endpoint volume, SPK-010 evidence); no device is unavailable. Linux (PipeWire/PulseAudio), macOS: planned.",
+    platformNotes: "Windows: supported (Core Audio endpoint volume, SPK-010 evidence); no device is unavailable. Linux: provided where PipeWire or PulseAudio answers. macOS: provided.",
   },
   "system.audio.write": {
     namespace: "system",
@@ -229,7 +229,7 @@ export const CAPABILITY_REGISTRY: { readonly [K in CapabilityId]: CapabilitySpec
     sensitivity: "moderate",
     effect: "os-managed-setting",
     summary: "Set the default output device's volume and mute state.",
-    platformNotes: "Windows: supported without a prompt for unpackaged processes (SPK-010); a denied write is permission-required. Linux, macOS: planned.",
+    platformNotes: "Windows: supported without a prompt for unpackaged processes (SPK-010); a denied write is permission-required. Linux: as read. macOS: as read.",
   },
   "system.brightness.read": {
     namespace: "system",
@@ -253,7 +253,7 @@ export const CAPABILITY_REGISTRY: { readonly [K in CapabilityId]: CapabilitySpec
     sensitivity: "low",
     effect: "glint-owned-ui",
     summary: "Read connectivity level, interface type and cost, and receive change events. Excludes the SSID.",
-    platformNotes: "Windows: supported (NLM and NetworkInformation, SPK-010). Linux (NetworkManager), macOS: planned.",
+    platformNotes: "Windows: supported (connectivity hint, NLM). Linux: provided where NetworkManager runs. macOS: planned.",
   },
   "system.network.toggle": {
     namespace: "system",
@@ -277,7 +277,7 @@ export const CAPABILITY_REGISTRY: { readonly [K in CapabilityId]: CapabilitySpec
     sensitivity: "moderate",
     effect: "glint-owned-ui",
     summary: "Read Bluetooth radio state and paired device names.",
-    platformNotes: "Windows: not yet evidenced. Linux (BlueZ), macOS: planned.",
+    platformNotes: "Windows: not yet evidenced. Linux: provided where BlueZ runs. macOS: planned.",
   },
   "system.bluetooth.toggle": {
     namespace: "system",
@@ -293,7 +293,7 @@ export const CAPABILITY_REGISTRY: { readonly [K in CapabilityId]: CapabilitySpec
     sensitivity: "low",
     effect: "glint-owned-ui",
     summary: "Read battery level, charging state and estimates, and receive change events.",
-    platformNotes: "Windows: supported (GetSystemPowerStatus, PowerManager, SPK-010); a desktop without a battery is unavailable, not an error. Linux (UPower), macOS: planned.",
+    platformNotes: "Windows: supported (GetSystemPowerStatus, PowerManager, SPK-010); a desktop without a battery is unavailable, not an error. Linux: provided where UPower runs. macOS: provided.",
   },
   "system.power.source.read": {
     namespace: "system",
@@ -301,7 +301,7 @@ export const CAPABILITY_REGISTRY: { readonly [K in CapabilityId]: CapabilitySpec
     sensitivity: "low",
     effect: "glint-owned-ui",
     summary: "Read whether the device runs on AC power.",
-    platformNotes: "Windows: supported (ACLineStatus, SPK-010), also on desktops without a battery. Linux, macOS: planned.",
+    platformNotes: "Windows: supported (ACLineStatus, SPK-010), also on desktops without a battery. Linux: provided where UPower runs. macOS: provided.",
   },
   "system.power.sleep": {
     namespace: "system",
@@ -373,7 +373,7 @@ export const CAPABILITY_REGISTRY: { readonly [K in CapabilityId]: CapabilitySpec
     sensitivity: "high",
     effect: "os-managed-setting",
     summary: "Set the desktop wallpaper per display, with restore.",
-    platformNotes: "Windows: planned (IDesktopWallpaper). Linux: desktop-dependent. macOS: planned.",
+    platformNotes: "Windows: supported (IDesktopWallpaper). Linux: GNOME and Plasma; unsupported-session elsewhere. macOS: provided (NSWorkspace).",
   },
   "native.system-theme.apply": {
     namespace: "native",

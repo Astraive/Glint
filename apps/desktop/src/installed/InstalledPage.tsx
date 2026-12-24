@@ -12,7 +12,7 @@ import { UNREACHABLE } from "../status.ts";
 import { ChooseFile } from "./ChooseFile.tsx";
 import type { InstalledModel, InstalledState } from "./model.ts";
 import { QuestionDialog } from "./QuestionDialog.tsx";
-import { dateText, originText, usageOf } from "./words.ts";
+import { dateText, isDownload, originText, usageOf } from "./words.ts";
 
 const USE_TONES = { active: "ok", used: "attention", unused: "down" } as const;
 
@@ -53,6 +53,35 @@ function ThemeRow({ theme, activeDigest, model, refused, onAsk }: ThemeRowProps)
         >
           Use
         </Button>
+        {isDownload(theme) && (
+          <Button
+            className="button quiet"
+            aria-label={`Update ${name}`}
+            aria-describedby={refused}
+            disabled={off}
+            pendingAnnouncement={`Asking where ${name} came from`}
+            onClick={(event) => {
+              onAsk(event.currentTarget);
+              return model.askUpdate(theme);
+            }}
+          >
+            Update
+          </Button>
+        )}
+        {theme.updated_from && (
+          <Button
+            className="button quiet"
+            aria-label={`Go back from ${name} to ${theme.updated_from}`}
+            aria-describedby={refused}
+            disabled={off}
+            onClick={(event) => {
+              onAsk(event.currentTarget);
+              return model.askGoBack(theme);
+            }}
+          >
+            Go back
+          </Button>
+        )}
         <Toggle
           className="button quiet"
           aria-label={`Pin ${name}`}
@@ -100,9 +129,11 @@ function lead({ list, problem, reading, dragging }: InstalledState): string {
 
 export interface InstalledPageProps {
   model: InstalledModel;
+  /** Show both versions of the open update on the Preview page. */
+  onCompare?: () => void;
 }
 
-export function InstalledPage({ model }: InstalledPageProps) {
+export function InstalledPage({ model, onCompare }: InstalledPageProps) {
   const state = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -110,6 +141,7 @@ export function InstalledPage({ model }: InstalledPageProps) {
   const refusedId = useId();
 
   useEffect(() => {
+    model.resume();
     void model.load();
   }, [model]);
 
@@ -150,7 +182,13 @@ export function InstalledPage({ model }: InstalledPageProps) {
         )}
       </section>
       <QuestionDialog
-        question={state.question}
+        question={state.aside ? null : state.question}
+        onAllow={(permission, yes) => model.allow(permission, yes)}
+        onRead={(yes) => model.read(yes)}
+        onCompare={() => {
+          model.compare();
+          onCompare?.();
+        }}
         onConfirm={(fallback) => model.confirm(fallback)}
         onDismiss={() => model.dismiss()}
         // The row's button when it is still there, else the page's heading.

@@ -20,6 +20,7 @@ use crate::operations::{
     self, BUNDLED_DEFAULT_THEME, ThemeOperation, ThemeOutcome, installed_manifest,
 };
 use crate::resolution;
+use crate::update;
 
 /// The installed release `query` names; the bundled default theme is
 /// installed or repaired first.
@@ -32,7 +33,10 @@ fn release(installer: &mut Installer, query: &str) -> Result<InstalledPackage, I
 }
 
 /// The base release of `profile`.
-fn base(installer: &mut Installer, profile: &Profile) -> Result<InstalledPackage, InstallError> {
+pub(crate) fn base(
+    installer: &mut Installer,
+    profile: &Profile,
+) -> Result<InstalledPackage, InstallError> {
     match &profile.base_theme {
         Some(theme) => installer.find(&format!("{}@{}", theme.key.id(), theme.version)),
         None => installer.ensure_bundled(&BUNDLED_DEFAULT_THEME),
@@ -247,6 +251,15 @@ pub fn offline_operation(
             let id = profile.id.clone();
             let outcome = activate(installer, &snapshot, ApplyTarget::Profile(profile))?;
             changed(installer, &id, warnings(outcome))
+        }
+        ThemeOperation::Update(request)
+            if request.approval.is_some()
+                && update::review(installer, &snapshot, &request)?
+                    .profiles
+                    .iter()
+                    .any(|profile| profile.active) =>
+        {
+            activate(installer, &snapshot, ApplyTarget::Update(request))
         }
         other => operations::run(installer, &snapshot, &mut [], other),
     };

@@ -18,6 +18,7 @@ const STEP: Duration = Duration::from_millis(5);
 pub struct Tool {
     program: PathBuf,
     environment: Vec<(String, String)>,
+    patience: Duration,
 }
 
 impl Tool {
@@ -26,7 +27,15 @@ impl Tool {
         Self {
             program: program.into(),
             environment,
+            patience: TIMEOUT,
         }
+    }
+
+    /// The same tool with another time limit.
+    #[must_use]
+    pub fn with_patience(mut self, patience: Duration) -> Self {
+        self.patience = patience;
+        self
     }
 
     /// The command itself, for a tool that keeps running. Its output is piped.
@@ -79,7 +88,7 @@ impl Tool {
             let mut bytes = Vec::new();
             output.read_to_end(&mut bytes).map(|_| bytes)
         });
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.patience;
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status,

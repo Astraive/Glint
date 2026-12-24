@@ -222,8 +222,8 @@ Once `Runtime::start` returns, the host serves the core over local IPC
   `recover-apply` (INS-005), `theme-review` (MGR-004), `theme-pin`
   (INS-009), `profile-list`, `profile-create`, `profile-set-surface` and
   `profile-use` (PRF-004), `profile-inspect` and `profile-save` (MGR-007),
-  `profile-export` (PRF-006), and `theme-revert`, `permission-list` and
-  `permission-revoke` (CLI-004). Those were added to version 1 as new request
+  `profile-export` (PRF-006), `theme-revert`, `permission-list` and
+  `permission-revoke` (CLI-004), and `theme-update` (INS-008). Those were added to version 1 as new request
   types, which ADR 0010's evolution rule allows; a core without them answers
   `GLINT_IPC_UNKNOWN_REQUEST`, one that does not perform operations
   `GLINT_IPC_OPERATION_UNSUPPORTED`. Anything else is
@@ -300,7 +300,7 @@ environment variables.
 |---|---|---|
 | Windows | `windows` | asks Windows for nine families; five have a [provider](native-providers.md) |
 | Linux | `linux-hyprland`, `-sway`, `-niri`, `-kde`, `-gnome`, `-x11`, `-wayland` or `linux` | what its [services and settings](native-providers.md) offer, and which window mechanisms the desktop lacks; GNOME and X11 have no layer shell |
-| macOS | `macos` | that its providers are missing |
+| macOS | `macos` | what its [providers](native-providers.md) and permissions allow |
 | anything else | `unsupported` | that Glint has no adapter there, for every capability |
 
 The variables identify a desktop; they do not prove that something works. A

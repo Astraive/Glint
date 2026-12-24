@@ -56,7 +56,7 @@ address for a file, so a registry there is `GLINT_REGISTRY_HOST_UNSUPPORTED`.
 |---|---|---|
 | `registry.json` | see below | 16 MiB, 60 s |
 | a preview (PNG, JPEG or WebP) | when that one is asked for (`glint theme browse --preview`), and again once its copy is older than `registry.cache_ttl` | 8 MiB, 60 s |
-| a theme's `.glint` | `glint theme install`, and `glint theme update --check` when the index has a newer version | the package limit, 15 min |
+| a theme's `.glint` | `glint theme install`, and `glint theme update` when the index has a newer version | the package limit, 15 min |
 
 A request carries the address, `User-Agent: glint/<version>` and the `ETag` of
 the cached index. It never says which themes are installed.
@@ -88,6 +88,26 @@ nobody. A preview is fetched per theme on a press. "Get" downloads the archive
 into a private temporary folder, checks its digest, and hands it to the same
 review and import as a dropped file, with the registry as its origin. The core
 has no network code.
+
+"Use an address" (MGR-006) takes what `glint theme install` and `glint registry
+add` take. The manager first reads `registry.json` or `glint.json` there and shows
+the whole address, the server and what the owner calls it; only a second press
+downloads the theme or writes the registry to `config.toml`. The CLI and the
+manager download with the same code, `Fetcher` in
+[`fetch.rs`](../../crates/glint-registry/src/fetch.rs), which also asks the source
+of an installed theme for a newer version.
+
+### What the page believes
+
+Nothing (MGR-013). Names, titles and addresses are shown as text on one line, cut
+at 80 characters, without marks that turn or hide text
+([`claimed.ts`](../../apps/desktop/src/claimed.ts)); an address of a package is
+never cut and never a link. A picture is decoded in the manager's own process with
+limits (PNG, JPEG or WebP, at most 4096 x 4096 pixels, no animation) and drawn
+again as a new PNG ([`picture.rs`](../../apps/desktop/src-tauri/src/picture.rs));
+the page asks no server, and shows the reason where there is no picture. "Glint's
+registry" stands only beside the registry whose configured address is the bundled
+one. Everything else is an "External source", whatever it calls itself.
 
 ## What an index can do
 

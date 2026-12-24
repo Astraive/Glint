@@ -434,3 +434,34 @@ fn a_damaged_record_is_put_aside_and_named_once() {
     assert!(record.with_extension("unreadable").exists());
     assert!(fs::read_to_string(&record).unwrap().contains("old-left"));
 }
+
+/// It may be the only copy of the wallpapers from before.
+#[test]
+fn a_damaged_record_that_cannot_be_put_aside_is_not_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = pictures(dir.path());
+    let record = dir.path().join("slideshows.json");
+    fs::write(&record, "damaged").unwrap();
+    // A folder with something in it is in the way.
+    let aside = record.with_extension("unreadable");
+    fs::create_dir_all(aside.join("folder")).unwrap();
+    let desktop = Desktop::with_two_displays();
+    let mut adapter = WallpaperAdapter::new("test.wallpaper", desktop.clone())
+        .with_slideshows(Some(record.clone()))
+        .unwrap();
+    let control = adapter.slideshows().unwrap();
+    let value = json!({ "everySeconds": 3600, "pictures": pictures }).to_string();
+    for _ in 0..2 {
+        let error = adapter.apply("slideshow/left", &value).unwrap_err();
+        assert!(error.message.contains("nor put aside"), "{error:?}");
+        control.continue_saved().unwrap_err();
+        control.stop().unwrap_err();
+    }
+    assert_eq!(desktop.shows("left"), "old-left");
+    assert_eq!(fs::read_to_string(&record).unwrap(), "damaged");
+
+    fs::remove_dir_all(&aside).unwrap();
+    adapter.apply("slideshow/left", &value).unwrap();
+    assert_eq!(fs::read_to_string(&aside).unwrap(), "damaged");
+    assert!(fs::read_to_string(&record).unwrap().contains("old-left"));
+}

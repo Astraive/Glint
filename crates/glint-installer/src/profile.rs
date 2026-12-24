@@ -460,17 +460,7 @@ impl Installer {
             .connection_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(InstallError::db("begin profile change"))?;
-        tx.execute(
-            "INSERT INTO profiles (profile_id, display_name, base_digest, revision, updated_at)
-                  VALUES (?1, ?1, ?2, 1, ?3)
-             ON CONFLICT (profile_id) DO UPDATE
-                     SET base_digest = excluded.base_digest,
-                         revision = profiles.revision + 1,
-                         updated_at = excluded.updated_at",
-            params![documents.profile_id(), documents.base_digest, unix_now()],
-        )
-        .map_err(InstallError::db("store profile"))?;
-        store_documents(&tx, &documents)?;
+        store_profile(&tx, &documents)?;
         tx.commit()
             .map_err(InstallError::db("commit profile change"))?;
         self.fault(FaultPoint::ActivateBeforeFiles)?;
@@ -1121,6 +1111,22 @@ impl Installer {
             write(PROFILE_FILE, profile_json)?,
         ])
     }
+}
+
+/// Store a profile that does not become active, inside the caller's
+/// transaction.
+pub(crate) fn store_profile(conn: &Connection, documents: &Documents) -> Result<(), InstallError> {
+    conn.execute(
+        "INSERT INTO profiles (profile_id, display_name, base_digest, revision, updated_at)
+              VALUES (?1, ?1, ?2, 1, ?3)
+         ON CONFLICT (profile_id) DO UPDATE
+                 SET base_digest = excluded.base_digest,
+                     revision = profiles.revision + 1,
+                     updated_at = excluded.updated_at",
+        params![documents.profile_id(), documents.base_digest, unix_now()],
+    )
+    .map_err(InstallError::db("store profile"))?;
+    store_documents(conn, documents)
 }
 
 /// Store the documents and mirror the lock's pins into the profile's

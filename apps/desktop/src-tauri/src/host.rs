@@ -11,15 +11,16 @@
 //! call the same commands and capability file on Tauri's mock runtime
 //! (MGR-012).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use glint_ipc::{
     ApplyRecoveryReply, PackageInfo, ProfileChangeReply, ProfileInspectReply, ProfileListReply,
     ThemeActivationReply, ThemeExportReply, ThemeImportReply, ThemeListReply, ThemeRemoveReply,
-    ThemeReviewReply,
+    ThemeReviewReply, ThemeUpdateReply, UpdateApproval,
 };
+use glint_surfaces::{DisplayIdentity, display_keys};
 use serde_json::Value;
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::webview::NewWindowResponse;
@@ -27,6 +28,7 @@ use tauri::{
     AppHandle, DragDropEvent, Manager, RunEvent, Runtime, State, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
+use tempfile::TempDir;
 
 use crate::bridge::{
     Bridge, DaemonStatus, Monitor, PingResult, Problem, SavedReport, SystemReport,
@@ -35,6 +37,7 @@ use crate::discover::{DiscoverMode, Discovered};
 use crate::files::{FileEvent, Offer, Offers, private_folder};
 use crate::navigation::{Refused, RefusedAction, check_navigation};
 use crate::preview_window::{self, Shown};
+use crate::sources::{Download, Looked, SourceFound, UpdateLook, disclose, import_origin};
 
 /// The request header that names the file `offer_file` brings.
 pub const FILE_NAME_HEADER: &str = "glint-file-name";
@@ -181,12 +184,12 @@ async fn theme_review<R: Runtime>(
 ) -> Result<ThemeReviewReply, Problem> {
     match (offer, digest) {
         (Some(offer), None) => {
-            let (path, listed) = app.state::<Files>().lock().offers.file(offer)?;
+            let (path, download) = app.state::<Files>().lock().offers.file(offer)?;
             let review = blocking(&app, move |bridge| bridge.review_file(&path)).await??;
-            match listed {
-                Some(listed) => listed.check(review),
-                None => Ok(review),
-            }
+            Ok(match download {
+                Some(download) => disclose(review, &download.origin),
+                None => review,
+            })
         }
         (None, Some(digest)) => {
             blocking(&app, move |bridge| bridge.review_installed(&digest)).await?
@@ -202,8 +205,8 @@ async fn theme_import<R: Runtime>(
     offer: u32,
     digest: String,
 ) -> Result<ThemeImportReply, Problem> {
-    let (path, listed) = app.state::<Files>().lock().offers.file(offer)?;
-    let origin = listed.map(|listed| listed.origin());
+    let (path, download) = app.state::<Files>().lock().offers.file(offer)?;
+    let origin = download.map(|download| import_origin(&download.origin));
     let imported = blocking(&app, move |bridge| bridge.import(&path, digest, origin)).await??;
     app.state::<Files>().lock().offers.remove(offer);
     Ok(imported)
@@ -361,18 +364,109 @@ async fn discover_get<R: Runtime>(
     id: String,
     version: String,
 ) -> Result<Offer, Problem> {
+    downloaded(&app, move |bridge, folder| {
+        bridge.download(&registry, &id, &version, folder)
+    })
+    .await
+}
+
+/// Put what `get` downloads into a private folder on offer.
+async fn downloaded<R: Runtime>(
+    app: &AppHandle<R>,
+    get: impl FnOnce(&Bridge, &Path) -> Result<Download, Problem> + Send + 'static,
+) -> Result<Offer, Problem> {
     let folder = private_folder()?;
-    let ((path, listed), folder) = blocking(&app, move |bridge| {
-        bridge
-            .download(&registry, &id, &version, folder.path())
-            .map(|file| (file, folder))
+    let (file, folder) = blocking(app, move |bridge| {
+        get(bridge, folder.path()).map(|file| (file, folder))
     })
     .await??;
-    Ok(app
-        .state::<Files>()
-        .lock()
-        .offers
-        .add_download(path, listed, folder))
+    Ok(offer_download(app, file, folder))
+}
+
+fn offer_download<R: Runtime>(app: &AppHandle<R>, file: Download, folder: TempDir) -> Offer {
+    let files = app.state::<Files>();
+    let mut files = files.lock();
+    files.offers.add_download(file, folder)
+}
+
+/// What is at an address the user typed. Downloads no theme.
+#[tauri::command]
+async fn source_look<R: Runtime>(
+    app: AppHandle<R>,
+    address: String,
+) -> Result<SourceFound, Problem> {
+    blocking(&app, move |bridge| bridge.look_at(&address)).await?
+}
+
+/// Download the theme at that address and put it on offer. Nothing is
+/// installed.
+#[tauri::command]
+async fn source_get<R: Runtime>(app: AppHandle<R>, address: String) -> Result<Offer, Problem> {
+    downloaded(&app, move |bridge, folder| {
+        bridge.download_from(&address, folder)
+    })
+    .await
+}
+
+/// Add the registry at that address to `config.toml`.
+#[tauri::command]
+async fn registry_add<R: Runtime>(
+    app: AppHandle<R>,
+    name: String,
+    address: String,
+) -> Result<(), Problem> {
+    blocking(&app, move |bridge| bridge.add_registry(&name, &address)).await?
+}
+
+/// Ask the source of an installed release for a newer version. One is put on
+/// offer, with what it would change.
+#[tauri::command]
+async fn theme_update_look<R: Runtime>(
+    app: AppHandle<R>,
+    digest: String,
+) -> Result<UpdateLook, Problem> {
+    let folder = private_folder()?;
+    let (looked, folder) = blocking(&app, move |bridge| {
+        bridge
+            .look_for_update(&digest, folder.path())
+            .map(|looked| (looked, folder))
+    })
+    .await??;
+    Ok(match looked {
+        Looked::Nothing(look) => look,
+        Looked::Newer((file, update)) => UpdateLook::Available {
+            offer: offer_download(&app, file, folder),
+            update,
+        },
+    })
+}
+
+/// Move the profiles from an installed release to the one on offer, or without
+/// an offer back to the one before it. Without an approval this only says what
+/// that would change.
+#[tauri::command]
+async fn theme_update<R: Runtime>(
+    app: AppHandle<R>,
+    digest: String,
+    offer: Option<u32>,
+    approval: Option<UpdateApproval>,
+) -> Result<ThemeUpdateReply, Problem> {
+    let to = offer.map(|offer| on_offer(&app, offer)).transpose()?;
+    let done = approval.is_some();
+    let reply = blocking(&app, move |bridge| {
+        bridge.update(&digest, to.as_ref(), approval)
+    })
+    .await??;
+    if let (true, Some(offer)) = (done, offer) {
+        app.state::<Files>().lock().offers.remove(offer);
+    }
+    Ok(reply)
+}
+
+/// The downloaded file behind an offer.
+pub(crate) fn on_offer<R: Runtime>(app: &AppHandle<R>, offer: u32) -> Result<Download, Problem> {
+    let (_, download) = app.state::<Files>().lock().offers.file(offer)?;
+    download.ok_or_else(|| Problem::bridge_failed("the file was not downloaded"))
 }
 
 /// Ask the core to stop. Glint's surfaces close with it; the desktop itself
@@ -386,10 +480,12 @@ async fn core_stop<R: Runtime>(app: AppHandle<R>) -> Result<bool, Problem> {
 fn monitors<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Vec<Monitor>> {
     let place = |monitor: &tauri::window::Monitor| *monitor.position();
     let primary = window.primary_monitor()?.as_ref().map(place);
-    Ok(window
-        .available_monitors()?
+    let connected = window.available_monitors()?;
+    let keys = monitor_keys(connected.iter().map(|monitor| monitor.name()));
+    Ok(connected
         .iter()
-        .map(|monitor| {
+        .zip(keys)
+        .map(|(monitor, key)| {
             let area = monitor.work_area();
             let inset = |at: i32, from: i32| u32::try_from(at - from).unwrap_or(0);
             Monitor {
@@ -403,9 +499,23 @@ fn monitors<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Vec<Monitor>
                     area.size.height,
                 ],
                 primary: Some(place(monitor)) == primary,
+                key,
             }
         })
         .collect())
+}
+
+/// The profile key of each monitor, by the name the system gives its device;
+/// none where one of them cannot be told.
+fn monitor_keys<'a>(devices: impl Iterator<Item = Option<&'a String>>) -> Vec<Option<String>> {
+    let identities: Vec<Option<DisplayIdentity>> = devices
+        .map(|device| glint_windows::display_identity(device?))
+        .collect();
+    let count = identities.len();
+    match identities.into_iter().collect::<Option<Vec<_>>>() {
+        Some(identities) => display_keys(&identities).into_iter().map(Some).collect(),
+        None => vec![None; count],
+    }
 }
 
 /// `glint doctor` for the page: the redacted report, the cache and the
@@ -457,6 +567,8 @@ pub fn configure<R: Runtime>(
             theme_remove,
             theme_export,
             theme_revert,
+            theme_update_look,
+            theme_update,
             safe_mode,
             recover_apply,
             profile_list,
@@ -468,6 +580,9 @@ pub fn configure<R: Runtime>(
             discover_list,
             discover_preview,
             discover_get,
+            source_look,
+            source_get,
+            registry_add,
             core_stop,
             system_report,
             save_report,
