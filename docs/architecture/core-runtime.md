@@ -300,7 +300,7 @@ environment variables.
 |---|---|---|
 | Windows | `windows` | asks Windows for nine families; five have a [provider](native-providers.md) |
 | Linux | `linux-hyprland`, `-sway`, `-niri`, `-kde`, `-gnome`, `-x11`, `-wayland` or `linux` | what its [services and settings](native-providers.md) offer, and which window mechanisms the desktop lacks; GNOME and X11 have no layer shell |
-| macOS | `macos` | that its providers are missing |
+| macOS | `macos` | what its [providers](native-providers.md) and permissions allow |
 | anything else | `unsupported` | that Glint has no adapter there, for every capability |
 
 The variables identify a desktop; they do not prove that something works. A

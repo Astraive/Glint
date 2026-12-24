@@ -98,7 +98,7 @@ fn every_session_gets_its_adapter_and_nothing_is_offered_without_a_provider() {
                 // Whatever the machine that runs this test has. Only the
                 // adapter of its own system can offer anything.
                 usable => {
-                    let provided = ["system.", "native."]
+                    let provided = ["system.", "native.", "desktop.windows."]
                         .iter()
                         .any(|start| capability.id.as_str().starts_with(start));
                     assert!(
