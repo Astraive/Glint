@@ -25,10 +25,10 @@ export interface AskedPermission extends PermissionInfo {
 /** The permissions that need a yes, with Glint's own words for each. */
 export function askedPermissions({ added, restored, from, to }: ThemeUpdate): AskedPermission[] {
   const known = new Set(from.permissions.map(({ id }) => id));
-  return to.permissions.flatMap((permission) => {
-    if (restored.includes(permission.id)) return [{ ...permission, state: "Allowed before" as const }];
+  return to.permissions.flatMap((permission): AskedPermission[] => {
+    if (restored.includes(permission.id)) return [{ ...permission, state: "Allowed before" }];
     if (!added.includes(permission.id)) return [];
-    return [{ ...permission, state: known.has(permission.id) ? ("Required now" as const) : ("New" as const) }];
+    return [{ ...permission, state: known.has(permission.id) ? "Required now" : "New" }];
   });
 }
 
