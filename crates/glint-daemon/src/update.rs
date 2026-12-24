@@ -7,6 +7,11 @@
 //! the newer release is installed beside the old one, the user's consent is
 //! recorded for exactly that release, and the profiles are locked to it in one
 //! transaction. Nothing of the old release changes, and it stays installed.
+//!
+//! The way back is the same switch the other way. Consent belongs to one
+//! release, so the earlier one still has what it was allowed: a permission that
+//! was taken back from the newer one stays off, and one that the newer one did
+//! not ask for is allowed again only with an approval.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -61,8 +66,8 @@ pub enum UpdateTo {
 pub struct UpdateApproval {
     /// Digest of the release that was shown; any other one is refused.
     pub digest: String,
-    /// The permissions the new release may have, out of those that were shown
-    /// as new or as allowed before. Every new one must be here.
+    /// The permissions the release may have, out of those that were shown as
+    /// `added`, `kept` or `restored`. Every one of `added` must be here.
     pub permissions: Vec<String>,
 }
 
@@ -81,8 +86,14 @@ pub struct UpdateReview {
     /// Permissions it no longer asks for.
     pub removed: Vec<String>,
     /// Permissions the user allowed `from` in some profile and `to` asks for
-    /// too. Approving the update allows them again, in the same profiles.
+    /// too. Approving the update allows them again, in the same profiles. On the
+    /// way back, those that `to` was allowed there as well.
     pub kept: Vec<String>,
+    /// Only on the way back: permissions `to` was allowed in some profile and
+    /// `from` never asked for, so that nobody has them now. Those not approved
+    /// stay off; once applied, those that are allowed again. One that was taken
+    /// back from `from` is not here: it stays off.
+    pub restored: Vec<String>,
     /// The profiles that use `from`, ordered by ID.
     pub profiles: Vec<ProfileUpdate>,
     /// Whether it was done.
@@ -112,15 +123,26 @@ pub(crate) struct Ready {
     pub(crate) switch: ReleaseSwitch,
     /// The new release was not installed before.
     fresh: bool,
+    target: GrantTarget,
+    /// What the new release was allowed before, by profile.
+    allowed_before: Vec<(String, BTreeSet<String>)>,
 }
 
 impl Ready {
-    /// Take the new release out again after the switch failed. The profiles
-    /// still use the old one.
+    /// Take the new release out again after the switch failed, or its consent
+    /// if it was there already. The profiles still use the old one.
     pub(crate) fn abandon(&self, installer: &mut Installer) {
+        // If this fails too, a release or a consent that nobody uses stays
+        // behind.
         if self.fresh {
-            // If this fails too, a release that nobody uses stays behind.
             let _ = installer.remove(&self.switch.to);
+            return;
+        }
+        for (profile, allowed) in &self.allowed_before {
+            let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
+            let _ = self
+                .target
+                .record_consent(installer.storage_mut(), profile, &allowed);
         }
     }
 
@@ -137,8 +159,9 @@ impl Ready {
 struct Edit {
     edited: Profile,
     active: bool,
-    /// What the user allowed the old release in it.
-    granted: BTreeSet<String>,
+    /// The shown permissions that the user allowed in it before, for one
+    /// release or the other.
+    known: BTreeSet<String>,
 }
 
 struct Prepared {
@@ -146,7 +169,8 @@ struct Prepared {
     from: InstalledPackage,
     to_digest: String,
     /// The package, unless it is the installed earlier release.
-    package: Option<(StagedPackage, GrantTarget)>,
+    package: Option<StagedPackage>,
+    target: GrantTarget,
     edits: Vec<Edit>,
 }
 
@@ -166,6 +190,28 @@ fn release_of(package: &InstalledPackage) -> Result<PackageRelease, DaemonError>
     })
 }
 
+/// The installed `package` and what it declares, from the bytes that were
+/// installed, through the same reader, never from its index entry.
+fn installed_target(
+    installer: &Installer,
+    package: &InstalledPackage,
+) -> Result<(StagedPackage, GrantTarget), DaemonError> {
+    installer.verify(&package.digest)?;
+    let staged = LocalSource::new()
+        .stage(
+            &ThemeSource::LocalArchive {
+                path: package.archive_path.clone(),
+            },
+            &installer.staging_root(),
+        )
+        .map_err(DaemonError::Source)?;
+    let origin = PackageOrigin::parse(&package.origin)
+        .map_err(|_| InstallError::InvalidOrigin(format!("{} has no usable origin", package.id)))?;
+    let target =
+        GrantTarget::from_candidate(&staged.candidate, &origin).map_err(permission_error)?;
+    Ok((staged, target))
+}
+
 /// Stage the package and compare it with the installed release.
 fn compare_packages(
     installer: &Installer,
@@ -176,22 +222,8 @@ fn compare_packages(
     absolute(path, "the package path")?;
     let staged =
         stage_download(path, origin, &installer.staging_root()).map_err(DaemonError::Source)?;
-    // The old declarations come from the bytes that were installed, through the
-    // same reader, never from its index entry.
-    installer.verify(&from.digest)?;
-    let installed = LocalSource::new()
-        .stage(
-            &ThemeSource::LocalArchive {
-                path: from.archive_path.clone(),
-            },
-            &installer.staging_root(),
-        )
-        .map_err(DaemonError::Source)?;
-    let from_origin = PackageOrigin::parse(&from.origin)
-        .map_err(|_| InstallError::InvalidOrigin(format!("{} has no usable origin", from.id)))?;
+    let (installed, old) = installed_target(installer, from)?;
     let to_origin = package_origin(&staged.origin)?;
-    let old = GrantTarget::from_candidate(&installed.candidate, &from_origin)
-        .map_err(permission_error)?;
     let new =
         GrantTarget::from_candidate(&staged.candidate, &to_origin).map_err(permission_error)?;
     let manifest = &staged.candidate.manifest;
@@ -223,7 +255,9 @@ fn prepare(
     snapshot: &CapabilitySnapshot,
     request: &UpdateRequest,
 ) -> Result<Prepared, DaemonError> {
-    let (from, to, release, package, added) = match &request.to {
+    // The profiles that an update moved; the way back moves no other.
+    let mut moved = None;
+    let (from, to, release, package, target, added) = match &request.to {
         UpdateTo::Package { path, origin } => {
             let from = installer.find(&request.theme)?;
             let (staged, target, added) = compare_packages(installer, &from, path, origin)?;
@@ -235,16 +269,17 @@ fn prepare(
                 staged.candidate.manifest.version.clone(),
                 glint_schema::Sha256Digest::from_bytes(staged.candidate.sha256),
             );
-            (from, to, release, Some((staged, target)), added)
+            (from, to, release, Some(staged), target, added)
         }
         UpdateTo::Previous => {
-            let (from, earlier) = installer
+            let last = installer
                 .last_update(&request.theme)?
                 .ok_or_else(|| DaemonError::NoEarlierRelease(request.theme.clone()))?;
-            installer.verify(&earlier.digest)?;
-            let release = release_of(&earlier)?;
-            let to = review_installed(installer, snapshot, earlier)?;
-            (from, to, release, None, Vec::new())
+            let (_, target) = installed_target(installer, &last.replaced)?;
+            let release = release_of(&last.replaced)?;
+            let to = review_installed(installer, snapshot, last.replaced)?;
+            moved = Some(last.profiles);
+            (last.newer, to, release, None, target, Vec::new())
         }
     };
     if let Some(approval) = &request.approval
@@ -259,7 +294,7 @@ fn prepare(
     let from_review = review_installed(installer, snapshot, from.clone())?;
     let declares = |id: &String| to.required.contains(id) || to.optional.contains(id);
 
-    let staged = package.as_ref().map(|(staged, _)| Staged {
+    let staged = package.as_ref().map(|staged: &StagedPackage| Staged {
         release: release.clone(),
         root: staged.candidate.staging_dir().join("root"),
     });
@@ -268,12 +303,13 @@ fn prepare(
         releases.push(release.clone());
     }
     let mut kept = BTreeSet::new();
+    let mut restored = BTreeSet::new();
     let mut edits = Vec::new();
     let mut profiles = Vec::new();
     for stored in installer.profiles()? {
         let id = stored.profile.id;
         // Safe mode has the bundled theme, which no source updates.
-        if id == SAFE_MODE_PROFILE {
+        if id == SAFE_MODE_PROFILE || moved.as_ref().is_some_and(|moved| !moved.contains(&id)) {
             continue;
         }
         let Some(state) = installer.profile_state(&id)? else {
@@ -290,12 +326,26 @@ fn prepare(
             active: stored.active,
             surfaces: compare(&before, &after),
         });
-        let granted = installer.granted_capabilities(&id, &from.digest)?;
-        kept.extend(granted.iter().filter(|id| declares(id)).cloned());
+        let mut known = installer.granted_capabilities(&id, &from.digest)?;
+        known.retain(&declares);
+        if moved.is_some() {
+            let earlier = installer.granted_capabilities(&id, &to.digest)?;
+            known.retain(|id| earlier.contains(id));
+            kept.extend(known.iter().cloned());
+            let back = earlier.into_iter().filter(|id| {
+                !from_review.required.contains(id) && !from_review.optional.contains(id)
+            });
+            for id in back {
+                restored.insert(id.clone());
+                known.insert(id);
+            }
+        } else {
+            kept.extend(known.iter().cloned());
+        }
         edits.push(Edit {
             edited,
             active: stored.active,
-            granted,
+            known,
         });
     }
     let removed = from_review
@@ -313,12 +363,14 @@ fn prepare(
             added,
             removed,
             kept: kept.into_iter().collect(),
+            restored: restored.into_iter().collect(),
             profiles,
             applied: false,
             warnings: Vec::new(),
         },
         from,
         package,
+        target,
         edits,
     })
 }
@@ -369,6 +421,32 @@ fn lock(
     })
 }
 
+/// Refuse to give `profile` the release `to` in place of `from` when that
+/// switches a permission on again that `from` does not have there: only an
+/// update and its way back show that and ask. Another theme is another choice.
+pub(crate) fn refuse_unseen(
+    installer: &Installer,
+    profile: &str,
+    from: &InstalledPackage,
+    to: &InstalledPackage,
+) -> Result<(), DaemonError> {
+    if (&from.kind, &from.id, &from.origin) != (&to.kind, &to.id, &to.origin) {
+        return Ok(());
+    }
+    let present = installer.granted_capabilities(profile, &from.digest)?;
+    let again: Vec<&'static str> = installer
+        .granted_capabilities(profile, &to.digest)?
+        .difference(&present)
+        .filter_map(|id| glint_platform::registry::lookup(id))
+        .map(|spec| spec.id)
+        .collect();
+    if again.is_empty() {
+        Ok(())
+    } else {
+        Err(DaemonError::PermissionNotApproved(again))
+    }
+}
+
 /// What the update would change. Changes nothing.
 pub(crate) fn review(
     installer: &Installer,
@@ -390,10 +468,11 @@ pub(crate) fn begin(
         .as_ref()
         .map_or(&[][..], |approval| &approval.permissions);
     let Prepared {
-        review,
+        mut review,
         from,
         to_digest,
         package,
+        target,
         edits,
     } = prepare(installer, snapshot, request)?;
     let missing: Vec<&'static str> = review
@@ -405,21 +484,28 @@ pub(crate) fn begin(
     if !missing.is_empty() {
         return Err(DaemonError::PermissionNotApproved(missing));
     }
-    if let Some(other) = approved
-        .iter()
-        .find(|id| !review.kept.contains(id) && !review.added.iter().any(|added| added == id))
-    {
+    if let Some(other) = approved.iter().find(|id| {
+        !review.kept.contains(id)
+            && !review.restored.contains(id)
+            && !review.added.iter().any(|added| added == id)
+    }) {
         return Err(DaemonError::InvalidRequest(format!(
             "{other} is not a permission this update asks about"
         )));
     }
 
+    review.restored.retain(|id| approved.contains(id));
+    // `profile use` would refuse it later, for a profile that is not active too.
+    if let Err(refusal) = &review.to.advisory
+        && !edits.is_empty()
+    {
+        return Err(DaemonError::ActivationRefused(Box::new(refusal.clone())));
+    }
+
     let mut fresh = false;
-    let mut target = None;
-    if let Some((staged, grant)) = package {
+    if let Some(staged) = package {
         let imported = installer.import(staged.candidate, staged.origin, &BUNDLED_DEFAULT_THEME)?;
         fresh = !imported.already_installed;
-        target = Some(grant);
     }
     let mut ready = Ready {
         switch: ReleaseSwitch {
@@ -429,9 +515,11 @@ pub(crate) fn begin(
         },
         active: None,
         fresh,
+        target,
+        allowed_before: Vec::new(),
         review,
     };
-    match fill(installer, &mut ready, edits, target.as_ref(), approved) {
+    match fill(installer, &mut ready, edits, approved) {
         Ok(()) => Ok(ready),
         Err(error) => {
             ready.abandon(installer);
@@ -445,22 +533,22 @@ fn fill(
     installer: &mut Installer,
     ready: &mut Ready,
     edits: Vec<Edit>,
-    target: Option<&GrantTarget>,
     approved: &[String],
 ) -> Result<(), DaemonError> {
     for edit in edits {
-        if let Some(target) = target {
-            // What was allowed in one profile is not allowed in another by
-            // an update; what is new was approved for all of them.
-            let allowed: Vec<&str> = approved
-                .iter()
-                .map(String::as_str)
-                .filter(|id| edit.granted.contains(*id) || ready.review.added.contains(id))
-                .collect();
-            target
-                .record_consent(installer.storage_mut(), &edit.edited.id, &allowed)
-                .map_err(permission_error)?;
-        }
+        // What was allowed in one profile is not allowed in another by an
+        // update; what is new was approved for all of them.
+        let allowed: Vec<&str> = approved
+            .iter()
+            .map(String::as_str)
+            .filter(|id| edit.known.contains(*id) || ready.review.added.contains(id))
+            .collect();
+        let before = installer.granted_capabilities(&edit.edited.id, &ready.switch.to)?;
+        ready.allowed_before.push((edit.edited.id.clone(), before));
+        ready
+            .target
+            .record_consent(installer.storage_mut(), &edit.edited.id, &allowed)
+            .map_err(permission_error)?;
         if edit.active {
             ready.active = Some(edit.edited);
         } else {

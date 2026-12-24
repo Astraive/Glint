@@ -3135,7 +3135,8 @@
             "required": [
               "added",
               "removed",
-              "kept"
+              "kept",
+              "restored"
             ],
             "properties": {
               "added": {
@@ -3191,6 +3192,45 @@
                 "items": {
                   "type": "string",
                   "minLength": 1
+                }
+              },
+              "restored": {
+                "description": "Only with `--undo`: the earlier version was allowed it and the newer one does not ask for it. In the comparison, what a yes allows again; afterwards, what is allowed again.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "role",
+                    "access",
+                    "sensitivity",
+                    "reason"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "role": {
+                      "enum": [
+                        "required",
+                        "optional"
+                      ]
+                    },
+                    "access": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "sensitivity": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
                 }
               }
             }

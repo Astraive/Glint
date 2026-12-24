@@ -757,7 +757,7 @@ pub struct UpdateApproval {
     /// Digest of the release that was shown ([`ThemeUpdateReply::to`]); any
     /// other one is refused.
     pub digest: String,
-    /// What the new release may have, out of `added` and `kept`. Without
+    /// What the release may have, out of `added`, `kept` and `restored`. Without
     /// every one of `added` the update is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permissions: Vec<String>,
@@ -806,8 +806,13 @@ pub struct ThemeUpdateReply {
     pub added: Vec<String>,
     /// Permissions it no longer asks for.
     pub removed: Vec<String>,
-    /// Permissions the user allowed `from` that `to` asks for too.
+    /// Permissions the user allowed `from` that `to` asks for too, and on the
+    /// way back was allowed too.
     pub kept: Vec<String>,
+    /// On the way back: permissions `to` was allowed and `from` never asked
+    /// for. Those that are not approved stay off; once applied, those that are
+    /// allowed again.
+    pub restored: Vec<String>,
     /// Every profile that uses `from`.
     pub profiles: Vec<ProfileUpdate>,
     /// False when this only said what would change.

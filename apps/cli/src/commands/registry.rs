@@ -388,14 +388,7 @@ impl Registries {
                 reference,
                 subpath,
             } => {
-                if !self.config.allow_external_git {
-                    return Err(CliError::new(
-                        ErrorKind::PermissionDenied,
-                        codes::GIT_NOT_ALLOWED,
-                        "packages.allow_external_git is off in config.toml: themes come from \
-                         registries only; nothing was downloaded",
-                    ));
-                }
+                self.allow_git()?;
                 let found = self
                     .git()
                     .download(
@@ -460,6 +453,20 @@ impl Registries {
         };
         check_listed(&self.paths, &archive, &origin, entry)?;
         Ok(Fetched { archive, origin })
+    }
+
+    /// Whether themes may come from a repository that no registry lists; asked
+    /// before its server is.
+    pub(super) fn allow_git(&self) -> Result<(), CliError> {
+        if self.config.allow_external_git {
+            return Ok(());
+        }
+        Err(CliError::new(
+            ErrorKind::PermissionDenied,
+            codes::GIT_NOT_ALLOWED,
+            "packages.allow_external_git is off in config.toml: themes come from \
+             registries only; nothing was downloaded",
+        ))
     }
 
     /// The Git client, with the sign-ins of the system's credential manager.
