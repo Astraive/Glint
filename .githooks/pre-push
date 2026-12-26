@@ -1,0 +1,12 @@
+#!/usr/bin/env sh
+set -eu
+
+while read -r local_ref local_oid remote_ref remote_oid; do
+    case "$remote_ref" in
+        refs/heads/*)
+            case "$local_oid" in
+                *[!0]*) sh .githooks/run-conventions --check-authors "$local_oid" ;;
+            esac
+            ;;
+    esac
+done

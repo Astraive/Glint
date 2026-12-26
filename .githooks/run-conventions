@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+set -eu
+
+for candidate in python python3; do
+    if command -v "$candidate" >/dev/null 2>&1 &&
+       "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1; then
+        exec "$candidate" scripts/check-conventions.py "$@"
+    fi
+done
+echo "ERROR: Python 3.12+ is required to run scripts/check-conventions.py." >&2
+exit 1

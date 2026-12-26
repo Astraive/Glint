@@ -46,9 +46,9 @@ type(scope): subject [TICKET-ID]
 - **Allowed `type` values:** `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
 - **Required `scope`:** lowercase kebab-case matching `^[a-z0-9][a-z0-9-]*$` (for example `docs`, `repo`, `ci`, `core`, `windows-host`)
 - **Required `[TICKET-ID]`:** `[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+` (for example `[PRJ-001]`, `[REL-009]`, `[SPK-001]`, `[DOC-001]`)
-- **`Co-authored-by:` trailers are allowed.** Credit pairing and shared authorship with standard trailers; each contributor still commits under their own identity.
+- **`Co-authored-by:` trailers are allowed.** Credit shared work and AI assistance with standard trailers.
 - **No Dependabot bypass:** Dependabot cannot append trailing ticket IDs, and CI intentionally enforces strict PR titles for all PRs without bot exemptions. A maintainer triages automatic dependency PRs and renames the PR title to append the dependency-freshness owner, `[REL-009]`, before merge, re-triggering the `pull_request` `edited` check. See the [dependency policy](docs/dependency-policy.md).
-- **Contributor identity:** commit using your own Git `user.name` and `user.email`. Do not enable automatic DCO/sign-off injection or rewrite other contributors' history.
+- **Contributor identity:** use your approved human Git name and email. See the [author policy](.githooks/README.md) for checks and the Dependabot exception. Do not enable automatic DCO/sign-off injection or rewrite other contributors' history.
 
 See [docs/issue-conventions.md](docs/issue-conventions.md) for ticket taxonomy, labels, and milestones.
 

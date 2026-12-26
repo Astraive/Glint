@@ -77,8 +77,4 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Output 'Configured repository-local core.hooksPath = .githooks'
 Write-Output 'No global Git settings or author identity (user.name / user.email) were modified.'
-Write-Output 'Active hooks: .githooks/pre-commit and .githooks/commit-msg'
-
-if ($IsLinux -or $IsMacOS) {
-    Write-Output 'On POSIX systems, ensure hook scripts are executable (chmod +x .githooks/pre-commit .githooks/commit-msg).'
-}
+Write-Output 'Active hooks: pre-commit, prepare-commit-msg, commit-msg, and pre-push'

@@ -53,11 +53,11 @@ Live issue publication requires explicit authorization for its scope. Never copy
 
 ## Opt-in Git hooks and commit rules
 
-Repository hooks live under `.githooks/` (`pre-commit`, `commit-msg`, and `.githooks/install.ps1`) and are **opt-in** rather than silently forced on clone:
+Repository hooks live under [.githooks](../.githooks/README.md) and are opt-in:
 
 - `.githooks/pre-commit` requires a working Python 3.12+ and PowerShell 7, then runs repository hygiene and PowerShell parsing. It probes `python` and `python3` rather than accepting an unusable Windows Store alias. Installation refuses to replace another custom local hook path.
 - `.githooks/commit-msg` invokes `scripts/check-conventions.py --message-file` to enforce the subject format.
-- **Contributor identity rule:** commit under your own standard Git author identity (`user.name` / `user.email`). Hooks never force or rewrite identities, and `Co-authored-by:` trailers are permitted to credit shared work.
+- `.githooks/prepare-commit-msg` checks the primary author, and `.githooks/pre-push` checks commits reachable from branches being pushed. Use your approved human identity and credit AI tools with `Co-authored-by:` trailers. Glint's existing Dependabot identity is allowed for dependency updates.
 
 ## Workspace workflows
 

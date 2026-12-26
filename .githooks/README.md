@@ -3,9 +3,14 @@
 This directory contains lightweight, read-only local Git hooks for `Astraive/Glint`:
 
 - `pre-commit` — runs `python scripts/check-repository.py` and `pwsh -NoProfile -File scripts/check-powershell.ps1`.
+- `prepare-commit-msg` checks the primary author against the approved name and email pairs in [the convention checker](../scripts/check-conventions.py).
 - `commit-msg` — runs `python scripts/check-conventions.py --message-file <path>` to enforce Conventional Commits with a stable ticket ID (`type(scope): subject [TICKET-ID]`) on the subject line.
+- `pre-push` checks the authors of commits reachable from each branch being pushed. The Repository checks workflow applies the same policy to pull requests and pushes to `main`.
 
-> Note: Local hooks and CI enforce strict `type(scope): subject [TICKET-ID]` titles with no automated bypasses (for Dependabot PRs, maintainers triage and rename the PR title to include `[REL-009]` before merge). `Co-authored-by:` trailers are allowed in Glint; the hooks do not inspect them.
+Use an approved human identity as the primary author. Credit AI tools with
+`Co-authored-by: Name <email>` trailers. Glint allows its existing Dependabot
+identity for dependency updates. Maintainers still add `[REL-009]` to the
+Dependabot PR title before merging.
 
 ## Guarantees
 
@@ -34,8 +39,6 @@ Or configure manually without PowerShell:
 ```sh
 git config --local core.hooksPath .githooks
 ```
-
-On Linux or macOS, ensure both hook scripts have executable permissions (`chmod +x .githooks/pre-commit .githooks/commit-msg`) if not already set in your checkout.
 
 ## Inspect or Uninstall
 
