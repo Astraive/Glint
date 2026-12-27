@@ -95,8 +95,18 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\installer\glint-setup-0.0.0.exe", packaging\windows\test-installer.ps1 $dir
           $client = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
           Rename-ItemProperty $client pv hidden-pv
-          $command = "/d /c pwsh -NoProfile -File $dir\test-installer.ps1 -Installer $dir\glint-setup-0.0.0.exe -ExpectNoWebView2 > $dir\out.txt 2>&1"
-          $process = Start-Process cmd.exe $command -Credential ([pscredential]::new('glint-standard', $secret)) -LoadUserProfile -WorkingDirectory $dir -PassThru
+          # A process for another account gets this one's variables.
+          Set-Content "$dir\run.cmd" @'
+          @echo off
+          set USERPROFILE=C:\Users\glint-standard
+          set APPDATA=%USERPROFILE%\AppData\Roaming
+          set LOCALAPPDATA=%USERPROFILE%\AppData\Local
+          set TEMP=%LOCALAPPDATA%\Temp
+          set TMP=%TEMP%
+          pwsh -NoProfile -File %~dp0test-installer.ps1 -Installer %~dp0glint-setup-0.0.0.exe -ExpectNoWebView2
+          '@
+          $credential = [pscredential]::new('glint-standard', $secret)
+          $process = Start-Process cmd.exe "/d /c $dir\run.cmd > $dir\out.txt 2>&1" -Credential $credential -LoadUserProfile -WorkingDirectory $dir -PassThru
           $process.WaitForExit(420000) | Out-Null
           Rename-ItemProperty $client hidden-pv pv
           $output = Get-Content -Raw "$dir\out.txt"
@@ -124,17 +134,17 @@ jobs:
         run: |
           useradd --create-home builder
           echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
-          # The recipe clones the public repository. Here Git reads this
-          # checkout in its place, so that the recipe is used as it is.
+          # The recipe clones the public main branch. Only that address is
+          # changed here, to a copy of this checkout.
           git config --global --add safe.directory '*'
           git clone --quiet --bare . /srv/glint.git
           git --git-dir=/srv/glint.git update-ref refs/heads/main "$(git rev-parse HEAD)"
           git --git-dir=/srv/glint.git symbolic-ref HEAD refs/heads/main
           cp -r packaging/linux/aur /home/builder/aur
           chown -R builder: /srv/glint.git /home/builder/aur
-          runuser -u builder -- git config --global url.file:///srv/glint.git.insteadOf https://github.com/Astraive/Glint.git
           cd /home/builder/aur
           runuser -u builder -- makepkg --printsrcinfo | diff .SRCINFO -
+          sed -i 's|git+https://github.com/Astraive/Glint.git|git+file:///srv/glint.git|' PKGBUILD
           runuser -u builder -- makepkg --syncdeps --noconfirm
           ls -l ./*.pkg.tar.*
           sha256sum ./*.pkg.tar.*
@@ -248,14 +258,16 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter @glint/desktop build
+      # Not in Git's Bash on Windows: what it starts may write where the access
+      # rights forbid it, and the tests of sealed packages notice.
       - name: Carry out the checklist
         id: run
-        shell: bash
+        shell: pwsh
         run: |
-          code=0
-          python scripts/release/checklist.py run --where ${{ matrix.where }} --output results.json || code=$?
-          echo "${{ matrix.where }}=$(cat results.json)" >> "$GITHUB_OUTPUT"
-          exit "$code"
+          python scripts/release/checklist.py run --where ${{ matrix.where }} --output results.json
+          $code = $LASTEXITCODE
+          "${{ matrix.where }}=$(Get-Content -Raw results.json)" >> $env:GITHUB_OUTPUT
+          exit $code
 
   report:
     name: Checklist report

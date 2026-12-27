@@ -15,11 +15,6 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-# An account that another one starts does not bring its own folders along.
-$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
-$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-$env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Temp").FullName
-
 $app = "$env:LOCALAPPDATA\Programs\Glint"
 $data = "$env:LOCALAPPDATA\Glint\data"
 $config = "$env:APPDATA\Glint"
