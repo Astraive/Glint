@@ -17,7 +17,8 @@
 //!   capabilities, for every request again.
 //!
 //! - [`RendererSupervisor`] says what to do after a renderer died: load it again
-//!   after a pause, or leave the theme (RND-004).
+//!   after a pause, or leave the theme (RND-004). [`Engine`] says which engine
+//!   versions may run other people's themes (RND-010).
 //!
 //! The adapter has to ask: a CSP alone does not cover navigations and new
 //! windows, and an engine event alone does not cover `eval`. The table of what
@@ -31,6 +32,7 @@ pub mod bridge;
 mod lockdown;
 mod origin;
 mod policy;
+mod runtime;
 mod supervisor;
 
 pub use lockdown::{RESPONSE_HEADERS, WEBRTC_REMOVER, webview2_arguments};
@@ -39,6 +41,7 @@ pub use policy::{
     CONTENT_SECURITY_POLICY, Refusal, RefusalLog, RefusalReason, RendererPolicy, RequestKind,
     VIOLATION_REPORTER, WEBVIEW_PORT,
 };
+pub use runtime::{Engine, OutdatedRuntime};
 pub use supervisor::{
     FIRST_PAUSE, LONGEST_PAUSE, RecoveryAction, RendererSupervisor, STABLE_AFTER,
 };

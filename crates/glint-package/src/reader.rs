@@ -45,7 +45,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use cap_std::fs::{Dir, OpenOptions};
@@ -330,6 +330,29 @@ pub fn archive_files(
     Ok(hash_entries(&mut archive, &metas, limits, &[])?.files)
 }
 
+/// The content of every regular file of an archive that is part of this
+/// program, such as the bundled default theme. The structure is checked like
+/// that of any archive; the content rules are not applied again.
+///
+/// # Errors
+///
+/// Returns a [`PackageError`] when the bytes are not a readable archive.
+pub fn embedded_files(
+    archive: &[u8],
+    limits: &PackageLimits,
+) -> Result<BTreeMap<String, Vec<u8>>, PackageError> {
+    let mut archive = open_archive(Cursor::new(archive))?;
+    let metas = check_structure(&mut archive, limits)?;
+    let mut files = BTreeMap::new();
+    for meta in metas.iter().filter(|meta| !meta.is_dir) {
+        let entry = archive.by_index(meta.index).map_err(malformed)?;
+        let mut content = Vec::new();
+        bounded_copy(entry, meta, limits, None, &mut content)?;
+        files.insert(meta.path.clone(), content);
+    }
+    Ok(files)
+}
+
 /// The files of an archive, and the content of some.
 pub(crate) struct Entries {
     /// Every regular file.
@@ -397,13 +420,13 @@ fn hash_entries<R: Read + Seek>(
     Ok(Entries { files, texts })
 }
 
-fn open_archive(file: File) -> Result<ZipArchive<BufReader<File>>, PackageError> {
+fn open_archive<R: Read + Seek>(source: R) -> Result<ZipArchive<BufReader<R>>, PackageError> {
     // Known(0): never let the crate "detect" an offset, which would accept
     // data prepended before the archive (polyglot EXE+ZIP files).
     let config = Config {
         archive_offset: ArchiveOffset::Known(0),
     };
-    ZipArchive::with_config(config, BufReader::new(file)).map_err(malformed)
+    ZipArchive::with_config(config, BufReader::new(source)).map_err(malformed)
 }
 
 /// Step 1: open the caller's file and check the envelope without writing.

@@ -117,6 +117,7 @@ mod backend;
 mod behavior;
 mod catalog;
 mod conflicts;
+mod content;
 mod definition;
 mod entrypoint;
 mod error;
@@ -142,6 +143,7 @@ pub use catalog::{
 pub use conflicts::{
     ReservationDecision, ReservationDeferral, ReservationObservation, plan_reservation,
 };
+pub use content::{Bounds, ContentSource, RenderContext, SurfaceContent, SurfaceEvent};
 pub use definition::{
     DEFINITION_FIELDS, SurfaceCapabilities, SurfaceDefinition, parse_surface_id,
     surface_definitions,

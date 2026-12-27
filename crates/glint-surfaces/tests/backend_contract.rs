@@ -21,10 +21,11 @@ fn panel_with_reservation(reserve: Option<bool>) -> SurfaceDefinition {
 fn fake_host_can_hide_and_show_without_recreating() {
     let mut host = HeadlessBackend::with_placements([PlacementKind::Edge]);
     let panel = panel_with_reservation(Some(true));
-    host.create(&panel, SurfaceLayer::WithWindows).unwrap();
+    host.create(&panel, SurfaceLayer::WithWindows, None)
+        .unwrap();
     assert_eq!(host.reservations(), 0);
     assert_eq!(
-        host.create(&panel, SurfaceLayer::WithWindows)
+        host.create(&panel, SurfaceLayer::WithWindows, None)
             .unwrap_err()
             .kind,
         BackendErrorKind::Failure
@@ -51,8 +52,12 @@ fn fake_host_can_hide_and_show_without_recreating() {
 fn omitted_and_explicit_false_edge_reservations_stay_zero_through_lifecycle() {
     for reserve in [None, Some(false)] {
         let mut host = HeadlessBackend::new();
-        host.create(&panel_with_reservation(reserve), SurfaceLayer::WithWindows)
-            .unwrap();
+        host.create(
+            &panel_with_reservation(reserve),
+            SurfaceLayer::WithWindows,
+            None,
+        )
+        .unwrap();
         for _ in 0..2 {
             assert!(
                 !host.show("panel").unwrap().reserves_work_area,
@@ -77,7 +82,8 @@ fn non_edge_definitions_cannot_simulate_a_reservation() {
     // Even when a caller constructs a definition directly, only an edge can reserve.
     launcher.behavior.reserve_work_area = true;
     assert_eq!(launcher.placement.kind, PlacementKind::Floating);
-    host.create(&launcher, SurfaceLayer::WithWindows).unwrap();
+    host.create(&launcher, SurfaceLayer::WithWindows, None)
+        .unwrap();
     assert!(!host.show("launcher").unwrap().reserves_work_area);
     assert_eq!(host.reservations(), 0);
     host.destroy("launcher").unwrap();
@@ -100,7 +106,7 @@ fn capabilities_are_per_host_and_refusal_has_no_side_effects() {
         );
         assert!(!host.supports_placement(kind));
         assert_eq!(
-            host.create(&def, SurfaceLayer::WithWindows)
+            host.create(&def, SurfaceLayer::WithWindows, None)
                 .unwrap_err()
                 .kind,
             BackendErrorKind::Unsupported
@@ -110,7 +116,9 @@ fn capabilities_are_per_host_and_refusal_has_no_side_effects() {
         assert_eq!(host.reservations(), 0);
         let mut capable = HeadlessBackend::with_placements([kind]);
         assert!(capable.supports_placement(kind));
-        capable.create(&def, SurfaceLayer::WithWindows).unwrap();
+        capable
+            .create(&def, SurfaceLayer::WithWindows, None)
+            .unwrap();
         capable.destroy(&def.id).unwrap(); // hidden surface
     }
 }

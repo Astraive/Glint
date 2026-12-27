@@ -65,7 +65,7 @@ pub use path::{
 pub use profile::{ProfileArchive, pack_profile, portable_profile, read_profile_archive};
 pub use reader::{
     PackageCandidate, PackageFile, VerifiedPackageMetadata, archive_files, default_staging_root,
-    inspect_archive, inspect_archive_in, inspect_directory_in,
+    embedded_files, inspect_archive, inspect_archive_in, inspect_directory_in,
 };
 pub use seal::{remove_package_dir, seal_entry, unseal_entry, unseal_package_dir};
 pub use staging::{MAX_PACKAGE_PATH_LEN, check_path_len};
