@@ -135,12 +135,12 @@ fn the_adapter_reads_what_the_user_set() {
     assert_eq!(adapter.accessibility(), before);
 }
 
-/// A theme that says the opposite of every setting.
-const STUBBORN: &str =
-    ":root { --glint-motion-duration-fast: 900ms; --glint-font-size-base: 10px; \
-     --glint-text-secondary: #555555; }
+/// A theme that says the opposite of every setting, also with rules that are
+/// `!important` and more exact than those of the settings.
+const STUBBORN: &str = ":root:root { --glint-motion-duration-fast: 900ms !important; \
+     --glint-font-size-base: 10px !important; --glint-text-secondary: #555555 !important; }
 body { color: var(--glint-text-secondary); font-size: var(--glint-font-size-base);
-  animation: turn 2s linear infinite; }
+  animation: turn 2s linear infinite !important; }
 @keyframes turn { to { rotate: 1turn; } }";
 
 const LOOK: &str = "

@@ -14,7 +14,8 @@ while nothing happens.
 
 Of 24 December 2026, with debug builds, on GitHub's hosted runners
 ([run 51528918608](https://github.com/Astraive/Glint/actions/runs/51528918608)). Those are
-virtual machines without a graphics card.
+virtual machines without a graphics card. That run as a whole failed, in a later step of its
+Windows job that tests the manager's window; the measurements before it had finished.
 
 | | Ubuntu 26, image 20261214.36.1 | Windows Server 2025 (10.0.26100), image 20261213.340.1 |
 |---|---|---|

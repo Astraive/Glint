@@ -121,7 +121,7 @@ Non-CSS consumers (the SDK's `theme.tokens`) use the same names without the pref
 
 ## The user's accessibility settings
 
-What somebody asked their system for wins over the theme, over their own profile and over the page's styles (A11Y-004). `Accessibility` in `glint-schema` holds the settings and the rules:
+What somebody asked their system for wins over the theme, over their own profile and over the rules of the page's style sheets (A11Y-004). `Accessibility` in `glint-schema` holds the settings and the rules:
 
 | Setting | Read from | What changes |
 |---|---|---|
@@ -129,7 +129,13 @@ What somebody asked their system for wins over the theme, over their own profile
 | More contrast | Windows: contrast themes. GNOME: high contrast. macOS: Increase contrast | a colour in the pairs above that has less than 7:1 (4.5:1 for `focus.ring`) becomes black or white, whichever is clearer there; `border.*` takes the colour of `text.primary` |
 | Larger text | Windows: text size. GNOME: `text-scaling-factor`. macOS has none | `font.size.*` grows, up to three times, and the surface's window with it. In WebView2 the whole page grows by itself, so there only the window does |
 
-The core reads them with the capabilities, every 15 seconds, and they act in three places: in the resolved profile, where a value of the user's that does not count is `GLINT_RESOLVE_OVERRIDE_RESTRICTED`; in the size of the surfaces; and on the page. The bridge puts them there before the theme's first script, as a style sheet of `!important` rules on `--glint-*`, and gives the SDK the same tokens. An open page follows a change at once. A page that states colours or sizes of its own instead of tokens keeps those.
+The core reads them with the capabilities, every 15 seconds, and they act in three places: in the resolved profile, where a value of the user's that does not count is `GLINT_RESOLVE_OVERRIDE_RESTRICTED`; in the size of the surfaces; and on the page. The bridge puts them there before the theme's first script, as a style sheet of `!important` rules in the cascade layer `glint`, and gives the SDK the same tokens. An open page follows a change at once. A rule of the theme does not win against it, also not with `!important` and a more exact selector.
+
+Some ways are left. They take a theme that means to ignore its user, and none of them gives it any right:
+
+- colours or sizes of its own instead of tokens;
+- `!important` in a cascade layer of its own, or in the `style` of an element;
+- a script that replaces `document.adoptedStyleSheets`, or animates with `element.animate()`.
 
 No native host shows pages yet. Until then the preview is where they can be tried: its page has a switch for each.
 

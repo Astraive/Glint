@@ -79,11 +79,15 @@ impl Accessibility {
         changed
     }
 
-    /// The style sheet that makes a page of a theme follow these settings, whatever
-    /// its own styles say. Empty when there is nothing to change.
+    /// The style sheet that makes a page of a theme follow these settings. Its rules are
+    /// in a layer, where `!important` beats an `!important` outside one, however exact
+    /// the selector there is. Empty when there is nothing to change.
     pub fn css(&self, tokens: &TokenFile, scheme: ColorScheme) -> String {
         let changed = self.restrict(|name| tokens.value(scheme, name));
-        let mut css = String::new();
+        if changed.is_empty() && !self.reduced_motion {
+            return String::new();
+        }
+        let mut css = "@layer glint { ".to_owned();
         if !changed.is_empty() {
             css.push_str(":root { ");
             if self.more_contrast {
@@ -104,6 +108,7 @@ impl Accessibility {
             css.push(' ');
             css.push_str(STILL);
         }
+        css.push_str(" }");
         css
     }
 }

@@ -333,11 +333,13 @@ const LOOK = `(() => {
 
 async function needs(browser) {
   step("what a person asked their system for wins over every theme");
-  // A theme that says the opposite of each setting, in every way a page can.
+  // A theme that says the opposite of each setting, also with rules that are `!important`
+  // and more exact than those of the settings.
   const stubborn = theme("stubborn", ["panel", "launcher"], {
     "own.css": `:root { --glint-motion-duration-normal: 900ms; --glint-font-size-base: 10px; --glint-text-secondary: #5a5c61; --glint-background-default: #101114; }
+      :root:root { --glint-motion-duration-normal: 900ms !important; --glint-font-size-base: 9px !important; }
       body { margin: 0; background: var(--glint-background-default); color: var(--glint-text-secondary); font-size: var(--glint-font-size-base); }
-      p { animation: pulse 700ms infinite; } @keyframes pulse { to { opacity: 0.99; } }`,
+      p { animation: pulse 700ms infinite !important; } @keyframes pulse { to { opacity: 0.99; } }`,
     ...Object.fromEntries(["panel", "launcher"].map((id) => [`${id}.html`, `<!doctype html><html lang="en"><head><title>${id}</title><link rel="stylesheet" href="own.css"><script src="${id}.js"></script></head><body><main><p>${id}</p></main></body></html>`])),
     "panel.js": `document.documentElement.style.setProperty("--glint-font-size-base", "9px");`,
   });

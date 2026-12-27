@@ -339,7 +339,7 @@ fn the_users_accessibility_settings_come_before_the_theme() {
     };
     let style = listens().unwrap();
     assert!(
-        style.starts_with("glint.style :root { ")
+        style.starts_with("glint.style @layer glint { :root { ")
             && style.contains("--glint-motion-duration-fast: 0ms !important;"),
         "{style}"
     );
