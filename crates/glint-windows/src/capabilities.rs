@@ -27,11 +27,15 @@ pub enum WindowsCapabilityFamily {
     Apps,
     /// System-wide shortcuts through `RegisterHotKey`.
     Hotkey,
+    /// The pages of theme surfaces, in the WebView2 Runtime.
+    Surfaces,
+    /// A window between the wallpaper and the desktop's icons.
+    DesktopLayer,
 }
 
 impl WindowsCapabilityFamily {
     /// Every family, in map order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Wallpaper,
         Self::Appbar,
         Self::Overlay,
@@ -41,6 +45,8 @@ impl WindowsCapabilityFamily {
         Self::Network,
         Self::Apps,
         Self::Hotkey,
+        Self::Surfaces,
+        Self::DesktopLayer,
     ];
 
     const fn registry_ids(self) -> &'static [&'static str] {
@@ -56,6 +62,26 @@ impl WindowsCapabilityFamily {
             // yet; WIN-011 has to add one.
             Self::Apps => &[],
             Self::Hotkey => &["host.global-hotkey"],
+            // What a kind of surface needs beyond a window with a page is a
+            // capability of its own.
+            Self::Surfaces => &[
+                "surface.panel",
+                "surface.dock",
+                "surface.launcher",
+                "surface.control-center",
+                "surface.notification",
+                "surface.notification-center",
+                "surface.desktop",
+                "surface.calendar",
+                "surface.power-menu",
+                "surface.workspace-switcher",
+                "surface.window-switcher",
+                "surface.volume-osd",
+                "surface.brightness-osd",
+                "surface.media-overlay",
+                "surface.custom",
+            ],
+            Self::DesktopLayer => &["host.desktop-layer"],
         }
     }
 
@@ -64,7 +90,14 @@ impl WindowsCapabilityFamily {
     const fn has_provider(self) -> bool {
         matches!(
             self,
-            Self::Wallpaper | Self::Audio | Self::Battery | Self::PowerSource | Self::Network
+            Self::Wallpaper
+                | Self::Appbar
+                | Self::Overlay
+                | Self::Audio
+                | Self::Battery
+                | Self::PowerSource
+                | Self::Network
+                | Self::Surfaces
         )
     }
 }
@@ -240,12 +273,19 @@ mod tests {
             })
             .collect();
         let missing = Some(UnavailableKind::NotAdvertised);
+        let (surfaces, reported): (Vec<_>, Vec<_>) = reported
+            .into_iter()
+            .partition(|(id, _)| id.starts_with("surface."));
+        // Every kind that the catalog knows, and custom ones.
+        assert_eq!(surfaces.len(), glint_surfaces::CATALOG.len() + 1);
+        assert!(surfaces.iter().all(|(_, missing)| missing.is_none()));
         assert_eq!(
             reported,
             [
-                ("host.appbar".to_owned(), missing),
+                ("host.appbar".to_owned(), None),
+                ("host.desktop-layer".to_owned(), missing),
                 ("host.global-hotkey".to_owned(), missing),
-                ("host.transparent-overlay".to_owned(), missing),
+                ("host.transparent-overlay".to_owned(), None),
                 ("native.wallpaper.set".to_owned(), None),
                 ("system.audio.read".to_owned(), None),
                 ("system.audio.write".to_owned(), None),
