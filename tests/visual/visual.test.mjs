@@ -104,10 +104,7 @@ async function draw(folder, id, seen = readings) {
     onMessage: connect(mock.bridge),
   });
   await page.until("!document.querySelector('#root') || document.querySelector('#root').childElementCount > 0");
-  // The fonts are ready after a frame, and a page without scripts draws none by itself.
-  await page.evaluate(
-    "new Promise(requestAnimationFrame).then(() => document.fonts.ready).then(() => new Promise((done) => setTimeout(done, 500)))",
-  );
+  await page.evaluate("document.fonts.ready.then(() => new Promise((done) => setTimeout(done, 500)))");
   const started = performance.now();
   const picture = await page.screenshot();
   console.log(`${folder} ${id}: ${Math.round(performance.now() - started)} ms to draw`);
