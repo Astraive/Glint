@@ -38,7 +38,11 @@ fn round_trip(name: &str, built: bool, pages: &[(&str, &[&str])]) {
         theme(name, &["build"]);
     }
     let checked = theme(name, &["validate", "--strict"]);
-    assert_eq!(checked["data"]["warnings"], 0, "{checked:#}");
+    assert_eq!(
+        checked["data"]["warnings"],
+        serde_json::json!([]),
+        "{checked:#}"
+    );
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join(format!("{name}.glint"));
     let packed = theme(name, &["pack", "-o", file.to_str().unwrap()]);
