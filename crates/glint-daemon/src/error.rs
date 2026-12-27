@@ -125,6 +125,9 @@ pub enum DaemonError {
     Source(SourceError),
     /// Typed capability verdict, before the active state changed.
     ActivationRefused(Box<glint_platform::ActivationRefusal>),
+    /// The host's engine is too old for a theme that is not Glint's own
+    /// (RND-010). Says how to update it.
+    EngineTooOld(String),
     /// A theme operation's arguments are unusable.
     InvalidRequest(String),
     /// This daemon does not perform the named theme operation.
@@ -152,7 +155,9 @@ impl DaemonError {
             DaemonError::DefaultThemeInvalid(_) => ErrorCode::DefaultThemeInvalid,
             DaemonError::Flush(_) => ErrorCode::FlushFailed,
             DaemonError::Operation(_) | DaemonError::Source(_) => ErrorCode::OperationFailed,
-            DaemonError::ActivationRefused(_) => ErrorCode::ThemeIncompatible,
+            DaemonError::ActivationRefused(_) | DaemonError::EngineTooOld(_) => {
+                ErrorCode::ThemeIncompatible
+            }
             DaemonError::InvalidRequest(_) => ErrorCode::InvalidRequest,
             DaemonError::OperationUnsupported(_) => ErrorCode::OperationUnsupported,
             DaemonError::Apply(_) => ErrorCode::ApplyFailed,
@@ -180,9 +185,9 @@ impl DaemonError {
             {
                 ErrorCategory::PermissionDenied
             }
-            DaemonError::ActivationRefused(_) | DaemonError::OperationUnsupported(_) => {
-                ErrorCategory::Unsupported
-            }
+            DaemonError::ActivationRefused(_)
+            | DaemonError::EngineTooOld(_)
+            | DaemonError::OperationUnsupported(_) => ErrorCategory::Unsupported,
             DaemonError::Apply(error) => error.category(),
             DaemonError::NativeNotApproved(_) | DaemonError::PermissionNotApproved(_) => {
                 ErrorCategory::PermissionDenied
@@ -271,7 +276,9 @@ impl fmt::Display for DaemonError {
             DaemonError::Operation(error) => write!(f, "{error}"),
             DaemonError::Source(error) => write!(f, "{error}"),
             DaemonError::ActivationRefused(refusal) => write!(f, "{refusal}"),
-            DaemonError::InvalidRequest(detail) => f.write_str(detail),
+            DaemonError::EngineTooOld(detail) | DaemonError::InvalidRequest(detail) => {
+                f.write_str(detail)
+            }
             DaemonError::OperationUnsupported(name) => {
                 write!(f, "this daemon does not perform `{name}` operations")
             }

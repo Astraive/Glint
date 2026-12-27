@@ -11,14 +11,15 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use glint_installer::{InstallerFailure, RecoveryReport, RollbackReport, SurfaceHost};
 use glint_platform::{
-    ActivationRefusal, ActivationReport, Capability, CapabilityError, CapabilityId,
+    Accessibility, ActivationRefusal, ActivationReport, Capability, CapabilityError, CapabilityId,
 };
 use glint_schema::{AppConfig, ConfigDiagnostic, ConfigErrorCode};
 use glint_storage::{ActiveTheme, GlintPaths};
-use glint_surfaces::{SurfaceDefinition, SurfaceGrants, SurfacePlaces};
+use glint_surfaces::{SurfaceContent, SurfaceDefinition, SurfaceGrants, SurfacePlaces};
 
 use crate::apply::{ApplyRequest, DesiredState};
 use crate::error::{DaemonError, refusal_failure};
@@ -79,6 +80,11 @@ pub trait DaemonService {
     /// [`ErrorCode::DefaultThemeInvalid`](crate::ErrorCode::DefaultThemeInvalid)
     /// or [`ErrorCode::InvalidState`](crate::ErrorCode::InvalidState).
     fn select_theme(&mut self) -> Result<ThemeSelection, DaemonError>;
+
+    /// With a reason, present and activate nothing but the bundled default theme
+    /// from now on: the host's engine is too old for other people's code
+    /// (RND-010).
+    fn set_bundled_only(&mut self, _reason: Option<String>) {}
 
     /// Where the daemon is in its lifecycle.
     fn status(&self) -> DaemonStatus;
@@ -245,6 +251,8 @@ pub struct CapabilityReport {
     pub usable: usize,
     /// What it advertises.
     pub capabilities: Vec<Capability>,
+    /// The user's accessibility settings, as the adapter read them.
+    pub accessibility: Accessibility,
     /// The discovery error, if discovery failed (nothing is usable then).
     pub adapter_error: Option<CapabilityError>,
 }
@@ -295,6 +303,12 @@ pub enum FallbackReason {
         /// How they differ.
         detail: String,
     },
+    /// The host's engine is too old for a theme that is not Glint's own
+    /// (RND-010).
+    EngineTooOld {
+        /// Its version, the oldest accepted one and how to update.
+        detail: String,
+    },
     /// The active profile could not be loaded.
     ProfileUnusable {
         /// What went wrong.
@@ -313,6 +327,7 @@ impl FallbackReason {
             FallbackReason::IntegrityFailed { .. } => "integrity-failed",
             FallbackReason::Unreadable { .. } => "package-unreadable",
             FallbackReason::LockDrift { .. } => "lock-drift",
+            FallbackReason::EngineTooOld { .. } => "engine-too-old",
             FallbackReason::ProfileUnusable { .. } => "profile-unusable",
         }
     }
@@ -323,6 +338,7 @@ impl FallbackReason {
         match self {
             FallbackReason::NoActiveTheme
             | FallbackReason::Unreadable { .. }
+            | FallbackReason::EngineTooOld { .. }
             | FallbackReason::ProfileUnusable { .. } => None,
             FallbackReason::NotInstalled { .. } => Some(InstallerFailure::SourceNotFound),
             FallbackReason::ManifestUnusable { .. } => Some(InstallerFailure::InvalidManifest),
@@ -358,6 +374,7 @@ impl fmt::Display for FallbackReason {
             FallbackReason::LockDrift { detail } => {
                 write!(f, "the active theme is not the locked release: {detail}")
             }
+            FallbackReason::EngineTooOld { detail } => f.write_str(detail),
             FallbackReason::ProfileUnusable { detail } => {
                 write!(f, "the active profile cannot be loaded: {detail}")
             }
@@ -422,6 +439,9 @@ pub struct ThemeSelection {
     /// The user's places for single monitors and workspaces, of those surfaces
     /// that have any (PRF-005).
     pub places: BTreeMap<String, SurfacePlaces>,
+    /// The release behind each of them, by surface ID, for a host that shows
+    /// its page.
+    pub contents: BTreeMap<String, Arc<SurfaceContent>>,
     /// Resolved surfaces left out because their capability is unusable.
     pub skipped: Vec<SkippedSurface>,
     /// Per-surface diagnostics, lock drift and the offered migration.
@@ -429,6 +449,11 @@ pub struct ThemeSelection {
 }
 
 impl ThemeSelection {
+    /// Whether every surface comes from the bundled default theme.
+    pub fn is_all_bundled(&self) -> bool {
+        self.contents.values().all(|content| content.is_bundled())
+    }
+
     /// True when the bundled default theme stands in for the active one.
     pub fn is_fallback(&self) -> bool {
         matches!(self.origin, ThemeOrigin::BundledDefault { .. })

@@ -265,9 +265,10 @@ impl SurfaceBackend for ObservedBackend {
         &mut self,
         definition: &SurfaceDefinition,
         layer: SurfaceLayer,
+        content: Option<&std::sync::Arc<glint_surfaces::SurfaceContent>>,
     ) -> Result<(), BackendError> {
         self.attempts.push((definition.id.clone(), "create"));
-        self.inner.create(definition, layer)
+        self.inner.create(definition, layer, content)
     }
 
     fn show(&mut self, id: &str) -> Result<glint_shell::BackendSurface, BackendError> {
@@ -437,7 +438,7 @@ fn an_overlay_offer_does_not_change_an_existing_owned_reservation() {
     let mut backend = ObservedBackend::new(ReservationObservation::Conflict);
     backend
         .inner
-        .create(&reserving_edge("panel"), SurfaceLayer::WithWindows)
+        .create(&reserving_edge("panel"), SurfaceLayer::WithWindows, None)
         .unwrap();
     backend.inner.show("panel").unwrap();
     let mut shell = Shell::new(backend);
@@ -648,8 +649,9 @@ impl SurfaceBackend for OneEdge {
         &mut self,
         definition: &SurfaceDefinition,
         layer: SurfaceLayer,
+        content: Option<&std::sync::Arc<glint_surfaces::SurfaceContent>>,
     ) -> Result<(), BackendError> {
-        self.0.create(definition, layer)
+        self.0.create(definition, layer, content)
     }
 
     fn show(&mut self, id: &str) -> Result<glint_shell::BackendSurface, BackendError> {

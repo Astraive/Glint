@@ -169,8 +169,9 @@ impl SurfaceBackend for Unmarked {
         &mut self,
         definition: &SurfaceDefinition,
         layer: SurfaceLayer,
+        content: Option<&std::sync::Arc<glint_surfaces::SurfaceContent>>,
     ) -> Result<(), BackendError> {
-        self.0.create(definition, layer)
+        self.0.create(definition, layer, content)
     }
     fn show(&mut self, id: &str) -> Result<BackendSurface, BackendError> {
         self.0.show(id)
