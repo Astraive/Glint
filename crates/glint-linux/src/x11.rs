@@ -282,7 +282,8 @@ impl Desktop {
         read().map_err(|e| broken(&e))
     }
 
-    /// The windows that the window manager lists, oldest first.
+    /// The programs' windows that the window manager lists, oldest first. Docks
+    /// and the desktop itself are in its list as well, but are no such windows.
     ///
     /// # Errors
     ///
@@ -294,7 +295,7 @@ impl Desktop {
             let mut windows = Vec::new();
             for id in self.numbers(self.root, self.atoms._NET_CLIENT_LIST)? {
                 match self.window(id, active == Some(id)) {
-                    Ok(window) => windows.push(window),
+                    Ok(window) => windows.extend(window),
                     // It was closed meanwhile.
                     Err(ReplyError::X11Error(_)) => {}
                     Err(error) => return Err(error),
@@ -305,7 +306,17 @@ impl Desktop {
         read().map_err(|e| broken(&e))
     }
 
-    fn window(&self, id: WindowId, active: bool) -> Result<Window, ReplyError> {
+    fn window(&self, id: WindowId, active: bool) -> Result<Option<Window>, ReplyError> {
+        let kinds = self.numbers(id, self.atoms._NET_WM_WINDOW_TYPE)?;
+        if kinds.iter().any(|kind| {
+            [
+                self.atoms._NET_WM_WINDOW_TYPE_DOCK,
+                self.atoms._NET_WM_WINDOW_TYPE_DESKTOP,
+            ]
+            .contains(kind)
+        }) {
+            return Ok(None);
+        }
         let class = self
             .connection
             .get_property(false, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)?
@@ -318,7 +329,7 @@ impl Desktop {
             .filter(|name| !name.is_empty())
             .map(|name| String::from_utf8_lossy(name).into_owned());
         let states = self.numbers(id, self.atoms._NET_WM_STATE)?;
-        Ok(Window {
+        Ok(Some(Window {
             id,
             app,
             workspace: self
@@ -327,7 +338,7 @@ impl Desktop {
                 .and_then(|workspace| workspace.checked_add(1)),
             active,
             fullscreen: states.contains(&self.atoms._NET_WM_STATE_FULLSCREEN),
-        })
+        }))
     }
 
     /// The active workspace and how many there are.
@@ -470,6 +481,7 @@ impl Desktop {
                 Level::Above => atoms._NET_WM_STATE_ABOVE,
             };
             self.tell(window, state, [ADD, atoms._NET_WM_STATE_STICKY, level, 1])?;
+            self.tell(window, atoms._NET_WM_DESKTOP, [EVERY_WORKSPACE, 1, 0, 0])?;
             let area = ConfigureWindowAux::new()
                 .x(area.x)
                 .y(area.y)
