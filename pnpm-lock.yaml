@@ -58,6 +58,56 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2))
 
+  examples/react-theme:
+    dependencies:
+      '@glint/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@glint/theme-build':
+        specifier: workspace:*
+        version: link:../../packages/theme-build
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+
+  examples/widget:
+    dependencies:
+      '@glint/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@glint/theme-build':
+        specifier: workspace:*
+        version: link:../../packages/theme-build
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+
   packages/sdk:
     dependencies:
       '@glint/types':
@@ -126,6 +176,15 @@ importers:
       typescript:
         specifier: 7.1.2
         version: 7.1.2
+
+  tests/visual:
+    dependencies:
+      '@glint/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@glint/theme-build':
+        specifier: workspace:*
+        version: link:../../packages/theme-build
 
   themes/default:
     dependencies:
