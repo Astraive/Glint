@@ -67,15 +67,15 @@ stopped() { # stopped <reason>
   wait_for "it stopped cleanly, $1" said "shutdown $1"
   wait_for "no page is left" is "$before" pages
 }
-# Without the default theme's clock, which lies on the desktop.
+# Without the default theme's clock, whose level is negative.
 windows() { "$session" windows "$core" | sed '/^-/d'; }
 count_windows() { windows | wc -l | tr -d ' '; }
-drawn() { # drawn <name>
+drawn() { # drawn <name>: there is something on the panel
   screencapture -x "$out/macos-$1.png"
-  local light
-  light=$("$session" light "$out/macos-$1.png" 0 "$bar" "$width" "$panel")
-  # Its text is light, the rest is not.
-  [ "$light" -gt 60 ] && [ "$light" -lt $((width * panel / 4)) ]
+  [ "$("$session" drawing "$out/macos-$1.png" 0 "$bar" "$width" "$panel")" -gt 60 ]
+}
+clock_drawn() { # on the desktop, at the right and beside the Dock
+  [ "$("$session" drawing "$out/macos-panel.png" $((width - 280)) 500 240 480)" -gt 500 ]
 }
 trap 'kill "$core" 2> /dev/null || true; rm -rf "$work"' EXIT
 
@@ -90,6 +90,7 @@ section "the default panel below the menu bar"
 start_core
 wait_for "the panel is there" is "3 ${width}x$panel+0+$bar" windows
 wait_for "its page is drawn" drawn panel
+wait_for "the clock lies on the desktop" clock_drawn
 check "another application is still active" "$("$session" front)" "$front"
 grep -E 'warning|error|surface' "$log" | sed 's/^/       /' || true
 

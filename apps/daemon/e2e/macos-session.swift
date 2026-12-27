@@ -30,17 +30,22 @@ case "screen":  // width of the main display and height of its menu bar
   guard let screen = NSScreen.screens.first else { fail("no display") }
   let below = screen.visibleFrame.maxY
   print("\(Int(screen.frame.width)) \(Int(screen.frame.height - below))")
-case "light":  // light <picture> <x> <y> <width> <height>: light points of that part
+case "drawing":  // drawing <picture> <x> <y> <width> <height>: points unlike the first one
   guard let picture = NSBitmapImageRep(data: (try? Data(contentsOf: URL(fileURLWithPath: arguments[2]))) ?? Data()),
     let screen = NSScreen.screens.first
   else { fail("no picture") }
   let scale = Double(picture.pixelsWide) / Double(screen.frame.width)
+  func brightness(_ x: Int, _ y: Int) -> Double {
+    let color = picture.colorAt(x: Int(Double(x) * scale), y: Int(Double(y) * scale))?
+      .usingColorSpace(.deviceRGB)
+    guard let color else { return 0 }
+    return Double(color.redComponent + color.greenComponent + color.blueComponent) / 3
+  }
+  let first = brightness(number(3), number(4))
   var count = 0
   for y in number(4)..<(number(4) + number(6)) {
-    for x in number(3)..<(number(3) + number(5)) {
-      let color = picture.colorAt(x: Int(Double(x) * scale), y: Int(Double(y) * scale))?
-        .usingColorSpace(.deviceRGB)
-      if let color, color.redComponent + color.greenComponent + color.blueComponent > 1.8 { count += 1 }
+    for x in number(3)..<(number(3) + number(5)) where abs(brightness(x, y) - first) > 0.4 {
+      count += 1
     }
   }
   print(count)
