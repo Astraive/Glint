@@ -56,7 +56,7 @@ not part of v1.
 | Key | Type | Default | Security-relevant (safe direction) |
 |---|---|---|---|
 | `schema_version` | integer, optional | `1` | |
-| `app.startup` | `"user-session"` or `"manual"` | `"user-session"` | |
+| `app.startup` | `"user-session"` or `"manual"` | `"user-session"` | whether the installed Glint [starts at sign-in](core-runtime.md#starting-at-sign-in-and-leaving-cor-008) |
 | `app.locale` | `"system"` or a language tag | `"system"` | |
 | `network.offline` | boolean: Glint asks no server for anything ([what still works](git-sources.md#offline-and-private)) | `false` | |
 | `registry.default` | registry name | `"official"` | |

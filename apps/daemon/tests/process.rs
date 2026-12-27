@@ -116,3 +116,34 @@ fn a_boot_failure_is_reported_with_its_stage_and_code() {
     assert!(stdout.contains("error GLINT_CORE_PATHS_UNAVAILABLE at resolve-paths"));
     assert!(stdout.contains("state starting:resolve-paths -> failed:resolve-paths"));
 }
+
+#[test]
+fn stop_and_uninstall_end_the_core_and_keep_the_users_data() {
+    let home = glint_home();
+    for argument in ["--stop", "--uninstall"] {
+        let mut core = Daemon::spawn(home.path());
+        core.wait_ready();
+        let output = run_once(home.path(), &[argument]);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(0), "{stdout}");
+        assert!(stdout.contains("the core stopped"), "{stdout}");
+        // It was already gone when the other launch ended.
+        let (code, out) = core.finish();
+        assert_eq!(code, Some(0), "{out}");
+        assert!(home.path().join("data").join("glint.sqlite3").is_file());
+
+        let again = run_once(home.path(), &[argument]);
+        let stdout = String::from_utf8_lossy(&again.stdout);
+        assert_eq!(again.status.code(), Some(0), "{stdout}");
+        assert!(stdout.contains("no core runs"), "{stdout}");
+    }
+}
+
+/// `--uninstall` where Glint was never started creates nothing.
+#[test]
+fn uninstall_without_a_first_start_leaves_no_trace() {
+    let home = glint_home();
+    let output = run_once(home.path(), &["--uninstall"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
+}

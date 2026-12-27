@@ -86,15 +86,16 @@ use glint_installer::NativeAdapter;
 pub use error::{CoreError, ErrorCode};
 pub use glint_daemon::{
     ActivationTarget, ApplyRequest, ApplyTarget, Daemon, DaemonService, DesiredState,
-    ThemeOperation, ThemeOutcome,
+    ThemeOperation, ThemeOutcome, UserConfig,
 };
 pub use glint_ipc::{IpcError, ServerHandle as IpcServer, StatusReply as IpcStatus};
 pub use glint_platform::{PlatformAdapter, PlatformRegistry, PlatformSession};
+pub use glint_schema::Startup;
 pub use glint_shell::{DesktopContext, FullscreenApp, HeadlessBackend, Shell, ShellService};
-pub use glint_storage::GlintPaths;
+pub use glint_storage::{GlintPaths, PathSource};
 pub use handoff::{
     HANDOFF_WAIT, HandoffError, IntentError, LaunchIntent, MANAGER_LINK, ManagerProgram, describe,
-    hand_over,
+    hand_over, stop_running_core,
 };
 pub use instance::{InstanceError, InstanceLock, InstanceOwner, InstanceProbe, probe_instance};
 pub use ipc::{

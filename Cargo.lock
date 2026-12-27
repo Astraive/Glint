@@ -1323,6 +1323,7 @@ dependencies = [
  "glint-linux",
  "glint-macos",
  "glint-package",
+ "glint-platform",
  "glint-storage",
  "glint-system",
  "glint-windows",
