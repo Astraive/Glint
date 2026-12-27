@@ -43,8 +43,9 @@ jobs:
       - name: Install pinned Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
       - name: Try the docks with real window managers
+        shell: bash # with pipefail
         run: |
-          X11_TESTS=$(cargo test --locked -p glint-linux --test x11 --no-run --message-format=json |
+          X11_TESTS=$(cargo test --locked -p glint-linux --test x11 --no-run --message-format=json-render-diagnostics |
             jq -r 'select(.executable and .target.name == "x11") | .executable')
           export X11_TESTS
           crates/glint-linux/tests/x11-window-managers.sh openbox xfwm4 icewm
