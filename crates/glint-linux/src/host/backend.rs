@@ -191,11 +191,8 @@ impl SurfaceBackend for LinuxSurfaces {
         &self,
         definition: &SurfaceDefinition,
     ) -> Result<ReservationObservation, BackendError> {
-        if let Some(limit) = self.plan.limit() {
-            return Err(backend_error(limit));
-        }
-        let definition = definition.clone();
-        self.ask(move |ui| ui.observe_reservation(&definition))
+        let edge = window::edge(definition.placement.anchor);
+        self.ask(move |ui| ui.observe_reservation(edge))
     }
 
     fn create(
@@ -483,32 +480,21 @@ impl Ui {
         })
     }
 
-    fn observe_reservation(
-        &self,
-        definition: &SurfaceDefinition,
-    ) -> Result<ReservationObservation, BackendError> {
-        let Some(desktop) = &self.desktop else {
-            // The compositor puts one exclusive zone beside the other.
-            return Ok(ReservationObservation::Free);
-        };
-        if !desktop
-            .reserves_work_area()
-            .map_err(|error| backend_error(&error))?
-        {
-            return Ok(ReservationObservation::Unknown);
-        }
-        // X11 docks do not stack: two at one edge cover each other.
-        let edge = window::edge(definition.placement.anchor);
-        Ok(
-            if desktop
-                .is_edge_taken(edge)
-                .map_err(|error| backend_error(&error))?
-            {
-                ReservationObservation::Conflict
-            } else {
-                ReservationObservation::Free
-            },
-        )
+    /// Whether another bar is in the way. Where nobody can reserve space none is,
+    /// and [`show`](Self::show) says that nothing was reserved.
+    fn observe_reservation(&self, edge: x11::Edge) -> Result<ReservationObservation, BackendError> {
+        // A Wayland compositor puts one exclusive zone beside the other. X11
+        // docks do not stack: two at one edge cover each other.
+        let taken = self
+            .desktop
+            .as_ref()
+            .map_or(Ok(false), |desktop| desktop.is_edge_taken(edge))
+            .map_err(|error| backend_error(&error))?;
+        Ok(if taken {
+            ReservationObservation::Conflict
+        } else {
+            ReservationObservation::Free
+        })
     }
 
     fn create(
@@ -563,7 +549,7 @@ impl Ui {
                 &self.plan,
                 definition,
                 surface.layer,
-                &surface.content.name,
+                &surface.content,
                 &place,
                 &document.view,
                 &reporter,

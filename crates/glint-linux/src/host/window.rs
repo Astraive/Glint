@@ -7,8 +7,8 @@ use glint_platform::CapabilityError;
 use glint_surfaces::{
     Anchor, BackendError, BackendErrorKind, DismissTrigger, DisplayGeometry, DisplayRotation,
     DisplayTopology, FocusPolicy, LayoutRequest, LogicalPoint, LogicalRect, MonitorTarget,
-    PhysicalInsets, PhysicalRect, PlacementKind, ResolvedPlacement, SurfaceDefinition,
-    SurfaceLayer, SurfacePlacement,
+    PhysicalInsets, PhysicalRect, PlacementKind, ResolvedPlacement, SurfaceContent,
+    SurfaceDefinition, SurfaceLayer, SurfacePlacement,
 };
 use gtk4::{cairo, gdk, glib, prelude::*};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -134,19 +134,22 @@ pub(super) fn build(
     plan: &HostPlan,
     definition: &SurfaceDefinition,
     layer: SurfaceLayer,
-    theme: &str,
+    content: &SurfaceContent,
     (display, place): &(Display, ResolvedPlacement),
-    content: &impl IsA<gtk4::Widget>,
+    page: &impl IsA<gtk4::Widget>,
     events: &Rc<impl WindowEvents + 'static>,
 ) -> gtk4::Window {
     let window = gtk4::Window::new();
     window.add_css_class("glint-surface");
-    window.set_title(Some(&format!("Glint: {} ({theme})", definition.id)));
+    window.set_title(Some(&format!(
+        "Glint: {} ({})",
+        definition.id, content.name
+    )));
     window.set_decorated(plan.mode() == HostMode::Window);
     let size = |length: f64| length.round() as i32;
     let (width, height) = (size(place.bounds.width), size(place.bounds.height));
     window.set_default_size(width, height);
-    window.set_child(Some(&marked(plan, definition, layer, theme, content)));
+    window.set_child(Some(&marked(plan, definition, layer, content, page)));
 
     if plan.mode() == HostMode::LayerShell {
         attach(&window, definition, layer, place, (width, height));
@@ -256,21 +259,23 @@ pub(super) fn load_style() {
     }
 }
 
-/// `content` with Glint's mark beside it where the rules ask for one (SEC-003):
-/// on a surface that stays above others or takes the keyboard. An ordinary
-/// window that stands in for a panel says why it is one.
+/// `page` with Glint's mark beside it where the rules ask for one (SEC-003): on
+/// a surface that stays above others or takes the keyboard, except for the
+/// panels of Glint's own default theme. An ordinary window that stands in for a
+/// panel says why it is one.
 fn marked(
     plan: &HostPlan,
     definition: &SurfaceDefinition,
     layer: SurfaceLayer,
-    theme: &str,
-    content: &impl IsA<gtk4::Widget>,
+    content: &SurfaceContent,
+    page: &impl IsA<gtk4::Widget>,
 ) -> gtk4::Widget {
-    let needed = layer == SurfaceLayer::AboveWindows
-        || definition.behavior.focus == FocusPolicy::Exclusive
-        || plan.limit().is_some();
-    if !needed {
-        return content.clone().upcast();
+    let own_bar = content.is_bundled() && definition.placement.kind == PlacementKind::Edge;
+    let needed = !own_bar
+        && (layer == SurfaceLayer::AboveWindows
+            || definition.behavior.focus == FocusPolicy::Exclusive);
+    if !needed && plan.limit().is_none() {
+        return page.clone().upcast();
     }
     // Beside a panel at the top or bottom, which has no height to spare.
     let beside = definition.placement.kind == PlacementKind::Edge
@@ -278,7 +283,7 @@ fn marked(
             definition.placement.anchor,
             Some(Anchor::Top | Anchor::Bottom)
         );
-    let mut text = format!("Glint \u{b7} {theme}");
+    let mut text = format!("Glint \u{b7} {}", content.name);
     if let Some(limit) = plan.limit() {
         text = format!("{text}. {}", limit.message());
     }
@@ -295,9 +300,9 @@ fn marked(
         gtk4::Box::new(gtk4::Orientation::Vertical, 0)
     };
     rows.append(&mark);
-    content.set_hexpand(true);
-    content.set_vexpand(true);
-    rows.append(content);
+    page.set_hexpand(true);
+    page.set_vexpand(true);
+    rows.append(page);
     rows.upcast()
 }
 
@@ -432,7 +437,8 @@ pub(super) fn show(
         _ => x11::Role::Utility,
     };
     desktop.describe(id, role).map_err(refused)?;
-    let strut = reserve.then(|| {
+    let honoured = reserve && desktop.reserves_work_area().map_err(refused)?;
+    let strut = honoured.then(|| {
         let displays: Vec<x11::Rect> = displays
             .iter()
             .map(|display| {
