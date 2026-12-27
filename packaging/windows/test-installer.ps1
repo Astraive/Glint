@@ -148,4 +148,7 @@ Assert (Test-Path "$data\glint.sqlite3") 'the themes and settings of the user ar
 $after = Get-Desktop
 Write-Host $after
 Assert ($after -eq $before) 'work area, wallpaper, startup entries and file type are as before'
-Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Glint", $work
+# What packaging/README.md says for a user who wants these gone as well.
+icacls "$data\store" /remove:d '*S-1-1-0' /T /Q | Out-Null
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Glint", $config, $work
+Assert (-not (Test-Path "$env:LOCALAPPDATA\Glint")) 'the themes and settings go too when the user wants that'

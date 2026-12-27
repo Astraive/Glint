@@ -68,3 +68,10 @@ start
 running && fail '--uninstall left the core running'
 [ -f "$data/glint.sqlite3" ] || fail '--uninstall removed the user data'
 echo 'ok: --uninstall stops the core, removes the entry and keeps the user data'
+
+# What packaging/README.md says for a user who wants these gone as well.
+chmod -R u+w "$data"
+rm -r "$data"
+rm -rf "$config"
+[ ! -e "$data" ] || fail 'the user data is still there'
+echo 'ok: the themes and settings go too when the user wants that'
