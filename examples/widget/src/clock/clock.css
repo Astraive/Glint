@@ -1,0 +1,86 @@
+@import "virtual:glint/tokens.css";
+
+@font-face {
+  font-family: "Mercury Digits";
+  src: url("./mercury-digits.woff2") format("woff2");
+  font-display: block;
+}
+
+/* A registered property can move, which a gradient alone cannot. */
+@property --turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  color: var(--glint-text-primary);
+  font: var(--glint-font-size-base) / var(--glint-font-line-height-base) var(--glint-font-family-base);
+  text-align: center;
+}
+
+.clock {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 28px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 26%, var(--glint-surface-overlay), var(--glint-surface-default) 60%);
+}
+
+.clock time {
+  font-family: "Mercury Digits", var(--glint-font-family-mono);
+  font-size: 56px;
+  line-height: 1;
+}
+
+/* Chrome that shines at the minute hand. */
+.ring {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from calc(var(--minute) * 6deg - 60deg + var(--turn)),
+    var(--glint-accent-subtle),
+    var(--glint-accent-default) 40deg,
+    var(--glint-text-primary) 60deg,
+    var(--glint-accent-default) 80deg,
+    var(--glint-accent-subtle) 150deg,
+    var(--glint-border-default) 260deg,
+    var(--glint-accent-subtle)
+  );
+  mask: radial-gradient(farthest-side, #0000 calc(100% - 7px), #000 calc(100% - 6px));
+}
+
+/* The light sways once when the clock appears and then stays where it belongs:
+   something on the desktop all day must not keep the graphics card awake. */
+@media (prefers-reduced-motion: no-preference) {
+  .ring {
+    animation: arrive 1200ms var(--glint-motion-easing-emphasized);
+  }
+}
+
+@keyframes arrive {
+  from {
+    --turn: -140deg;
+    opacity: 0;
+  }
+}
+
+.muted {
+  color: var(--glint-text-muted);
+}

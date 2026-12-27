@@ -1,0 +1,92 @@
+/* The values of theme/tokens.json that these pages use. Without a build nothing
+   copies them, so change them in both places. */
+:root {
+  --glint-background-default: #141518;
+  --glint-surface-default: #1b1c20;
+  --glint-surface-raised: #24262b;
+  --glint-border-default: #3b3e45;
+  --glint-text-primary: #f5f6f7;
+  --glint-text-secondary: #c4c7cd;
+  --glint-text-muted: #a9adb5;
+  --glint-font-family-base: system-ui, "Segoe UI", Ubuntu, Cantarell, "Noto Sans", sans-serif;
+  /* Pencil strokes on paper: thin lines, close together, slightly turned. */
+  --strokes: repeating-linear-gradient(112deg, #ffffff0a 0 1px, #0000 1px 5px);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--strokes), var(--glint-surface-default);
+  color: var(--glint-text-primary);
+  font: 400 13px/1.4 var(--glint-font-family-base);
+}
+
+h1,
+h2,
+p,
+dl,
+dd {
+  margin: 0;
+}
+
+.panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 100%;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--glint-border-default);
+}
+
+/* A lead, sharpened. */
+.lead {
+  display: inline-block;
+  width: 34px;
+  height: 8px;
+  margin-inline-end: 8px;
+  background: linear-gradient(#c4c7cd, #f5f6f7 40%, #5b5f68);
+  clip-path: polygon(0 0, 74% 0, 100% 50%, 74% 100%, 0 100%);
+}
+
+.launcher {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  height: 100%;
+  padding: 24px;
+  border: 1px solid var(--glint-border-default);
+}
+
+.launcher h1 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  align-items: baseline;
+}
+
+.keys dt {
+  padding: 2px 8px;
+  border: 1px solid var(--glint-border-default);
+  border-radius: 4px;
+  background: var(--glint-surface-raised);
+  color: var(--glint-text-secondary);
+}
+
+.muted {
+  color: var(--glint-text-muted);
+}

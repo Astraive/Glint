@@ -4,67 +4,24 @@
 //!
 //! The ignored tests need Node.js and `pnpm install` for the creator, and a
 //! Chrome or Edge that shows the pages; CI runs them with `-- --ignored` on Linux
-//! and Windows. The browser stands in for a surface: it gets the files from the
-//! same `AssetOrigin` and with the same policy as a surface would, over HTTP.
+//! and Windows.
 
 mod support;
 
-use std::fs;
 use std::path::Path;
-use std::process::Command;
 
-use glint_installer::{InstalledPackage, Installer};
-use glint_storage::GlintPaths;
-use serde_json::{Value, json};
+use glint_installer::InstalledPackage;
+use serde_json::json;
+use support::handover;
 use support::home::Home;
 use support::pages::check_pages;
-use support::project::{Project, files};
-
-/// `glint ARGS --json` for somebody who has only Glint: `PATH` leads nowhere.
-fn consumer(home: &Home, args: &[&str]) -> Value {
-    let nowhere = home.work().join("empty");
-    fs::create_dir_all(&nowhere).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_glint"))
-        .args(args)
-        .arg("--json")
-        .env("GLINT_HOME", home.root())
-        .env("PATH", &nowhere)
-        .current_dir(home.work())
-        .output()
-        .unwrap();
-    let text = String::from_utf8(output.stdout).unwrap();
-    assert!(output.status.success(), "{args:?}\n{text}");
-    serde_json::from_str::<Value>(&text).unwrap()["data"].clone()
-}
+use support::project::Project;
 
 /// Packs `project`, gives the one file to a consumer and imports it there.
 fn hand_over(project: &Project, home: &Home) -> InstalledPackage {
     let file = project.path().join("theme-to-give.glint");
     let packed = project.theme(&["pack", "-o", file.to_str().unwrap()], None, 0);
-    assert_eq!(packed["data"]["warnings"], 0);
-    let given = home.work().join("given.glint");
-    // Two temporary folders can be on two disks.
-    fs::copy(&file, &given).unwrap();
-
-    let imported = consumer(home, &["theme", "import", "given.glint"]);
-    assert_eq!(imported["package"]["digest"], packed["data"]["sha256"]);
-    let mut installed = Installer::open(&GlintPaths::under_root(home.root()).unwrap())
-        .unwrap()
-        .installed()
-        .unwrap();
-    assert_eq!(installed.len(), 1);
-    let installed = installed.remove(0);
-    let id = packed["data"]["package"]["id"].as_str().unwrap();
-    consumer(home, &["theme", "use", id]);
-    // Nothing that only the creator needs came along.
-    for name in files(&installed.path) {
-        let first = name.split('/').next().unwrap();
-        assert!(
-            !["node_modules", "src", "vendor", "package.json"].contains(&first),
-            "{name}"
-        );
-    }
-    installed
+    handover::hand_over(&file, &packed, home)
 }
 
 #[test]

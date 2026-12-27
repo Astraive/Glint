@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "theme",
+  "id": "example.mercury",
+  "name": "Mercury",
+  "version": "1.0.0",
+  "author": { "name": "Astraive" },
+  "description": "Example: a clock on the desktop with a ring of chrome, a packaged font and words in five languages.",
+  "license": "MIT",
+  "compatibility": {
+    "glint": ">=0.0.0",
+    "platforms": ["windows", "linux", "macos"]
+  },
+  "renderer": { "kind": "glint-web", "entrypointVersion": 1 },
+  "optionalCapabilities": ["surface.custom", "system.battery.read"],
+  "tokens": "theme/tokens.json",
+  "assets": { "preview": "assets/preview.svg" },
+  "surfaces": {
+    "custom:example.mercury.clock": {
+      "entry": "dist/clock/index.html",
+      "placement": { "kind": "floating", "anchor": "top-right", "width": 240, "height": 240, "margin": 32 },
+      "behavior": { "focus": "none" }
+    }
+  }
+}

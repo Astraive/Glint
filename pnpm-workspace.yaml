@@ -3,6 +3,8 @@ packages:
   - "packages/*"
   - "apps/*"
   - "themes/*"
+  - "examples/*"
+  - "tests/visual"
 
 # json-schema-to-typescript 16 accepts js-yaml ^5.2.3. From 5.5.0 on, js-yaml
 # depends on argparse 3 (PSF-2.0), which the npm license allow-list denies;
