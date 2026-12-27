@@ -294,21 +294,6 @@ impl SystemBackend for LinuxSystem {
             thread::sleep(Duration::from_millis(10));
         }
     }
-
-    /// On X11 only: `unknown-capability` elsewhere.
-    fn switch_workspace(&self, index: u32) -> Result<Workspaces, CapabilityError> {
-        let desktop = self.desktop()?;
-        desktop.switch_workspace(index)?;
-        // The window manager answers by changing the property.
-        let deadline = Instant::now() + Duration::from_secs(1);
-        loop {
-            let now = desktop.workspaces()?;
-            if now.active() == index || Instant::now() >= deadline {
-                return Ok(now);
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
 }
 
 fn no_provider(topic: Topic) -> CapabilityError {

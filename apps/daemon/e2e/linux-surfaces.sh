@@ -115,9 +115,9 @@ start_x11() {
   picture() { import -window root "$1"; }
 }
 x11_work_area() { xprop -root _NET_WORKAREA | sed 's/.*= //' | cut -d, -f1-4 | tr -d ' '; }
-x11_windows() { # x11_windows <type>: Glint's shown windows of that type
+x11_windows() { # x11_windows <type> [surface]: Glint's shown windows of that type
   for id in $(xprop -root _NET_CLIENT_LIST | sed 's/.*#//' | tr -d ','); do
-    if [[ $(xprop -id "$id" WM_NAME _NET_WM_WINDOW_TYPE 2> /dev/null) == *"Glint: "*"TYPE_$1"* ]]; then echo "$id"; fi
+    if [[ $(xprop -id "$id" WM_NAME _NET_WM_WINDOW_TYPE 2> /dev/null) == *"Glint: ${2:-}"*"TYPE_$1"* ]]; then echo "$id"; fi
   done
 }
 geometry() { xwininfo -id "$1" | awk '/Absolute upper-left X/{x=$NF} /Absolute upper-left Y/{y=$NF} /Width/{w=$NF} /Height/{h=$NF} END{print w "x" h "+" x "+" y}'; }
@@ -260,14 +260,14 @@ case $session in
 
     section "a click opens the launcher, Escape closes it"
     xdotool mousemove 40 $((panel / 2)) click 1
-    wait_for "the launcher is there" is 1 count x11_windows UTILITY
+    wait_for "the launcher is there" is 1 count x11_windows UTILITY launcher
     sleep 2
     picture "$out/$session-launcher.png"
-    launcher=$(x11_windows UTILITY)
+    launcher=$(x11_windows UTILITY launcher)
     echo "       launcher $(geometry "$launcher")"
     wait_for "it has the keyboard" is "$((launcher))" xdotool getactivewindow
     xdotool key Escape
-    wait_for "it is closed" is 0 count x11_windows UTILITY
+    wait_for "it is closed" is 0 count x11_windows UTILITY launcher
 
     section "a full-screen window"
     xterm -fullscreen -e sleep 60 & fullscreen=$!

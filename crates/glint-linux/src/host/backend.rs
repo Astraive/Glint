@@ -747,8 +747,8 @@ fn watch_fullscreen(display: &str, events: Sender<SurfaceEvent>) -> Result<Watch
         if *last != fullscreen {
             last.clone_from(&fullscreen);
             let _ = events.send(SurfaceEvent::Desktop(DesktopContext {
-                locked: false,
                 fullscreen,
+                ..DesktopContext::default()
             }));
         }
     }))
