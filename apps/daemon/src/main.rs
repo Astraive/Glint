@@ -4,8 +4,9 @@
 //! codes. The lifecycle lives in `glint-core`. In the MVP the daemon and
 //! shell services share this one process (ADR 0001). The capability adapter
 //! for this session is selected at start and asked again while serving
-//! (CAP-007); the surface backend opens no window yet, so the OS shell is
-//! never modified.
+//! (CAP-007). On Windows the theme's surfaces open as real windows (WIN-004);
+//! elsewhere, and with the environment variable `GLINT_SURFACES=off`, the core
+//! runs without any and never touches the desktop.
 //!
 //! Every lifecycle event is printed to stdout as one line,
 //! `glint-daemon: <event>`. The process runs until it reads `shutdown` on
@@ -46,10 +47,11 @@
 //! desktop starts it, so nobody's stdin controls it, it has no console window,
 //! and at each start it makes its entry for the sign-in follow `app.startup`.
 //!
-//! Console Ctrl+C, a closed console window, `WM_ENDSESSION` and SIGTERM
-//! terminate the process without this clean path until the native host
-//! crates forward them to the `ShutdownSignal`; the OS still releases both
-//! locks, and every state write is an already-committed transaction.
+//! Ctrl+C, a closed console window or terminal, the end of the session and
+//! SIGTERM take the same clean path (COR-010) and print `shutdown
+//! session-ending`. When it is not done after a few seconds, the process gives
+//! the reserved screen edges back and ends with code 1; the OS then releases
+//! both locks, and every state write is an already-committed transaction.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(feature = "packaged", windows_subsystem = "windows")]
@@ -58,10 +60,11 @@ use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
 use glint_core::{
-    CoreError, CoreIpc, ErrorCode, GlintPaths, HANDOFF_WAIT, HandoffError, LaunchIntent,
-    ManagerProgram, PathSource, PlatformRegistry, PlatformSession, ReadyReport, RuntimeOptions,
-    ShutdownReason, ShutdownSignal, Startup, UserConfig, describe, hand_over, native_runtime,
-    operation_channel, probe_ipc, stop_running_core,
+    CoreError, CoreIpc, ErrorCode, GlintPaths, HANDOFF_WAIT, HandoffError, HeadlessBackend,
+    LaunchIntent, ManagerProgram, PathSource, PlatformRegistry, PlatformSession, ReadyReport,
+    RuntimeOptions, SHUTDOWN_LIMIT, ShutdownReason, ShutdownSignal, Startup, StopRequests,
+    SurfaceBackend, UserConfig, describe, hand_over, native_runtime, operation_channel, probe_ipc,
+    stop_running_core,
 };
 use glint_platform::{CapabilityError, LoginItem};
 use glint_system::wallpaper::SlideshowControl;
@@ -77,7 +80,8 @@ const EXIT_USAGE: u8 = 2;
 const EXIT_ALREADY_RUNNING: u8 = 9;
 
 const USAGE: &str = "usage: glint-daemon [--once | PACKAGE.glint | --manager | --use THEME | --stop | --uninstall]\n\n\
-  Runs the Glint core (daemon and shell services in one process, headless).\n\
+  Runs the Glint core (daemon and shell services in one process) and shows\n\
+  the theme's surfaces where this system has a host for them.\n\
   Serves local IPC for this user. Reads `shutdown` from stdin (or takes an\n\
   IPC `shutdown` request), or stops when stdin closes.\n\
   Exit codes: 0 clean shutdown, 1 failure, 2 usage, 9 already running.\n\n\
@@ -88,7 +92,8 @@ const USAGE: &str = "usage: glint-daemon [--once | PACKAGE.glint | --manager | -
   When a core already runs, it does the last three and this launch ends.\n\n\
   --stop          stop the running core and wait until it has stopped\n\
   --uninstall     stop it, then undo what Glint did to the desktop and to the\n\
-                  sign-in; themes and settings stay\n";
+                  sign-in; themes and settings stay\n\n\
+  GLINT_SURFACES=off in the environment: open no windows.\n";
 
 struct Args {
     /// Stop a core that runs already.
@@ -284,6 +289,52 @@ fn main() -> ExitCode {
     ExitCode::from(EXIT_FAILURE)
 }
 
+/// What shows the surfaces of themes in this session.
+fn surface_backend(session: &PlatformSession) -> Box<dyn SurfaceBackend> {
+    let off = std::env::var_os("GLINT_SURFACES").is_some_and(|value| value == "off");
+    let host = GlintPaths::resolve()
+        .ok()
+        .filter(|_| !off)
+        .and_then(|paths| {
+            glint_windows::surface_host(session, &paths.cache_dir().join("webview2"))
+        });
+    match host {
+        Some(Ok(host)) => host,
+        Some(Err(error)) => {
+            say(format_args!("error no surface can be shown: {error}"));
+            Box::new(HeadlessBackend::new())
+        }
+        None => Box::new(HeadlessBackend::new()),
+    }
+}
+
+/// Has the system's requests to stop shut the core down cleanly (COR-010).
+fn stop_requests(session: &PlatformSession, signal: &ShutdownSignal) -> StopRequests {
+    let requests = StopRequests::new(signal.clone(), SHUTDOWN_LIMIT, || {
+        glint_windows::release_reservations();
+        say("error the shutdown is stuck; ending now");
+        std::process::exit(EXIT_FAILURE.into());
+    });
+    let ask = || {
+        let requests = requests.clone();
+        move || requests.request()
+    };
+    let watched = match session.os() {
+        "windows" => {
+            let last = requests.clone();
+            glint_windows::watch_session_end(ask(), move || {
+                last.wait_finished();
+            })
+        }
+        "macos" => glint_macos::watch_session_end(ask()),
+        _ => glint_linux::watch_session_end(ask()),
+    };
+    if let Err(error) = watched {
+        say(format_args!("error {error}"));
+    }
+    requests
+}
+
 /// Becomes the core, or hands the intent to the one that runs. `None` when
 /// that one stopped meanwhile.
 fn run(args: &Args) -> Option<ExitCode> {
@@ -306,17 +357,28 @@ fn run(args: &Args) -> Option<ExitCode> {
     };
     let observer = ipc.clone();
     let switched = slideshows.clone();
-    let mut runtime = native_runtime(adapter, preferences, RuntimeOptions::resolve())
-        .with_observer(move |event| {
-            say(event);
-            observer.observe(event);
-            // With its surfaces off, Glint leaves the wallpaper alone as well.
-            match event.surfaces_switched() {
-                Some(false) => switched.iter().for_each(SlideshowControl::pause),
-                Some(true) => switched.iter().for_each(SlideshowControl::resume),
-                None => {}
-            }
-        });
+    let signal = ShutdownSignal::new();
+    let requests = stop_requests(&session, &signal);
+    let backend: Box<dyn SurfaceBackend> = if args.leave {
+        // Nothing is shown while Glint undoes what it did to the desktop.
+        Box::new(HeadlessBackend::new())
+    } else {
+        surface_backend(&session)
+    };
+    let mut runtime = native_runtime(adapter, preferences, backend, RuntimeOptions::resolve());
+    if let Some(system) = glint_windows::system_backend(&session) {
+        runtime = runtime.with_system(system);
+    }
+    let mut runtime = runtime.with_observer(move |event| {
+        say(event);
+        observer.observe(event);
+        // With its surfaces off, Glint leaves the wallpaper alone as well.
+        match event.surfaces_switched() {
+            Some(false) => switched.iter().for_each(SlideshowControl::pause),
+            Some(true) => switched.iter().for_each(SlideshowControl::resume),
+            None => {}
+        }
+    });
     let surfaces = runtime.panic_switch();
     let paths = match runtime.start() {
         Ok(ready) => {
@@ -348,7 +410,6 @@ fn run(args: &Args) -> Option<ExitCode> {
         }
     };
 
-    let signal = ShutdownSignal::new();
     let (operations, inbox) = operation_channel();
     let server = match ipc.serve_with_operations(&paths, &signal, operations) {
         Ok(server) => server,
@@ -411,6 +472,7 @@ fn run(args: &Args) -> Option<ExitCode> {
     // Subscribers receive every shutdown delta, then `closed`.
     ipc.close("the core stopped");
     server.stop();
+    requests.finished();
     Some(match outcome {
         Ok(report) if report.is_clean() && left => ExitCode::from(EXIT_OK),
         Ok(report) => {
