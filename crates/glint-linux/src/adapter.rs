@@ -267,6 +267,14 @@ impl CapabilityAdapter for SessionAdapter {
             })
             .collect())
     }
+
+    fn accessibility(&self) -> Accessibility {
+        #[cfg(target_os = "linux")]
+        if let Some(live) = &self.live {
+            return live.accessibility();
+        }
+        Accessibility::default()
+    }
 }
 
 fn unavailable((kind, detail): (UnavailableKind, String)) -> Availability {
@@ -311,14 +319,6 @@ impl SessionAdapter {
             }
         }
         states
-    }
-
-    fn accessibility(&self) -> Accessibility {
-        #[cfg(target_os = "linux")]
-        if let Some(live) = &self.live {
-            return live.accessibility();
-        }
-        Accessibility::default()
     }
 }
 
