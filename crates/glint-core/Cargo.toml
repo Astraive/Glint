@@ -15,6 +15,11 @@ publish.workspace = true
 # portable interprocess crate.
 [dependencies]
 glint-daemon = { path = "../glint-daemon" }
+# The pages of themes (WIN-004): the bridge, what it reads and the documents.
+glint-events = { path = "../glint-events" }
+glint-renderer = { path = "../glint-renderer" }
+glint-surfaces = { path = "../glint-surfaces" }
+glint-system = { path = "../glint-system" }
 # Theme operations over IPC (CLI-006): installer error variants and
 # `is_bundled` for the wire replies, serde_json for error details.
 glint-installer = { path = "../glint-installer" }

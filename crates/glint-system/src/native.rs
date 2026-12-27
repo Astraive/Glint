@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use glint_events::{
     Activation, BusError, EventBus, Provider, ProviderError, SystemEvent, Topic, Volume,
@@ -114,6 +115,9 @@ impl Provider for NativeSystem {
 
     fn start(&mut self, activation: Activation) -> Result<Watch, ProviderError> {
         let topic = activation.topic();
+        if topic == Topic::Clock {
+            return clock(activation, self.readings.clone());
+        }
         let changed: Changed = {
             let (backend, readings) = (self.backend.clone(), self.readings.clone());
             let activation = activation.clone();
@@ -140,6 +144,35 @@ impl Provider for NativeSystem {
         });
         Ok(watch)
     }
+}
+
+/// The time of day needs no adapter: one reading at the start of each second,
+/// while somebody watches.
+fn clock(activation: Activation, readings: Sender<Reading>) -> Result<Watch, ProviderError> {
+    let read = move || {
+        let since = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let _ = readings.send(Reading {
+            activation: activation.clone(),
+            result: Ok(SystemEvent::Clock {
+                unix_seconds: i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
+            }),
+        });
+        Duration::from_secs(1) - Duration::from_nanos(since.subsec_nanos().into())
+    };
+    // The sender is the watch: dropping it ends the wait and the thread.
+    let (watch, ended) = mpsc::channel::<()>();
+    thread::Builder::new()
+        .name("glint-clock".to_owned())
+        .spawn(move || {
+            let mut wait = read();
+            while ended.recv_timeout(wait) == Err(mpsc::RecvTimeoutError::Timeout) {
+                wait = read();
+            }
+        })
+        .map_err(|_| ProviderError::Failure)?;
+    Ok(Box::new(watch))
 }
 
 fn provider_error(error: &CapabilityError) -> ProviderError {

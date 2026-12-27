@@ -3,6 +3,7 @@
 
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use glint_events::{BusError, Delivery, EventBus, ProviderError, SystemEvent, Topic, Volume};
 use glint_platform::{CapabilityError, CapabilityErrorCode};
@@ -99,4 +100,25 @@ fn a_missing_device_refuses_the_subscription_and_leaves_no_watch() {
     );
     assert!(readings.try_recv().is_err());
     assert!(machine.watchers.lock().unwrap().is_empty());
+}
+
+/// The time needs no adapter, so every system has it; `Machine` would panic.
+#[test]
+fn a_clock_ticks_while_somebody_watches() {
+    let (provider, readings) = NativeSystem::new(Arc::new(Machine::default()));
+    let mut bus = EventBus::new(provider, NonZeroUsize::new(8).unwrap());
+    let (_, clock) = bus.subscribe([Topic::Clock]).unwrap();
+    let seconds = || {
+        let reading = readings.recv_timeout(Duration::from_secs(30)).unwrap();
+        match reading.result.unwrap() {
+            SystemEvent::Clock { unix_seconds } => unix_seconds,
+            other => panic!("{other:?}"),
+        }
+    };
+    let first = seconds();
+    assert!(first > 1_700_000_000, "{first}");
+    assert!(seconds() > first);
+    drop(clock);
+    // What was on its way may still come, then nothing.
+    while readings.recv_timeout(Duration::from_millis(1500)).is_ok() {}
 }

@@ -3,6 +3,7 @@
 use std::fmt;
 
 use glint_daemon::{CapabilityReport, ThemeSelection};
+use glint_surfaces::DisplayTopology;
 
 /// One step of the boot sequence, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -159,7 +160,7 @@ impl fmt::Display for ShutdownStage {
 
 /// Something the runtime did, delivered to the observer and kept in
 /// [`Runtime::events`](crate::Runtime::events).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum LifecycleEvent {
     /// The lifecycle state changed.
@@ -229,6 +230,12 @@ pub enum LifecycleEvent {
         /// The newly selected theme, when the change altered the selection.
         theme: Option<Box<ThemeSelection>>,
     },
+    /// `display.topology.changed` (WIN-008): a display was connected, removed,
+    /// turned, or got another size or scale. The host has moved its surfaces.
+    DisplaysChanged {
+        /// The displays now.
+        topology: Box<DisplayTopology>,
+    },
 }
 
 /// The operation that ends [`warnings::SURFACES_DISABLED`].
@@ -292,6 +299,31 @@ impl fmt::Display for LifecycleEvent {
                     Some(theme) => write!(f, "; presenting {}", theme.theme_id),
                     None => Ok(()),
                 }
+            }
+            LifecycleEvent::DisplaysChanged { topology } => {
+                write!(
+                    f,
+                    "display.topology.changed {} display(s)",
+                    topology.displays.len()
+                )?;
+                for display in &topology.displays {
+                    let (width, height) = display.native_size;
+                    write!(
+                        f,
+                        "; {}{} {width}x{height} at {} %, {:?}, work area {}x{}",
+                        display.id,
+                        if topology.primary.as_ref() == Some(&display.id) {
+                            " (primary)"
+                        } else {
+                            ""
+                        },
+                        (display.scale * 100.0).round(),
+                        display.rotation,
+                        display.work_area.width,
+                        display.work_area.height
+                    )?;
+                }
+                Ok(())
             }
         }
     }
