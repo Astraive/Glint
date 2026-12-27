@@ -50,6 +50,8 @@ const TOKEN_PREFIX: &str = "glint.token ";
 /// Starts the text that gives a page the style sheet of the user's accessibility
 /// settings.
 const STYLE_PREFIX: &str = "glint.style ";
+/// What a page says once it can hear the bridge. What it was told before is lost.
+const LISTENING: &str = "glint.listening";
 
 /// Puts `window.glintHost` on the page and, before the first thing is drawn, the
 /// style sheet of the user's accessibility settings (A11Y-004). `TOKEN` and `STYLE`
@@ -75,6 +77,7 @@ const PAGE_SCRIPT: &str = "(() => {
   window.chrome?.webview?.addEventListener('message', (event) => receive(event.data));
   Object.defineProperty(window, 'glintHost', { value: port });
   Object.defineProperty(window, 'glintReceive', { value: receive });
+  post('glint.listening');
 })();";
 
 /// The class of a refused or failed request, as the SDK knows it.
@@ -325,6 +328,15 @@ impl<P: Provider> Bridge<P> {
         result
     }
 
+    /// The style sheet for a page that has just begun to listen, when the user's
+    /// settings changed after its script was made. Only the first time counts.
+    fn missed(&mut self, id: PageId) -> Option<String> {
+        let page = self.pages.get_mut(&id)?;
+        let drawn = page.drawn.take()?;
+        (drawn != page.settings)
+            .then(|| format!("{STYLE_PREFIX}{}", page.scope.style(page.settings)))
+    }
+
     /// Whether this page, showing this document, may call `method` now. Every
     /// request goes through here, so nothing that was allowed once stays allowed.
     fn authorize(
@@ -363,6 +375,9 @@ impl<P: Provider> Bridge<P> {
         host: &mut dyn BridgeHost,
         now: Instant,
     ) -> Option<String> {
+        if text == LISTENING {
+            return self.missed(page);
+        }
         let (token, request) = text.strip_prefix(REQUEST_PREFIX)?.split_once(' ')?;
         // Before anything is parsed: a flood costs a page its own answers only.
         let allowed = self

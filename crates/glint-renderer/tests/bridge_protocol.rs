@@ -327,6 +327,21 @@ fn the_users_accessibility_settings_come_before_the_theme() {
     assert!(rig.poll().is_empty());
     let context = rig.call(&page, "theme.context.get", json!({}))["value"].clone();
     assert_eq!(context["reducedMotion"], false);
-    let (_, script) = rig.bridge.open(calm, rig.now).unwrap();
+    let (late, script) = rig.bridge.open(calm, rig.now).unwrap();
     assert!(script.contains("sheet.replaceSync(\"\")"), "{script}");
+
+    // A page that was still loading during a change hears of it when it listens.
+    rig.bridge.set_capabilities(settings(true, 100));
+    assert_eq!(rig.poll().len(), 2, "both pages are told");
+    let mut listens = || {
+        rig.bridge
+            .receive(late, "glint.listening", &mut rig.system, rig.now)
+    };
+    let style = listens().unwrap();
+    assert!(
+        style.starts_with("glint.style :root { ")
+            && style.contains("--glint-motion-duration-fast: 0ms !important;"),
+        "{style}"
+    );
+    assert_eq!(listens(), None, "once is enough");
 }
