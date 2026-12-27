@@ -219,9 +219,12 @@ say(`Engine: ${seen[0].engine}, headless.`);
 for (const pace of seen.flatMap(({ paces }) => paces)) say(`- ${pace}`);
 say();
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
-// An installed theme is read-only, its folders too.
-for (const entry of readdirSync(work, { recursive: true, withFileTypes: true }))
-  if (entry.isDirectory()) chmodSync(join(entry.parentPath, entry.name), 0o700);
+// Glint protects an installed theme from changes: on Windows with a rule that denies
+// them to everyone (crates/glint-package/src/seal.rs), elsewhere with read-only folders.
+if (platform() === "win32") spawnSync("icacls", [work, "/remove:d", "*S-1-1-0", "/T", "/C", "/Q"]);
+else
+  for (const entry of readdirSync(work, { recursive: true, withFileTypes: true }))
+    if (entry.isDirectory()) chmodSync(join(entry.parentPath, entry.name), 0o700);
 rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 for (const { title, percent } of seen) {
   assert.ok(percent < BUSY_PERCENT, `${title} keeps ${percent.toFixed(1)} % of a processor busy while nobody does anything`);
