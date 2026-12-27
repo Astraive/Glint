@@ -54,7 +54,8 @@ impl Delegate {
     }
 }
 
-pub(super) fn is_running() -> bool {
+/// Whether AppKit has the main thread and does what other threads send there.
+pub(crate) fn is_running() -> bool {
     RUNNING.load(Ordering::SeqCst)
 }
 

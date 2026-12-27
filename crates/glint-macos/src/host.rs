@@ -11,6 +11,7 @@ mod backend;
 mod page;
 mod window;
 
+pub(crate) use application::is_running;
 pub use application::with_application;
 pub use backend::MacosSurfaces;
 pub(crate) use backend::is_started;

@@ -549,7 +549,7 @@ follows the proposed [ADR 0017](../adr/0017-renderer-and-host-backends.md).
 plain data crosses: the core sends work to the main queue and waits for the answer,
 at most 20 seconds, and the main thread reports `SurfaceEvent`s and never waits for
 the core. The windows and pages are in a `thread_local` of the main thread, so no
-other thread can touch them.
+other thread can touch them. The wallpaper goes the same way (`src/wallpaper.rs`).
 
 **Placement.** macOS lets no program reserve screen space. A panel is therefore an
 overlay below the menu bar and the camera housing: the host lays surfaces out in the
@@ -562,8 +562,9 @@ the menu bar or the Dock.
 | `overlay`, `popup` | Above the others, with Glint's mark. It gets the keyboard without making Glint the active application |
 | `desktop` | Above the wallpaper, below the icons |
 
-**Readings.** Pages get the clock and nothing else: this build has no macOS provider
-for volume, power or network, and says so (`glint_macos::MacosSystem`).
+**Readings.** Pages get the clock, the volume and the battery
+(`glint_macos::MacosSystem`, [providers](native-providers.md)). There is no provider for
+the network, and the page is told so.
 
 **Limits.** All of it is `experimental`. Only the bundled default theme is shown,
 because nobody knows yet which macOS version is

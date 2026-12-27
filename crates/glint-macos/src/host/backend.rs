@@ -204,6 +204,16 @@ impl SurfaceBackend for MacosSurfaces {
         })
     }
 
+    /// Always: `docs/security/webview-runtimes.md` names no macOS version yet
+    /// whose WebKit is new enough for other people's code.
+    fn bundled_only(&self) -> Option<String> {
+        Some(
+            "it is not known yet which macOS version is safe enough for other people's themes, \
+             so only the default theme is shown"
+                .to_owned(),
+        )
+    }
+
     fn events(&mut self) -> Vec<SurfaceEvent> {
         self.events.try_iter().collect()
     }
@@ -411,8 +421,7 @@ impl Ui {
                 definition,
                 surface.layer,
                 &surface.content,
-                display,
-                place.bounds,
+                (display, place.bounds),
                 &document.view,
                 reporter.clone(),
             );

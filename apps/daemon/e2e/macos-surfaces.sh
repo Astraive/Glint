@@ -67,8 +67,9 @@ stopped() { # stopped <reason>
   wait_for "it stopped cleanly, $1" said "shutdown $1"
   wait_for "no page is left" is "$before" pages
 }
-# Without the default theme's clock, whose level is negative.
-windows() { "$session" windows "$core" | sed '/^-/d'; }
+# Without the default theme's clock, whose level is negative, and its dock.
+windows() { "$session" windows "$core" | sed '/^-/d; / 420x/d'; }
+all_windows() { "$session" windows "$core" | wc -l | tr -d ' '; }
 count_windows() { windows | wc -l | tr -d ' '; }
 drawn() { # drawn <name>: there is something on the panel
   screencapture -x "$out/macos-$1.png"
@@ -91,6 +92,7 @@ start_core
 wait_for "the panel is there" is "3 ${width}x$panel+0+$bar" windows
 wait_for "its page is drawn" drawn panel
 wait_for "the clock lies on the desktop" clock_drawn
+wait_for "with the dock and the clock that is all" is 3 all_windows
 check "another application is still active" "$("$session" front)" "$front"
 grep -E 'warning|error|surface' "$log" | sed 's/^/       /' || true
 
@@ -126,7 +128,7 @@ start_core
 wait_for "the panel is there again" is 1 count_windows
 kill -9 "$core"
 wait "$core" 2> /dev/null || true
-check "no window is left" "$(count_windows)" 0
+check "no window is left" "$(all_windows)" 0
 wait_for "no page is left" is "$before" pages
 
 section "result"
