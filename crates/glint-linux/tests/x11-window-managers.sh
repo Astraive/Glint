@@ -30,6 +30,7 @@ for manager in "$@"; do
     xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q '#' && break
     sleep 0.1
   done
+  sleep 1 # Openbox says that it runs before it takes windows
   "${X11_TESTS:?the built test program}" --ignored --nocapture --test-threads=1 || {
     failures=$((failures + 1))
     tail -20 "$work/$manager.log"
