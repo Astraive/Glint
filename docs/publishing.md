@@ -30,7 +30,7 @@ glint theme pack
   file, byte for byte.
 
 In `glint.json`, choose an `id` that belongs to you, such as
-`dev.yourname.quicksilver`; `official.` is reserved. Raise `version` with every
+`dev.yourname.quicksilver`, and leave `official.` to Glint. Raise `version` with every
 change, name a `license`, and list under `platforms` only systems for which you
 have a plan. Write into your README what you tried and what you did not.
 
@@ -88,6 +88,7 @@ it finds your themes with `glint theme browse` and `glint theme search`.
       "name": "Quicksilver",
       "version": "1.0.0",
       "path": "themes/quicksilver-1.0.0.glint",
+      "preview": "previews/quicksilver.png",
       "platforms": ["windows", "linux"],
       "integrity": "sha256:6d3a5bdc9e0b0dbf5ad4f1ed8cd66c3d4f5a7e4c2b7e6ff2a93a1be1a2c0d9ef"
     }
@@ -96,9 +97,11 @@ it finds your themes with `glint theme browse` and `glint theme search`.
 ```
 
 `path` is the `.glint` in the same repository, or a theme's directory there.
-`integrity` is the SHA-256 that `glint theme pack` printed. The
-[schema](https://github.com/Astraive/glint-library/blob/128d0a5/schemas/registry-v1.schema.json)
-has the other fields. Try it before you announce it:
+`preview` is a picture of the theme in the same repository; people see it before
+they download anything. `integrity` is the SHA-256 that `glint theme pack` printed.
+Every field is required
+([schema](https://github.com/Astraive/glint-library/blob/128d0a5/schemas/registry-v1.schema.json)).
+Try it before you announce it:
 
 ```sh
 glint registry add mine https://github.com/you/themes.git
