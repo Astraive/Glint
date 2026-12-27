@@ -88,8 +88,6 @@ ALLOW_OS_CFG: dict[str, tuple[frozenset[str], str]] = {
         (FAMILY, "PKG-001: private file modes; PKG-007: identity of the open staging directory"),
     "crates/glint-storage/src/paths.rs":
         (FAMILY | {"target_os"}, "INS-001, INS-010: the base directory layout and SQLite's path limit of the host"),
-    "crates/glint-system/src/lib.rs":
-        (FAMILY, "COR-010: declares session_end.rs, the signals that glint-linux and glint-macos share"),
     "crates/glint-diagnostics/src/report.rs":
         (FAMILY | {"target_os"}, "CLI-003: names the desktop session in diagnostics"),
     "crates/glint-diagnostics/src/redact.rs":
