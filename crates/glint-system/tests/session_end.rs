@@ -5,15 +5,14 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use glint_system::session_end::SessionEnd;
+use glint_system::session_end;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::low_level::raise;
 
-// One test, because a signal reaches every watch in the process.
 #[test]
-fn every_signal_is_told_and_a_dropped_watch_hears_nothing() {
+fn every_signal_is_told_and_ends_nothing_by_itself() {
     let (told, heard) = mpsc::channel();
-    let watch = SessionEnd::watch(move || {
+    session_end::watch(move || {
         let _ = told.send(());
     })
     .unwrap();
@@ -21,8 +20,4 @@ fn every_signal_is_told_and_a_dropped_watch_hears_nothing() {
         raise(sent).unwrap();
         heard.recv_timeout(Duration::from_secs(10)).unwrap();
     }
-    drop(watch);
-    raise(SIGTERM).unwrap();
-    // This process is still there, and nobody heard it.
-    assert!(heard.recv_timeout(Duration::from_millis(500)).is_err());
 }

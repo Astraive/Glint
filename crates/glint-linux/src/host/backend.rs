@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -42,6 +43,8 @@ type Job = Box<dyn FnOnce(&mut Ui) + Send>;
 /// these at most. When the display server goes away, GTK ends the process.
 pub struct LinuxSurfaces {
     plan: HostPlan,
+    /// Why the engine may show the default theme only.
+    bundled_only: Option<String>,
     jobs: Sender<Job>,
     events: Receiver<SurfaceEvent>,
     thread: Option<JoinHandle<()>>,
@@ -72,7 +75,7 @@ impl LinuxSurfaces {
             .name("glint-surfaces".to_owned())
             .spawn(move || match Ui::new(for_thread, display, events) {
                 Ok(ui) => {
-                    let _ = started.send(Ok(()));
+                    let _ = started.send(Ok(outdated_engine()));
                     ui.run(&inbox);
                 }
                 Err(failure) => {
@@ -81,10 +84,11 @@ impl LinuxSurfaces {
             })
             .map_err(|error| failed(error.to_string()))?;
         match answer.recv_timeout(PATIENCE) {
-            Ok(Ok(())) => {
+            Ok(Ok(bundled_only)) => {
                 let _ = RUNNING.set(plan.clone());
                 Ok(Self {
                     plan,
+                    bundled_only,
                     jobs,
                     events: received,
                     thread: Some(thread),
@@ -116,21 +120,41 @@ impl LinuxSurfaces {
         job: impl FnOnce(&mut Ui) -> Result<T, BackendError> + Send + 'static,
     ) -> Result<T, BackendError> {
         let (reply, answer) = mpsc::channel();
+        let given_up = Arc::new(AtomicBool::new(false));
+        let late = given_up.clone();
         let sent = self.send(move |ui| {
-            let _ = reply.send(job(ui));
+            // Nobody waits any more, and nobody would know of the result.
+            if !late.load(Ordering::SeqCst) {
+                let _ = reply.send(job(ui));
+            }
         });
         if !sent {
             return Err(gone());
         }
         match answer.recv_timeout(PATIENCE) {
             Ok(result) => result,
-            Err(RecvTimeoutError::Timeout) => Err(BackendError::new(
-                BackendErrorKind::Timeout,
-                "the window host does not answer",
-            )),
+            Err(RecvTimeoutError::Timeout) => {
+                given_up.store(true, Ordering::SeqCst);
+                Err(BackendError::new(
+                    BackendErrorKind::Timeout,
+                    "the window host does not answer",
+                ))
+            }
             Err(RecvTimeoutError::Disconnected) => Err(gone()),
         }
     }
+}
+
+/// On the GTK thread: whether WebKitGTK is too old for other people's themes.
+fn outdated_engine() -> Option<String> {
+    let version = format!(
+        "{}.{}.{}",
+        webkit6::functions::major_version(),
+        webkit6::functions::minor_version(),
+        webkit6::functions::micro_version()
+    );
+    let checked = Engine::WebKitGtk.check(&version);
+    checked.err().map(|outdated| outdated.to_string())
 }
 
 fn failed(message: impl Into<String>) -> BackendError {
@@ -183,7 +207,15 @@ impl SurfaceBackend for LinuxSurfaces {
         self.check_placement(definition.placement.kind)?;
         let content = content
             .cloned()
-            .ok_or_else(|| failed("the surface has no theme to show"))?;
+            .ok_or_else(|| failed("nobody said which package its page is in"))?;
+        if let Some(reason) = &self.bundled_only
+            && !content.is_bundled()
+        {
+            return Err(BackendError::new(
+                BackendErrorKind::Unsupported,
+                reason.clone(),
+            ));
+        }
         let definition = definition.clone();
         self.ask(move |ui| ui.create(definition, layer, content))
     }
@@ -212,14 +244,7 @@ impl SurfaceBackend for LinuxSurfaces {
     }
 
     fn bundled_only(&self) -> Option<String> {
-        let version = format!(
-            "{}.{}.{}",
-            webkit6::functions::major_version(),
-            webkit6::functions::minor_version(),
-            webkit6::functions::micro_version()
-        );
-        let checked = Engine::WebKitGtk.check(&version);
-        checked.err().map(|outdated| outdated.to_string())
+        self.bundled_only.clone()
     }
 
     fn load(&mut self, page: &str, script: &str) -> Result<(), BackendError> {
