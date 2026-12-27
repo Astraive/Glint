@@ -96,7 +96,10 @@ fn the_shared_service_receives_the_registered_capabilities_of_the_families() {
 
     let encoded = serde_json::to_string(snapshot).unwrap();
     assert_eq!(
-        serde_json::from_str::<CapabilitySnapshot>(&encoded).unwrap(),
+        serde_json::from_str::<CapabilitySnapshot>(&encoded)
+            .unwrap()
+            // Themes do not get the user's accessibility settings with the capabilities.
+            .with_accessibility(snapshot.accessibility()),
         *snapshot
     );
     #[cfg(not(target_os = "macos"))]
