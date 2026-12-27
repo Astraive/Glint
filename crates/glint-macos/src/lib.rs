@@ -1,16 +1,21 @@
-//! The macOS adapter: what the Mac offers, the controls that need the user's
-//! permission, and Glint's own status item.
+//! The macOS adapter: what the Mac offers, the surface host, the controls that
+//! need the user's permission, and Glint's own status item.
 //!
 //! `MacosSystem` reads audio, power and applications, `SystemEvents` controls
 //! power and other applications' windows once the user allowed it, and
-//! `MacosWallpaper` is the wallpaper in the apply journal. Nobody has used any
-//! of it on a real Mac yet; hosted virtual ones run the tests.
+//! `MacosWallpaper` is the wallpaper in the apply journal. The surfaces of
+//! themes are offered while [`surface_host`] shows them in this process. Nobody
+//! has used any of it on a real Mac yet; hosted virtual ones run the tests.
 
+// The host calls AppKit and WebKit, whose bindings cannot check everything.
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
 
 mod capabilities;
 mod credentials;
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod host;
 mod login_item;
 pub mod permission;
 pub mod power;
@@ -25,6 +30,8 @@ mod wallpaper;
 
 pub use capabilities::{MacosCapabilityFamily, MacosCapabilityMap};
 pub use credentials::git_credentials;
+#[cfg(target_os = "macos")]
+pub use host::MacosSurfaces;
 pub use login_item::login_item;
 #[cfg(target_os = "macos")]
 pub use status_bar::StatusItemBackend;
@@ -43,6 +50,8 @@ use glint_platform::Accessibility;
 use glint_platform::{
     Capability, CapabilityAdapter, CapabilityError, PlatformAdapter, PlatformSession,
 };
+use glint_surfaces::{BackendError, SurfaceBackend};
+use glint_system::native::SystemBackend;
 
 /// ID of the wallpaper adapter.
 pub const WALLPAPER_ADAPTER: &str = "macos.wallpaper";
@@ -68,6 +77,52 @@ pub fn native_adapters(session: &PlatformSession) -> Vec<Box<dyn NativeAdapter>>
     Vec::new()
 }
 
+/// Runs `core` and returns what it returns. On macOS, windows belong to the main
+/// thread of a process, so there `core` gets a thread of its own and has to be
+/// called through this for [`surface_host`] to work. On other systems, and
+/// outside a login session, `core` simply runs.
+pub fn with_application<T: Send + 'static>(core: impl FnOnce() -> T + Send + 'static) -> T {
+    #[cfg(target_os = "macos")]
+    {
+        host::with_application(core)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        core()
+    }
+}
+
+/// What shows the surfaces of themes on a Mac. `None` for another system's
+/// session.
+///
+/// # Errors
+///
+/// Why this session cannot show any.
+pub fn surface_host(
+    session: &PlatformSession,
+) -> Option<Result<Box<dyn SurfaceBackend>, BackendError>> {
+    #[cfg(target_os = "macos")]
+    if session.os() == "macos" {
+        let host = MacosSurfaces::start();
+        return Some(host.map(|host| -> Box<dyn SurfaceBackend> { Box::new(host) }));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = session;
+    None
+}
+
+/// What the pages of themes read and change of a Mac. `None` for another
+/// system's session.
+pub fn system_backend(session: &PlatformSession) -> Option<Arc<dyn SystemBackend>> {
+    #[cfg(target_os = "macos")]
+    if session.os() == "macos" {
+        return Some(Arc::new(MacosSystem));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = session;
+    None
+}
+
 /// The macOS discovery adapter.
 #[derive(Default)]
 pub struct MacosAdapter {
@@ -87,14 +142,20 @@ impl MacosAdapter {
     /// Reports the availability of every adapter-local family, asked now. It
     /// changes nothing and shows no question about a permission.
     ///
-    /// On other systems no family has a provider. This inventory can be
+    /// Glint's own windows are available while [`surface_host`] shows them in this
+    /// process. On other systems no family has a provider. This inventory can be
     /// serialized for internal diagnostics; it is not an SDK or IPC contract.
     pub fn discover(&self) -> MacosCapabilityMap {
         #[cfg(target_os = "macos")]
         {
             // One answer for the battery and the source.
             let power = self.system.power();
-            MacosCapabilityMap::collect(|family| self.probe(family, &power))
+            let map = MacosCapabilityMap::collect(|family| self.probe(family, &power));
+            if host::is_started() {
+                map.with_host()
+            } else {
+                map
+            }
         }
         #[cfg(not(target_os = "macos"))]
         {
