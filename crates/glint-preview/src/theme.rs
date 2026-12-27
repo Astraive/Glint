@@ -194,7 +194,7 @@ fn fingerprints(
     surfaces: &[SurfaceDefinition],
     tokens: &str,
 ) -> BTreeMap<String, String> {
-    let digests: BTreeMap<&str, &[u8; 32]> = files.digests().collect();
+    let digests = files.digests();
     let entrypoints: Value = read(files, ENTRYPOINTS)
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();

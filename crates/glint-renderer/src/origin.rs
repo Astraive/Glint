@@ -229,10 +229,17 @@ impl AssetOrigin {
 
     /// Every file and its digest, by name. Two releases show a page alike when
     /// the files that it loads are the same in both.
-    pub fn digests(&self) -> impl Iterator<Item = (&str, &[u8; 32])> {
-        self.files
-            .iter()
-            .map(|(name, file)| (name.as_str(), &file.sha256))
+    pub fn digests(&self) -> BTreeMap<&str, [u8; 32]> {
+        match &self.files {
+            Files::Installed { files, .. } => files
+                .iter()
+                .map(|(name, file)| (name.as_str(), file.sha256))
+                .collect(),
+            Files::Embedded(files) => files
+                .iter()
+                .map(|(name, body)| (name.as_str(), Sha256::digest(body).into()))
+                .collect(),
+        }
     }
 
     /// Answers one request. Refusals carry no detail that a theme could use to
