@@ -7,7 +7,8 @@ use std::path::Path;
 use glint_installer::{FaultInjector, FaultPoint, Installer, NativeAdapter, SurfaceHost};
 use glint_platform::mock::MockAdapter;
 use glint_platform::{
-    Capability, CapabilityAdapter, CapabilityError, CapabilityService, CapabilitySnapshot,
+    Accessibility, Capability, CapabilityAdapter, CapabilityError, CapabilityService,
+    CapabilitySnapshot,
 };
 use glint_schema::{
     AppConfig, ConfigSource, MAX_CONFIG_BYTES, MAX_MANIFEST_BYTES, ThemeManifest, bundled_defaults,
@@ -41,6 +42,10 @@ impl CapabilityAdapter for BoxedAdapter {
 
     fn discover(&self) -> Result<Vec<Capability>, CapabilityError> {
         self.0.discover()
+    }
+
+    fn accessibility(&self) -> Accessibility {
+        self.0.accessibility()
     }
 }
 

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use glint_installer::NativeAdapter;
 use glint_platform::{
-    Availability, Capability, CapabilityAdapter, CapabilityError, PlatformAdapter, PlatformSession,
-    UnavailableKind, registry,
+    Accessibility, Availability, Capability, CapabilityAdapter, CapabilityError, PlatformAdapter,
+    PlatformSession, UnavailableKind, registry,
 };
 
 use crate::{
@@ -182,6 +182,14 @@ impl CapabilityAdapter for SessionAdapter {
         })
         .collect())
     }
+
+    fn accessibility(&self) -> Accessibility {
+        #[cfg(target_os = "linux")]
+        if let Some(live) = &self.live {
+            return live.accessibility();
+        }
+        Accessibility::default()
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -196,7 +204,7 @@ mod live {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use glint_platform::{Availability, UnavailableKind};
+    use glint_platform::{Accessibility, Availability, UnavailableKind};
 
     use crate::system::{LinuxSystem, QUESTIONS};
     use crate::{Environment, SessionDiscovery, desktop};
@@ -207,7 +215,45 @@ mod live {
 
     type Desktop = fn(&SessionDiscovery, &Environment) -> Availability;
 
-    pub(super) struct Live(Mutex<Vec<Question>>);
+    pub(super) struct Live {
+        questions: Mutex<Vec<Question>>,
+        settings: Mutex<Settings>,
+    }
+
+    /// The accessibility settings as they were last read. A tool that hangs is
+    /// waited for once; until it answers, they are taken to be as before.
+    struct Settings {
+        environment: Environment,
+        last: Accessibility,
+        open: Option<Receiver<Accessibility>>,
+    }
+
+    impl Settings {
+        fn read(&mut self) -> Accessibility {
+            let patience = if self.open.is_some() {
+                Duration::ZERO
+            } else {
+                PATIENCE
+            };
+            let open = self.open.take().unwrap_or_else(|| {
+                let (sender, answer) = mpsc::channel();
+                let environment = self.environment.clone();
+                let ask = move || {
+                    let _ = sender.send(desktop::accessibility(&environment));
+                };
+                let _ = thread::Builder::new()
+                    .name("glint-settings".to_owned())
+                    .spawn(ask);
+                answer
+            });
+            match open.recv_timeout(patience) {
+                Ok(settings) => self.last = settings,
+                Err(RecvTimeoutError::Timeout) => self.open = Some(open),
+                Err(RecvTimeoutError::Disconnected) => {}
+            }
+            self.last
+        }
+    }
 
     impl fmt::Debug for Live {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -238,11 +284,26 @@ mod live {
                     vec![ask(&session, &environment)]
                 }));
             }
-            Self(Mutex::new(questions))
+            Self {
+                questions: Mutex::new(questions),
+                settings: Mutex::new(Settings {
+                    environment: environment.clone(),
+                    last: Accessibility::default(),
+                    open: None,
+                }),
+            }
+        }
+
+        pub(super) fn accessibility(&self) -> Accessibility {
+            let mut settings = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
+            settings.read()
         }
 
         pub(super) fn availability(&self) -> Vec<(&'static str, Availability)> {
-            let mut questions = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut questions = self
+                .questions
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             let deadline = Instant::now() + PATIENCE;
             // All of them before the wait for the first.
             questions.iter_mut().for_each(Question::put);

@@ -8,6 +8,7 @@ use std::fs;
 use std::path::Path;
 
 use glint_events::{SystemEvent, Volume, Workspaces};
+use glint_platform::{Accessibility, CapabilitySnapshot};
 use glint_renderer::bridge::{MAX_CHANNELS, MAX_SETTINGS, PageScope};
 use glint_storage::Storage;
 use serde_json::{Value, json};
@@ -283,4 +284,49 @@ fn context_and_tokens_say_what_the_host_knows() {
     let values = tokens["values"].as_object().unwrap();
     assert!(values["text.primary"].as_str().unwrap().starts_with('#'));
     assert!(values.contains_key("space.md"));
+}
+
+/// A11Y-004: the page is told what the user needs, and drawn with it from its first
+/// moment, whatever the theme's own files say.
+#[test]
+fn the_users_accessibility_settings_come_before_the_theme() {
+    let settings = |more_contrast, text_percent| {
+        CapabilitySnapshot::empty("fixture").with_accessibility(Accessibility {
+            reduced_motion: more_contrast,
+            more_contrast,
+            text_percent,
+            ..Accessibility::default()
+        })
+    };
+    let mut rig = Rig::new(&[]);
+    rig.bridge.set_capabilities(settings(true, 200));
+    let mut calm = plain("dev.example.a", "1.0.0");
+    calm.context.reduced_motion = false;
+    let (id, script) = rig.bridge.open(calm.clone(), rig.now).unwrap();
+    for rule in [
+        "--glint-motion-duration-fast: 0ms !important;",
+        "--glint-font-size-base: 26px !important;",
+        "--glint-border-default: #fafafa !important;",
+        "animation-iteration-count: 1 !important;",
+    ] {
+        assert!(script.contains(rule), "{rule} is not in {script}");
+    }
+    let token = script.split("let token = '").nth(1).unwrap()[..32].to_owned();
+    let page = Page { id, token };
+    let tokens = rig.call(&page, "theme.tokens.get", json!({}))["value"].clone();
+    assert_eq!(tokens["values"]["motion.duration.slow"], "0ms");
+    assert_eq!(tokens["values"]["font.size.small"], "22px");
+    assert_eq!(tokens["values"]["text.primary"], "#fafafa", "clear already");
+    let context = rig.call(&page, "theme.context.get", json!({}))["value"].clone();
+    assert_eq!(context["reducedMotion"], true);
+
+    // An open page follows a change, once.
+    assert!(rig.poll().is_empty());
+    rig.bridge.set_capabilities(settings(false, 100));
+    assert_eq!(rig.poll(), [(id, "glint.style ".to_owned())]);
+    assert!(rig.poll().is_empty());
+    let context = rig.call(&page, "theme.context.get", json!({}))["value"].clone();
+    assert_eq!(context["reducedMotion"], false);
+    let (_, script) = rig.bridge.open(calm, rig.now).unwrap();
+    assert!(script.contains("sheet.replaceSync(\"\")"), "{script}");
 }

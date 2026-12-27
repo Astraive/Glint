@@ -117,6 +117,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod accessibility;
 mod compat;
 mod config;
 mod error;
@@ -131,6 +132,7 @@ mod strict_json;
 mod tokens;
 mod variants;
 
+pub use accessibility::{Accessibility, MAX_TEXT_PERCENT};
 pub use compat::{
     HostVersions, Incompatibility, IncompatibilityCode, IncompatibilityReport, ManifestVersions,
     NegotiationError, THEME_INCOMPATIBLE, check_compatibility, check_versions,

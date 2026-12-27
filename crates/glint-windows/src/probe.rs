@@ -4,7 +4,7 @@ use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use glint_platform::{Availability, UnavailableKind};
+use glint_platform::{Accessibility, Availability, UnavailableKind};
 use windows::{
     Win32::{
         Foundation::{
@@ -28,6 +28,7 @@ use windows::{
             },
         },
         UI::{
+            Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
             Input::KeyboardAndMouse::{
                 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey,
                 VK_F24,
@@ -37,10 +38,13 @@ use windows::{
                 FOLDERID_AppsFolder, IDesktopWallpaper, IEnumShellItems, IShellItem,
                 KF_FLAG_DEFAULT, SHAppBarMessage, SHGetKnownFolderItem,
             },
-            WindowsAndMessaging::{GetSystemMetrics, SM_CMONITORS, WSF_VISIBLE},
+            WindowsAndMessaging::{
+                GetSystemMetrics, SM_CMONITORS, SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WSF_VISIBLE,
+            },
         },
     },
-    core::{Error, HRESULT, w},
+    core::{BOOL, Error, HRESULT, PCWSTR, w},
 };
 
 use crate::capabilities::{
@@ -53,6 +57,44 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The worker whose call never returned, if there is one.
 static STUCK: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
+/// What the user set under Accessibility (A11Y-004). WebView2 makes a page larger by
+/// itself when text is (`tests/accessibility.rs`).
+pub(crate) fn accessibility() -> Accessibility {
+    let mut animation = BOOL(1);
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    let none = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
+    // SAFETY: each call writes one value of the type that its action is documented
+    // with, and the structure has its size set. A failed call leaves the default.
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut animation).cast()),
+            none,
+        );
+        let _ = SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            contrast.cbSize,
+            Some((&raw mut contrast).cast()),
+            none,
+        );
+    }
+    Accessibility {
+        reduced_motion: !animation.as_bool(),
+        more_contrast: contrast.dwFlags.contains(HCF_HIGHCONTRASTON),
+        text_percent: registry_number(
+            w!(r"Software\Microsoft\Accessibility"),
+            w!("TextScaleFactor"),
+        )
+        .and_then(|percent| percent.try_into().ok())
+        .unwrap_or(100),
+        engine_zooms: true,
+    }
+}
 
 pub(crate) fn discover() -> WindowsCapabilityMap {
     discover_with(&STUCK, PROBE_TIMEOUT, probe)
@@ -182,21 +224,30 @@ fn wallpaper() -> Availability {
 }
 
 pub(crate) fn policy_is_set() -> bool {
+    registry_number(
+        w!(r"Software\Microsoft\Windows\CurrentVersion\Policies\ActiveDesktop"),
+        w!("NoChangingWallPaper"),
+    )
+    .is_some_and(|value| value != 0)
+}
+
+/// A number of the user's own part of the registry.
+fn registry_number(key: PCWSTR, name: PCWSTR) -> Option<u32> {
     let mut value = 0u32;
     let mut size = size_of::<u32>() as u32;
     // SAFETY: a DWORD buffer with its size, as RRF_RT_REG_DWORD requires.
     let status = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Policies\ActiveDesktop"),
-            w!("NoChangingWallPaper"),
+            key,
+            name,
             RRF_RT_REG_DWORD,
             None,
             Some((&raw mut value).cast()),
             Some(&mut size),
         )
     };
-    status == ERROR_SUCCESS && value != 0
+    (status == ERROR_SUCCESS).then_some(value)
 }
 
 fn appbar() -> Availability {

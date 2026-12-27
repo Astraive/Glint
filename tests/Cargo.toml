@@ -21,6 +21,10 @@ name = "platform_capabilities"
 path = "integration/platform_capabilities.rs"
 
 [[test]]
+name = "theme_fallback"
+path = "integration/theme_fallback.rs"
+
+[[test]]
 name = "e2e"
 path = "e2e/main.rs"
 
@@ -39,6 +43,7 @@ glint-linux = { path = "../crates/glint-linux" }
 glint-macos = { path = "../crates/glint-macos" }
 glint-package = { path = "../crates/glint-package" }
 glint-platform = { path = "../crates/glint-platform" }
+glint-preview = { path = "../crates/glint-preview" }
 glint-schema = { path = "../crates/glint-schema" }
 glint-storage = { path = "../crates/glint-storage", features = ["fake-clock"] }
 glint-windows = { path = "../crates/glint-windows" }

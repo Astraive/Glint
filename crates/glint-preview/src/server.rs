@@ -18,6 +18,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use glint_platform::Accessibility;
 use glint_renderer::CONTENT_SECURITY_POLICY;
 use glint_surfaces::DismissTrigger;
 use serde::Deserialize;
@@ -287,9 +288,13 @@ fn stage_page(
             page(&mut stream, "application/json", state.as_bytes())
         }
         "events" => {
-            let reduced = query(path, "motion") == Some("reduce");
+            let needs = Accessibility {
+                reduced_motion: query(path, "motion") == Some("reduce"),
+                more_contrast: query(path, "contrast") == Some("more"),
+                ..Accessibility::default()
+            };
             let light = query(path, "scheme") == Some("light");
-            events(stream, reduced, light, engine)
+            events(stream, needs, light, engine)
         }
         _ => refuse(&mut stream, "404 Not Found"),
     }
@@ -298,7 +303,7 @@ fn stage_page(
 /// The stream that tells the stage what to show, until one side ends it.
 fn events(
     mut stream: TcpStream,
-    reduced: bool,
+    needs: Accessibility,
     light: bool,
     engine: &EngineHandle,
 ) -> io::Result<()> {
@@ -307,7 +312,7 @@ fn events(
           X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n\r\n",
     )?;
     let (sender, inbox) = mpsc::channel();
-    engine.ask(move |engine| engine.open_stage(sender, reduced, light));
+    engine.ask(move |engine| engine.open_stage(sender, needs, light));
     loop {
         match inbox.recv_timeout(HEARTBEAT) {
             Ok(event) => stream.write_all(event.as_bytes())?,
@@ -323,6 +328,13 @@ fn events(
 struct Message {
     frame: u64,
     text: String,
+}
+
+#[derive(Deserialize)]
+struct Needs {
+    motion: bool,
+    contrast: bool,
+    text: u16,
 }
 
 #[derive(Deserialize)]
@@ -374,6 +386,20 @@ fn perform(path: &str, body: &[u8], engine: &EngineHandle) -> Option<()> {
         "simulate" => {
             let simulate = value.as_bool()?;
             engine.ask(move |engine| engine.set_actions(simulate))
+        }
+        "needs" => {
+            let Needs {
+                motion,
+                contrast,
+                text,
+            } = serde_json::from_value(value).ok()?;
+            let needs = Accessibility {
+                reduced_motion: motion,
+                more_contrast: contrast,
+                text_percent: text,
+                ..Accessibility::default()
+            };
+            engine.ask(move |engine| engine.set_needs(needs))
         }
         "step" => engine.ask(|engine| engine.next_reading()),
         _ => None,

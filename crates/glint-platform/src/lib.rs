@@ -72,6 +72,8 @@ pub use capability_gate::{
     CapabilityRole, CheckOutcome, RequiredCapability, evaluate, evaluate_manifest, gate_activation,
 };
 pub use error::{CapabilityError, CapabilityErrorCode, ErrorCategory, UnknownErrorCode};
+/// What an adapter says of the user's accessibility settings.
+pub use glint_schema::{Accessibility, MAX_TEXT_PERCENT};
 pub use login_item::{LoginFile, LoginItem, login_item_error, program_text};
 pub use platform::{PlatformAdapter, PlatformRegistry, PlatformSession, UNSUPPORTED_ADAPTER};
 pub use service::{
