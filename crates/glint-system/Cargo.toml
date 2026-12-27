@@ -16,6 +16,10 @@ glint-platform = { path = "../glint-platform" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# COR-010: the signals that end a session, for the two Unix adapters.
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.4"
+
 [dev-dependencies]
 tempfile = "3.27.0"
 
