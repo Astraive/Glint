@@ -7,10 +7,28 @@ How to get themes, use them, mix them and get back out of trouble.
 > command here exists and is checked against the program in CI. All names are
 > *proposed* and can change until the first release.
 
-Glint has a manager with windows on Windows, and the `glint` command everywhere.
-Both do the same things. This guide shows the commands; the
-[CLI reference](cli/reference.md) has every detail. `glint --help` and
+Glint has a `glint` command, which works on every system and which this guide shows.
+The [CLI reference](cli/reference.md) has every detail, and `glint --help` and
 `glint theme install --help` explain themselves.
+
+## The manager on Windows
+
+On Windows there is also a manager, a window for the everyday part:
+
+| Page | What you can do there |
+|---|---|
+| Home | See whether Glint runs and which theme is in use |
+| Discover | Search the themes that your registries list and get one, or use an address: a link, a Git repository or another registry |
+| Installed | Choose or drop a `.glint` file, see what the theme asks for before you install it, and use, update, pin, export or remove a theme |
+| Customize | Make profiles: a theme for everything, others for single surfaces, your own colours, measures and places. You see what changes before you apply it |
+| Preview | Look at one or two installed themes on a simulated desktop, go back to the theme from before, turn safe mode on |
+| Integrations | See what your system offers and what the theme in use asks for |
+| Settings | See what is set, turn safe mode on, undo a change that was cut off, save a report, stop Glint |
+
+Your own colours, measures and places in a profile are set only there. Some things
+need the command instead: exporting a profile, taking back a permission, and
+making a theme. To change a setting, edit `config.toml`; the
+manager shows it and does not write it.
 
 ## Get a theme
 
@@ -53,6 +71,15 @@ glint theme info example.quicksilver
 
 `info` shows where the theme came from, which surfaces it has (panel, launcher,
 control center and so on) and what it wants to read or change.
+
+To look at a file on a simulated desktop in your browser, with made-up data and
+without installing it:
+
+```sh
+glint theme preview ./quicksilver.glint
+```
+
+In the manager, the Preview page does that with installed themes.
 
 ## Use it
 
@@ -113,14 +140,17 @@ and only those whose licence allows it.
 
 ```sh
 glint theme update --check
+glint theme update example.quicksilver
+glint theme update --undo example.quicksilver
 glint theme export -o quicksilver.glint example.quicksilver
 glint theme remove example.graphite
 ```
 
 `update --check` tells you what is newer and which permissions it adds. It
-changes nothing; `glint theme install` gets the new version. A theme that is in
-use is not removed, unless you add `--fallback` to go to the default theme
-first.
+changes nothing. Without it, Glint shows what changes and asks once; that yes
+also allows every new permission it names. In the manager you allow each one by
+itself. `--undo` goes back. A theme that is in use is not removed, unless you add
+`--fallback` to go to the default theme first.
 
 ## When something is wrong
 
