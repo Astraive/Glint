@@ -108,7 +108,9 @@ for (const folder of THEMES) {
       });
       await page.until("!document.querySelector('#root') || document.querySelector('#root').childElementCount > 0");
       await page.evaluate("document.fonts.ready.then(() => new Promise((done) => setTimeout(done, 500)))");
+      const started = performance.now();
       const now = await page.screenshot();
+      console.log(`${name}: ${Math.round(performance.now() - started)} ms to draw`);
       await page.close();
       await server.close();
 

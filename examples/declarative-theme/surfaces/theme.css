@@ -9,8 +9,6 @@
   --glint-text-secondary: #c4c7cd;
   --glint-text-muted: #a9adb5;
   --glint-font-family-base: system-ui, "Segoe UI", Ubuntu, Cantarell, "Noto Sans", sans-serif;
-  /* Pencil strokes on paper: thin lines, close together, slightly turned. */
-  --strokes: repeating-linear-gradient(112deg, #ffffff0a 0 1px, #0000 1px 5px);
   color-scheme: dark;
 }
 
@@ -25,7 +23,8 @@ body {
 }
 
 body {
-  background: var(--strokes), var(--glint-surface-default);
+  /* Pencil strokes on paper: one small tile, which costs less than a gradient. */
+  background: var(--glint-surface-default) url("strokes.svg");
   color: var(--glint-text-primary);
   font: 400 13px/1.4 var(--glint-font-family-base);
 }
