@@ -220,7 +220,7 @@ impl CapabilityAdapter for SessionAdapter {
     }
 
     fn discover(&self) -> Result<Vec<Capability>, CapabilityError> {
-        let host = self.host.as_ref().or_else(host::running);
+        let host = self.host.as_ref().or_else(|| host::running());
         let live = self.live();
         let mut states = vec![
             ("host.layer-shell", unavailable(self.layer_shell())),
