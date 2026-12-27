@@ -190,9 +190,11 @@ of each surface and says what happens next:
 
 A surface that ran for ten minutes counts from the start again. The newest crash of
 each surface is a `GLINT_CORE_WARN_RENDERER_CRASHED` warning in the core's snapshot,
-until another theme is presented. There is no native
-host yet, so only the in-memory one and the preview report crashes today
+until another theme is presented
 (`crates/glint-core/tests/renderer_crash.rs`, `crates/glint-renderer/tests/supervisor.rs`).
+The Windows host reports single windows instead (`SurfaceEvent::RendererGone`): there
+the window stays, each has its own count, and the warning is `GLINT_CORE_WARN_SURFACE_FAILED`
+(`crates/glint-core/tests/pages.rs`).
 The limits on memory and processor time are SEC-004.
 
 `cargo test -p glint-surfaces --test fallback` covers the portable matrix
@@ -353,7 +355,7 @@ nothing takes the keyboard from a game.
 | What | Then |
 |---|---|
 | Explorer restarts | Every bar registers again when the new taskbar says it is there |
-| A page crashes or does not answer | The window stays; the page starts again after 250 ms, then after twice as long each time. The third time (`shell.safe_mode_after_crashes`) with less than a minute between them, safe mode turns on, or, for the default theme itself, the surface stays empty |
+| A page crashes or does not answer | The window stays; the page starts again after the pauses of [the table above](#a-renderer-that-dies-rnd-004). The fifth time (`shell.safe_mode_after_crashes`) safe mode turns on, or, for the default theme itself, the surface stays closed |
 | Glint stops, by whatever [request](core-runtime.md#shutdown) | Windows close and every edge is given back |
 | The shutdown is stuck | After 4.5 s the edges are given back and the process ends with code 1 |
 | The process is killed | Windows destroys its windows, and Explorer gives the edges of windows that are gone back |
@@ -381,7 +383,7 @@ WebView2 version that `glint doctor` prints.
 | # | What to do | What has to happen |
 |---|---|---|
 | 1 | `cargo build --release -p glint-daemon-app -p glint-cli`, then `pwsh apps/daemon/e2e/windows-surfaces.ps1 target/release/glint-daemon.exe -Pictures pictures` | It ends with "All of it worked." Look at the pictures |
-| 2 | Start `target\release\glint-daemon.exe` in a terminal. Maximise a window | The default panel is at the top, sharp, and the window ends below it |
+| 2 | Start `target\release\glint-daemon.exe` in a terminal. Maximise a window | The default panel is at the top and the dock near the bottom, both sharp, and the window ends below the panel |
 | 3 | Click the panel's controls, then press Escape; open one again and click elsewhere | The control center and the launcher open with the keyboard in them, have the "Glint" strip at the bottom, and close |
 | 4 | Settings > System > Display: change the scale to 125 % and 150 %, then the orientation to portrait and back | The panel keeps its size to the eye and its edge; the terminal prints `display.topology.changed` each time |
 | 5 | Plug in a second monitor with another scale. Make it the main display, move it to the other side, unplug it | The panel follows the main display. Nothing stays where the monitor was |

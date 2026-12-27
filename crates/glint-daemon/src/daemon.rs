@@ -144,6 +144,7 @@ impl Daemon {
                 .filter(|capability| capability.availability.is_usable())
                 .count(),
             capabilities: snapshot.iter().cloned().collect(),
+            accessibility: snapshot.accessibility(),
             adapter_error,
         }
     }

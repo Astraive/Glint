@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use glint_daemon::CapabilityReport;
 use glint_events::{EventBus, Volume, Workspaces};
-use glint_platform::{Capability, CapabilityAdapter, CapabilityError, CapabilityService};
+use glint_platform::{
+    Accessibility, Capability, CapabilityAdapter, CapabilityError, CapabilityService,
+};
 use glint_renderer::bridge::{
     Bridge, BridgeError, BridgeErrorKind, BridgeHost, PageId, PageScope, SettingsStore,
 };
@@ -99,6 +101,9 @@ impl Pages {
                     None => Ok(self.0.capabilities.clone()),
                 }
             }
+            fn accessibility(&self) -> Accessibility {
+                self.0.accessibility
+            }
         }
         let mut service = CapabilityService::new(Reported(report));
         // A failure is in the snapshot: nothing is usable then.
@@ -163,7 +168,7 @@ impl Pages {
             surface: surface.clone(),
             message: format!("its page stopped ({reason}); {then}"),
         };
-        match self.supervisor.on_crash(page, is_default, now) {
+        match self.supervisor.on_crash(page, now) {
             RecoveryAction::Restart { after } => {
                 self.leave(page, State::Waiting(now + after));
                 vec![failed("loading it again")]
@@ -171,7 +176,7 @@ impl Pages {
             action => {
                 self.leave(page, State::Stopped);
                 let _ = shell.hide_surface(&surface);
-                if action == RecoveryAction::SafeMode {
+                if action == RecoveryAction::SafeMode && !is_default {
                     vec![
                         failed("it keeps doing that, so the default theme comes back"),
                         PageNote::SafeMode,
@@ -287,6 +292,10 @@ struct Host<'a, S> {
 impl<S: ShellService> BridgeHost for Host<'_, S> {
     fn toggle_surface(&mut self, id: &str) -> Result<(), BridgeError> {
         self.shell.toggle_surface(id).map_err(surface_error)
+    }
+
+    fn show_surface(&mut self, id: &str) -> Result<(), BridgeError> {
+        self.shell.show_surface(id).map_err(surface_error)
     }
 
     fn close_surface(&mut self, id: &str) -> Result<(), BridgeError> {

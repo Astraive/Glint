@@ -36,7 +36,7 @@ clock, because Chrome keeps some that show nothing. They are in the numbers abov
 
 ## Not measured
 
-- **A native host.** None shows themes yet, so the themes run in the preview, in a
+- **A native host.** None showed themes then, so the themes ran in the preview, in a
   headless Chrome or Edge. A host with a window per surface will cost something else.
 - **Windows 11 on a real computer.** The runners have no graphics card and share their
   processors, so paint times and the pace of animations say little about a desktop.
