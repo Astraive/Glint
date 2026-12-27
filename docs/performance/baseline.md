@@ -10,6 +10,25 @@ sends none of this anywhere. CI runs the script with a debug build on every chan
 and fails for one thing only: a theme that keeps more than a tenth of a processor busy
 while nothing happens.
 
+## First numbers
+
+Of 24 December 2026, with debug builds, on GitHub's hosted runners. Those are virtual
+machines without a graphics card.
+
+| | Ubuntu 26, image 20261214.36.1 |
+|---|---|
+| Computer | AMD EPYC 9V74, 4 processors, 16 GB |
+| Engine | Chrome 159, headless |
+| First start of the core, with a new home folder | 43 ms |
+| Later starts, the median of five | 31 ms |
+| Changing the theme through the running core | 166 ms (45 to 175) |
+| The core, idle for 15 s | 0.33 % of one processor, 14.4 MiB |
+| Renderer processes of the default theme, 6 of its 11 surfaces open | 7, and one for the preview's own page |
+| First paint of its panel | 324 ms |
+| These renderers together, idle for 15 s | 0.40 % of one processor, 123.7 MiB |
+| The open launcher | a frame every 16.7 ms, also at the 95th percentile |
+| The closed launcher | no frames |
+
 ## Not measured
 
 - **A native host.** None shows themes yet, so the themes run in the preview, in a
