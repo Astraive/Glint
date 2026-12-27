@@ -16,6 +16,7 @@ pub mod permission;
 pub mod power;
 #[cfg(any(target_os = "macos", test))]
 mod status_bar;
+mod stop;
 #[cfg(target_os = "macos")]
 mod system;
 mod system_events;
@@ -27,6 +28,7 @@ pub use credentials::git_credentials;
 pub use login_item::login_item;
 #[cfg(target_os = "macos")]
 pub use status_bar::StatusItemBackend;
+pub use stop::watch_session_end;
 #[cfg(target_os = "macos")]
 pub use system::{Application, MacosSystem};
 pub use system_events::{AppWindows, SystemEvents};
