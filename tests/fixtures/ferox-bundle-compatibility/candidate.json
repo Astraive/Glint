@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "kind": "theme",
+  "id": "dev.example.ferox-fixture",
+  "name": "Synthetic candidate",
+  "version": "0.2.0",
+  "author": { "name": "Glint fixture" },
+  "license": "MIT",
+  "compatibility": { "glint": ">=0.1.0", "platforms": ["linux"] }
+}

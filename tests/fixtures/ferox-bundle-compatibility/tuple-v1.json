@@ -1,0 +1,33 @@
+{
+  "fixtureVersion": 1,
+  "scope": "synthetic-manifest-only",
+  "contractRevisions": {
+    "glint": "3f887e3a803d42e09341830fa5ba3ac8f58cba82",
+    "ferox": "d04ef64071e2e30b3b51be727ed42f9bc770d33b",
+    "feroxInputLockSha256": "12b2ab550fe9c7b3079d8069472c432d2205814d2b3e3d0326a5d0a9118ef80d"
+  },
+  "target": {
+    "image": "fixture:ferox-offline-desktop",
+    "architecture": "x86_64",
+    "hostApplicationVersion": "0.1.0",
+    "packageFormatVersion": 1
+  },
+  "provenance": "repository-owned synthetic manifest payloads; no release or admitted package",
+  "pins": {
+    "baseline": {
+      "assetId": "fixture:baseline",
+      "packageId": "dev.example.ferox-fixture",
+      "packageVersion": "0.1.0",
+      "manifestSchemaVersion": 1,
+      "payloadSha256": "2fc4ae76466f68a7849c42b120b2c2231f3c7aaac8f9a9e58339976b7cfc3230"
+    },
+    "candidate": {
+      "assetId": "fixture:candidate",
+      "packageId": "dev.example.ferox-fixture",
+      "packageVersion": "0.2.0",
+      "manifestSchemaVersion": 1,
+      "payloadSha256": "9440cd17105315ff4bfa79123c38be8fae7861b512720bea63cd4e75408bd201"
+    }
+  },
+  "manifestSchemaSha256": "e317d0fd002684117b66bab919a08cd73f0506f96137fa8bfb31eb3b1d27c10e"
+}
