@@ -11,6 +11,7 @@
 
 mod capabilities;
 mod credentials;
+mod login_item;
 pub mod permission;
 pub mod power;
 #[cfg(any(target_os = "macos", test))]
@@ -23,6 +24,7 @@ mod wallpaper;
 
 pub use capabilities::{MacosCapabilityFamily, MacosCapabilityMap};
 pub use credentials::git_credentials;
+pub use login_item::login_item;
 #[cfg(target_os = "macos")]
 pub use status_bar::StatusItemBackend;
 #[cfg(target_os = "macos")]

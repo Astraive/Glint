@@ -17,6 +17,7 @@
 mod capabilities;
 mod credentials;
 mod display;
+mod login_item;
 #[cfg(windows)]
 mod probe;
 mod shortcut;
@@ -28,6 +29,7 @@ mod wallpaper;
 pub use capabilities::{WindowsCapabilityFamily, WindowsCapabilityMap};
 pub use credentials::git_credentials;
 pub use display::display_identity;
+pub use login_item::login_item;
 pub use shortcut::{GlobalShortcut, KeyCombination, PANIC_SHORTCUT, RECOVERY_SHORTCUT};
 
 #[cfg(windows)]
