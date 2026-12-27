@@ -70,6 +70,13 @@ export async function open(surface, mock = host(), options = {}) {
 export const settle = (page, ms = 150) =>
   page.evaluate(`new Promise((done) => setTimeout(done, ${ms}))`);
 
+/** Waits until the surface asked to be shown: it does so just after it has drawn itself. */
+export async function shows(mock, id) {
+  for (let left = 250; left > 0 && !mock.shown.has(id); left--)
+    await new Promise((done) => setTimeout(done, 20));
+  assert.ok(mock.shown.has(id), `${id} is shown`);
+}
+
 export const names = (page) =>
   page.evaluate(
     "[...document.querySelectorAll('button')].map((b) => b.ariaLabel ?? b.innerText.trim().split('\\n')[0])",
