@@ -53,7 +53,9 @@ person on real hardware ([test matrix](../docs/quality/test-matrix.md)).
   ```
 - **What is inside.** Each build brings the licence texts of its dependencies
   (`THIRD-PARTY.txt`) and a CycloneDX SBOM (`glint.cdx.json`), both from
-  [`bill_of_materials.py`](../scripts/release/bill_of_materials.py).
+  [`bill_of_materials.py`](../scripts/release/bill_of_materials.py). Rust's standard
+  library is one entry; the crates inside it are named in its notices only. What the
+  C runtime of the compiler adds on Windows is not listed.
 
 ## Windows
 
@@ -99,6 +101,10 @@ ditto -c -k --keepParent out/Glint.app Glint.zip
 xcrun notarytool submit Glint.zip --keychain-profile glint --wait
 xcrun stapler staple out/Glint.app
 ```
+
+An app that was downloaded and not moved is run by macOS from a random read-only
+place. Glint does not register that one for the sign-in; its log says to move the
+app to Applications.
 
 Nobody has run these four commands yet. The minimum version, 13.0, is a
 placeholder until MAC-007 decides it.

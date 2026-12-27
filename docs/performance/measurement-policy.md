@@ -8,7 +8,7 @@ What the project wants to know about itself comes from three places only:
 | Signal | Where it comes from |
 |---|---|
 | Installs that succeed | the [release dry run](../../.github/workflows/release-dry-run.yml) and people who try a build by hand |
-| Time from an idea to a packed theme | `cargo test -p glint-cli --test creator_roundtrip -- --ignored`, and creators who tell us |
+| Time from an idea to a packed theme | creators who tell us. `cargo test -p glint-cli --test creator_roundtrip -- --ignored` only checks that the way works; it takes no time |
 | Restores that succeed | `cargo test -p glint-installer --test rollback --test transaction`, and the wallpaper tests on each system |
 | Which capabilities a system has | `glint doctor`, on the computer of the person who runs it |
 | Memory and processor time when idle | benchmarks that a person runs and writes down with the machine they used |

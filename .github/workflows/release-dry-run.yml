@@ -118,7 +118,8 @@ jobs:
   linux-package:
     name: Arch Linux package
     # REL-004: a container without a desktop. That it builds, installs and
-    # starts there says nothing about any desktop.
+    # starts there says nothing about any desktop. The image's tag moves on
+    # purpose (threat model, B10.2): the first step updates all of it anyway.
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     timeout-minutes: 60
