@@ -7,7 +7,7 @@ QA-001. Most tests belong next to the code they test, in the crate's `src/` or `
 | `harness/` | The `glint-tests` library: `Sandbox`, `FakeHost`, `FakeClock`, `Core` | Shared by the suites below. A helper that only one crate needs stays in that crate |
 | `integration/` | Several crates together, in one process | Real core, daemon, installer and database on a `FakeHost`. One module per workflow, listed in `main.rs` |
 | `e2e/` | The built `glint` and `glint-daemon` programs | Drive them as a user would and assert only on output, exit codes and what a later command sees. One module per workflow |
-| `visual/` | Pictures of every surface of the default theme and the examples | Compared on Windows with the engine of the WebView2 Runtime (`pnpm run test:visual`). CI prints a picture that is new or differs into its log; `show.mjs` writes it to a file. Look at it before you make it a baseline |
+| `visual/` | Pictures of every surface of the default theme and the examples | Compared on Windows in a real WebView2 (`pnpm run test:visual`). CI prints a picture that is new or differs into its log; `show.mjs` writes it to a file. Look at it before you make it a baseline |
 | `fuzz-regressions/` | Minimised fuzz findings and their replay | See [fuzzing](../docs/security/fuzzing.md) |
 | `package-fixtures/`, `profile-fixtures/` | Committed input shared by crates and by the TypeScript packages | See their README files |
 | `fixtures/` | Recorded input for CI gates | See its README files |

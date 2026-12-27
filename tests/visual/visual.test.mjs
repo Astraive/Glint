@@ -1,11 +1,12 @@
 // QA-008: every surface of the default theme and of the examples, drawn by the
-// WebView2 engine, against a picture from before.
+// WebView2, against a picture from before.
 //
-//   pnpm run test:visual                   compares
-//   UPDATE_BASELINES=1 pnpm run test:visual   replaces the pictures
+//   cargo build -p glint-windows --example blank_webview   on Windows, once
+//   pnpm run test:visual                                   compares
+//   UPDATE_BASELINES=1 pnpm run test:visual                replaces the pictures
 //
-// The engine and the fonts are those of the hosted Windows runner, so CI is the
-// judge. A picture that differs, or is new, is printed as text, because CI
+// CHROME_BIN names the program: target/debug/examples/blank_webview.exe. The
+// runtime and the fonts are those of the hosted Windows runner, so CI is the judge. A picture that differs, or is new, is printed as text, because CI
 // uploads nothing: copy it from the log into `node show.mjs`.
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,7 +37,8 @@ const SHARE = 0.002;
 
 let browser;
 before(async () => {
-  browser = await launch();
+  // On Windows a real WebView2; elsewhere a Chrome, for a look while you work.
+  browser = await launch({ onePage: process.platform === "win32" });
   console.log(`engine: ${await browser.version()}`);
 });
 after(() => browser?.close());
