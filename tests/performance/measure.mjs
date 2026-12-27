@@ -36,45 +36,52 @@ const median = (all) => [...all].sort((a, b) => a - b)[Math.floor(all.length / 2
 const mib = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 const spread = (all) => `${Math.round(median(all))} ms (${Math.round(Math.min(...all))} to ${Math.round(Math.max(...all))})`;
 
-/** Processor time in seconds and memory of its own in bytes, summed over processes. */
+/** Processor time in seconds and memory of its own in bytes, for each process that is still there. */
 function usage(pids) {
+  const found = new Map();
   if (platform() === "linux") {
     const ticks = Number(spawnSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).stdout);
-    return pids.reduce(
-      (sum, pid) => {
+    for (const pid of pids) {
+      try {
         const fields = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1].split(" ");
         const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, "utf8");
         const own = [...rollup.matchAll(/^Private_\w+:\s+(\d+) kB/gm)].reduce((all, [, kib]) => all + Number(kib), 0);
-        return { seconds: sum.seconds + (Number(fields[11]) + Number(fields[12])) / ticks, bytes: sum.bytes + own * 1024 };
-      },
-      { seconds: 0, bytes: 0 },
-    );
+        found.set(pid, { seconds: (Number(fields[11]) + Number(fields[12])) / ticks, bytes: own * 1024 });
+      } catch (error) {
+        if (error.code !== "ENOENT" && error.code !== "ESRCH") throw error;
+      }
+    }
+    return found;
   }
   const script =
     platform() === "win32"
-      ? ["powershell", ["-NoProfile", "-Command", `Get-Process -Id ${pids.join(",")} | ForEach-Object { "$($_.TotalProcessorTime.TotalSeconds) $($_.PrivateMemorySize64)" }`]]
-      : ["ps", ["-o", "time=,rss=", "-p", pids.join(",")]];
-  const { stdout } = spawnSync(...script, { encoding: "utf8" });
-  return stdout
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => line.trim().split(/\s+/))
-    .reduce(
-      (sum, [time, memory]) => ({
-        // ps says minutes:seconds and KiB.
-        seconds: sum.seconds + time.replace(",", ".").split(":").reduce((all, part) => all * 60 + Number(part), 0),
-        bytes: sum.bytes + Number(memory) * (platform() === "win32" ? 1 : 1024),
-      }),
-      { seconds: 0, bytes: 0 },
-    );
+      ? ["powershell", ["-NoProfile", "-Command", `Get-Process -Id ${pids.join(",")} -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.TotalProcessorTime.TotalSeconds) $($_.PrivateMemorySize64)" }`]]
+      : ["ps", ["-o", "pid=,time=,rss=", "-p", pids.join(",")]];
+  for (const line of spawnSync(...script, { encoding: "utf8" }).stdout.trim().split(/\r?\n/)) {
+    const [pid, time, memory] = line.trim().split(/\s+/);
+    // ps says minutes:seconds and KiB.
+    const seconds = time.replace(",", ".").split(":").reduce((all, part) => all * 60 + Number(part), 0);
+    found.set(Number(pid), { seconds, bytes: Number(memory) * (platform() === "win32" ? 1 : 1024) });
+  }
+  return found;
 }
 
-/** What processes use while nobody does anything; `pids` is asked before and after. */
+/**
+ * What processes use while nobody does anything. One that ends or begins meanwhile
+ * counts for its memory at the end only.
+ */
 async function idle(pids) {
   const [first, start] = [usage(await pids()), performance.now()];
   await sleep(IDLE_SECONDS * 1000);
   const last = usage(await pids());
-  return { percent: ((last.seconds - first.seconds) / ((performance.now() - start) / 1000)) * 100, bytes: last.bytes };
+  const passed = (performance.now() - start) / 1000;
+  let [seconds, bytes] = [0, 0];
+  for (const [pid, now] of last) {
+    bytes += now.bytes;
+    if (first.has(pid)) seconds += now.seconds - first.get(pid).seconds;
+  }
+  assert.ok(seconds >= 0, `${seconds} s of processor time`);
+  return { percent: (seconds / passed) * 100, bytes };
 }
 
 async function core() {
