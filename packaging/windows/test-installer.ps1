@@ -64,7 +64,8 @@ public static class Wallpaper {
 function Get-Desktop {
     [ordered]@{
         WorkAreas = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.WorkingArea)" })
-        Startup = @((Get-Item $run -ErrorAction Ignore)?.Property)
+        # A new account has no such key yet; one without entries is the same.
+        Startup = @((Get-Item $run -ErrorAction Ignore)?.Property | Where-Object { $_ })
         FileType = Test-Path 'HKCU:\Software\Classes\.glint'
         Wallpaper = $Desktop ? [Wallpaper]::Shown() : 'not looked at'
     } | ConvertTo-Json
