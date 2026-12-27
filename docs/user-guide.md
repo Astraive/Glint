@@ -186,8 +186,9 @@ itself. `--undo` goes back. A theme that is in use is not removed, unless you ad
 ## Start at sign-in
 
 Once you have started an installed Glint, it starts again each time you sign in.
-If you do not want that, put this into `config.toml` and start Glint once more, or
-switch Glint off among the startup programs of your system:
+If you do not want that, put this into `config.toml`, stop Glint with
+`glint-daemon --stop` and start it again, or switch Glint off among the
+startup programs of your system:
 
 ```toml
 [app]
