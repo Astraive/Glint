@@ -225,8 +225,15 @@ function Surfaces([switch] $Hidden) {
         })
 }
 
+# The low surfaces: the panel at the top edge, the dock near the bottom.
 function Panel {
-    Surfaces | Where-Object { $_.Area.Bottom - $_.Area.Top -lt 100 } | Select-Object -First 1
+    Surfaces | Where-Object { $_.Area.Bottom - $_.Area.Top -lt 100 -and $_.Area.Top -lt 100 } |
+        Select-Object -First 1
+}
+
+function Dock {
+    Surfaces | Where-Object { $_.Area.Bottom - $_.Area.Top -lt 100 -and $_.Area.Top -ge 100 } |
+        Select-Object -First 1
 }
 
 function Popup {
@@ -322,7 +329,8 @@ try {
     Check 'it did not take the keyboard' ([Desk]::GetForegroundWindow() -ne $panel.Handle)
     $taskbar = [Desk]::Windows() | Where-Object Class -EQ 'Shell_TrayWnd'
     Check "Explorer's taskbar is still there" ($taskbar.Visible) $taskbar.Area
-    Check 'nothing else is open' (@(Surfaces).Count -eq 1)
+    Wait-Page { Dock } 'dock'
+    Check 'nothing else is open' (@(Surfaces).Count -eq 2)
     Log | Select-String -Pattern '(?m)^.*(surface|host|display|error|warning).*$' -AllMatches |
         ForEach-Object { $_.Matches.Value.Trim() } | ForEach-Object { Write-Host "       $_" }
 

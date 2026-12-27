@@ -14,7 +14,7 @@ use glint_core::{
     operation_channel, warnings,
 };
 use glint_events::{SystemEvent, Topic, Volume};
-use glint_platform::{CapabilityError, CapabilityErrorCode};
+use glint_platform::{Accessibility, CapabilityError, CapabilityErrorCode};
 use glint_schema::{ColorScheme, Platform};
 use glint_surfaces::{Bounds, RenderContext, SurfaceEvent};
 use glint_system::native::{AudioBackend, Changed, SystemBackend, Watch};
@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 use support::*;
 
 const THEME: &str = "dev.example.crash";
+/// `shell.safe_mode_after_crashes`, unless the user changes it.
+const CRASHES: usize = 5;
 
 /// A computer without any device.
 struct Bare;
@@ -183,8 +185,16 @@ fn a_page_reaches_the_core_only_through_the_bridge() {
         let audio = screen.ask("panel", &token, "system.audio.set", json!({"percent": 10}));
         assert_eq!(audio["error"]["kind"], "unavailable", "{audio}");
         // Not declared by the theme, whatever the host has.
-        let dock = screen.ask("panel", &token, "surfaces.toggle", json!({"id": "dock"}));
-        assert_eq!(dock["error"]["kind"], "permission-denied", "{dock}");
+        let undeclared = screen.ask(
+            "panel",
+            &token,
+            "surfaces.toggle",
+            json!({"id": "media-overlay"}),
+        );
+        assert_eq!(
+            undeclared["error"]["kind"], "permission-denied",
+            "{undeclared}"
+        );
         // Another document's token.
         let forged = screen.ask("panel", &"0".repeat(32), "theme.context.get", json!({}));
         assert_eq!(forged["error"]["kind"], "permission-denied", "{forged}");
@@ -195,6 +205,30 @@ fn a_page_reaches_the_core_only_through_the_bridge() {
         assert_ne!(token, next);
         let old = screen.ask("panel", &token, "theme.context.get", json!({}));
         assert_eq!(old["error"]["kind"], "permission-denied", "{old}");
+    });
+}
+
+/// A11Y-004: also in the page of a native host.
+#[test]
+fn a_page_gets_the_users_accessibility_settings() {
+    let home = Home::new();
+    let backend = HeadlessBackend::new();
+    let adapter = host(&["surface.panel"]);
+    adapter.set_accessibility(Accessibility {
+        reduced_motion: true,
+        ..Accessibility::default()
+    });
+    let mut runtime = home
+        .runtime(Daemon::new(adapter), &backend)
+        .with_system(Arc::new(Bare));
+    runtime.start().unwrap();
+    serve(runtime, backend, |screen| {
+        screen.0.emit(wanted("panel"));
+        let token = screen.token("panel", 1);
+        let context = screen.ask("panel", &token, "theme.context.get", json!({}));
+        assert_eq!(context["value"]["reducedMotion"], true, "{context}");
+        let (_, script) = screen.0.loaded().remove(0);
+        assert!(script.contains("--glint-motion-duration-fast: 0ms !important;"));
     });
 }
 
@@ -219,7 +253,7 @@ fn a_theme_that_keeps_crashing_ends_in_safe_mode() {
 
     let (events, ()) = serve(runtime, backend, move |screen| {
         screen.0.emit(wanted(&page));
-        for crash in 1..=3 {
+        for crash in 1..=CRASHES {
             screen.token(&page, crash);
             screen.0.emit(SurfaceEvent::RendererGone {
                 page: page.clone(),
@@ -232,7 +266,7 @@ fn a_theme_that_keeps_crashing_ends_in_safe_mode() {
         });
         // No restart loop.
         thread::sleep(Duration::from_millis(500));
-        assert_eq!(screen.0.loaded().len(), 3);
+        assert_eq!(screen.0.loaded().len(), CRASHES);
     });
     let failures = support::warnings(&events)
         .into_iter()
@@ -240,8 +274,7 @@ fn a_theme_that_keeps_crashing_ends_in_safe_mode() {
             *code == warnings::SURFACE_FAILED && message.contains("its page stopped (exited)")
         })
         .count();
-    // `shell.safe_mode_after_crashes` is 3 unless the user changes it.
-    assert_eq!(failures, 3);
+    assert_eq!(failures, CRASHES);
     assert!(events.iter().any(|event| matches!(
         event,
         LifecycleEvent::OperationCompleted { operation, summary }

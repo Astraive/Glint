@@ -30,6 +30,9 @@ use windows::core::BOOL;
 
 const GOOD: u32 = 0x00_c8_53;
 
+/// `shell.safe_mode_after_crashes`, unless the user changes it.
+const CRASHES: usize = 5;
+
 /// Asks for something the theme has not declared and paints the answer.
 const ASKS: &str = "
 glintHost.onmessage = (text) => {
@@ -222,10 +225,10 @@ fn the_bridge_refuses_what_the_theme_did_not_declare() {
 #[test]
 fn a_page_that_keeps_crashing_ends_in_safe_mode() {
     let events = with_theme(ASKS, |data| {
-        for crash in 1..=3 {
+        for crash in 1..=CRASHES {
             until("a page to crash", || stop_renderers(data));
             println!("crash {crash}");
-            if crash < 3 {
+            if crash < CRASHES {
                 until("the page is back", || only("Live"));
                 // The next kill has to hit the next document.
                 thread::sleep(Duration::from_secs(1));
@@ -238,7 +241,10 @@ fn a_page_that_keeps_crashing_ends_in_safe_mode() {
         .filter(|event| event.contains("its page stopped"))
         .count();
     println!("{crashes} crashes, then {:?}", safe_mode(&events));
-    assert!(crashes >= 3 && safe_mode(&events).is_some(), "{events:#?}");
+    assert!(
+        crashes >= CRASHES && safe_mode(&events).is_some(),
+        "{events:#?}"
+    );
 }
 
 #[test]

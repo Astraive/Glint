@@ -244,7 +244,8 @@ from the monitors that are there now ([logical geometry](surfaces.md#logical-geo
 The manager's layout editor offers every connected monitor by its own key where
 the system tells it apart. That is Windows now (`display_identity` in
 `glint-windows`, from the EDID in the registry). No adapter offers
-`desktop.workspaces.read` and no native host shows themes yet, so the rest is
+`desktop.workspaces.read`, and the Windows host does not place single
+monitors by these keys yet, so the rest is
 tested over synthetic monitors and the in-memory host: `cargo test -p
 glint-profiles --test monitors`, and `--test monitors` in `glint-surfaces` and
 `glint-shell`, and `cargo test -p glint-core --test monitor_profiles`.
