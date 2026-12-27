@@ -12,22 +12,26 @@ while nothing happens.
 
 ## First numbers
 
-Of 24 December 2026, with debug builds, on GitHub's hosted runners. Those are virtual
-machines without a graphics card.
+Of 24 December 2026, with debug builds, on GitHub's hosted runners
+([run 51528918608](https://github.com/Astraive/Glint/actions/runs/51528918608)). Those are
+virtual machines without a graphics card.
 
 | | Ubuntu 26, image 20261214.36.1 | Windows Server 2025 (10.0.26100), image 20261213.340.1 |
 |---|---|---|
-| Computer | AMD EPYC 9V74, 4 processors, 16 GB | AMD EPYC 9V45, 4 processors, 16 GB |
+| Computer | AMD EPYC 9V45, 4 processors, 16 GB | AMD EPYC 9V74, 4 processors, 16 GB |
 | Engine | Chrome 159, headless | Chrome 159, headless |
-| First start of the core, with a new home folder | 43 ms | 284 ms |
-| Later starts, the median of five | 31 ms | 107 ms |
-| Changing the theme through the running core | 166 ms (45 to 175) | 213 ms (123 to 389) |
-| The core, idle for 15 s | 0.33 % of one processor, 14.4 MiB | 0.61 % of one processor, 5.2 MiB |
-| Renderer processes of the default theme, 6 of its 11 surfaces open | 7, and one for the preview's own page | 9, and one for the preview's own page |
-| First paint of its panel | 324 ms | 344 ms |
-| All these renderers together, idle for 15 s | 0.40 % of one processor, 123.7 MiB | 0.41 % of one processor, 201.1 MiB |
-| The open launcher | a frame every 16.7 ms, also at the 95th percentile | the same |
+| First start of the core, with a new home folder | 40 ms | 638 ms |
+| Later starts, the median of five | 29 ms | 124 ms |
+| Changing the theme through the running core | 115 ms (37 to 122) | 310 ms (181 to 574) |
+| The core, idle for 15 s | 0.33 % of one processor, 14.5 MiB | 0.31 % of one processor, 5.4 MiB |
+| First paint of the default theme's panel | 332 ms | 372 ms |
+| All renderers of the browser with the default theme, 6 of its 11 surfaces open, idle for 15 s | 0.20 % of one processor, 126.6 MiB | 0.41 % of one processor, 214.4 MiB |
+| The same with only the clock of `examples/widget` | 0.07 % of one processor, 91.4 MiB | 0.71 % of one processor, 168.3 MiB |
+| The open launcher | a frame every 16.7 ms | a frame every 16.7 ms |
 | The closed launcher | no frames | no frames |
+
+The browser had 8 to 10 renderer processes in this run, also for the single page of the
+clock, because Chrome keeps some that show nothing. They are in the numbers above.
 
 ## Not measured
 

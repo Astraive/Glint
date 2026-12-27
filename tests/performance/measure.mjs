@@ -159,6 +159,9 @@ async function theme(folder) {
     child.once("exit", (code) => fail(new Error(`glint ended (${code}): ${log}`)));
   });
   const browser = await launch();
+  // The engine has some that show nothing, so what a theme adds is the difference.
+  const renderers = async () => (await browser.processes()).filter(({ type }) => type === "renderer").map(({ id }) => id);
+  const bare = (await renderers()).length;
   const stage = await browser.open(url, { width: 1920, height: 1080 });
   const state = async () => (await fetch(`${url}state`)).json();
   const desktop = async () => (await state()).desktops[0];
@@ -176,11 +179,10 @@ async function theme(folder) {
     }
   }
   await sleep(2000);
-  const renderers = async () => (await browser.processes()).filter(({ type }) => type === "renderer").map(({ id }) => id);
   const count = (await renderers()).length;
   const rest = await idle(renderers);
   const shown = frames.filter((frame) => frame.shown).map(({ surface }) => surface);
-  say(`| ${title} | ${frames.length} surfaces, ${shown.length} of them open | ${count}, the preview's own page is one | ${painted.join(", ")} | ${rest.percent.toFixed(2)} % of one processor, ${mib(rest.bytes)} |`);
+  say(`| ${title} | ${frames.length} ${frames.length === 1 ? "surface" : "surfaces"}, ${shown.length} of them open | ${count}, and ${bare} before the preview was opened | ${painted.join(", ")} | ${rest.percent.toFixed(2)} % of one processor, ${mib(rest.bytes)} |`);
 
   const paces = [];
   const hidden = frames.find((frame) => !frame.shown && frame.surface === "launcher");
