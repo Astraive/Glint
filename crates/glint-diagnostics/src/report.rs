@@ -12,6 +12,7 @@ use glint_ipc::{
     SnapshotReply, SurfaceResolution, Transport,
 };
 use glint_platform::{CapabilityError, registry};
+use glint_renderer::Engine;
 use glint_storage::rusqlite::{Connection, OpenFlags, OptionalExtension};
 use glint_storage::{ActiveTheme, GlintPaths};
 use serde_json::{Value, json};
@@ -25,6 +26,15 @@ use crate::redact::{
 /// A look at the session's Wayland registry: each advertised interface with
 /// its version, or why it could not be read.
 pub type WaylandRegistry = Result<Vec<(String, u32)>, CapabilityError>;
+
+/// The engine of the system that shows theme pages.
+#[derive(Debug, Clone)]
+pub struct WebView {
+    /// Which one.
+    pub engine: Engine,
+    /// The installed version, or why there is none and how to get it.
+    pub version: Result<String, String>,
+}
 
 /// The protocols a Wayland desktop shell needs, and what for. Only these are
 /// reported by name.
@@ -505,11 +515,13 @@ fn privacy_json(sensitive: bool, redactor: &Redactor) -> Value {
 /// read-only and only when it exists. `paths` may have failed to resolve;
 /// that is a finding too. `client` says how long to wait for the core.
 /// `wayland` is what the caller's adapter saw of the session's registry,
-/// `None` when it did not look.
+/// `None` when it did not look. `webview` is the system's engine for theme pages,
+/// `None` where Glint has no surface host yet.
 pub fn doctor(
     paths: Result<&GlintPaths, impl fmt::Display>,
     client: ClientOptions,
     wayland: Option<&WaylandRegistry>,
+    webview: Option<&WebView>,
     sensitive: bool,
 ) -> Findings {
     let redactor = Redactor::for_user(paths.as_ref().ok().copied());
@@ -542,7 +554,7 @@ pub fn doctor(
                 "installer": Value::Null,
                 "core": Value::Null,
                 "capabilities": Value::Null,
-                "renderer": renderer_json(),
+                "renderer": renderer_json(webview),
                 "protocols": protocols_json(wayland),
                 "theme": Value::Null,
                 "warnings": [],
@@ -721,6 +733,8 @@ pub fn doctor(
         checks.push(check("theme", "ok", "the active theme is presented"));
     }
 
+    checks.extend(webview.map(webview_check));
+
     let active = glint_storage::read_active_theme(paths);
     let overall = checks
         .iter()
@@ -778,7 +792,7 @@ pub fn doctor(
             "discoveryError": caps.discovery_error,
             "providers": providers_json(caps),
         })),
-        "renderer": renderer_json(),
+        "renderer": renderer_json(webview),
         "protocols": protocols_json(wayland),
         "theme": {
             "active": active_json(active.as_ref()),
@@ -820,10 +834,41 @@ fn checks_json(checks: &[Check]) -> Value {
     )
 }
 
-fn renderer_json() -> Value {
-    // The shipped core runs the headless surface backend; webview hosts
-    // arrive with the native host and renderer epics.
-    json!({ "backend": "headless", "webview": "not-implemented" })
+/// `minimum` is the oldest version that may run other people's themes (RND-010).
+fn renderer_json(webview: Option<&WebView>) -> Value {
+    let Some(webview) = webview else {
+        return json!({
+            "backend": "headless", "webview": "not-implemented",
+            "version": Value::Null, "minimum": Value::Null, "state": "none",
+        });
+    };
+    let [major, minor, patch] = webview.engine.floor();
+    let version = webview.version.as_ref().ok();
+    json!({
+        "backend": if version.is_some() { "native" } else { "headless" },
+        "webview": webview.engine.name(),
+        "version": version,
+        "minimum": format!("{major}.{minor}.{patch}"),
+        "state": match version {
+            None => "missing",
+            Some(version) if webview.engine.check(version).is_err() => "outdated",
+            Some(_) => "supported",
+        },
+    })
+}
+
+fn webview_check(webview: &WebView) -> Check {
+    match &webview.version {
+        Err(why) => check("renderer", "warn", why.clone()),
+        Ok(version) => match webview.engine.check(version) {
+            Err(outdated) => check("renderer", "warn", outdated.to_string()),
+            Ok(()) => check(
+                "renderer",
+                "ok",
+                format!("{} {version}", webview.engine.name()),
+            ),
+        },
+    }
 }
 
 /// Every provider the host adapter advertises, by its registered name.

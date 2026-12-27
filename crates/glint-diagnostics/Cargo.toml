@@ -14,6 +14,8 @@ glint-core = { path = "../glint-core" }
 glint-ipc = { path = "../glint-ipc" }
 # Validate wire diagnostics against the adapter's canonical code vocabulary.
 glint-platform = { path = "../glint-platform" }
+# The oldest engine for other people's themes (RND-010).
+glint-renderer = { path = "../glint-renderer" }
 glint-schema = { path = "../glint-schema" }
 glint-storage = { path = "../glint-storage" }
 serde_json = "1"
