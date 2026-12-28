@@ -16,6 +16,10 @@ path = "src/main.rs"
 # For the installed program (COR-008, REL-003 to REL-005): nobody's stdin
 # controls it, it has no console window, and it follows `app.startup`.
 packaged = []
+# Opens the theme's surfaces on Linux (LNX-003). Off by default, because it needs
+# the GTK 4, gtk4-layer-shell and WebKitGTK 6.0 development packages; without it
+# the core runs there and shows nothing.
+linux-host = ["glint-linux/gtk"]
 
 [dependencies]
 glint-core = { path = "../../crates/glint-core" }

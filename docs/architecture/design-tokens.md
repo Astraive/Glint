@@ -137,7 +137,7 @@ Some ways are left. They take a theme that means to ignore its user, and none of
 - `!important` in a cascade layer of its own, or in the `style` of an element;
 - a script that replaces `document.adoptedStyleSheets`, or animates with `element.animate()`.
 
-The Windows host shows its pages with them. The preview is where they can be tried without changing the system: its page has a switch for each.
+The native hosts show their pages with them. The preview is where they can be tried without changing the system: its page has a switch for each.
 
 `cargo test -p glint-profiles --test a11y_precedence` holds the default theme and the examples to the table, `apps/cli/tests/browser/preview.mjs` does so with their pages in a browser, and `crates/glint-windows/tests/accessibility.rs` in WebView2.
 
