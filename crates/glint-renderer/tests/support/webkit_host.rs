@@ -317,4 +317,19 @@ pub fn a_page_stays_in_its_window(host: Host) {
     pages.open(&content);
     assert_eq!(pages.message("ready:"), path);
     assert_eq!(pages.message("ready:"), "/dist/panel/other.html");
+
+    // So does the same document once more, whatever its address says by then.
+    pages.host.destroy("panel").unwrap();
+    pages.closed();
+    pages.script = "(() => {
+      window.webkit.messageHandlers.glint.postMessage('first:');
+      location.hash = 'part';
+      setTimeout(() => location.reload(), 200);
+    })();"
+        .to_owned();
+    pages.open(&content);
+    pages.message("first:");
+    pages.script =
+        "window.webkit.messageHandlers.glint.postMessage('second:' + location.pathname)".to_owned();
+    assert_eq!(pages.message("second:"), path);
 }

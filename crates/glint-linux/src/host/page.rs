@@ -6,7 +6,9 @@ use std::path::Path;
 use std::rc::Rc;
 
 use glint_renderer::bridge::MAX_REQUEST;
-use glint_renderer::{RendererPolicy, RequestKind, VIOLATION_REPORTER, WEBRTC_REMOVER};
+use glint_renderer::{
+    RendererPolicy, RequestKind, VIOLATION_REPORTER, WEBRTC_REMOVER, new_document,
+};
 use gtk4::{gdk, gio, glib, prelude::*};
 use webkit6::{
     NavigationPolicyDecision, NavigationType, NetworkSession, PolicyDecisionType,
@@ -229,6 +231,7 @@ fn follow_navigations(
         decision.ignore();
         if allowed {
             // Every document gets its own token, so the core has to open it.
+            let url = new_document(&document.borrow(), &url).to_owned();
             document.replace(url);
             events.navigated();
         }
