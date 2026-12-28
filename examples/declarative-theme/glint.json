@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "kind": "theme",
+  "id": "example.graphite",
+  "name": "Graphite",
+  "version": "1.0.0",
+  "author": { "name": "Astraive" },
+  "description": "Example: a panel and a launcher made of plain pages, without scripts and without a build.",
+  "license": "MIT",
+  "compatibility": {
+    "glint": ">=0.0.0",
+    "platforms": ["windows", "linux", "macos"]
+  },
+  "renderer": { "kind": "glint-web", "entrypointVersion": 1 },
+  "optionalCapabilities": ["surface.panel", "surface.launcher"],
+  "tokens": "theme/tokens.json",
+  "assets": { "preview": "assets/preview.svg" },
+  "surfaces": {
+    "panel": { "entry": "surfaces/panel.html" },
+    "launcher": {
+      "entry": "surfaces/launcher.html",
+      "placement": { "width": 480, "height": 300 },
+      "behavior": { "focus": "on-demand" }
+    }
+  }
+}

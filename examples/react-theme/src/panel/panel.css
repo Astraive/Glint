@@ -1,0 +1,50 @@
+.panel {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 100%;
+  padding: 0 var(--glint-space-sm);
+  border-bottom: var(--glint-border-width) solid var(--glint-border-default);
+}
+
+.panel > div {
+  display: flex;
+  align-items: center;
+  gap: var(--glint-space-sm);
+  min-width: 0;
+}
+
+.panel .end {
+  justify-content: end;
+}
+
+.panel time {
+  padding: 2px var(--glint-space-lg);
+  border-radius: 14px;
+  background: var(--metal);
+  color: var(--glint-text-on-accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--glint-font-weight-strong);
+}
+
+.workspaces {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.readings {
+  display: flex;
+  gap: var(--glint-space-md);
+  color: var(--glint-text-secondary);
+  white-space: nowrap;
+}
+
+/* The same panel on a narrow monitor: the numbers go, the buttons stay. */
+@media (max-width: 640px) {
+  .readings {
+    display: none;
+  }
+}

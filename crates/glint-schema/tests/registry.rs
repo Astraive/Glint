@@ -40,6 +40,15 @@ fn what_the_schema_accepts_is_read() {
     assert!(entry.integrity.as_str().starts_with("sha256:0123456789"));
 }
 
+/// DOC-004: whoever copies the list from the guide gets one that works.
+#[test]
+fn the_list_in_the_publishing_guide_is_read() {
+    let guide = include_str!("../../../docs/publishing.md");
+    let (_, rest) = guide.split_once("```json\n").unwrap();
+    let (list, _) = rest.split_once("```").unwrap();
+    assert_eq!(parse_registry_index(list).unwrap().packages.len(), 1);
+}
+
 #[test]
 fn everything_else_is_refused_with_its_place() {
     for group in ["invalid", "stricter"] {

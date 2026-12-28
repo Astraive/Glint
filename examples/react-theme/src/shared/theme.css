@@ -1,0 +1,95 @@
+@import "virtual:glint/tokens.css";
+
+:root {
+  /* A drop of quicksilver: light from the left, dark towards its rim. */
+  --drop: radial-gradient(
+    circle at 32% 28%,
+    var(--glint-text-primary),
+    var(--glint-accent-default) 38%,
+    var(--glint-text-muted) 62%,
+    var(--glint-accent-subtle)
+  );
+  --metal: linear-gradient(100deg, var(--glint-accent-default), var(--glint-text-primary) 45%, var(--glint-accent-default));
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--glint-surface-default);
+  color: var(--glint-text-primary);
+  font: var(--glint-font-weight-regular) var(--glint-font-size-base) /
+    var(--glint-font-line-height-base) var(--glint-font-family-base);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h2 {
+  color: var(--glint-text-secondary);
+  font-size: var(--glint-font-size-small);
+  font-weight: var(--glint-font-weight-strong);
+}
+
+button,
+input {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 var(--glint-space-sm);
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  transition: background var(--glint-motion-duration-fast);
+}
+
+button:hover:not(:disabled) {
+  background: var(--glint-surface-overlay);
+}
+
+[aria-current="true"],
+[aria-current="true"]:hover:not(:disabled) {
+  background: var(--metal);
+  color: var(--glint-text-on-accent);
+}
+
+:focus-visible {
+  outline: var(--glint-focus-width) solid var(--glint-focus-ring);
+  outline-offset: var(--glint-focus-offset);
+}
+
+.muted {
+  color: var(--glint-text-muted);
+}
+
+.drop {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--drop);
+}
+
+.sheet {
+  display: grid;
+  align-content: start;
+  gap: var(--glint-space-lg);
+  height: 100%;
+  padding: var(--glint-space-lg);
+  border: var(--glint-border-width) solid var(--glint-border-default);
+}

@@ -1,5 +1,7 @@
 # Glint Documentation Index
 
+- For users: [user guide](user-guide.md) and [platform compatibility](platform-compatibility.md)
+- For theme creators: [publishing](publishing.md), [recipes](recipes.md) and [examples](../examples/README.md)
 - [Glint in the Ferox ecosystem](ecosystem/ferox-integration.md)
 - [Project management](project/management/README.md)
 - [Project plan](plan/README.md) and [plan index](plan/INDEX.md)
