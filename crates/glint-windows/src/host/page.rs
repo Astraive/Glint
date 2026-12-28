@@ -9,7 +9,7 @@ use glint_renderer::{
     Engine, RendererPolicy, RequestKind, SCHEME, VIOLATION_REPORTER, WEBRTC_REMOVER,
     webview2_arguments,
 };
-use glint_surfaces::{BackendError, BackendErrorKind, SurfaceEvent};
+use glint_surfaces::{BackendError, BackendErrorKind};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_COLOR, COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
     COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PERMISSION_STATE_DENY,

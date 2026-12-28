@@ -89,7 +89,9 @@ leaving out the header, on both WebKits by the spikes' own page without a policy
    comes only without it, is logged.
 4. [`surface_host.rs`](../../crates/glint-linux/tests/surface_host.rs) clicks on a page
    that tries each of them under X11, and looks for new windows, a window of another
-   size and files.
+   size and files. Before the host refused them, only the file dialog came up in
+   WebKitGTK 2.52.6. The others are refused as well, since the engine offers them and
+   other versions may do more.
 
 WebView2 reports what it refuses by itself only through the DevTools protocol
 (`Log.entryAdded`), which works with DevTools switched off.

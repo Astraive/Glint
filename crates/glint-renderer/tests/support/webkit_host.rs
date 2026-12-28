@@ -163,10 +163,6 @@ const AFTER_A_CLICK: [(&str, &str); 5] = [
          ?? document.documentElement.webkitRequestFullscreen?.()",
     ),
     (
-        "ask for a file",
-        "Object.assign(document.createElement('input'), { type: 'file' }).click()",
-    ),
-    (
         "save a file it made",
         "save(URL.createObjectURL(new Blob(['MZ'])))",
     ),
@@ -175,7 +171,59 @@ const AFTER_A_CLICK: [(&str, &str); 5] = [
         "save('/dist/panel/index.html')",
     ),
     ("print", "window.print()"),
+    (
+        "ask for a file",
+        "Object.assign(document.createElement('input'), { type: 'file' }).click()",
+    ),
 ];
+
+/// Puts one panel in the place of another, as a change of the theme does: the old
+/// one is hidden, and the new one asks at once whether the edge is free. Returns
+/// how many of 20 were told that it is not.
+#[cfg(target_os = "linux")]
+pub fn a_panel_follows_another(mut host: Host) -> (Host, usize) {
+    let home = Home::new();
+    let content = content(&home.install("fixture.follows", &[]));
+    let panel = |number: usize| {
+        SurfaceDefinition::parse(
+            "panel",
+            &json!({
+                "entry": ENTRY,
+                "placement": { "kind": "edge", "anchor": "top", "height": 40 },
+                "behavior": { "reserveWorkArea": true },
+            }),
+        )
+        .map(|mut panel| {
+            panel.id = format!("panel-{number}");
+            panel
+        })
+        .unwrap()
+    };
+    let mut refused = 0;
+    for number in 0..=20 {
+        let new = panel(number);
+        host.create(&new, SurfaceLayer::WithWindows, Some(&content))
+            .unwrap();
+        if number > 0 {
+            host.hide(&panel(number - 1).id).unwrap();
+        }
+        let seen = host.observe_reservation(&new).unwrap();
+        if seen != glint_surfaces::ReservationObservation::Free {
+            refused += 1;
+        }
+        assert!(host.show(&new.id).unwrap().reserves_work_area);
+        if number > 0 {
+            host.destroy(&panel(number - 1).id).unwrap();
+        }
+        // The window manager has to have seen it.
+        thread::sleep(Duration::from_millis(200));
+    }
+    host.destroy(&panel(20).id).unwrap();
+    // Their pages were never loaded, and nobody may ask for that now.
+    host.events();
+    println!("{refused} of 20 panels were refused because of the one before");
+    (host, refused)
+}
 
 /// Clicks on a page that then tries to leave its window. `click` is a click of the
 /// user on the panel, and `outside` lists what is on the screen and on the disk
@@ -202,7 +250,20 @@ pub fn a_click_does_not_let_a_page_out(
               window.addEventListener('load', () => post('ready:'));
             }})();"
         );
-        pages.open(&content);
+        // Not at an edge: window managers never let a dock fill the screen.
+        let floating = SurfaceDefinition::parse(
+            "panel",
+            &json!({
+                "entry": ENTRY,
+                "placement": { "kind": "floating", "anchor": "top", "width": 600, "height": 40 },
+            }),
+        )
+        .unwrap();
+        pages
+            .host
+            .create(&floating, SurfaceLayer::WithWindows, Some(&content))
+            .unwrap();
+        pages.host.show("panel").unwrap();
         pages.message("ready:");
         thread::sleep(Duration::from_millis(500));
         let before = outside();

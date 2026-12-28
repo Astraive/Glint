@@ -1,5 +1,6 @@
-//! LNX-003: real GTK windows with real WebKitGTK pages. Needs a display:
-//! `xvfb-run cargo test -p glint-linux --features gtk --test surface_host -- --ignored`.
+//! LNX-003, LNX-010: real GTK windows with real WebKitGTK pages. Needs a display
+//! with a window manager, which has to help a page that wants the whole screen:
+//! `xvfb-run sh -c 'openbox & cargo test -p glint-linux --features gtk --test surface_host -- --ignored'`.
 //!
 //! The same with the real core and the default theme:
 //! `apps/daemon/e2e/linux-surfaces.sh`.
@@ -55,7 +56,7 @@ fn outside() -> Vec<String> {
     seen
 }
 
-/// A click of the user in the middle of the panel.
+/// A click of the user in the middle of the top edge.
 fn click() {
     let done = Command::new("xdotool")
         .args(["mousemove", "600", "20", "click", "1"])
@@ -73,6 +74,8 @@ fn pages_open_close_and_stay_in_their_windows() {
         .expect("a Linux session")
         .unwrap();
     let host = webkit_host::it_closes_and_opens_again(host);
+    let (host, refused) = webkit_host::a_panel_follows_another(host);
     let host = webkit_host::a_click_does_not_let_a_page_out(host, click, outside);
+    assert_eq!(refused, 0);
     webkit_host::a_page_stays_in_its_window(host);
 }

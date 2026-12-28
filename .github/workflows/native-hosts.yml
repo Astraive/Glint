@@ -73,8 +73,8 @@ jobs:
         env:
           XDG_SESSION_TYPE: x11
         run: |
-          xvfb-run -a dbus-run-session -- \
-            cargo test --locked -p glint-linux --features gtk --test surface_host -- --ignored --nocapture
+          xvfb-run -a dbus-run-session -- sh -c 'openbox & sleep 2;
+            cargo test --locked -p glint-linux --features gtk --test surface_host -- --ignored --nocapture'
       - name: Show the default theme in Sway (layer-shell)
         if: ${{ !cancelled() }}
         run: apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces" sway

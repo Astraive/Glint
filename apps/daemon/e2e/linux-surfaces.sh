@@ -271,7 +271,6 @@ case $session in
     wait_for "it is closed" is 0 count x11_windows UTILITY launcher
 
     section "the profile changes"
-    # The new panel is asked for while the window manager still lists the old one.
     for _ in 1 2 3 4 5; do
       for change in safe-mode "theme use default"; do
         # shellcheck disable=SC2086 # two or three words
