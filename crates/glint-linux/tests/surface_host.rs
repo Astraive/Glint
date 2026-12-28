@@ -56,7 +56,7 @@ fn outside() -> Vec<String> {
     seen
 }
 
-/// A click of the user in the middle of the panel.
+/// A click of the user in the middle of the top edge.
 fn click() {
     let done = Command::new("xdotool")
         .args(["mousemove", "600", "20", "click", "1"])
