@@ -40,6 +40,16 @@ pub const VIOLATION_REPORTER: &str = "(() => {
   }, true);
 })();";
 
+/// The address that opens `url` as a new document, for a page that is at `document`
+/// and goes there or loads itself again. An engine that is given the address it
+/// shows with a fragment stays on the document, so that fragment goes.
+pub fn new_document<'a>(document: &str, url: &'a str) -> &'a str {
+    match url.split_once('#') {
+        Some((bare, _)) if document.split('#').next() == Some(bare) => bare,
+        _ => url,
+    }
+}
+
 /// What the theme tried to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]

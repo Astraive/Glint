@@ -6,7 +6,7 @@ use std::rc::{Rc, Weak};
 
 use glint_renderer::bridge::MAX_REQUEST;
 use glint_renderer::{
-    Engine, RendererPolicy, RequestKind, SCHEME, VIOLATION_REPORTER, WEBRTC_REMOVER,
+    Engine, RendererPolicy, RequestKind, SCHEME, VIOLATION_REPORTER, WEBRTC_REMOVER, new_document,
     webview2_arguments,
 };
 use glint_surfaces::{BackendError, BackendErrorKind};
@@ -308,6 +308,7 @@ fn guard(
         if allowed {
             // The page goes to another of its own documents, or loads itself
             // again. That document needs a script of its own.
+            let url = new_document(&window.url.borrow(), &url).to_owned();
             window.url.replace(url);
             window.want_document();
         }
