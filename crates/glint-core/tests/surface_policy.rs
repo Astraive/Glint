@@ -17,7 +17,7 @@ use glint_daemon::{ErrorCode, TASKBAR_SETTING};
 use glint_installer::{
     NativeAdapter, NativeChange, NativeError, NativeErrorKind, RestoreSemantics,
 };
-use glint_ipc::{Client, GlintRequest};
+use glint_ipc::{Client, ClientOptions, Endpoint, GlintRequest};
 use glint_storage::Storage;
 use glint_storage::rusqlite::{self, params};
 use support::*;
@@ -262,7 +262,10 @@ fn the_theme_can_be_left_while_the_emergency_switch_is_on() {
             })
         };
         let run = |request| {
-            Client::connect(&paths)
+            // Not about speed: a hosted Windows took more than the usual 5 s.
+            let options = ClientOptions::default().with_timeout(Duration::from_secs(60));
+            Endpoint::read(&paths)
+                .and_then(|endpoint| Client::connect_with(&endpoint, options))
                 .and_then(|mut client| client.request(request))
                 .map(|_| screen.visible_surfaces())
         };
