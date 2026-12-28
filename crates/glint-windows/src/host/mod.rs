@@ -28,7 +28,7 @@ use glint_surfaces::{
 
 pub(crate) use appbar::release_all;
 pub(crate) use page::runtime_version;
-use ui::{Ui, Work};
+use ui::{Report, Ui, Work};
 
 /// Longer than any answer took. Creating a view is not part of one.
 const ANSWER_LIMIT: Duration = Duration::from_secs(10);
@@ -38,7 +38,7 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(10);
 pub struct WindowsHost {
     hub: isize,
     work: Sender<Work>,
-    events: Receiver<SurfaceEvent>,
+    events: Receiver<Report>,
     thread: Option<JoinHandle<()>>,
     bundled_only: Option<String>,
 }
@@ -196,7 +196,7 @@ impl SurfaceBackend for WindowsHost {
     }
 
     fn events(&mut self) -> Vec<SurfaceEvent> {
-        self.events.try_iter().collect()
+        self.events.try_iter().map(|(event, _)| event).collect()
     }
 
     fn load(&mut self, page: &str, script: &str) -> Result<(), BackendError> {

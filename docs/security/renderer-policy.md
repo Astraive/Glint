@@ -40,6 +40,8 @@ profiles on disk.
 | Image | own origin or `data:` |
 | `fetch`, WebSocket, beacon, form | never |
 | Frame, new window | never, own pages included |
+| Download | never: neither a file the page made nor one of its package |
+| `print()`, `alert()` and the like | never; the sandbox in the CSP leaves them out |
 | Navigation | own origin only. `https:`, `file:`, `data:`, `about:`, `mailto:` and every other scheme are refused, and nothing is handed to the default browser |
 
 Refusals go to a log with 64 distinct entries that counts repeats. An entry has
@@ -63,9 +65,11 @@ spikes, which show the default theme through this policy.
 | Form, frame | CSP, then the navigation event | CSP, then the navigation event | CSP, then the navigation event |
 | Navigation to `https:`, `mailto:`, another package | navigation event | navigation event | navigation event |
 | Navigation to `data:` | the engine itself | navigation event | navigation event |
+| Download without a click | CSP (`sandbox`), then the download event [3] | not tried | not tried |
+| `print()` | CSP (`sandbox`) | not tried | not tried |
 | Navigation to `file:` | the engine itself | the engine itself | the engine itself |
 | `window.open` | new-window event | the engine itself | the engine itself |
-| Refusal logged | all of the above | all but `file:` and `window.open` | all but `file:` and `window.open` |
+| Refusal logged | all of the above but downloads and `print()` | all but `file:` and `window.open` | all but `file:` and `window.open` |
 
 The second layers were measured with the CSP out of the way: on WebView2 by
 leaving out the header, on both WebKits by the spikes' own page without a policy.
@@ -76,6 +80,11 @@ leaving out the header, on both WebKits by the spikes' own page without a policy
 2. Without the CSP and the [arguments](#ways-out-that-are-no-fetch), a WebSocket to a
    listener on the same machine connected. WebView2 raised no `WebResourceRequested`
    and no other event for it.
+
+3. A page without the `sandbox` in a host that did not know of downloads wrote a file
+   of its own choice, name and content, to the user's disk
+   (`a_theme_page_saves_no_file`). The sandbox refuses in silence; the event, which
+   comes only without it, is logged.
 
 WebView2 reports what it refuses by itself only through the DevTools protocol
 (`Log.entryAdded`), which works with DevTools switched off.
@@ -177,13 +186,13 @@ behind the bridge stays as it was.
 1. Register `glint` as a secure scheme with a host, before the first webview.
 2. Answer its requests with `RendererPolicy::respond`, and send **all** headers it
    returns. WebKitGTK ignores style sheets without an explicit `Content-Type`.
-3. Ask `RendererPolicy::check` in every navigation, frame and new-window event,
+3. Ask `RendererPolicy::check` in every navigation, frame, new-window and download event,
    and cancel on an error. On WebView2, answer every `WebResourceRequested` too,
    but do not count on it for WebSockets: never send a page without the CSP.
 4. On both WebKits, add a content rule list that blocks all but `glint://`.
 5. Inject `WEBRTC_REMOVER` and `VIOLATION_REPORTER` at document start and pass the page's messages to
    `observe_message` first.
-6. Deny every engine permission request. Start WebView2 with `webview2_arguments`.
+6. Deny every engine permission request, and files dropped on the page. Start WebView2 with `webview2_arguments`.
 7. Call `Bridge::open` for each page before it loads and inject the script that it
    returns at document start. Hand the page's messages to
    `Bridge::receive` only when the engine says that they come from the top frame

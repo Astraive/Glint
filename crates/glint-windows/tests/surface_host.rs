@@ -255,7 +255,10 @@ fn a_bar_takes_its_edge_and_gives_it_back() {
 const ESCAPES: &str = r#"(() => {
   const post = (text) => window.chrome.webview.postMessage(text);
   post('ready:' + location.pathname);
+  if (window.RTCPeerConnection) post('leak:webrtc');
+  window.addEventListener('beforeprint', () => post('leak:print'));
   window.addEventListener('load', async () => {
+    window.print();
     try { (0, eval)('1'); post('leak:eval'); } catch {}
     await fetch('https://example.com/', { mode: 'no-cors' }).then(() => post('leak:fetch'), () => {});
     window.open('https://example.com/');
