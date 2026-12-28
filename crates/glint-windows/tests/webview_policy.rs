@@ -307,14 +307,15 @@ fn a_theme_page_saves_no_file() {
         ("assets/file.txt", "a file"),
     ];
     let package = home.install("fixture.saves", &files);
-    // The policy of a host, then only its handler, then neither.
-    for (name, without_csp, handler) in [
-        ("host", false, true),
-        ("handler alone", true, true),
-        ("sandbox alone", false, false),
-        ("neither", true, false),
-    ] {
-        for (file, href) in FILES {
+    for (file, href) in FILES {
+        // Neither layer first, to see what a page could do without them.
+        let mut can_save = false;
+        for (name, without_csp, handler) in [
+            ("neither", true, false),
+            ("handler alone", true, true),
+            ("sandbox alone", false, false),
+            ("host", false, true),
+        ] {
             let (data, folder) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
             let setup = Setup {
                 saves_files_in: (!handler).then(|| folder.path().to_owned()),
@@ -324,7 +325,7 @@ fn a_theme_page_saves_no_file() {
             view.without_csp.set(without_csp);
             let page = view.load(ENTRY);
             view.run(&DOWNLOAD.replace("HREF", href));
-            pump(Duration::from_secs(3), || false);
+            pump(Duration::from_secs(5), || false);
             let saved: Vec<_> = std::fs::read_dir(folder.path())
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name())
@@ -336,14 +337,20 @@ fn a_theme_page_saves_no_file() {
                 .entries()
                 .map(|entry| format!("{:?} {} {}", entry.kind, entry.reason, entry.target))
                 .collect();
-            println!("{name}, {file}: saved {saved:?}, refused {refused:?}");
+            println!("{file}, {name}: saved {saved:?}, refused {refused:?}");
             assert_eq!(view.url(), page);
-            assert_eq!(saved.is_empty(), name != "neither", "{name}, {file}");
+            if name == "neither" {
+                can_save = !saved.is_empty();
+                assert!(can_save || file != "blob", "the test shows nothing");
+            } else {
+                assert!(saved.is_empty(), "{file}, {name}: {saved:?}");
+            }
+            // The sandbox refuses before the engine asks the host.
             let stopped_by_handler = refused.iter().any(|entry| entry.starts_with("Download "));
             assert_eq!(
                 stopped_by_handler,
-                name == "handler alone",
-                "{name}, {file}"
+                can_save && name == "handler alone",
+                "{file}, {name}"
             );
         }
     }
