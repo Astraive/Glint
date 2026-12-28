@@ -652,7 +652,8 @@ impl Engine {
                     width: whole(frame.bounds.width),
                     height: whole(frame.bounds.height),
                 },
-                reduced_motion: self.needs.reduced_motion,
+                // The capabilities say it, and an open page follows them.
+                reduced_motion: false,
                 locale: "en-US".into(),
                 scheme: self.scheme,
             },
