@@ -65,8 +65,10 @@ spikes, which show the default theme through this policy.
 | Form, frame | CSP, then the navigation event | CSP, then the navigation event | CSP, then the navigation event |
 | Navigation to `https:`, `mailto:`, another package | navigation event | navigation event | navigation event |
 | Navigation to `data:` | the engine itself | navigation event | navigation event |
-| Download without a click | CSP (`sandbox`), then the download event [3] | not tried | not tried |
-| `print()` | CSP (`sandbox`) | not tried | not tried |
+| Download | CSP (`sandbox`), then the download event [3] | CSP (`sandbox`), then the host [4] | not tried |
+| `print()` | CSP (`sandbox`) | CSP (`sandbox`), then the host [4] | not tried |
+| Full screen, after a click | it fills the page's own window only | the host [4] | not tried |
+| File dialog (`<input type=file>`), after a click | shown; the page gets only what the user picks | the host [4] | not tried |
 | Navigation to `file:` | the engine itself | the engine itself | the engine itself |
 | `window.open` | new-window event | the engine itself | the engine itself |
 | Refusal logged | all of the above but downloads and `print()` | all but `file:` and `window.open` | all but `file:` and `window.open` |
@@ -85,6 +87,9 @@ leaving out the header, on both WebKits by the spikes' own page without a policy
    of its own choice, name and content, to the user's disk
    (`a_theme_page_saves_no_file`). The sandbox refuses in silence; the event, which
    comes only without it, is logged.
+4. [`surface_host.rs`](../../crates/glint-linux/tests/surface_host.rs) clicks on a page
+   that tries each of them under X11, and looks for new windows, a window of another
+   size and files.
 
 WebView2 reports what it refuses by itself only through the DevTools protocol
 (`Log.entryAdded`), which works with DevTools switched off.
@@ -206,7 +211,8 @@ behind the bridge stays as it was.
 10. Tell `RendererSupervisor` about each crash and do what it answers.
 
 `crates/glint-windows/src/host/page.rs` does all ten for WebView2, and
-`crates/glint-linux/src/host/page.rs` for WebKitGTK.
+`crates/glint-linux/src/host/page.rs` for WebKitGTK, except that it does not refuse
+dropped files yet.
 
 ```bash
 cargo test -p glint-renderer

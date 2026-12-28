@@ -469,7 +469,7 @@ has all windows, reports `SurfaceEvent`s and never waits for the core.
 
 | Session | `HostMode` | Panels | Reserved edge | Desktop layer |
 |---|---|---|---|---|
-| Wayland with `zwlr_layer_shell_v1` (Sway, Hyprland, niri, KWin) | `LayerShell` | Layer surfaces | Exclusive zone | Bottom layer |
+| Wayland with `zwlr_layer_shell_v1` (Sway, Hyprland, niri, KWin) | `LayerShell` | Layer surfaces | Exclusive zone | Background layer |
 | X11 with a window manager that knows EWMH | `X11` | Dock windows | `_NET_WM_STRUT_PARTIAL` | Desktop windows |
 | Any other Wayland, GNOME above all | `Window` | Ordinary windows with a title bar | None | Not possible |
 
@@ -501,8 +501,8 @@ provider yet.
 |---|---|
 | A display comes, goes, or changes size or scale | Windows and pages are built again for the displays there are |
 | Another X11 program fills the screen | Surfaces hide. Wayland compositors put such a window above layer surfaces themselves |
-| Another X11 dock has the edge | The surface stays closed and the core says why; two docks at one edge would cover each other. Layer-shell compositors put one below the other |
-| A page crashes | As on Windows |
+| Another program's X11 dock has the edge where the surface would be | The surface stays closed and the core says why; two docks at one edge would cover each other. Layer-shell compositors put one below the other |
+| A page crashes | As on Windows. A page that hangs is not noticed: nobody asks WebKitGTK about it yet, and there is no recovery shortcut. `glint safe-mode` is the way out |
 | Glint is killed | The compositor or X server closes its windows and frees the edges. WebKit's processes end by themselves |
 | WebKitGTK is [older than 2.54.3](../security/webview-runtimes.md) | The bundled default theme only |
 
