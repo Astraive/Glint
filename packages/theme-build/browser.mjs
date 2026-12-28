@@ -94,7 +94,8 @@ export async function launch({ onePage = false } = {}) {
     let log = "";
     process_.stderr.on("data", (chunk) => {
       log += chunk;
-      const found = /DevTools listening on (ws:\S+)/.exec(log);
+      // Only a whole line: a program may write the address in several pieces.
+      const found = /DevTools listening on (ws:\S+)\s/.exec(log);
       if (found) done(found[1]);
     });
     process_.once("exit", (code) => fail(new Error(`the browser ended (${code}): ${log}`)));
@@ -102,7 +103,11 @@ export async function launch({ onePage = false } = {}) {
   const socket = new WebSocket(endpoint);
   await new Promise((done, fail) => {
     socket.onopen = done;
-    socket.onerror = () => fail(new Error("the debugging port did not answer"));
+    socket.onerror = () => {
+      // Left alone it would keep the test program from ending.
+      process_.kill();
+      fail(new Error(`the debugging port did not answer: ${endpoint}`));
+    };
   });
   let next = 0;
   const answers = new Map();
