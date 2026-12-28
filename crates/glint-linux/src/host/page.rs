@@ -156,8 +156,8 @@ fn view(policy: &Rc<RefCell<RendererPolicy>>, content: &UserContentManager) -> W
         settings.set_enable_media_stream(false);
         settings.set_enable_fullscreen(false);
     }
-    // A click is enough for WebKit to let a page do these. The rules about size
-    // and place are Glint's, so the page gets no dialog and no whole screen.
+    // WebKit offers these to a page once somebody has clicked on it. The rules
+    // about size and place are Glint's, so it gets no dialog and no whole screen.
     view.connect_enter_fullscreen(|_| true);
     view.connect_print(|_, _| true);
     view.connect_run_file_chooser(|_, request| {
