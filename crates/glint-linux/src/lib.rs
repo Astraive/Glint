@@ -21,6 +21,7 @@ mod credentials;
 mod dbus;
 #[cfg(target_os = "linux")]
 mod environment;
+mod login_item;
 mod session;
 #[cfg(target_os = "linux")]
 mod system;
@@ -36,6 +37,7 @@ pub use capabilities::{LayerShellAdvertisement, WaylandGlobal, WaylandRegistry};
 pub use credentials::git_credentials;
 #[cfg(target_os = "linux")]
 pub use environment::Environment;
+pub use login_item::login_item;
 pub use session::{
     Compositor, DesktopEnvironment, SessionDiscovery, SessionEnvironment, SessionKind,
 };

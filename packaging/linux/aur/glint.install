@@ -1,0 +1,5 @@
+pre_remove() {
+  # A package cannot reach into the sessions of its users.
+  echo 'Each user who started Glint can undo what it did to the desktop with'
+  echo '`glint-daemon --uninstall`, before the package goes.'
+}

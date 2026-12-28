@@ -1,6 +1,6 @@
 # Release process, signing, and distribution
 
-> **Current release status:** **No application binary, installer, signed release artifact, SBOM, SDK package, or theme has been published.** Neither `Astraive/Glint` nor `Astraive/glint-library` has configured production signing key custody, and no release or pre-release has been published. This document describes the intended process; it is not a record of completed releases.
+> **Current release status:** **No application binary, installer, signed release artifact, SBOM, SDK package, or theme has been published.** Installers and SBOMs are built in CI only. Neither `Astraive/Glint` nor `Astraive/glint-library` has configured production signing key custody, and no release or pre-release has been published. This document describes the intended process; it is not a record of completed releases.
 
 ## Scope and release independence
 
@@ -38,7 +38,11 @@ Both repositories start from a public **MIT** `LICENSE` baseline. Any future rel
 
 ## Platform distribution lifecycles
 
-Platform artifacts are not yet defined or built. Each platform's packaging, signing, installer, and uninstall behavior must be designed and verified on real hardware before a release claims support, and each must record exact tested environments. Linux packaging and macOS signing and notarization are blocked on hardware access.
+The [packaging recipes](../packaging/README.md) build an installer for Windows, an Arch package and a macOS app. The [release dry run](../.github/workflows/release-dry-run.yml) installs, uses and removes each on hosted machines and publishes nothing. Before a release claims support for a system, a person has to verify that on real hardware and record the exact environment. That has not happened for any of them. Nothing is signed: the certificates do not exist.
+
+## Release checklist
+
+`Release dry run` in the Actions tab, started by hand or by a pull request that touches packaging, works through the checklist of the plan: platform tests, security fixtures, older packages, schema versions, a start without a server, rollback, changelog, permission audit, accessibility and licences. Its report lists every item with `pass`, `fail` or `not-run`. An item without a result is `not-run`. The last part of the report is the text for the release notes: copy it, because every item that was not run has to be named there. [`checklist.py`](../scripts/release/checklist.py) is the list.
 
 ## Manual native verification and rollback
 

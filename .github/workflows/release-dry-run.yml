@@ -1,0 +1,302 @@
+name: Release dry run
+
+# REL-003 to REL-007: builds what a release would contain, installs and removes
+# it, and works through the release checklist. It publishes, uploads and signs
+# nothing: every build stays in its job and ends with it.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release-dry-run.yml'
+      - 'packaging/**'
+      - 'scripts/release/**'
+      - 'scripts/security-audit.py'
+      - 'apps/daemon/**'
+      - 'crates/*/src/login_item.rs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CYCLONEDX: 'cyclonedx-python-lib[json-validation]==11.14.0'
+
+jobs:
+  windows-installer:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      # No Visual C++ runtime has to be installed for Glint.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pnpm from packageManager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.node-version'
+      - name: Install pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          # It would otherwise replace RUSTFLAGS.
+          rustflags: ''
+      - name: Build the manager UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @glint/desktop build
+      - name: Build the programs
+        run: >
+          cargo build --release --locked --package glint-cli --package glint-daemon-app --package glint-desktop
+          --features glint-daemon-app/packaged,glint-desktop/custom-protocol
+      - name: Write the SBOM and the licence texts
+        run: |
+          $documents = (New-Item -ItemType Directory "$env:RUNNER_TEMP\documents").FullName
+          python scripts/release/bill_of_materials.py --target x86_64-pc-windows-msvc `
+            --package glint-cli --package glint-daemon-app --package glint-desktop `
+            --features glint-daemon-app/packaged,glint-desktop/custom-protocol --npm '@glint/desktop' `
+            --sbom "$documents\glint.cdx.json" --notices "$documents\THIRD-PARTY.txt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install --quiet --disable-pip-version-check $env:CYCLONEDX
+          python scripts/release/check_sbom.py "$documents\glint.cdx.json"
+      - name: Build the installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc /Qp /DAppVersion=0.0.0 "/DPrograms=$PWD\target\release" "/DDocuments=$env:RUNNER_TEMP\documents" `
+            "/O$env:RUNNER_TEMP\installer" packaging\windows\glint.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem "$env:RUNNER_TEMP\installer", target\release\glint*.exe |
+            ForEach-Object { '{0} {1:n1} MiB {2}' -f $_.Name, ($_.Length / 1MB), (Get-FileHash $_).Hash }
+      - name: Install, use, update and remove it on the desktop of the runner
+        timeout-minutes: 10
+        run: ./packaging/windows/test-installer.ps1 -Installer "$env:RUNNER_TEMP\installer\glint-setup-0.0.0.exe" -Desktop
+      # The account above is an administrator's. Glint is for one without that
+      # right; this one also has a computer without the WebView2 Runtime.
+      - name: The same as a standard user, without WebView2
+        timeout-minutes: 10
+        run: |
+          $password = "Aa1!$([guid]::NewGuid().ToString('N'))"
+          "::add-mask::$password"
+          $secret = ConvertTo-SecureString $password -AsPlainText -Force
+          New-LocalUser -Name glint-standard -Password $secret | Out-Null
+          Add-LocalGroupMember -Group Users -Member glint-standard
+          $dir = (New-Item -ItemType Directory C:\glint-standard).FullName
+          icacls $dir /grant 'glint-standard:(OI)(CI)M' | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\installer\glint-setup-0.0.0.exe", packaging\windows\test-installer.ps1 $dir
+          $client = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          Rename-ItemProperty $client pv hidden-pv
+          # A process for another account gets this one's variables.
+          Set-Content "$dir\run.cmd" @'
+          @echo off
+          set USERPROFILE=C:\Users\glint-standard
+          set APPDATA=%USERPROFILE%\AppData\Roaming
+          set LOCALAPPDATA=%USERPROFILE%\AppData\Local
+          set TEMP=%LOCALAPPDATA%\Temp
+          set TMP=%TEMP%
+          pwsh -NoProfile -File %~dp0test-installer.ps1 -Installer %~dp0glint-setup-0.0.0.exe -ExpectNoWebView2
+          '@
+          $credential = [pscredential]::new('glint-standard', $secret)
+          $process = Start-Process cmd.exe "/d /c $dir\run.cmd > $dir\out.txt 2>&1" -Credential $credential -LoadUserProfile -WorkingDirectory $dir -PassThru
+          $process.WaitForExit(420000) | Out-Null
+          Rename-ItemProperty $client hidden-pv pv
+          $output = Get-Content -Raw "$dir\out.txt"
+          $output
+          # S-1-16-8192 is the medium integrity level: not elevated.
+          if (-not $process.HasExited -or $process.ExitCode) { throw 'the test failed for a standard user' }
+          if ($output -notmatch 'S-1-16-8192') { throw 'not a standard user' }
+
+  linux-package:
+    name: Arch Linux package
+    # REL-004: a container without a desktop. That it builds, installs and
+    # starts there says nothing about any desktop. The image's tag moves on
+    # purpose (threat model, B10.2): the first step updates all of it anyway.
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 60
+    steps:
+      - name: Install what the build needs
+        run: pacman -Syu --noconfirm --needed git rust python dex desktop-file-utils namcap
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build the package from this commit
+        run: |
+          useradd --create-home builder
+          echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
+          # The recipe clones the public main branch. Only that address is
+          # changed here, to a copy of this checkout.
+          git config --global --add safe.directory '*'
+          git clone --quiet --bare . /srv/glint.git
+          git --git-dir=/srv/glint.git update-ref refs/heads/main "$(git rev-parse HEAD)"
+          git --git-dir=/srv/glint.git symbolic-ref HEAD refs/heads/main
+          cp -r packaging/linux/aur /home/builder/aur
+          chown -R builder: /srv/glint.git /home/builder/aur
+          cd /home/builder/aur
+          runuser -u builder -- makepkg --printsrcinfo | diff .SRCINFO -
+          sed -i 's|git+https://github.com/Astraive/Glint.git|git+file:///srv/glint.git|' PKGBUILD
+          runuser -u builder -- makepkg --syncdeps --noconfirm
+          ls -l ./*.pkg.tar.*
+          sha256sum ./*.pkg.tar.*
+          runuser -u builder -- namcap PKGBUILD ./glint-git-[0-9]*.pkg.tar.*
+      - name: Install it and check the libraries it declares
+        run: |
+          pacman -U --noconfirm /home/builder/aur/glint-git-[0-9]*.pkg.tar.*
+          pacman -Ql glint-git
+          packaging/linux/check-libraries.sh glint-git /usr/bin/glint /usr/bin/glint-daemon
+          python -m venv /tmp/sbom
+          /tmp/sbom/bin/pip install --quiet --disable-pip-version-check "$CYCLONEDX"
+          # The container's pacman leaves out what is below /usr/share/doc.
+          bsdtar -xOf /home/builder/aur/glint-git-[0-9]*.pkg.tar.zst usr/share/doc/glint/glint.cdx.json > /tmp/sbom.json
+          /tmp/sbom/bin/python scripts/release/check_sbom.py /tmp/sbom.json
+      - name: Use it as a user
+        run: |
+          cp packaging/test-installed.sh /home/builder/
+          entry=/home/builder/.config/autostart/glint.desktop
+          runuser -l builder -c "./test-installed.sh /usr/bin $entry ~/.config/glint ~/.local/share/glint dex $entry"
+          runuser -l builder -c '(glint-daemon </dev/null >/dev/null 2>&1 &) ; sleep 5; desktop-file-validate ~/.config/autostart/glint.desktop; glint doctor; glint-daemon --uninstall'
+      - name: Remove it
+        run: |
+          pacman -R --noconfirm glint-git
+          ! ls /usr/bin/glint* /usr/share/doc/glint 2>/dev/null
+
+  macos-app:
+    name: macOS app
+    # REL-005: sealed ad hoc. Signing and notarizing needs the owner's Developer
+    # ID certificate, so Gatekeeper refuses this app, as it should.
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - name: Build the app
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+        run: |
+          build=(--package glint-cli --package glint-daemon-app --features glint-daemon-app/packaged)
+          cargo build --release --locked "${build[@]}"
+          mkdir "$RUNNER_TEMP/documents"
+          python scripts/release/bill_of_materials.py --target aarch64-apple-darwin "${build[@]}" \
+            --sbom "$RUNNER_TEMP/documents/glint.cdx.json" --notices "$RUNNER_TEMP/documents/THIRD-PARTY.txt"
+          python -m pip install --quiet --disable-pip-version-check "$CYCLONEDX"
+          python scripts/release/check_sbom.py "$RUNNER_TEMP/documents/glint.cdx.json"
+          packaging/macos/bundle.sh target/release "$RUNNER_TEMP/documents" "$RUNNER_TEMP" 0.0.0
+          find "$RUNNER_TEMP/Glint.app" -type f -exec ls -l {} +
+          vtool -show-build "$RUNNER_TEMP/Glint.app/Contents/MacOS/glint-daemon"
+      - name: Install it and use it
+        run: |
+          mkdir -p ~/Applications
+          cp -R "$RUNNER_TEMP/Glint.app" ~/Applications/
+          programs=~/Applications/Glint.app/Contents/MacOS
+          entry=~/Library/LaunchAgents/com.astraive.glint.plist
+          support=~/Library/Application\ Support/Glint
+          codesign --display --verbose=2 ~/Applications/Glint.app
+          if spctl --assess --type execute --verbose ~/Applications/Glint.app; then
+            echo 'Gatekeeper accepted an app without a Developer ID signature'; exit 1
+          fi
+          # Finder starts the app and not the program in it.
+          open ~/Applications/Glint.app
+          for _ in $(seq 100); do "$programs/glint" --require-core theme list >/dev/null 2>&1 && break; sleep 0.2; done
+          "$programs/glint" --require-core theme list
+          "$programs/glint-daemon" --uninstall
+          packaging/test-installed.sh "$programs" "$entry" "$support" "$support/data" launchctl bootstrap "gui/$(id -u)" "$entry"
+      - name: Remove it
+        run: |
+          launchctl bootout "gui/$(id -u)/com.astraive.glint" || true
+          rm -r ~/Applications/Glint.app
+          ! pgrep -l glint
+
+  checklist:
+    name: Checklist (${{ matrix.where }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, where: linux }
+          - { os: windows-latest, where: windows }
+          - { os: macos-latest, where: macos }
+    timeout-minutes: 60
+    outputs:
+      linux: ${{ steps.run.outputs.linux }}
+      windows: ${{ steps.run.outputs.windows }}
+      macos: ${{ steps.run.outputs.macos }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install pnpm from packageManager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.node-version'
+      - name: Install pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - name: Install the locked packages and build the manager UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @glint/desktop build
+      # Not in Git's Bash on Windows: what it starts may write where the access
+      # rights forbid it, and the tests of sealed packages notice.
+      - name: Carry out the checklist
+        id: run
+        shell: pwsh
+        run: |
+          python scripts/release/checklist.py run --where ${{ matrix.where }} --output results.json
+          $code = $LASTEXITCODE
+          "${{ matrix.where }}=$(Get-Content -Raw results.json)" >> $env:GITHUB_OUTPUT
+          exit $code
+
+  report:
+    name: Checklist report
+    needs: [windows-installer, linux-package, macos-app, checklist]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the report and the text for the release notes
+        env:
+          LINUX: ${{ needs.checklist.outputs.linux }}
+          WINDOWS: ${{ needs.checklist.outputs.windows }}
+          MACOS: ${{ needs.checklist.outputs.macos }}
+        run: |
+          printf '%s' "$LINUX" > linux.json
+          printf '%s' "$WINDOWS" > windows.json
+          printf '%s' "$MACOS" > macos.json
+          code=0
+          python3 scripts/release/checklist.py report linux.json windows.json macos.json \
+            --job installer-windows=${{ needs.windows-installer.result }} \
+            --job package-linux=${{ needs.linux-package.result }} \
+            --job app-macos=${{ needs.macos-app.result }} > report.md || code=$?
+          cat report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"

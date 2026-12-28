@@ -37,21 +37,33 @@
 //! (the running core's lifecycle state, or `unreachable`) and exits with
 //! code 9.
 //!
+//! `--stop` asks the running core to stop and waits for it. `--uninstall` does
+//! that too, and then undoes what Glint did to the desktop: its entry for the
+//! sign-in goes, an apply that was cut short is rolled back, and slideshows
+//! give the wallpapers from before back. Themes and settings stay.
+//!
+//! The installed program is built with the feature `packaged` (COR-008): the
+//! desktop starts it, so nobody's stdin controls it, it has no console window,
+//! and at each start it makes its entry for the sign-in follow `app.startup`.
+//!
 //! Console Ctrl+C, a closed console window, `WM_ENDSESSION` and SIGTERM
 //! terminate the process without this clean path until the native host
 //! crates forward them to the `ShutdownSignal`; the OS still releases both
 //! locks, and every state write is an already-committed transaction.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(feature = "packaged", windows_subsystem = "windows")]
 
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
 use glint_core::{
     CoreError, CoreIpc, ErrorCode, GlintPaths, HANDOFF_WAIT, HandoffError, LaunchIntent,
-    ManagerProgram, PlatformRegistry, PlatformSession, RuntimeOptions, ShutdownReason,
-    ShutdownSignal, describe, hand_over, native_runtime, operation_channel, probe_ipc,
+    ManagerProgram, PathSource, PlatformRegistry, PlatformSession, ReadyReport, RuntimeOptions,
+    ShutdownReason, ShutdownSignal, Startup, UserConfig, describe, hand_over, native_runtime,
+    operation_channel, probe_ipc, stop_running_core,
 };
+use glint_platform::{CapabilityError, LoginItem};
 use glint_system::wallpaper::SlideshowControl;
 use glint_windows::{GlobalShortcut, PANIC_SHORTCUT, RECOVERY_SHORTCUT};
 
@@ -64,7 +76,7 @@ const EXIT_USAGE: u8 = 2;
 /// Another Glint core already runs for this user; nothing was opened.
 const EXIT_ALREADY_RUNNING: u8 = 9;
 
-const USAGE: &str = "usage: glint-daemon [--once | PACKAGE.glint | --manager | --use THEME]\n\n\
+const USAGE: &str = "usage: glint-daemon [--once | PACKAGE.glint | --manager | --use THEME | --stop | --uninstall]\n\n\
   Runs the Glint core (daemon and shell services in one process, headless).\n\
   Serves local IPC for this user. Reads `shutdown` from stdin (or takes an\n\
   IPC `shutdown` request), or stops when stdin closes.\n\
@@ -73,9 +85,17 @@ const USAGE: &str = "usage: glint-daemon [--once | PACKAGE.glint | --manager | -
   PACKAGE.glint   import this theme package without activating it\n\
   --manager       open the Glint manager\n\
   --use THEME     activate an installed theme\n\n\
-  When a core already runs, it does the last three and this launch ends.\n";
+  When a core already runs, it does the last three and this launch ends.\n\n\
+  --stop          stop the running core and wait until it has stopped\n\
+  --uninstall     stop it, then undo what Glint did to the desktop and to the\n\
+                  sign-in; themes and settings stay\n";
 
 struct Args {
+    /// Stop a core that runs already.
+    stop: bool,
+    /// Undo what Glint did to the desktop.
+    leave: bool,
+    /// Shut down right after boot.
     once: bool,
     intent: Option<LaunchIntent>,
 }
@@ -85,17 +105,21 @@ fn parse_args() -> Result<Option<Args>, String> {
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         return Ok(None);
     }
-    if args.len() == 1 && args[0] == "--once" {
-        return Ok(Some(Args {
-            once: true,
-            intent: None,
-        }));
-    }
-    let intent = LaunchIntent::parse(&args).map_err(|error| error.to_string())?;
-    Ok(Some(Args {
+    let mut parsed = Args {
+        stop: false,
+        leave: false,
         once: false,
-        intent,
-    }))
+        intent: None,
+    };
+    match args.as_slice() {
+        [only] if only == "--once" => parsed.once = true,
+        [only] if only == "--stop" => parsed.stop = true,
+        [only] if only == "--uninstall" => {
+            (parsed.stop, parsed.leave, parsed.once) = (true, true, true);
+        }
+        _ => parsed.intent = LaunchIntent::parse(&args).map_err(|error| error.to_string())?,
+    }
+    Ok(Some(parsed))
 }
 
 fn say(line: impl std::fmt::Display) {
@@ -152,6 +176,58 @@ fn manager() -> Option<ManagerProgram> {
     Some(ManagerProgram::new(program))
 }
 
+/// The entry that starts Glint when the user signs in to `session` (COR-008).
+/// None for a home of its own: that core is not the one to start.
+fn login_item(paths: &GlintPaths, session: &PlatformSession) -> Option<Box<dyn LoginItem>> {
+    if paths.source() != PathSource::Os {
+        return None;
+    }
+    glint_windows::login_item(session)
+        .or_else(|| glint_linux::login_item(session))
+        .or_else(|| glint_macos::login_item(session))
+}
+
+/// Says what became of the entry; true unless that failed.
+fn report_login_item(
+    item: &dyn LoginItem,
+    done: &str,
+    result: Result<bool, CapabilityError>,
+) -> bool {
+    match result {
+        Ok(true) => say(format_args!("{done}: {}", item.place())),
+        Ok(false) => {}
+        Err(error) => {
+            say(format_args!("error {error}"));
+            return false;
+        }
+    }
+    true
+}
+
+/// Makes the entry for the sign-in follow `app.startup`. Settings that could
+/// not be read say nothing about it.
+fn follow_startup_setting(session: &PlatformSession, ready: &ReadyReport) {
+    if matches!(ready.config.user_config, UserConfig::Rejected { .. }) {
+        return;
+    }
+    let Some(item) = login_item(&ready.paths, session) else {
+        return;
+    };
+    match ready.config.settings.app.startup {
+        Startup::Manual => {
+            report_login_item(&*item, "no longer starts at sign-in", item.remove());
+        }
+        Startup::UserSession => match std::env::current_exe() {
+            Ok(program) => {
+                report_login_item(&*item, "starts at sign-in", item.register(&program));
+            }
+            Err(error) => say(format_args!("error no path to start at sign-in: {error}")),
+        },
+        // A newer setting that this version does not know.
+        _ => {}
+    }
+}
+
 fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(Some(args)) => args,
@@ -165,10 +241,43 @@ fn main() -> ExitCode {
         }
     };
 
+    let mut left = true;
+    if args.stop {
+        let paths = match GlintPaths::resolve() {
+            Ok(paths) => paths,
+            Err(error) => {
+                say(format_args!("error {error}"));
+                return ExitCode::from(EXIT_FAILURE);
+            }
+        };
+        match stop_running_core(&paths, HANDOFF_WAIT) {
+            Ok(true) => say("the core stopped"),
+            Ok(false) => say("no core runs"),
+            Err(error) => {
+                say(format_args!("error {error}"));
+                return ExitCode::from(EXIT_FAILURE);
+            }
+        }
+        if args.leave {
+            // Before anything that could fail.
+            if let Some(item) = login_item(&paths, &PlatformSession::current()) {
+                left = report_login_item(&*item, "no longer starts at sign-in", item.remove());
+            }
+        }
+        // Without a database Glint never ran here.
+        if !args.leave || !paths.database_file().exists() {
+            return ExitCode::from(if left { EXIT_OK } else { EXIT_FAILURE });
+        }
+    }
+
     // A core that stops while a launch talks to it leaves its place free.
     for _ in 0..3 {
         if let Some(code) = run(&args) {
-            return code;
+            return if left {
+                code
+            } else {
+                ExitCode::from(EXIT_FAILURE)
+            };
         }
     }
     say("error the running core kept stopping; try again");
@@ -212,6 +321,9 @@ fn run(args: &Args) -> Option<ExitCode> {
     let paths = match runtime.start() {
         Ok(ready) => {
             ipc.publish_ready(ready);
+            if cfg!(feature = "packaged") && !args.leave {
+                follow_startup_setting(&session, ready);
+            }
             ready.paths.clone()
         }
         Err(error) => {
@@ -250,8 +362,17 @@ fn run(args: &Args) -> Option<ExitCode> {
     say(format_args!("ipc listening {}", server.endpoint()));
 
     // This process has the data root to itself now.
-    if let Some(Err(error)) = slideshows.map(|slideshows| slideshows.continue_saved()) {
-        say(format_args!("error the slideshow did not go on: {error}"));
+    let mut left = true;
+    if let Some(slideshows) = slideshows {
+        if let Err(error) = slideshows.continue_saved() {
+            say(format_args!("error the slideshow did not go on: {error}"));
+        }
+        if args.leave
+            && let Err(error) = slideshows.stop()
+        {
+            say(format_args!("error a wallpaper did not come back: {error}"));
+            left = false;
+        }
     }
 
     // Kept until the core stops. Without them the surfaces can still be closed
@@ -278,7 +399,8 @@ fn run(args: &Args) -> Option<ExitCode> {
     if args.once {
         signal.trigger(ShutdownReason::Requested);
     } else {
-        watch_stdin(signal.clone(), args.intent.is_none());
+        let controlled = args.intent.is_none() && !cfg!(feature = "packaged");
+        watch_stdin(signal.clone(), controlled);
     }
     if let Some(intent) = args.intent.clone() {
         let paths = paths.clone();
@@ -290,7 +412,7 @@ fn run(args: &Args) -> Option<ExitCode> {
     ipc.close("the core stopped");
     server.stop();
     Some(match outcome {
-        Ok(report) if report.is_clean() => ExitCode::from(EXIT_OK),
+        Ok(report) if report.is_clean() && left => ExitCode::from(EXIT_OK),
         Ok(report) => {
             report.errors.iter().for_each(report_error);
             ExitCode::from(EXIT_FAILURE)
