@@ -66,20 +66,6 @@ export async function serve(folder) {
   };
 }
 
-/** The debugging port, which a slow computer may name before it answers. */
-async function dial(endpoint) {
-  for (let attempt = 1; ; attempt += 1) {
-    const socket = new WebSocket(endpoint);
-    const open = await new Promise((done) => {
-      socket.onopen = () => done(true);
-      socket.onerror = () => done(false);
-    });
-    if (open) return socket;
-    if (attempt === 20) throw new Error("the debugging port did not answer");
-    await new Promise((done) => setTimeout(done, 250));
-  }
-}
-
 /**
  * Starts a browser. `open` gives a page; `close` ends everything. A WebView2 has
  * one page and cannot open another: with `onePage` that one is used in turn.
@@ -108,15 +94,20 @@ export async function launch({ onePage = false } = {}) {
     let log = "";
     process_.stderr.on("data", (chunk) => {
       log += chunk;
-      const found = /DevTools listening on (ws:\S+)/.exec(log);
+      // Only a whole line: a program may write the address in several pieces.
+      const found = /DevTools listening on (ws:\S+)\s/.exec(log);
       if (found) done(found[1]);
     });
     process_.once("exit", (code) => fail(new Error(`the browser ended (${code}): ${log}`)));
   });
-  const socket = await dial(endpoint).catch((error) => {
-    // Left alone it would keep the test program from ending.
-    process_.kill();
-    throw error;
+  const socket = new WebSocket(endpoint);
+  await new Promise((done, fail) => {
+    socket.onopen = done;
+    socket.onerror = () => {
+      // Left alone it would keep the test program from ending.
+      process_.kill();
+      fail(new Error(`the debugging port did not answer: ${endpoint}`));
+    };
   });
   let next = 0;
   const answers = new Map();
