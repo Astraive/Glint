@@ -8,20 +8,37 @@ mod remove_packages;
 mod support;
 
 use std::thread;
+use std::time::Duration;
 
 use glint_core::{
-    CoreIpc, Daemon, GlintPaths, HeadlessBackend, RuntimeOptions, ShutdownSignal, headless_runtime,
-    operation_channel,
+    CoreIpc, Daemon, GlintPaths, HeadlessBackend, RuntimeOptions, ShutdownReason, ShutdownSignal,
+    headless_runtime, operation_channel,
 };
 use glint_installer::FaultPoint;
 use glint_ipc::{
-    CapabilityNoticeRole, CapabilityNoticeStatus, Client, GlintRequest, IpcError, PackageInfo,
-    ResponseBody, ReviewTarget, ThemeReviewReply,
+    CapabilityNoticeRole, CapabilityNoticeStatus, Client, ClientOptions, Endpoint, GlintRequest,
+    IpcError, PackageInfo, ResponseBody, ReviewTarget, ThemeReviewReply,
 };
 use remove_packages::remove_packages;
 use support::{Home, write_theme};
 
 const ID: &str = "dev.example.reviewed";
+
+/// Stops the core with the thread that uses it: one that failed would otherwise leave
+/// the core serving, and the test without an end.
+struct Stops(ShutdownSignal);
+
+impl Drop for Stops {
+    fn drop(&mut self) {
+        self.0.trigger(ShutdownReason::Requested);
+    }
+}
+
+/// Not about speed: a hosted Windows can take more than the usual 5 s to answer.
+fn connect(paths: &GlintPaths) -> Client {
+    let options = ClientOptions::default().with_timeout(Duration::from_secs(60));
+    Client::connect_with(&Endpoint::read(paths).unwrap(), options).unwrap()
+}
 
 /// The code of the installer or reader behind a refused operation.
 fn code(error: &IpcError) -> &str {
@@ -65,8 +82,10 @@ fn a_package_is_reviewed_installed_kept_and_removed_over_ipc() {
     let server = ipc.serve_with_operations(&paths, &signal, sender).unwrap();
 
     let client_paths = paths.clone();
+    let stops = Stops(signal.clone());
     let client = thread::spawn(move || {
-        let mut client = Client::connect(&client_paths).unwrap();
+        let _stops = stops;
+        let mut client = connect(&client_paths);
 
         // The review names every permission with a reason and installs nothing.
         let seen = review(&mut client, ReviewTarget::Path(path.clone()));
@@ -199,8 +218,10 @@ fn a_failed_removal_reports_the_theme_that_is_left() {
         .serve_with_operations(&home.paths, &signal, sender)
         .unwrap();
     let paths = home.paths.clone();
+    let stops = Stops(signal.clone());
     let client = thread::spawn(move || {
-        let mut client = Client::connect(&paths).unwrap();
+        let _stops = stops;
+        let mut client = connect(&paths);
         client
             .request(GlintRequest::ThemeUse { theme: ID.into() })
             .unwrap();
