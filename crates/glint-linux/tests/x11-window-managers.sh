@@ -6,7 +6,9 @@
 set -euo pipefail
 
 server() { # server <file for the display number>
-  Xvfb -displayfd 3 -screen 0 1280x800x24 -nolisten tcp 3> "$1" 2>/dev/null &
+  # -noreset: without it a server starts anew when its last program leaves, and
+  # turns away one that comes meanwhile.
+  Xvfb -noreset -displayfd 3 -screen 0 1280x800x24 -nolisten tcp 3> "$1" 2>/dev/null &
   for _ in $(seq 100); do [ -s "$1" ] && return; sleep 0.1; done
   echo "Xvfb did not start" >&2
   return 1
