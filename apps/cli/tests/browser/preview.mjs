@@ -82,10 +82,17 @@ const refusedFor = async (preview, what) => (await preview.state()).refused.find
 
 const size = { width: 1500, height: 900 };
 
+/** The stage, once it has frames: each frame gets another number when a stage opens. */
+async function openStage(browser, preview) {
+  const stage = await browser.open(preview.url, size);
+  await stage.until(`document.querySelector("iframe")`);
+  return stage;
+}
+
 async function sample(browser) {
   step("the default theme shows made-up data, and nothing native happens");
   const preview = await start("preview", join(repository, "themes/default"), "--platform", "linux:hyprland");
-  const stage = await browser.open(preview.url, size);
+  const stage = await openStage(browser, preview);
   const panel = await browser.frame("/dist/panel/index.html");
   // Each reading comes when it comes.
   await panel.until(`["30 %", "80 %"].every((level) => document.body.innerText.includes(level))`);
@@ -135,7 +142,7 @@ async function edits(browser) {
   step("an edit loads one surface again and leaves the other document alone");
   const folder = theme("edited", ["panel", "launcher"], {});
   const preview = await start("dev", folder);
-  const stage = await browser.open(preview.url, size);
+  const stage = await openStage(browser, preview);
   const panel = await browser.frame("/panel.html");
   const launcher = await browser.frame("/launcher.html");
   for (const page of [panel, launcher]) await page.evaluate("window.mark = 1");
@@ -211,7 +218,7 @@ async function hostile(browser) {
   // The checks of an import refuse most of this text, so it comes in afterwards, as
   // something that got past them would.
   const preview = await start("preview", folder);
-  const stage = await browser.open(preview.url, size);
+  const stage = await openStage(browser, preview);
   const panel = await browser.frame("/panel.html");
   const launcher = await browser.frame("/launcher.html");
   await panel.evaluate(ATTEMPTS(listener));
@@ -299,7 +306,7 @@ async function hostile(browser) {
 async function crashes(browser) {
   step("a renderer that dies and one that hangs are replaced, and safe mode ends it");
   const preview = await start("preview", theme("broken", ["panel"], {}));
-  const stage = await browser.open(preview.url, size);
+  const stage = await openStage(browser, preview);
   const frameNow = async () => (await preview.state()).desktops[0].frames.find((frame) => frame.surface === "panel");
   for (let crash = 1; crash <= 5; crash += 1) {
     const { id } = await waitFor("the panel", async () => {
