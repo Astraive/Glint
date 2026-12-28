@@ -219,6 +219,8 @@ pub fn a_panel_follows_another(mut host: Host) -> (Host, usize) {
         thread::sleep(Duration::from_millis(200));
     }
     host.destroy(&panel(20).id).unwrap();
+    // Their pages were never loaded, and nobody may ask for that now.
+    host.events();
     println!("{refused} of 20 panels were refused because of the one before");
     (host, refused)
 }
