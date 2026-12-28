@@ -84,7 +84,8 @@ leaving out the header, on both WebKits by the spikes' own page without a policy
 3. A page without the `sandbox` in a host that did not know of downloads wrote a file
    of its own choice, name and content, to the user's disk
    (`a_theme_page_saves_no_file`). The sandbox refuses in silence; the event, which
-   comes only without it, is logged.
+   comes only without it, is logged. A link to a file of the package saved nothing and
+   raised no event even with neither of the two.
 
 WebView2 reports what it refuses by itself only through the DevTools protocol
 (`Log.entryAdded`), which works with DevTools switched off.
