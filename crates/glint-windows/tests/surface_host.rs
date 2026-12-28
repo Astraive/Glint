@@ -316,6 +316,21 @@ fn a_page_stays_in_its_window_and_the_window_goes_with_the_host() {
     assert_eq!(pages.message("panel", "ready:"), path);
     assert_eq!(pages.message("panel", "ready:"), "/dist/panel/other.html");
 
+    // So does the same document once more, whatever its address says by then.
+    pages.script = "(() => {
+      window.chrome.webview.postMessage('first:');
+      location.hash = 'part';
+      setTimeout(() => location.reload(), 200);
+    })();";
+    pages.host.destroy("panel").unwrap();
+    pages
+        .host
+        .create(&panel, SurfaceLayer::WithWindows, Some(&content))
+        .unwrap();
+    pages.message("panel", "first:");
+    pages.script = "window.chrome.webview.postMessage('second:' + location.pathname)";
+    assert_eq!(pages.message("panel", "second:"), path);
+
     // A page that never comes back does not hold up its window.
     pages.script = "window.chrome.webview.postMessage('hangs:'); for (;;) {}";
     pages.host.destroy("panel").unwrap();
