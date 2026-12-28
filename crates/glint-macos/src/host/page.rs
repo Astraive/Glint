@@ -18,7 +18,7 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKNavigationAction, WKNavigationActionPolicy,
-    WKNavigationDelegate, WKScriptMessage, WKScriptMessageHandler, WKUIDelegate,
+    WKNavigationDelegate, WKNavigationType, WKScriptMessage, WKScriptMessageHandler, WKUIDelegate,
     WKURLSchemeHandler, WKURLSchemeTask, WKUserContentController, WKUserScript,
     WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
     WKWindowFeatures,
@@ -127,7 +127,9 @@ define_class!(
                 Some(frame) if unsafe { frame.isMainFrame() } => RequestKind::Navigation,
                 Some(_) => RequestKind::Frame,
             };
-            decide.call((if self.allows(kind, url_of(&request)) {
+            // SAFETY: a plain getter.
+            let reload = unsafe { action.navigationType() } == WKNavigationType::Reload;
+            decide.call((if self.allows(kind, url_of(&request), reload) {
                 WKNavigationActionPolicy::Allow
             } else {
                 WKNavigationActionPolicy::Cancel
@@ -152,7 +154,7 @@ define_class!(
         ) -> Option<Retained<WKWebView>> {
             // SAFETY: a plain getter.
             let request = unsafe { action.request() };
-            self.allows(RequestKind::NewWindow, url_of(&request));
+            self.allows(RequestKind::NewWindow, url_of(&request), false);
             None
         }
     }
@@ -183,12 +185,12 @@ impl PageDelegate {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn allows(&self, kind: RequestKind, url: String) -> bool {
+    fn allows(&self, kind: RequestKind, url: String, reload: bool) -> bool {
         let state = self.ivars();
         if state.policy.borrow_mut().check(kind, &url).is_err() {
             return false;
         }
-        if state.expected.take() || is_same_document(&state.url.borrow(), &url) {
+        if state.expected.take() || (!reload && is_same_document(&state.url.borrow(), &url)) {
             return true;
         }
         // Every document gets its own token, so the core has to open it.

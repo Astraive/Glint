@@ -175,6 +175,11 @@ impl SurfaceBackend for MacosSurfaces {
         let content = content
             .cloned()
             .ok_or_else(|| failed("nobody said which package its page is in"))?;
+        if let Some(reason) = self.bundled_only()
+            && !content.is_bundled()
+        {
+            return Err(BackendError::new(BackendErrorKind::Unsupported, reason));
+        }
         let definition = definition.clone();
         ask(move |ui| ui.create(definition, layer, content))
     }
