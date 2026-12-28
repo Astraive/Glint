@@ -25,7 +25,7 @@ use webkit6::UserContentFilter;
 
 use super::page::{self, Document};
 use super::window::{self, Display, WindowEvents};
-use super::{HostMode, HostPlan, PlacementMode, RUNNING, backend_error};
+use super::{HostMode, HostPlan, PlacementMode, backend_error, set_running};
 use crate::x11;
 
 /// How long the core waits for the host. Its first web view takes seconds on a
@@ -85,7 +85,7 @@ impl LinuxSurfaces {
             .map_err(|error| failed(error.to_string()))?;
         match answer.recv_timeout(PATIENCE) {
             Ok(Ok(bundled_only)) => {
-                let _ = RUNNING.set(plan.clone());
+                set_running(Some(plan.clone()));
                 Ok(Self {
                     plan,
                     bundled_only,
@@ -171,6 +171,7 @@ impl Drop for LinuxSurfaces {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+        set_running(None);
     }
 }
 
@@ -191,8 +192,8 @@ impl SurfaceBackend for LinuxSurfaces {
         &self,
         definition: &SurfaceDefinition,
     ) -> Result<ReservationObservation, BackendError> {
-        let edge = window::edge(definition.placement.anchor);
-        self.ask(move |ui| ui.observe_reservation(edge))
+        let definition = definition.clone();
+        self.ask(move |ui| ui.observe_reservation(&definition))
     }
 
     fn create(
@@ -390,6 +391,9 @@ struct PageWindow {
 struct Ui {
     plan: HostPlan,
     desktop: Option<x11::Desktop>,
+    /// The X11 docks there are or were. One that was hidden or closed can still
+    /// look as if it had its edge.
+    docks: RefCell<Vec<u32>>,
     rules: UserContentFilter,
     shared: Rc<Shared>,
     surfaces: BTreeMap<String, Surface>,
@@ -444,6 +448,7 @@ impl Ui {
         Ok(Self {
             plan,
             desktop,
+            docks: RefCell::default(),
             rules: page::content_rules().map_err(failed)?,
             shared,
             surfaces: BTreeMap::new(),
@@ -483,14 +488,15 @@ impl Ui {
 
     /// Whether another bar is in the way. Where nobody can reserve space none is,
     /// and [`show`](Self::show) says that nothing was reserved.
-    fn observe_reservation(&self, edge: x11::Edge) -> Result<ReservationObservation, BackendError> {
+    fn observe_reservation(
+        &self,
+        definition: &SurfaceDefinition,
+    ) -> Result<ReservationObservation, BackendError> {
         // A Wayland compositor puts one exclusive zone beside the other. X11
         // docks do not stack: two at one edge cover each other.
-        let taken = self
-            .desktop
-            .as_ref()
-            .map_or(Ok(false), |desktop| desktop.is_edge_taken(edge))
-            .map_err(|error| backend_error(&error))?;
+        let taken = self.desktop.as_ref().map_or(Ok(false), |desktop| {
+            window::is_edge_taken(desktop, definition, &self.docks.borrow())
+        })?;
         Ok(if taken {
             ReservationObservation::Conflict
         } else {
@@ -609,7 +615,15 @@ impl Ui {
                 &displays,
             );
             match shown {
-                Ok(reserved) => reserves |= reserved,
+                Ok(shown) => {
+                    reserves |= shown.reserves;
+                    let mut docks = self.docks.borrow_mut();
+                    if let Some(dock) = shown.dock
+                        && !docks.contains(&dock)
+                    {
+                        docks.push(dock);
+                    }
+                }
                 Err(failure) => {
                     withdraw(surface);
                     return Err(failure);

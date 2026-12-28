@@ -13,7 +13,7 @@ mod page;
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 mod window;
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 
 use glint_platform::{CapabilityError, CapabilityErrorCode as Code};
 use glint_surfaces::PlacementKind;
@@ -136,11 +136,19 @@ impl HostPlan {
 }
 
 /// The host of this process. GTK allows one at most, for the life of a process.
-static RUNNING: OnceLock<HostPlan> = OnceLock::new();
+static RUNNING: Mutex<Option<HostPlan>> = Mutex::new(None);
 
 /// The plan of the host that runs in this process.
-pub(crate) fn running() -> Option<&'static HostPlan> {
-    RUNNING.get()
+pub(crate) fn running() -> Option<HostPlan> {
+    RUNNING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+#[cfg(all(target_os = "linux", feature = "gtk"))]
+fn set_running(plan: Option<HostPlan>) {
+    *RUNNING.lock().unwrap_or_else(PoisonError::into_inner) = plan;
 }
 
 #[cfg(all(target_os = "linux", feature = "gtk"))]

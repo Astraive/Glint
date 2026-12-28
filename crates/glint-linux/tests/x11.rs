@@ -187,7 +187,7 @@ fn a_strut_follows_the_size_of_the_screen() {
             width: HEIGHT,
             ..whole
         };
-        let reserved = |edge, dock| desktop.strut(edge, dock, &[whole]).unwrap();
+        let reserved = |edge, dock| desktop.strut(edge, dock, &[whole]).unwrap().unwrap();
         (
             reserved(Edge::Bottom, bottom)[3],
             reserved(Edge::Right, right)[1],
@@ -216,22 +216,22 @@ fn a_dock_keeps_its_edge_free() {
     // Smaller than the screen when the window manager has a bar of its own.
     let before = desktop.work_area().unwrap().unwrap();
     println!("work area before: {before:?}");
-    assert!(!desktop.is_edge_taken(Edge::Top).unwrap());
-
-    let dock = client.window();
     let area = Rect {
         height: HEIGHT,
         ..client.size
     };
-    let strut = desktop.strut(Edge::Top, area, &[client.size]);
+    let taken = |own: &[u32]| desktop.is_edge_taken(Edge::Top, area, own).unwrap();
+    assert!(!taken(&[]));
+
+    let dock = client.window();
+    let strut = desktop.strut(Edge::Top, area, &[client.size]).unwrap();
     desktop.describe(dock, Role::Dock).unwrap();
     desktop.reserve(dock, strut).unwrap();
     client.map(dock);
     desktop.place(dock, area, Level::Above).unwrap();
     eventually("the dock is at the top", || client.position(dock) == (0, 0));
-    eventually("the edge is taken", || {
-        desktop.is_edge_taken(Edge::Top).unwrap()
-    });
+    eventually("the edge is taken", || taken(&[]));
+    assert!(!taken(&[dock]), "but not for its own program");
     let free = Rect {
         y: HEIGHT.cast_signed(),
         height: before.height - HEIGHT,
