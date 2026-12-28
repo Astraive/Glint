@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use block2::{DynBlock, RcBlock};
 use glint_renderer::bridge::MAX_REQUEST;
-use glint_renderer::{RendererPolicy, RequestKind, VIOLATION_REPORTER, WEBRTC_REMOVER};
+use glint_renderer::{
+    RendererPolicy, RequestKind, VIOLATION_REPORTER, WEBRTC_REMOVER, new_document,
+};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{
@@ -194,6 +196,7 @@ impl PageDelegate {
             return true;
         }
         // Every document gets its own token, so the core has to open it.
+        let url = new_document(&state.url.borrow(), &url).to_owned();
         state.url.replace(url);
         state.events.navigated();
         false
