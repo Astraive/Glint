@@ -96,7 +96,10 @@ fn the_shared_service_receives_the_registered_capabilities_of_the_families() {
 
     let encoded = serde_json::to_string(snapshot).unwrap();
     assert_eq!(
-        serde_json::from_str::<CapabilitySnapshot>(&encoded).unwrap(),
+        serde_json::from_str::<CapabilitySnapshot>(&encoded)
+            .unwrap()
+            // Themes do not get the user's accessibility settings with the capabilities.
+            .with_accessibility(snapshot.accessibility()),
         *snapshot
     );
     #[cfg(not(target_os = "macos"))]
@@ -143,4 +146,25 @@ fn assert_not_advertised(snapshot: &CapabilitySnapshot, id: &CapabilityId) {
         assert_eq!(error.code(), CapabilityErrorCode::UnknownCapability, "{id}");
         assert_eq!(error.category(), ErrorCategory::Unsupported, "{id}");
     }
+}
+
+/// A11Y-004: what the user set under Accessibility, Display, beside what the
+/// system's own tool says. A setting nobody touched is not in its answer.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_adapter_reads_the_accessibility_settings() {
+    use glint_platform::CapabilityAdapter;
+
+    let says = |key: &str| {
+        let output = std::process::Command::new("/usr/bin/defaults")
+            .args(["read", "com.apple.universalaccess", key])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).trim() == "1"
+    };
+    let seen = MacosAdapter::new().accessibility();
+    println!("{seen:?}");
+    assert_eq!(seen.reduced_motion, says("reduceMotion"));
+    assert_eq!(seen.more_contrast, says("increaseContrast"));
+    assert_eq!(seen.text_percent, 100);
 }

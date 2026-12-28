@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use glint_schema::{
-    ColorScheme, PackageOrigin, PackageRelease, Sha256Digest, ThemeManifest, ThemeRef, TokenFile,
+    Accessibility, ColorScheme, PackageOrigin, PackageRelease, Sha256Digest, ThemeManifest,
+    ThemeRef, TokenFile,
 };
 use semver::Version;
 
@@ -258,8 +259,8 @@ pub struct HostEnvironment {
     /// The host's preferred colour scheme; `None` uses the token source's
     /// default (dark when defined).
     pub color_scheme: Option<ColorScheme>,
-    /// Reduced motion is on: every `motion.duration.*` token becomes `0ms`.
-    pub reduced_motion: bool,
+    /// The user's accessibility settings: they change the tokens last.
+    pub accessibility: Accessibility,
     /// Capability ids the host cannot offer (unsupported, denied, ...). A
     /// surface whose required capability is listed is blocked.
     pub unusable_capabilities: BTreeSet<String>,
@@ -281,7 +282,14 @@ impl HostEnvironment {
     /// With reduced motion on or off.
     #[must_use]
     pub fn with_reduced_motion(mut self, on: bool) -> Self {
-        self.reduced_motion = on;
+        self.accessibility.reduced_motion = on;
+        self
+    }
+
+    /// With the accessibility settings of the system.
+    #[must_use]
+    pub fn with_accessibility(mut self, accessibility: Accessibility) -> Self {
+        self.accessibility = accessibility;
         self
     }
 

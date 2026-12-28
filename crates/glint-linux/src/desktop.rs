@@ -18,6 +18,7 @@ use glint_installer::{NativeAdapter, NativeError, NativeErrorKind};
 use glint_platform::{Availability, CapabilityError, CapabilityErrorCode, ErrorCategory};
 use glint_system::wallpaper::WallpaperAdapter;
 
+pub(crate) use gtk::accessibility;
 pub use gtk::{CURSOR_THEME, GTK_ADAPTER, GTK_COLOR_SCHEME, GtkAdapter};
 pub use plasma::{KDE_COLOR_SCHEME, KDE_GLOBAL_THEME, PLASMA_ADAPTER, PlasmaAdapter};
 pub use wallpaper::{LinuxWallpaper, WALLPAPER_ADAPTER};

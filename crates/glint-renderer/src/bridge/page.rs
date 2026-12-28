@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use glint_events::{Subscription, Topic};
-use glint_platform::CapabilityId;
+use glint_platform::{Accessibility, CapabilityId};
 use glint_schema::{ColorScheme, PackageRelease, Platform, TOKEN_REGISTRY, TokenFile};
 use serde_json::{Map, Value, json};
 
@@ -59,7 +59,33 @@ pub struct PageScope {
 }
 
 impl PageScope {
-    pub(super) fn context_json(&self, usable: impl Fn(&CapabilityId) -> bool) -> Value {
+    /// The settings of the system with what the adapter saw for this page.
+    fn needs(&self, system: Accessibility) -> Accessibility {
+        Accessibility {
+            reduced_motion: system.reduced_motion || self.context.reduced_motion,
+            ..system
+        }
+    }
+
+    /// The style sheet that wins over the theme's own.
+    pub(super) fn style(&self, system: Accessibility) -> String {
+        self.needs(system).css(&self.tokens, self.scheme())
+    }
+
+    /// The user's scheme when the theme has it, otherwise the theme's own.
+    fn scheme(&self) -> ColorScheme {
+        if self.tokens.colors.contains_key(&self.context.scheme) {
+            self.context.scheme
+        } else {
+            self.tokens.default_scheme()
+        }
+    }
+
+    pub(super) fn context_json(
+        &self,
+        system: Accessibility,
+        usable: impl Fn(&CapabilityId) -> bool,
+    ) -> Value {
         let context = &self.context;
         let grants: Vec<&str> = self
             .granted
@@ -76,23 +102,25 @@ impl PageScope {
                 "width": context.bounds.width,
                 "height": context.bounds.height,
             },
-            "reducedMotion": context.reduced_motion,
+            "reducedMotion": self.needs(system).reduced_motion,
             "locale": context.locale,
             "grants": grants,
         })
     }
 
-    /// In the user's scheme when the theme has it, otherwise in the theme's own.
-    pub(super) fn tokens_json(&self) -> Value {
-        let scheme = if self.tokens.colors.contains_key(&self.context.scheme) {
-            self.context.scheme
-        } else {
-            self.tokens.default_scheme()
-        };
+    /// The theme's tokens, except where the user's settings say otherwise.
+    pub(super) fn tokens_json(&self, system: Accessibility) -> Value {
+        let scheme = self.scheme();
+        let changed = self
+            .needs(system)
+            .restrict(|name| self.tokens.value(scheme, name));
         let values: Map<String, Value> = TOKEN_REGISTRY
             .iter()
             .filter_map(|spec| {
-                let value = self.tokens.value(scheme, spec.name)?;
+                let value = match changed.get(spec.name) {
+                    Some(value) => value.as_str(),
+                    None => self.tokens.value(scheme, spec.name)?,
+                };
                 Some((spec.name.to_owned(), json!(value)))
             })
             .collect();
@@ -141,6 +169,10 @@ impl Token {
 
 pub(super) struct Page<L> {
     pub(super) scope: PageScope,
+    /// The settings of the system that the page was told last.
+    pub(super) settings: Accessibility,
+    /// Those in its script, until it listens.
+    pub(super) drawn: Option<Accessibility>,
     pub(super) ports: BTreeMap<String, Port<L>>,
     token: Option<Token>,
     /// The one before, for requests that were on their way during a renewal.
@@ -151,9 +183,15 @@ pub(super) struct Page<L> {
 }
 
 impl<L> Page<L> {
-    pub(super) fn new(scope: PageScope, now: Instant) -> Result<Self, BridgeError> {
+    pub(super) fn new(
+        scope: PageScope,
+        settings: Accessibility,
+        now: Instant,
+    ) -> Result<Self, BridgeError> {
         Ok(Self {
             scope,
+            settings,
+            drawn: Some(settings),
             ports: BTreeMap::new(),
             token: Some(Token::new(now)?),
             previous: None,

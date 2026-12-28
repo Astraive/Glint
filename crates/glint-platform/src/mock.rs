@@ -10,6 +10,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use glint_schema::Accessibility;
+
 use crate::capabilities::{
     Availability, Capability, CapabilityId, IntegrationEffect, UnavailableKind, UnavailableReason,
 };
@@ -20,6 +22,7 @@ use crate::service::CapabilityAdapter;
 struct State {
     capabilities: BTreeMap<CapabilityId, Capability>,
     failure: Option<CapabilityError>,
+    accessibility: Accessibility,
     discover_calls: usize,
 }
 
@@ -204,6 +207,11 @@ impl MockAdapter {
         self.lock().discover_calls
     }
 
+    /// The user changed an accessibility setting of the system.
+    pub fn set_accessibility(&self, accessibility: Accessibility) {
+        self.lock().accessibility = accessibility;
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         // The state is plain data; a panic elsewhere cannot leave it torn.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -222,5 +230,9 @@ impl CapabilityAdapter for MockAdapter {
             return Err(error.clone());
         }
         Ok(state.capabilities.values().cloned().collect())
+    }
+
+    fn accessibility(&self) -> Accessibility {
+        self.lock().accessibility
     }
 }

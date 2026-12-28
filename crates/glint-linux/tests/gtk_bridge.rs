@@ -7,8 +7,9 @@ use std::fs;
 use std::path::Path;
 
 use glint_installer::{NativeAdapter, NativeErrorKind};
-use glint_linux::Environment;
 use glint_linux::desktop::{CURSOR_THEME, GTK_COLOR_SCHEME, GtkAdapter};
+use glint_linux::{Environment, LinuxAdapter, SessionAdapter, SessionEnvironment, WaylandRegistry};
+use glint_platform::{Accessibility, CapabilityAdapter};
 
 fn environment(home: &Path) -> Environment {
     let home = home.to_str().unwrap().to_owned();
@@ -54,6 +55,38 @@ fn an_intent_sets_the_documented_setting_and_restore_reverts_it() {
     );
     adapter.restore(CURSOR_THEME, &before).unwrap();
     assert_eq!(adapter.snapshot(CURSOR_THEME).unwrap(), before);
+}
+
+/// A11Y-004: what the user set under Accessibility, as the core asks for it. A
+/// computer without the tool or the schemas has no such settings.
+#[test]
+#[ignore = "needs gsettings and GNOME's schemas"]
+fn the_adapter_reads_the_accessibility_settings() {
+    let home = tempfile::tempdir().unwrap();
+    let session = LinuxAdapter::discover_session(
+        &SessionEnvironment::default(),
+        WaylandRegistry::NotObserved,
+    );
+    let adapter = SessionAdapter::new(session).with_environment(environment(home.path()));
+    assert_eq!(adapter.accessibility(), Accessibility::default());
+
+    let folder = home.path().join("glib-2.0/settings");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("keyfile"),
+        "[org/gnome/desktop/interface]\nenable-animations=false\ntext-scaling-factor=1.25\n\
+         [org/gnome/desktop/a11y/interface]\nhigh-contrast=true\n",
+    )
+    .unwrap();
+    let seen = adapter.accessibility();
+    println!("{seen:?}");
+    let expected = Accessibility {
+        reduced_motion: true,
+        more_contrast: true,
+        text_percent: 125,
+        engine_zooms: false,
+    };
+    assert_eq!(seen, expected);
 }
 
 #[test]

@@ -28,7 +28,9 @@ use glint_schema::{
     Sha256Digest, ThemeManifest, ThemeRef, TokenFile, parse_theme_manifest, parse_tokens,
 };
 use glint_storage::ActiveTheme;
-use glint_surfaces::{PolicyRefusal, SurfaceGrants, check_surface, parse_surface_id};
+use glint_surfaces::{
+    PolicyRefusal, SurfaceGrants, SurfacePlacement, check_surface, parse_surface_id,
+};
 
 use crate::daemon::{BUNDLED_DEFAULT_MANIFEST, read_bounded, read_manifest};
 use crate::error::DaemonError;
@@ -456,10 +458,19 @@ fn selection(
                 }
                 _ => {
                     grants.insert(surface.id.clone(), allowed);
+                    // Every place of it has room for the user's text size.
+                    let needs = snapshot.accessibility();
+                    let grown = |place: &SurfacePlacement| place.with_room(|px| needs.room(px));
+                    let mut definition = surface.definition.clone();
+                    definition.placement = grown(&definition.placement);
                     if !surface.monitors.is_empty() || !surface.workspaces.is_empty() {
-                        places.insert(surface.id.clone(), surface.places());
+                        let mut own = surface.places();
+                        for place in own.monitors.values_mut().chain(own.workspaces.values_mut()) {
+                            place.placement = place.placement.as_ref().map(grown);
+                        }
+                        places.insert(surface.id.clone(), own);
                     }
-                    surfaces.push(surface.definition.clone());
+                    surfaces.push(definition);
                 }
             },
             Some(_) if filler => {}
@@ -536,14 +547,15 @@ fn default_input() -> Result<ThemeInput, DaemonError> {
 }
 
 /// The capability snapshot as host restrictions: every surface capability
-/// that is not usable now.
+/// that is not usable now, and what the user needs to see the desktop.
 fn environment(snapshot: &CapabilitySnapshot) -> HostEnvironment {
     registry::registered_ids()
         .filter(|id| id.starts_with("surface.") || *id == WORKSPACES_CAPABILITY)
         .filter(|id| capability(id).is_none_or(|id| !snapshot.availability(&id).is_usable()))
-        .fold(HostEnvironment::new(), |host, id| {
-            host.with_unusable_capability(id)
-        })
+        .fold(
+            HostEnvironment::new().with_accessibility(snapshot.accessibility()),
+            |host, id| host.with_unusable_capability(id),
+        )
 }
 
 fn capability(id: &str) -> Option<CapabilityId> {

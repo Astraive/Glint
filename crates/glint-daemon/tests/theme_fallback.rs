@@ -9,6 +9,7 @@ mod support;
 use glint_daemon::{
     BUNDLED_DEFAULT_MANIFEST, Daemon, DaemonService, ThemeOperation, ThemeSelection,
 };
+use glint_platform::Accessibility;
 use glint_schema::parse_theme_manifest;
 use glint_surfaces::{
     HeadlessBackend, RecoveryOutcome, SurfaceBackend, SurfaceLayer, SurfaceSource, recover_surface,
@@ -156,4 +157,27 @@ fn a_users_panel_that_breaks_while_it_is_open_is_replaced_by_the_default_panel()
     assert!(matches!(event.outcome, RecoveryOutcome::Recovered(_)));
     assert_eq!(windows.open_surfaces(), ["panel"]);
     assert_eq!(windows.opened_total(), 2);
+}
+
+/// A11Y-004: larger text needs larger windows, whatever the theme asks for. A core
+/// that is running follows the user's settings.
+#[test]
+fn surfaces_get_room_for_the_size_of_text_that_the_user_set() {
+    let home = Home::new();
+    let system = host(SHOWN);
+    let mut daemon = Daemon::new(system.clone());
+    let sizes = |selection: &ThemeSelection| {
+        let launcher = selection.surfaces.iter().find(|s| s.id == "launcher");
+        let placement = &launcher.unwrap().placement;
+        (placement.width.unwrap(), placement.height.unwrap())
+    };
+    assert_eq!(sizes(&boot(&mut daemon, &home.paths)), (560, 420));
+    system.set_accessibility(Accessibility {
+        text_percent: 150,
+        ..Accessibility::default()
+    });
+    assert!(daemon.refresh_capabilities().unwrap().is_some());
+    assert_eq!(sizes(&daemon.select_theme().unwrap()), (840, 630));
+    assert!(daemon.refresh_capabilities().unwrap().is_none(), "once");
+    daemon.shutdown().unwrap();
 }
