@@ -67,6 +67,7 @@ start_core() {
 }
 core_ended() { ! kill -0 "$core" 2>/dev/null; }
 pages_left() { pgrep -c WebKitWebProces || true; }
+new_page() { pgrep WebKitWebProces | grep -vxqFf "$1"; } # new_page <file of old ones>
 stopped() { # stopped <reason>
   wait_for "the core has ended" core_ended
   local status=0
@@ -173,8 +174,12 @@ case $session in
     sleep 2
     # Wayland knows no primary display. It is the one that was there first.
     check "and stays there" "$(panel_on HEADLESS-1 || echo no)" no
+    # Its new window has a new page, which starts a moment after it.
+    pgrep WebKitWebProces > "$XDG_RUNTIME_DIR/old-pages"
     swaymsg -q 'output HEADLESS-2 unplug'
     wait_for "it is back when the other goes" panel_on HEADLESS-1
+    wait_for "with a new page" new_page "$XDG_RUNTIME_DIR/old-pages"
+    sleep 1
     wait_for "its page is drawn there" drawn back
 
     section "the pages' processes die"
