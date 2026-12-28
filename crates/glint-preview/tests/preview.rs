@@ -198,10 +198,12 @@ fn a_person_can_try_out_accessibility_settings() {
         json!({ "motion": true, "contrast": false, "text": 100 })
     );
     let before = stage.frame("launcher");
+    let token = stage.load(&before);
+    let context = stage.call(&before, &token, "theme.context.get", json!({}));
+    assert_eq!(context["value"]["reducedMotion"], true);
     let needs = |text| json!({ "motion": false, "contrast": true, "text": text });
     assert_eq!(stage.post("needs", needs(100)).status, 200);
     assert_eq!(stage.frame("launcher")["id"], before["id"]);
-    let token = stage.load(&before);
     let context = stage.call(&before, &token, "theme.context.get", json!({}));
     assert_eq!(context["value"]["reducedMotion"], false);
 
