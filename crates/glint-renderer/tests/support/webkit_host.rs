@@ -250,7 +250,20 @@ pub fn a_click_does_not_let_a_page_out(
               window.addEventListener('load', () => post('ready:'));
             }})();"
         );
-        pages.open(&content);
+        // Not at an edge: window managers never let a dock fill the screen.
+        let floating = SurfaceDefinition::parse(
+            "panel",
+            &json!({
+                "entry": ENTRY,
+                "placement": { "kind": "floating", "anchor": "top", "width": 600, "height": 40 },
+            }),
+        )
+        .unwrap();
+        pages
+            .host
+            .create(&floating, SurfaceLayer::WithWindows, Some(&content))
+            .unwrap();
+        pages.host.show("panel").unwrap();
         pages.message("ready:");
         thread::sleep(Duration::from_millis(500));
         let before = outside();
