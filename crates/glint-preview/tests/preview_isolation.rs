@@ -230,7 +230,8 @@ fn the_address_answers_only_its_own_pages() {
     );
     let policy = file.header("Content-Security-Policy");
     assert!(policy.contains("connect-src 'none'") && policy.contains("frame-src 'none'"));
-    assert!(policy.ends_with(&format!("frame-ancestors http://127.0.0.1:{port}")));
+    let stage_only = format!("frame-ancestors http://127.0.0.1:{port}");
+    assert!(policy.split("; ").any(|directive| directive == stage_only));
     assert_eq!(file.header("X-DNS-Prefetch-Control"), "off");
     for missing in ["../glint.json", "%2e%2e/x", "nothing.js", "SHARED.css"] {
         assert_eq!(
