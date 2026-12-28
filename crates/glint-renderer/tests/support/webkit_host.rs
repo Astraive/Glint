@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use glint_installer::InstalledPackage;
 use glint_schema::parse_tokens;
 use glint_surfaces::{
-    ContentSource, SurfaceBackend, SurfaceContent, SurfaceDefinition, SurfaceEvent, SurfaceLayer,
+    ContentSource, ReservationObservation, SurfaceBackend, SurfaceContent, SurfaceDefinition,
+    SurfaceEvent, SurfaceLayer,
 };
 use serde_json::json;
 
@@ -163,10 +164,6 @@ const AFTER_A_CLICK: [(&str, &str); 5] = [
          ?? document.documentElement.webkitRequestFullscreen?.()",
     ),
     (
-        "ask for a file",
-        "Object.assign(document.createElement('input'), { type: 'file' }).click()",
-    ),
-    (
         "save a file it made",
         "save(URL.createObjectURL(new Blob(['MZ'])))",
     ),
@@ -175,7 +172,56 @@ const AFTER_A_CLICK: [(&str, &str); 5] = [
         "save('/dist/panel/index.html')",
     ),
     ("print", "window.print()"),
+    (
+        "ask for a file",
+        "Object.assign(document.createElement('input'), { type: 'file' }).click()",
+    ),
 ];
+
+/// Puts one panel in the place of another, as a change of the theme does: the old
+/// one is hidden, and the new one asks at once whether the edge is free. Returns
+/// how many of 20 were told that it is not.
+#[cfg(target_os = "linux")]
+pub fn a_panel_follows_another(mut host: Host) -> (Host, usize) {
+    let home = Home::new();
+    let content = content(&home.install("fixture.follows", &[]));
+    let panel = |number: usize| {
+        SurfaceDefinition::parse(
+            "panel",
+            &json!({
+                "entry": ENTRY,
+                "placement": { "kind": "edge", "anchor": "top", "height": 40 },
+                "behavior": { "reserveWorkArea": true },
+            }),
+        )
+        .map(|mut panel| {
+            panel.id = format!("panel-{number}");
+            panel
+        })
+        .unwrap()
+    };
+    let mut refused = 0;
+    for number in 0..=20 {
+        let new = panel(number);
+        host.create(&new, SurfaceLayer::WithWindows, Some(&content))
+            .unwrap();
+        if number > 0 {
+            host.hide(&panel(number - 1).id).unwrap();
+        }
+        if host.observe_reservation(&new).unwrap() != ReservationObservation::Free {
+            refused += 1;
+        }
+        assert!(host.show(&new.id).unwrap().reserves_work_area);
+        if number > 0 {
+            host.destroy(&panel(number - 1).id).unwrap();
+        }
+        // The window manager has to have seen it.
+        thread::sleep(Duration::from_millis(200));
+    }
+    host.destroy(&panel(20).id).unwrap();
+    println!("{refused} of 20 panels were refused because of the one before");
+    (host, refused)
+}
 
 /// Clicks on a page that then tries to leave its window. `click` is a click of the
 /// user on the panel, and `outside` lists what is on the screen and on the disk
