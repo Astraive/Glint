@@ -1,5 +1,6 @@
 //! The wallpaper per display through `NSWorkspace` (MAC-003). AppKit wants the
-//! main thread, so this only works there.
+//! main thread, so this works there, and from any other while the main one serves
+//! the [surface host](crate::with_application).
 #![allow(unsafe_code)]
 
 use std::path::Path;
@@ -39,6 +40,16 @@ struct Shown {
 
 fn failure(why: impl Into<String>) -> NativeError {
     NativeError::new(NativeErrorKind::Failure, why)
+}
+
+/// Runs `job` on the main thread. The core has another one while AppKit shows
+/// surfaces.
+fn on_main<T: Send>(job: impl FnOnce() -> T + Send) -> T {
+    if crate::host::is_running() {
+        dispatch2::run_on_main(|_| job())
+    } else {
+        job()
+    }
 }
 
 fn screens() -> Result<Vec<(String, Retained<NSScreen>)>, NativeError> {
@@ -126,79 +137,85 @@ fn keys() -> [&'static NSString; 3] {
 
 impl WallpaperBackend for MacosWallpaper {
     fn displays(&self) -> Result<Vec<String>, NativeError> {
-        Ok(screens()?.into_iter().map(|(name, _)| name).collect())
+        on_main(|| Ok(screens()?.into_iter().map(|(name, _)| name).collect()))
     }
 
     fn get(&self, display: &str) -> Result<String, NativeError> {
-        let screen = screen(display)?;
-        let path = path_on(&screen).ok_or_else(|| {
-            NativeError::new(
-                NativeErrorKind::Unavailable,
-                "macOS does not say what it shows, so it could not come back",
-            )
-        })?;
-        if matches!(Path::new(&path).try_exists(), Ok(false)) {
-            return Err(NativeError::new(
-                NativeErrorKind::Unavailable,
-                "the file of the wallpaper is gone, so it could not come back",
-            ));
-        }
-        let options = NSWorkspace::sharedWorkspace().desktopImageOptionsForScreen(&screen);
-        let [scaling, clipping, fill] = keys();
-        let option = |key| number(options.as_deref()?, key);
-        let shown = Shown {
-            path,
-            scaling: option(scaling).map(|number| number.as_isize()),
-            // macOS leaves the key out for its default, which is `false`.
-            clipping: Some(option(clipping).is_some_and(|number| number.as_bool())),
-            fill: options.as_deref().and_then(|options| colour(options, fill)),
-        };
-        serde_json::to_string(&shown).map_err(|error| failure(error.to_string()))
+        on_main(|| {
+            let screen = screen(display)?;
+            let path = path_on(&screen).ok_or_else(|| {
+                NativeError::new(
+                    NativeErrorKind::Unavailable,
+                    "macOS does not say what it shows, so it could not come back",
+                )
+            })?;
+            if matches!(Path::new(&path).try_exists(), Ok(false)) {
+                return Err(NativeError::new(
+                    NativeErrorKind::Unavailable,
+                    "the file of the wallpaper is gone, so it could not come back",
+                ));
+            }
+            let options = NSWorkspace::sharedWorkspace().desktopImageOptionsForScreen(&screen);
+            let [scaling, clipping, fill] = keys();
+            let option = |key| number(options.as_deref()?, key);
+            let shown = Shown {
+                path,
+                scaling: option(scaling).map(|number| number.as_isize()),
+                // macOS leaves the key out for its default, which is `false`.
+                clipping: Some(option(clipping).is_some_and(|number| number.as_bool())),
+                fill: options.as_deref().and_then(|options| colour(options, fill)),
+            };
+            serde_json::to_string(&shown).map_err(|error| failure(error.to_string()))
+        })
     }
 
     fn set(&mut self, display: &str, picture: &Path) -> Result<(), NativeError> {
-        let screen = screen(display)?;
-        // The path macOS gives back has no links in it.
-        let picture = picture
-            .canonicalize()
-            .map_err(|error| failure(error.to_string()))?;
-        let path = picture
-            .to_str()
-            .ok_or_else(|| failure("the picture's path is not Unicode"))?;
-        let options = NSWorkspace::sharedWorkspace()
-            .desktopImageOptionsForScreen(&screen)
-            .unwrap_or_default();
-        show(&screen, path, &options)
+        on_main(|| {
+            let screen = screen(display)?;
+            // The path macOS gives back has no links in it.
+            let picture = picture
+                .canonicalize()
+                .map_err(|error| failure(error.to_string()))?;
+            let path = picture
+                .to_str()
+                .ok_or_else(|| failure("the picture's path is not Unicode"))?;
+            let options = NSWorkspace::sharedWorkspace()
+                .desktopImageOptionsForScreen(&screen)
+                .unwrap_or_default();
+            show(&screen, path, &options)
+        })
     }
 
     fn restore(&mut self, display: &str, state: &str) -> Result<(), NativeError> {
-        let shown: Shown =
-            serde_json::from_str(state).map_err(|error| failure(error.to_string()))?;
-        let screen = screen(display)?;
-        let [scaling, clipping, fill] = keys();
-        let mut names = Vec::new();
-        let mut values: Vec<Retained<AnyObject>> = Vec::new();
-        if let Some(value) = shown.scaling {
-            names.push(scaling);
-            values.push(any(&NSNumber::new_isize(value)));
-        }
-        if let Some(value) = shown.clipping {
-            names.push(clipping);
-            values.push(any(&NSNumber::new_bool(value)));
-        }
-        if let Some(parts) = shown.fill {
-            let [red, green, blue, alpha] = parts.map(|part| f64::from(part) / 255.0);
-            names.push(fill);
-            values.push(any(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                red, green, blue, alpha,
-            )));
-        }
-        let values: Vec<&AnyObject> = values.iter().map(|value| &**value).collect();
-        show(
-            &screen,
-            &shown.path,
-            &NSDictionary::from_slices(&names, &values),
-        )
+        on_main(|| {
+            let shown: Shown =
+                serde_json::from_str(state).map_err(|error| failure(error.to_string()))?;
+            let screen = screen(display)?;
+            let [scaling, clipping, fill] = keys();
+            let mut names = Vec::new();
+            let mut values: Vec<Retained<AnyObject>> = Vec::new();
+            if let Some(value) = shown.scaling {
+                names.push(scaling);
+                values.push(any(&NSNumber::new_isize(value)));
+            }
+            if let Some(value) = shown.clipping {
+                names.push(clipping);
+                values.push(any(&NSNumber::new_bool(value)));
+            }
+            if let Some(parts) = shown.fill {
+                let [red, green, blue, alpha] = parts.map(|part| f64::from(part) / 255.0);
+                names.push(fill);
+                values.push(any(&NSColor::colorWithSRGBRed_green_blue_alpha(
+                    red, green, blue, alpha,
+                )));
+            }
+            let values: Vec<&AnyObject> = values.iter().map(|value| &**value).collect();
+            show(
+                &screen,
+                &shown.path,
+                &NSDictionary::from_slices(&names, &values),
+            )
+        })
     }
 }
 

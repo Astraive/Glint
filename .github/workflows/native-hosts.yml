@@ -99,3 +99,38 @@ jobs:
             convert "$picture" -resize 1280x -colors 64 png8:- | base64 -w 0
             echo
           done
+
+  macos:
+    name: macOS surface host (hosted, virtual Mac)
+    # An Intel Mac with the oldest macOS that GitHub offers. "Repository checks"
+    # runs tests/surface_host.rs on Apple Silicon with the newest one.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - name: Lint and test the host
+        run: |
+          cargo clippy --locked -p glint-macos -p glint-daemon-app --all-targets -- -D warnings
+          cargo test --locked -p glint-macos
+      - name: Build the core with its surface host
+        if: ${{ !cancelled() }}
+        run: cargo build --locked -p glint-daemon-app
+      - name: Show the default theme in the runner's login session
+        if: ${{ !cancelled() }}
+        run: apps/daemon/e2e/macos-surfaces.sh target/debug/glint-daemon "$RUNNER_TEMP/surfaces"
+      - name: Print the pictures
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/surfaces"
+          for picture in macos-panel macos-launcher; do
+            [ -f "$picture.png" ] || continue
+            sips -Z 1024 "$picture.png" --out small.png > /dev/null
+            echo "--- $picture.png"
+            base64 -i small.png | tr -d '\n'
+            echo
+          done

@@ -2,8 +2,8 @@
 
 > Pre-release. `@glint/sdk` is a private workspace package, version 0.0.0. It is
 > not published to npm, and everything here can change without notice until the
-> first tagged Glint release. Only the Windows host and the optional Linux
-> host show themes yet; everywhere else the in-memory mock stands in.
+> first tagged Glint release. The hosts for Windows and macOS and the
+> optional one for Linux show them; elsewhere the in-memory mock stands in.
 
 Every call returns a `Result`: `{ ok: true, value }` or
 `{ ok: false, error: { kind, message } }`. Nothing throws because a host refused,

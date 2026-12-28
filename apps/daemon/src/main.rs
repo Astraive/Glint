@@ -278,29 +278,44 @@ fn main() -> ExitCode {
         }
     }
 
-    // A core that stops while a launch talks to it leaves its place free.
-    for _ in 0..3 {
-        if let Some(code) = run(&args) {
-            return if left {
-                code
-            } else {
-                ExitCode::from(EXIT_FAILURE)
-            };
+    // Whatever is left of the desktop's changes needs no windows to go.
+    let shows = !args.leave && !surfaces_off();
+    let core = move || {
+        // A core that stops while a launch talks to it leaves its place free.
+        for _ in 0..3 {
+            if let Some(code) = run(&args) {
+                return if left {
+                    code
+                } else {
+                    ExitCode::from(EXIT_FAILURE)
+                };
+            }
         }
+        say("error the running core kept stopping; try again");
+        ExitCode::from(EXIT_FAILURE)
+    };
+    if shows {
+        glint_macos::with_application(core)
+    } else {
+        core()
     }
-    say("error the running core kept stopping; try again");
-    ExitCode::from(EXIT_FAILURE)
+}
+
+/// Whether this core shows nothing, as `GLINT_SURFACES=off` asks for.
+fn surfaces_off() -> bool {
+    std::env::var_os("GLINT_SURFACES").is_some_and(|value| value == "off")
 }
 
 /// What shows the surfaces of themes in this session.
 fn surface_backend(session: &PlatformSession) -> Box<dyn SurfaceBackend> {
-    if std::env::var_os("GLINT_SURFACES").is_some_and(|value| value == "off") {
+    if surfaces_off() {
         return Box::new(HeadlessBackend::new());
     }
     let host = GlintPaths::resolve()
         .ok()
         .and_then(|paths| glint_windows::surface_host(session, &paths.cache_dir().join("webview2")))
-        .or_else(|| glint_linux::surface_host(session));
+        .or_else(|| glint_linux::surface_host(session))
+        .or_else(|| glint_macos::surface_host(session));
     match host {
         Some(Ok(host)) => host,
         Some(Err(error)) => {
@@ -376,8 +391,9 @@ fn run(args: &Args) -> Option<ExitCode> {
         surface_backend(&session)
     };
     let mut runtime = native_runtime(adapter, preferences, backend, RuntimeOptions::resolve());
-    let system =
-        glint_windows::system_backend(&session).or_else(|| glint_linux::system_backend(&session));
+    let system = glint_windows::system_backend(&session)
+        .or_else(|| glint_linux::system_backend(&session))
+        .or_else(|| glint_macos::system_backend(&session));
     if let Some(system) = system {
         runtime = runtime.with_system(system);
     }
