@@ -9,8 +9,7 @@ use std::time::{Duration, Instant};
 use glint_installer::InstalledPackage;
 use glint_schema::parse_tokens;
 use glint_surfaces::{
-    ContentSource, ReservationObservation, SurfaceBackend, SurfaceContent, SurfaceDefinition,
-    SurfaceEvent, SurfaceLayer,
+    ContentSource, SurfaceBackend, SurfaceContent, SurfaceDefinition, SurfaceEvent, SurfaceLayer,
 };
 use serde_json::json;
 
@@ -208,7 +207,8 @@ pub fn a_panel_follows_another(mut host: Host) -> (Host, usize) {
         if number > 0 {
             host.hide(&panel(number - 1).id).unwrap();
         }
-        if host.observe_reservation(&new).unwrap() != ReservationObservation::Free {
+        let seen = host.observe_reservation(&new).unwrap();
+        if seen != glint_surfaces::ReservationObservation::Free {
             refused += 1;
         }
         assert!(host.show(&new.id).unwrap().reserves_work_area);
