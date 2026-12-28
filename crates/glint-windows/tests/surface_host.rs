@@ -11,6 +11,10 @@ mod themes;
 
 mod support;
 
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -348,6 +352,56 @@ fn a_page_stays_in_its_window_and_the_window_goes_with_the_host() {
         .unwrap();
     drop(pages);
     assert!(windows().is_empty());
+}
+
+/// Has the page click a link that downloads, as soon as it is there.
+const DOWNLOAD: &str = r#"(() => {
+  const post = (text) => window.chrome.webview.postMessage(text);
+  window.addEventListener('load', () => {
+    const link = document.createElement('a');
+    link.download = 'glint-test-update.exe';
+    link.href = HREF;
+    document.body.append(link);
+    link.click();
+    setTimeout(() => post('still:' + location.pathname), 3000);
+  });
+})();"#;
+
+/// What is in the folder that this user's downloads go to.
+fn downloads() -> BTreeSet<OsString> {
+    let folder = PathBuf::from(std::env::var_os("USERPROFILE").unwrap()).join("Downloads");
+    fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.unwrap().file_name())
+        .collect()
+}
+
+#[test]
+fn a_page_saves_no_file() {
+    let _desktop = desktop();
+    let home = Home::new();
+    let content = content(&home.install("fixture.saves", &[("assets/file.txt", "a file")]));
+    let panel = surface(
+        "panel",
+        json!({ "placement": { "kind": "edge", "anchor": "top" } }),
+    );
+    let before = downloads();
+    for (what, href) in [
+        ("made by the page", "URL.createObjectURL(new Blob(['MZ']))"),
+        ("of the package", "'/assets/file.txt'"),
+    ] {
+        let data = tempfile::tempdir().unwrap();
+        let script = DOWNLOAD.replace("HREF", href);
+        let mut pages = Pages::new(&data, &script);
+        pages
+            .host
+            .create(&panel, SurfaceLayer::WithWindows, Some(&content))
+            .unwrap();
+        pages.host.show("panel").unwrap();
+        assert_eq!(pages.message("panel", "still:"), format!("/{ENTRY}"));
+        assert_eq!(downloads(), before, "a file {what} was saved");
+    }
 }
 
 /// The size of the primary display, and the modes that it can have.
