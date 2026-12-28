@@ -39,7 +39,7 @@ pub use lockdown::{RESPONSE_HEADERS, WEBRTC_REMOVER, webview2_arguments};
 pub use origin::{AssetOrigin, AssetResponse, OriginError, SCHEME};
 pub use policy::{
     CONTENT_SECURITY_POLICY, Refusal, RefusalLog, RefusalReason, RendererPolicy, RequestKind,
-    VIOLATION_REPORTER, WEBVIEW_PORT,
+    VIOLATION_REPORTER, WEBVIEW_PORT, new_document,
 };
 pub use runtime::{Engine, OutdatedRuntime};
 pub use supervisor::{

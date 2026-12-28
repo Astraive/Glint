@@ -6,7 +6,7 @@ mod support;
 
 use glint_renderer::{
     CONTENT_SECURITY_POLICY, Refusal, RefusalLog, RefusalReason, RendererPolicy, RequestKind,
-    VIOLATION_REPORTER,
+    VIOLATION_REPORTER, new_document,
 };
 use support::{ENTRY, Home, open};
 
@@ -24,6 +24,28 @@ fn logged(policy: &RendererPolicy) -> Vec<(RequestKind, RefusalReason, &str, u64
             (kind, reason, refusal.target.as_str(), count)
         })
         .collect()
+}
+
+#[test]
+fn a_reload_leaves_the_fragment_behind() {
+    let page = "glint://fixture.one/index.html";
+    for (document, url, opened) in [
+        (page, "glint://fixture.one/index.html#part", page),
+        ("glint://fixture.one/index.html#part", page, page),
+        (
+            "glint://fixture.one/index.html#part",
+            "glint://fixture.one/index.html#part",
+            page,
+        ),
+        // Another document is not on the screen yet.
+        (
+            page,
+            "glint://fixture.one/other.html#part",
+            "glint://fixture.one/other.html#part",
+        ),
+    ] {
+        assert_eq!(new_document(document, url), opened, "{document} to {url}");
+    }
 }
 
 #[test]
