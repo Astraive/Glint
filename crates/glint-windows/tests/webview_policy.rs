@@ -290,10 +290,11 @@ const DOWNLOAD: &str = "(() => {
   link.click();
 })();";
 
-/// What the page made itself, and what is in its package.
-const FILES: [(&str, &str); 2] = [
-    ("blob", "URL.createObjectURL(new Blob(['MZ']))"),
-    ("own file", "'/assets/file.txt'"),
+/// What the page made itself, and what is in its package; and whether WebView2
+/// saves it when nobody stops the page.
+const FILES: [(&str, &str, bool); 2] = [
+    ("blob", "URL.createObjectURL(new Blob(['MZ']))", true),
+    ("own file", "'/assets/file.txt'", false),
 ];
 
 #[test]
@@ -307,9 +308,8 @@ fn a_theme_page_saves_no_file() {
         ("assets/file.txt", "a file"),
     ];
     let package = home.install("fixture.saves", &files);
-    for (file, href) in FILES {
+    for (file, href, can_save) in FILES {
         // Neither layer first, to see what a page could do without them.
-        let mut can_save = false;
         for (name, without_csp, handler) in [
             ("neither", true, false),
             ("handler alone", true, true),
@@ -339,12 +339,11 @@ fn a_theme_page_saves_no_file() {
                 .collect();
             println!("{file}, {name}: saved {saved:?}, refused {refused:?}");
             assert_eq!(view.url(), page);
-            if name == "neither" {
-                can_save = !saved.is_empty();
-                assert!(can_save || file != "blob", "the test shows nothing");
-            } else {
-                assert!(saved.is_empty(), "{file}, {name}: {saved:?}");
-            }
+            assert_eq!(
+                !saved.is_empty(),
+                can_save && name == "neither",
+                "{file}, {name}"
+            );
             // The sandbox refuses before the engine asks the host.
             let stopped_by_handler = refused.iter().any(|entry| entry.starts_with("Download "));
             assert_eq!(
