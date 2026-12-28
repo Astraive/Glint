@@ -5,7 +5,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use block2::{DynBlock, RcBlock};
-use glint_renderer::{RendererPolicy, RequestKind, VIOLATION_REPORTER};
+use glint_renderer::bridge::MAX_REQUEST;
+use glint_renderer::{RendererPolicy, RequestKind, VIOLATION_REPORTER, WEBRTC_REMOVER};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{
@@ -164,7 +165,11 @@ define_class!(
             let Some(text) = body.downcast_ref::<NSString>().map(NSString::to_string) else {
                 return;
             };
-            if top && !self.ivars().policy.borrow_mut().observe_message(&text) {
+            // What the bridge would refuse anyway must not wait for a busy core.
+            if !top || text.len() > MAX_REQUEST {
+                return;
+            }
+            if !self.ivars().policy.borrow_mut().observe_message(&text) {
                 self.ivars().events.message(&text);
             }
         }
@@ -275,7 +280,7 @@ impl Document {
         // SAFETY: plain calls on objects that this thread owns.
         unsafe {
             self.content.removeAllUserScripts();
-            for source in [VIOLATION_REPORTER, script] {
+            for source in [WEBRTC_REMOVER, VIOLATION_REPORTER, script] {
                 self.content.addUserScript(
                     &WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
                         WKUserScript::alloc(self.main_thread),

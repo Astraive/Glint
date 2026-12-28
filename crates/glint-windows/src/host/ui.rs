@@ -70,6 +70,12 @@ const SETTLE_MS: u32 = 100;
 pub(super) const SURFACE_CLASS: PCWSTR = w!("GlintSurface");
 pub(super) const HUB_CLASS: PCWSTR = w!("GlintHost");
 
+/// What happened and, for a message of a page, its window's [`Window::waiting`].
+pub(super) type Report = (SurfaceEvent, Option<Arc<()>>);
+
+/// Texts of one page that wait for the core. The bridge takes 240 at once.
+const MAX_WAITING: usize = 256;
+
 pub(super) type Work = Box<dyn FnOnce(&Rc<Ui>) + Send>;
 
 /// Work of the window thread for itself.
@@ -92,7 +98,7 @@ pub(super) struct Ui {
     /// Where the engine keeps its files.
     pub(super) data: PathBuf,
     pub(super) engine: RefCell<EngineState>,
-    events: Sender<SurfaceEvent>,
+    events: Sender<Report>,
     work: Receiver<Work>,
     later: RefCell<VecDeque<Later>>,
     surfaces: RefCell<BTreeMap<String, Rc<Surface>>>,
@@ -130,7 +136,9 @@ pub(super) struct Window {
     /// The color behind the page.
     pub(super) ground: (u8, u8, u8),
     surface: Weak<Surface>,
-    events: Sender<SurfaceEvent>,
+    events: Sender<Report>,
+    /// Shared with each of the page's messages that the core has not taken.
+    waiting: Arc<()>,
     place: RefCell<Place>,
     /// Explorer has given it the edge where it is.
     seated: Cell<bool>,
@@ -152,7 +160,7 @@ fn unknown(id: &str) -> BackendError {
 pub(super) fn run(
     data: PathBuf,
     work: Receiver<Work>,
-    events: Sender<SurfaceEvent>,
+    events: Sender<Report>,
     ready: &Sender<Result<isize, BackendError>>,
 ) {
     /// Also when something here panics.
@@ -228,7 +236,7 @@ impl Ui {
     fn open(
         data: PathBuf,
         work: Receiver<Work>,
-        events: Sender<SurfaceEvent>,
+        events: Sender<Report>,
     ) -> Result<Rc<Self>, BackendError> {
         // SAFETY: the handle of this program, and a cursor of the system.
         let (instance, cursor) = unsafe {
@@ -564,6 +572,7 @@ impl Ui {
             ground,
             surface: Rc::downgrade(surface),
             events: self.events.clone(),
+            waiting: Arc::default(),
             place: RefCell::new(place),
             seated: Cell::new(false),
             context: RefCell::default(),
@@ -589,11 +598,15 @@ impl Ui {
         for surface in self.all() {
             let key = surface.definition.id.clone();
             if let Err(error) = self.arrange(&key, &surface) {
-                let _ = self.events.send(SurfaceEvent::Failed { page: key, error });
+                let _ = self
+                    .events
+                    .send((SurfaceEvent::Failed { page: key, error }, None));
             }
         }
         if changed(&before, &now) {
-            let _ = self.events.send(SurfaceEvent::Displays(topology(&now)));
+            let _ = self
+                .events
+                .send((SurfaceEvent::Displays(topology(&now)), None));
         }
     }
 
@@ -602,7 +615,9 @@ impl Ui {
         let before = desktop.clone();
         change(&mut desktop);
         if *desktop != before {
-            let _ = self.events.send(SurfaceEvent::Desktop(desktop.clone()));
+            let _ = self
+                .events
+                .send((SurfaceEvent::Desktop(desktop.clone()), None));
         }
     }
 
@@ -667,7 +682,18 @@ impl Surface {
 impl Window {
     pub(super) fn tell(&self, event: SurfaceEvent) {
         // The core may be gone already.
-        let _ = self.events.send(event);
+        let _ = self.events.send((event, None));
+    }
+
+    /// Gives the core a text of the page, unless too many wait already.
+    pub(super) fn pass_on(&self, text: String) {
+        if Arc::strong_count(&self.waiting) <= MAX_WAITING {
+            let page = self.page.clone();
+            let _ = self.events.send((
+                SurfaceEvent::Message { page, text },
+                Some(self.waiting.clone()),
+            ));
+        }
     }
 
     /// Moves the window, and has the core give it a new document when what the

@@ -285,7 +285,8 @@ impl SystemBackend for LinuxSystem {
         let desktop = self.desktop()?;
         desktop.switch_workspace(index)?;
         // The window manager answers by changing the property.
-        let deadline = Instant::now() + Duration::from_secs(1);
+        // The core waits here, and hears of a later change from `watch`.
+        let deadline = Instant::now() + Duration::from_millis(100);
         loop {
             let now = desktop.workspaces()?;
             if now.active() == index || Instant::now() >= deadline {

@@ -243,7 +243,7 @@ pub(super) fn on_outside_click(
 }
 
 /// The X11 edge of an `edge` surface.
-pub(super) fn edge(anchor: Option<Anchor>) -> x11::Edge {
+fn edge(anchor: Option<Anchor>) -> x11::Edge {
     match anchor {
         Some(Anchor::Left) => x11::Edge::Left,
         Some(Anchor::Right) => x11::Edge::Right,
@@ -418,7 +418,42 @@ fn margin(edge: Edge, place: &ResolvedPlacement) -> i32 {
     gap.round().max(0.0) as i32
 }
 
-/// Shows `window`. Returns whether it keeps other windows off its edge.
+/// How a window came up.
+pub(super) struct Shown {
+    /// It keeps other windows off its edge.
+    pub(super) reserves: bool,
+    /// Its number, if it is an X11 dock.
+    pub(super) dock: Option<u32>,
+}
+
+/// Where X11 has a logical `area`.
+fn pixels(area: LogicalRect, scale: f64) -> x11::Rect {
+    x11::Rect {
+        x: (area.x * scale).round() as i32,
+        y: (area.y * scale).round() as i32,
+        width: (area.width * scale).round() as u32,
+        height: (area.height * scale).round() as u32,
+    }
+}
+
+/// Whether a dock of another program is where a window of `definition` would be.
+/// `own` are the docks this process has had.
+pub(super) fn is_edge_taken(
+    desktop: &x11::Desktop,
+    definition: &SurfaceDefinition,
+    own: &[u32],
+) -> Result<bool, BackendError> {
+    let edge = edge(definition.placement.anchor);
+    for (display, place) in places(definition, &displays())? {
+        let area = pixels(place.bounds, f64::from(display.monitor.scale_factor()));
+        if desktop.is_edge_taken(edge, area, own).map_err(refused)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Shows `window`.
 pub(super) fn show(
     plan: &HostPlan,
     desktop: Option<&x11::Desktop>,
@@ -427,13 +462,16 @@ pub(super) fn show(
     layer: SurfaceLayer,
     place: &ResolvedPlacement,
     displays: &[Display],
-) -> Result<bool, BackendError> {
+) -> Result<Shown, BackendError> {
     let reserve = definition.behavior.reserve_work_area
         && definition.placement.kind == PlacementKind::Edge
         && plan.reserves_work_area();
     let Some(desktop) = desktop else {
         window.present();
-        return Ok(reserve);
+        return Ok(Shown {
+            reserves: reserve,
+            dock: None,
+        });
     };
     // Window managers read what a window is when it is first shown.
     WidgetExt::realize(window);
@@ -441,13 +479,7 @@ pub(super) fn show(
         .surface()
         .and_then(|surface| surface.downcast::<X11Surface>().ok())
         .ok_or_else(|| failed("the window has no X11 surface"))?;
-    let scale = f64::from(surface.scale_factor());
-    let pixels = |area: LogicalRect| x11::Rect {
-        x: (area.x * scale).round() as i32,
-        y: (area.y * scale).round() as i32,
-        width: (area.width * scale).round() as u32,
-        height: (area.height * scale).round() as u32,
-    };
+    let pixels = |area| pixels(area, f64::from(surface.scale_factor()));
     let id = u32::try_from(surface.xid()).map_err(|_| failed("not an X11 window"))?;
     let area = pixels(place.bounds);
     let role = match definition.placement.kind {
@@ -472,7 +504,7 @@ pub(super) fn show(
             .collect();
         desktop.strut(edge(definition.placement.anchor), area, &displays)
     });
-    let strut = strut.flatten();
+    let strut = strut.transpose().map_err(refused)?.flatten();
     desktop.reserve(id, strut).map_err(refused)?;
     if matches!(
         definition.behavior.focus,
@@ -496,7 +528,10 @@ pub(super) fn show(
         },
     );
     placed.map_err(refused)?;
-    Ok(strut.is_some())
+    Ok(Shown {
+        reserves: strut.is_some(),
+        dock: (role == x11::Role::Dock).then_some(id),
+    })
 }
 
 fn failed(message: &str) -> BackendError {

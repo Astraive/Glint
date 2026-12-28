@@ -4,7 +4,11 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use glint_renderer::{Engine, RendererPolicy, RequestKind, SCHEME, VIOLATION_REPORTER};
+use glint_renderer::bridge::MAX_REQUEST;
+use glint_renderer::{
+    Engine, RendererPolicy, RequestKind, SCHEME, VIOLATION_REPORTER, WEBRTC_REMOVER,
+    webview2_arguments,
+};
 use glint_surfaces::{BackendError, BackendErrorKind, SurfaceEvent};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_COLOR, COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
@@ -13,15 +17,16 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
     COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, CreateCoreWebView2EnvironmentWithOptions,
-    GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2, ICoreWebView2Controller,
-    ICoreWebView2Controller2, ICoreWebView2Environment, ICoreWebView2EnvironmentOptions,
-    ICoreWebView2Settings3, ICoreWebView2Settings4,
+    GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2, ICoreWebView2_4,
+    ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Controller4,
+    ICoreWebView2Environment, ICoreWebView2EnvironmentOptions, ICoreWebView2Settings3,
+    ICoreWebView2Settings4,
 };
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
     CoreWebView2CustomSchemeRegistration, CoreWebView2EnvironmentOptions,
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
-    NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+    DownloadStartingEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
     PermissionRequestedEventHandler, ProcessFailedEventHandler, WebMessageReceivedEventHandler,
     WebResourceRequestedEventHandler, take_pwstr,
 };
@@ -136,6 +141,7 @@ fn start_engine(ui: &Rc<Ui>) -> Result<()> {
         scheme.set_treat_as_secure(true);
         scheme.set_has_authority_component(true);
         options.set_scheme_registrations(vec![Some(scheme.into())]);
+        options.set_additional_browser_arguments(webview2_arguments(&[]));
     }
     let options: ICoreWebView2EnvironmentOptions = options.into();
     let data = HSTRING::from(ui.data.as_os_str());
@@ -205,8 +211,14 @@ fn set_up(
     environment: &ICoreWebView2Environment,
     controller: ICoreWebView2Controller,
 ) -> Result<()> {
-    // SAFETY: a new controller of this thread.
-    let webview = unsafe { controller.CoreWebView2()? };
+    // SAFETY: a new controller of this thread. A file dropped on the page would
+    // tell the theme what is in it.
+    let webview = unsafe {
+        controller
+            .cast::<ICoreWebView2Controller4>()?
+            .SetAllowExternalDrop(false)?;
+        controller.CoreWebView2()?
+    };
     configure(&webview)?;
     let (r, g, b) = window.ground;
     if let Ok(controller) = controller.cast::<ICoreWebView2Controller2>() {
@@ -223,9 +235,11 @@ fn set_up(
     listen(ui, window, &controller, &webview)?;
     let ignore =
         AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(())));
-    // SAFETY: as above.
-    unsafe {
-        webview.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(VIOLATION_REPORTER), &ignore)?;
+    for script in [WEBRTC_REMOVER, VIOLATION_REPORTER] {
+        // SAFETY: as above.
+        unsafe {
+            webview.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(script), &ignore)?;
+        }
     }
     window.view.replace(View::Running {
         controller,
@@ -331,6 +345,28 @@ fn guard(
     // SAFETY: as above.
     unsafe { webview.add_NewWindowRequested(&handler, &mut token)? };
 
+    // A download is no navigation, no window and no request that the CSP sees.
+    let files = policy.clone();
+    let handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        // SAFETY: arguments of the event that is being raised. Cancelled and
+        // handled, there is no file and nothing on the screen.
+        let url = unsafe {
+            args.SetCancel(true)?;
+            args.SetHandled(true)?;
+            let download = args.DownloadOperation()?;
+            text(|out| download.Uri(out))?
+        };
+        let _ = files.borrow_mut().check(RequestKind::Download, &url);
+        Ok(())
+    }));
+    // SAFETY: as above.
+    unsafe {
+        webview
+            .cast::<ICoreWebView2_4>()?
+            .add_DownloadStarting(&handler, &mut token)?;
+    }
+
     let handler = PermissionRequestedEventHandler::create(Box::new(|_, args| match args {
         // SAFETY: arguments of the event that is being raised.
         Some(args) => unsafe { args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY) },
@@ -397,11 +433,10 @@ fn listen(
         let Ok(text) = text(|out| unsafe { args.TryGetWebMessageAsString(out) }) else {
             return Ok(());
         };
-        if !policy.observe_message(&text) {
-            window.tell(SurfaceEvent::Message {
-                page: window.page.clone(),
-                text,
-            });
+        // The core may be busy. What the bridge would refuse anyway must not pile
+        // up until then.
+        if text.len() <= MAX_REQUEST && !policy.observe_message(&text) {
+            window.pass_on(text);
         }
         Ok(())
     }));

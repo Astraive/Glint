@@ -156,18 +156,36 @@ pub fn strut(edge: Edge, dock: Rect, root: (u32, u32), displays: &[Rect]) -> Opt
     Some(strut)
 }
 
+/// Whether the strut of another window (`_NET_WM_STRUT_PARTIAL`, or the four
+/// numbers of `_NET_WM_STRUT`, which has no ends) keeps `dock` off its `edge`.
+fn is_in_the_way(strut: &[u32], edge: Edge, dock: Rect) -> bool {
+    let (position, from, to) = match edge {
+        Edge::Left => (0, i64::from(dock.y), dock.bottom()),
+        Edge::Right => (1, i64::from(dock.y), dock.bottom()),
+        Edge::Top => (2, i64::from(dock.x), dock.right()),
+        Edge::Bottom => (3, i64::from(dock.x), dock.right()),
+    };
+    if strut.get(position).is_none_or(|space| *space == 0) {
+        return false;
+    }
+    match strut.get(4 + 2 * position..6 + 2 * position) {
+        // Some programs leave the ends out, and mean the whole edge.
+        None | Some([0, 0]) => true,
+        Some(ends) => i64::from(ends[0]) < to && i64::from(ends[1]) >= from,
+    }
+}
+
 /// A connection to the X server of one session.
 pub struct Desktop {
     connection: Arc<RustConnection>,
     root: WindowId,
-    size: (u32, u32),
     atoms: Atoms,
 }
 
 impl std::fmt::Debug for Desktop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Desktop")
-            .field("size", &self.size)
+            .field("root", &self.root)
             .finish_non_exhaustive()
     }
 }
@@ -191,10 +209,6 @@ impl Desktop {
             .ok_or_else(|| error(Code::AdapterFailure, "the X server has no such screen"))?;
         Ok(Self {
             root: screen.root,
-            size: (
-                u32::from(screen.width_in_pixels),
-                u32::from(screen.height_in_pixels),
-            ),
             connection: Arc::new(connection),
             atoms,
         })
@@ -398,29 +412,35 @@ impl Desktop {
         .map_err(|e| broken(&e))
     }
 
-    /// Whether another dock has space at `edge`.
+    /// Whether a dock of another program has space at `edge` where `dock` would
+    /// be. `own` are Glint's docks: the window manager lists one for a moment
+    /// after it is gone.
     ///
     /// # Errors
     ///
     /// When the server does not answer.
-    pub fn is_edge_taken(&self, edge: Edge) -> Result<bool, CapabilityError> {
-        let position = match edge {
-            Edge::Left => 0,
-            Edge::Right => 1,
-            Edge::Top => 2,
-            Edge::Bottom => 3,
+    pub fn is_edge_taken(
+        &self,
+        edge: Edge,
+        dock: Rect,
+        own: &[u32],
+    ) -> Result<bool, CapabilityError> {
+        // A window has none, or was closed meanwhile.
+        let numbers = |id, property| match self.numbers(id, property) {
+            Err(ReplyError::X11Error(_)) => Ok(Vec::new()),
+            other => other,
         };
         let read = || -> Result<bool, ReplyError> {
             for id in self.numbers(self.root, self.atoms._NET_CLIENT_LIST)? {
-                for property in [self.atoms._NET_WM_STRUT_PARTIAL, self.atoms._NET_WM_STRUT] {
-                    match self.numbers(id, property) {
-                        Ok(strut) if strut.get(position).is_some_and(|space| *space > 0) => {
-                            return Ok(true);
-                        }
-                        // It has none, or was closed meanwhile.
-                        Ok(_) | Err(ReplyError::X11Error(_)) => {}
-                        Err(error) => return Err(error),
-                    }
+                if own.contains(&id) {
+                    continue;
+                }
+                let mut strut = numbers(id, self.atoms._NET_WM_STRUT_PARTIAL)?;
+                if strut.is_empty() {
+                    strut = numbers(id, self.atoms._NET_WM_STRUT)?;
+                }
+                if is_in_the_way(&strut, edge, dock) {
+                    return Ok(true);
                 }
             }
             Ok(false)
@@ -428,9 +448,22 @@ impl Desktop {
         read().map_err(|e| broken(&e))
     }
 
-    /// The [`strut`] of a dock in this root window.
-    pub fn strut(&self, edge: Edge, dock: Rect, displays: &[Rect]) -> Option<[u32; 12]> {
-        strut(edge, dock, self.size, displays)
+    /// The [`strut`] of a dock in this root window, which has another size after
+    /// each change of the displays.
+    ///
+    /// # Errors
+    ///
+    /// When the server does not answer.
+    pub fn strut(
+        &self,
+        edge: Edge,
+        dock: Rect,
+        displays: &[Rect],
+    ) -> Result<Option<[u32; 12]>, CapabilityError> {
+        let read = || self.connection.get_geometry(self.root)?.reply();
+        let root = read().map_err(|e: ReplyError| broken(&e))?;
+        let size = (root.width.into(), root.height.into());
+        Ok(strut(edge, dock, size, displays))
     }
 
     /// Keeps other windows off the dock `window` with a [`strut`], or with `None` stops
@@ -674,6 +707,24 @@ mod tests {
             strut(Edge::Right, rect(1860, 0, 60, 1080), root, &[screen]),
             Some([0, 60, 0, 0, 0, 0, 0, 1079, 0, 0, 0, 0])
         );
+    }
+
+    #[test]
+    fn only_a_dock_beside_it_is_in_the_way() {
+        let right_display = rect(1920, 0, 1280, 44);
+        let left = [0, 0, 30, 0, 0, 0, 0, 0, 0, 1919, 0, 0];
+        let right = [0, 0, 30, 0, 0, 0, 0, 0, 1920, 3199, 0, 0];
+        assert!(!is_in_the_way(&left, Edge::Top, right_display));
+        assert!(is_in_the_way(&right, Edge::Top, right_display));
+        assert!(!is_in_the_way(&right, Edge::Bottom, right_display));
+        // Without ends it is the whole edge.
+        assert!(is_in_the_way(&[0, 0, 30, 0], Edge::Top, right_display));
+        assert!(is_in_the_way(
+            &[0, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            Edge::Top,
+            right_display
+        ));
+        assert!(!is_in_the_way(&[], Edge::Top, right_display));
     }
 
     #[test]

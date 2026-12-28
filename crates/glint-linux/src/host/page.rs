@@ -5,13 +5,14 @@ use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
-use glint_renderer::{RendererPolicy, RequestKind, VIOLATION_REPORTER};
+use glint_renderer::bridge::MAX_REQUEST;
+use glint_renderer::{RendererPolicy, RequestKind, VIOLATION_REPORTER, WEBRTC_REMOVER};
 use gtk4::{gdk, gio, glib, prelude::*};
 use webkit6::{
-    NavigationPolicyDecision, NetworkSession, PolicyDecisionType, ResponsePolicyDecision,
-    URIRequest, URISchemeRequest, URISchemeResponse, UserContentFilter, UserContentFilterStore,
-    UserContentInjectedFrames, UserContentManager, UserScript, UserScriptInjectionTime, WebContext,
-    WebView, prelude::*, soup,
+    NavigationPolicyDecision, NavigationType, NetworkSession, PolicyDecisionType,
+    ResponsePolicyDecision, URIRequest, URISchemeRequest, URISchemeResponse, UserContentFilter,
+    UserContentFilterStore, UserContentInjectedFrames, UserContentManager, UserScript,
+    UserScriptInjectionTime, WebContext, WebView, prelude::*, soup,
 };
 
 /// The second layer behind the CSP: the engine loads nothing but `glint://`.
@@ -83,7 +84,7 @@ impl Document {
     /// Loads the document. `script` runs before any script of the theme.
     pub(super) fn load(&self, script: &str) {
         self.content.remove_all_scripts();
-        for source in [VIOLATION_REPORTER, script] {
+        for source in [WEBRTC_REMOVER, VIOLATION_REPORTER, script] {
             self.content.add_script(&UserScript::new(
                 source,
                 UserContentInjectedFrames::TopFrame,
@@ -116,7 +117,8 @@ fn content(
     content.connect_script_message_received(Some("glint"), move |_, value| {
         // A frame could post as well, but the policy never lets one load.
         let text = value.to_str();
-        if !policy.borrow_mut().observe_message(&text) {
+        // What the bridge would refuse anyway must not wait for a busy core.
+        if text.len() <= MAX_REQUEST && !policy.borrow_mut().observe_message(&text) {
             events.message(&text);
         }
     });
@@ -134,9 +136,16 @@ fn view(policy: &Rc<RefCell<RendererPolicy>>, content: &UserContentManager) -> W
         answer(&mut on_request.borrow_mut(), request);
     });
 
+    let session = NetworkSession::new_ephemeral();
+    let on_download = policy.clone();
+    session.connect_download_started(move |_, download| {
+        let url = url_of(download.request());
+        let _ = on_download.borrow_mut().check(RequestKind::Download, &url);
+        download.cancel();
+    });
     let view = WebView::builder()
         .web_context(&context)
-        .network_session(&NetworkSession::new_ephemeral())
+        .network_session(&session)
         .user_content_manager(content)
         .build();
     if let Some(settings) = WebViewExt::settings(&view) {
@@ -145,7 +154,16 @@ fn view(policy: &Rc<RefCell<RendererPolicy>>, content: &UserContentManager) -> W
         settings.set_javascript_can_open_windows_automatically(false);
         settings.set_enable_webrtc(false);
         settings.set_enable_media_stream(false);
+        settings.set_enable_fullscreen(false);
     }
+    // A click is enough for WebKit to let a page do these. The rules about size
+    // and place are Glint's, so the page gets no dialog and no whole screen.
+    view.connect_enter_fullscreen(|_| true);
+    view.connect_print(|_, _| true);
+    view.connect_run_file_chooser(|_, request| {
+        request.cancel();
+        true
+    });
     // The theme decides what is behind its page.
     view.set_background_color(&gdk::RGBA::TRANSPARENT);
     view.connect_context_menu(|_, _, _| true);
@@ -183,12 +201,16 @@ fn follow_navigations(
     let (policy, document) = (policy.clone(), document.clone());
     let (expected, events) = (expected.clone(), events.clone());
     view.connect_decide_policy(move |_, decision, kind| {
+        let mut reload = false;
         let url = if kind == PolicyDecisionType::Response {
             let response = decision.downcast_ref::<ResponsePolicyDecision>();
             url_of(response.and_then(ResponsePolicyDecision::request))
         } else {
             let navigation = decision.downcast_ref::<NavigationPolicyDecision>();
             let action = navigation.and_then(NavigationPolicyDecision::navigation_action);
+            reload = action
+                .as_ref()
+                .is_some_and(|action| action.navigation_type() == NavigationType::Reload);
             url_of(action.and_then(|action| action.request()))
         };
         // The engine does not say whether a navigation is for a frame.
@@ -199,7 +221,7 @@ fn follow_navigations(
         let allowed = policy.borrow_mut().check(request, &url).is_ok();
         let elsewhere = kind == PolicyDecisionType::NavigationAction
             && !expected.take()
-            && !is_same_document(&document.borrow(), &url);
+            && (reload || !is_same_document(&document.borrow(), &url));
         if allowed && !elsewhere {
             decision.use_();
             return true;

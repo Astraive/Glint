@@ -5,6 +5,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    path::PathBuf,
     rc::Rc,
     sync::mpsc,
     time::{Duration, Instant},
@@ -16,10 +17,10 @@ use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, CoreWebView2CustomSchemeRegistration,
     CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
-    ExecuteScriptCompletedHandler, Microsoft::Web::WebView2::Win32::*,
-    NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    PermissionRequestedEventHandler, WebMessageReceivedEventHandler,
-    WebResourceRequestedEventHandler, take_pwstr,
+    DownloadStartingEventHandler, ExecuteScriptCompletedHandler,
+    Microsoft::Web::WebView2::Win32::*, NavigationStartingEventHandler,
+    NewWindowRequestedEventHandler, PermissionRequestedEventHandler,
+    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::{
     Win32::{
@@ -33,7 +34,7 @@ use windows::{
             },
         },
     },
-    core::{Error, HSTRING, PCWSTR, PWSTR, Result, w},
+    core::{Error, HSTRING, Interface, PCWSTR, PWSTR, Result, w},
 };
 
 /// Answers what a page asks the bridge.
@@ -48,6 +49,9 @@ pub struct Setup {
     pub scripts: Vec<String>,
     /// Gets every text that is not a report.
     pub bridge: Option<Answer>,
+    /// Where files go when the host lets a page save them, as one does that
+    /// knows of no downloads.
+    pub saves_files_in: Option<PathBuf>,
 }
 
 pub struct View {
@@ -164,6 +168,7 @@ impl View {
             window,
         };
         view.wire(&environment, setup.bridge).unwrap();
+        view.wire_downloads(setup.saves_files_in).unwrap();
         view.inject(VIOLATION_REPORTER);
         for script in &setup.scripts {
             view.inject(script);
@@ -281,6 +286,32 @@ impl View {
         self.devtools(w!("Log.enable"), w!("{}"));
 
         Ok(())
+    }
+
+    fn wire_downloads(&self, saves_files_in: Option<PathBuf>) -> Result<()> {
+        if let Some(folder) = saves_files_in {
+            let webview: ICoreWebView2_13 = self.webview.cast()?;
+            let folder = HSTRING::from(folder.as_os_str());
+            return unsafe { webview.Profile()?.SetDefaultDownloadFolderPath(&folder) };
+        }
+        let policy = self.policy.clone();
+        let handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let url = unsafe {
+                args.SetCancel(true)?;
+                args.SetHandled(true)?;
+                let download = args.DownloadOperation()?;
+                text(|out| download.Uri(out))?
+            };
+            let _ = policy.borrow_mut().check(RequestKind::Download, &url);
+            Ok(())
+        }));
+        let mut token = 0;
+        unsafe {
+            self.webview
+                .cast::<ICoreWebView2_4>()?
+                .add_DownloadStarting(&handler, &mut token)
+        }
     }
 
     fn inject(&self, script: &str) {
