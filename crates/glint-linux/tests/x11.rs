@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use glint_linux::x11::{Desktop, Edge, Level, Rect, Role};
 use glint_platform::CapabilityErrorCode as Code;
 use x11rb::connection::Connection;
+use x11rb::protocol::randr::{ConnectionExt as _, SetConfig};
 use x11rb::protocol::xproto::{
     AtomEnum, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, WindowClass,
 };
@@ -129,6 +130,77 @@ fn without_a_window_manager_nothing_is_promised() {
     }
     assert!(!desktop.reserves_work_area().unwrap());
     assert_eq!(desktop.work_area().unwrap(), None);
+}
+
+#[test]
+#[ignore = "needs an X server without a window manager in GLINT_TEST_BARE_DISPLAY"]
+fn a_strut_follows_the_size_of_the_screen() {
+    let bare = std::env::var("GLINT_TEST_BARE_DISPLAY").expect("a bare X server");
+    let (connection, screen) = x11rb::connect(Some(&bare)).unwrap();
+    let screen = &connection.setup().roots[screen];
+    let (root, before) = (
+        screen.root,
+        (screen.width_in_pixels, screen.height_in_pixels),
+    );
+    // The virtual display goes, so that the root window may be smaller than it.
+    let resources = connection
+        .randr_get_screen_resources_current(root)
+        .unwrap()
+        .reply()
+        .unwrap();
+    let off = connection
+        .randr_set_crtc_config(
+            resources.crtcs[0],
+            0,
+            resources.config_timestamp,
+            0,
+            0,
+            0,
+            x11rb::protocol::randr::Rotation::ROTATE0,
+            &[],
+        )
+        .unwrap()
+        .reply()
+        .unwrap();
+    assert_eq!(off.status, SetConfig::SUCCESS);
+    let resize = |(width, height): (u16, u16)| {
+        connection
+            .randr_set_screen_size(root, width, height, 300, 200)
+            .unwrap()
+            .check()
+            .unwrap();
+    };
+    let docks = |desktop: &Desktop, (width, height): (u16, u16)| {
+        let whole = Rect {
+            x: 0,
+            y: 0,
+            width: width.into(),
+            height: height.into(),
+        };
+        let bottom = Rect {
+            y: i32::from(height) - HEIGHT.cast_signed(),
+            height: HEIGHT,
+            ..whole
+        };
+        let right = Rect {
+            x: i32::from(width) - HEIGHT.cast_signed(),
+            width: HEIGHT,
+            ..whole
+        };
+        let reserved = |edge, dock| desktop.strut(edge, dock, &[whole]).unwrap();
+        (
+            reserved(Edge::Bottom, bottom)[3],
+            reserved(Edge::Right, right)[1],
+        )
+    };
+    let small = (before.0 - 256, before.1 - 200);
+    let early = Desktop::connect(&bare).unwrap();
+    assert_eq!(docks(&early, before), (HEIGHT, HEIGHT));
+    resize(small);
+    assert_eq!(docks(&early, small), (HEIGHT, HEIGHT), "smaller");
+    let late = Desktop::connect(&bare).unwrap();
+    resize(before);
+    assert_eq!(docks(&late, before), (HEIGHT, HEIGHT), "larger");
 }
 
 #[test]

@@ -5,7 +5,7 @@
 # side. The session has no screen, no graphics card and no person, so it is no
 # evidence for a real desktop (ADR 0002).
 #
-#   cargo build -p glint-daemon-app --features linux-host
+#   cargo build -p glint-daemon-app -p glint-cli --features glint-daemon-app/linux-host
 #   apps/daemon/e2e/linux-surfaces.sh target/debug/glint-daemon /tmp/out sway
 #
 # usage: linux-surfaces.sh <glint-daemon> <output directory> <session>
@@ -26,6 +26,7 @@ fi
 
 export GLINT_HOME=$XDG_RUNTIME_DIR/home
 unset DISPLAY WAYLAND_DISPLAY GLINT_SURFACES XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP
+glint=$(dirname "$daemon")/glint
 panel=40 # height of the default panel
 core=
 runs=0
@@ -268,6 +269,22 @@ case $session in
     wait_for "it has the keyboard" is "$((launcher))" xdotool getactivewindow
     xdotool key Escape
     wait_for "it is closed" is 0 count x11_windows UTILITY launcher
+
+    section "the profile changes"
+    # The new panel is asked for while the window manager still lists the old one.
+    for _ in 1 2 3 4 5; do
+      for change in safe-mode "theme use default"; do
+        # shellcheck disable=SC2086 # two or three words
+        "$glint" $change > "$out/$session-change.log" 2>&1 || {
+          echo "  FAIL glint $change"
+          failures=$((failures + 1))
+          sed 's/^/       /' "$out/$session-change.log"
+        }
+        sleep 1
+        check "one panel after $change" "$(count x11_windows DOCK)" 1
+        check "windows start below it" "$(x11_work_area)" "$left,$panel,$width,$((height - panel))"
+      done
+    done
 
     section "a full-screen window"
     xterm -fullscreen -e sleep 60 & fullscreen=$!

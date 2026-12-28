@@ -154,6 +154,74 @@ pub fn it_closes_and_opens_again(host: Host) -> Host {
     pages.host
 }
 
+/// What a page may try once somebody has clicked on it.
+#[cfg(target_os = "linux")]
+const AFTER_A_CLICK: [(&str, &str); 5] = [
+    (
+        "fill the screen",
+        "document.documentElement.requestFullscreen?.().catch(() => {}) \
+         ?? document.documentElement.webkitRequestFullscreen?.()",
+    ),
+    (
+        "ask for a file",
+        "Object.assign(document.createElement('input'), { type: 'file' }).click()",
+    ),
+    (
+        "save a file it made",
+        "save(URL.createObjectURL(new Blob(['MZ'])))",
+    ),
+    (
+        "save a file of the package",
+        "save('/dist/panel/index.html')",
+    ),
+    ("print", "window.print()"),
+];
+
+/// Clicks on a page that then tries to leave its window. `click` is a click of the
+/// user on the panel, and `outside` lists what is on the screen and on the disk
+/// that a page could change.
+#[cfg(target_os = "linux")]
+pub fn a_click_does_not_let_a_page_out(
+    host: Host,
+    click: impl Fn(),
+    outside: impl Fn() -> Vec<String>,
+) -> Host {
+    let home = Home::new();
+    let content = content(&home.install("fixture.click", &[]));
+    let mut pages = Pages::new(host, "");
+    let mut changed = Vec::new();
+    for (what, attempt) in AFTER_A_CLICK {
+        pages.script = format!(
+            "(() => {{
+              const post = (text) => window.webkit.messageHandlers.glint.postMessage(text);
+              const save = (href) => {{
+                const link = document.createElement('a');
+                Object.assign(link, {{ href, download: 'glint-test-update.exe' }}).click();
+              }};
+              window.addEventListener('click', () => {{ post('clicked:'); {attempt}; }});
+              window.addEventListener('load', () => post('ready:'));
+            }})();"
+        );
+        pages.open(&content);
+        pages.message("ready:");
+        thread::sleep(Duration::from_millis(500));
+        let before = outside();
+        assert!(!before.is_empty(), "the panel is on the screen");
+        click();
+        pages.message("clicked:");
+        thread::sleep(Duration::from_millis(1500));
+        let after = outside();
+        println!("{what}: {before:?}, then {after:?}");
+        if before != after {
+            changed.push(what);
+        }
+        pages.host.destroy("panel").unwrap();
+        pages.closed();
+    }
+    assert!(changed.is_empty(), "a page could {changed:?}");
+    pages.host
+}
+
 /// A page reaches no network and no other window, and its own documents only
 /// through the core. The host ends with the window open.
 pub fn a_page_stays_in_its_window(host: Host) {

@@ -48,5 +48,9 @@ glint-sources = { path = "../glint-sources" }
 glint-storage = { path = "../glint-storage" }
 tempfile = "3.27.0"
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# tests/x11.rs changes the size of a virtual screen.
+x11rb = { version = "0.14.0", default-features = false, features = ["randr"] }
+
 [lints]
 workspace = true
