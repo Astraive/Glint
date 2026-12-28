@@ -11,10 +11,14 @@ use crate::origin::{AssetOrigin, AssetResponse, SCHEME};
 /// origin. `data:` is allowed for images only, because it can neither run nor
 /// leave the machine. Without `'unsafe-inline'` and `'unsafe-eval'`, inline
 /// scripts and `eval` do not run.
+///
+/// `sandbox` leaves out downloads, printing and other dialogs. Forms and new
+/// windows stay in it, because `form-action` and the adapter refuse those and
+/// can say so, while a sandbox refuses in silence.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; \
 style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'none'; \
 frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; \
-frame-ancestors 'none'";
+frame-ancestors 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-popups";
 
 const VIOLATION_PREFIX: &str = "glint.renderer.csp-violation ";
 
@@ -46,6 +50,8 @@ pub enum RequestKind {
     Frame,
     /// Open a window or tab.
     NewWindow,
+    /// Save a file on the computer.
+    Download,
     /// Load a script, style, image or any other resource.
     Resource,
     /// Something the CSP blocked inside the engine.
@@ -67,7 +73,8 @@ pub enum RefusalReason {
     /// Any other scheme: `data:`, `blob:`, `javascript:`, `about:`, `mailto:`
     /// and whatever application the OS has registered.
     OtherScheme,
-    /// The theme's own origin, but frames and new windows are never allowed.
+    /// The theme's own origin, but frames, new windows and downloads are never
+    /// allowed.
     NotAllowedHere,
     /// Not a `GET` or `HEAD` request.
     Method,
@@ -227,9 +234,9 @@ impl RendererPolicy {
 
     /// Decides one request before the engine acts on it.
     ///
-    /// Navigations and resources stay on the theme's own origin; frames and
-    /// new windows are never allowed. There is no hand-off to the default
-    /// browser.
+    /// Navigations and resources stay on the theme's own origin; frames, new
+    /// windows and downloads are never allowed. There is no hand-off to the
+    /// default browser.
     ///
     /// # Errors
     ///

@@ -357,11 +357,16 @@ nothing takes the keyboard from a game.
 | What | Then |
 |---|---|
 | Explorer restarts | Every bar registers again when the new taskbar says it is there |
-| A page crashes or does not answer | The window stays; the page starts again after the pauses of [the table above](#a-renderer-that-dies-rnd-004). The fifth time (`shell.safe_mode_after_crashes`) safe mode turns on, or, for the default theme itself, the surface stays closed |
+| A page crashes, or WebView2 says that it does not answer | The window stays; the page starts again after the pauses of [the table above](#a-renderer-that-dies-rnd-004). The fifth time (`shell.safe_mode_after_crashes`) safe mode turns on, or, for the default theme itself, the surface stays closed. WebView2 does not notice every page that hangs, least of all one that nobody uses; **Ctrl+Alt+Shift+R** is the way out then |
 | Glint stops, by whatever [request](core-runtime.md#shutdown) | Windows close and every edge is given back |
-| The shutdown is stuck | After 4.5 s the edges are given back and the process ends with code 1 |
+| The shutdown is stuck | After 4.5 s the edges are given back, unless Explorer hangs for 0.3 s more, and the process ends with code 1 |
 | The process is killed | Windows destroys its windows, and Explorer gives the edges of windows that are gone back |
 | No WebView2 Runtime, or an [old one](../security/webview-runtimes.md) | Without one the core says so and runs without surfaces. With an old one it shows the bundled default theme only |
+
+**Not limited yet.** A surface that is closed keeps its page, one for each display, and
+the page keeps running; nobody has measured what that costs (PERF-002, SEC-004). One bar may
+reserve up to 80 % of a display, and several together more. A page may have 256 messages
+of at most 64 KiB waiting for a busy core; what is over that is dropped.
 
 Tests with real windows on the desktop of the session:
 
@@ -384,7 +389,7 @@ WebView2 version that `glint doctor` prints.
 
 | # | What to do | What has to happen |
 |---|---|---|
-| 1 | `cargo build --release -p glint-daemon-app -p glint-cli`, then `pwsh apps/daemon/e2e/windows-surfaces.ps1 target/release/glint-daemon.exe -Pictures pictures` | It ends with "All of it worked." Look at the pictures |
+| 1 | `cargo build --release -p glint-daemon-app -p glint-cli`, then `pwsh apps/daemon/e2e/windows-surfaces.ps1 target/release/glint-daemon.exe -Pictures pictures` | It ends with "All of it worked." Look at the pictures. It needs PowerShell 7.6 (Windows brings 5.1), a scale of at most 225 %, and the mouse and keyboard for itself; without that, go on with step 2 |
 | 2 | Start `target\release\glint-daemon.exe` in a terminal. Maximise a window | The default panel is at the top and the dock near the bottom, both sharp, and the window ends below the panel |
 | 3 | Click the panel's controls, then press Escape; open one again and click elsewhere | The control center and the launcher open with the keyboard in them, have the "Glint" strip at the bottom, and close |
 | 4 | Settings > System > Display: change the scale to 125 % and 150 %, then the orientation to portrait and back | The panel keeps its size to the eye and its edge; the terminal prints `display.topology.changed` each time |

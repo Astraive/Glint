@@ -58,6 +58,7 @@
 
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use glint_core::{
     CoreError, CoreIpc, ErrorCode, GlintPaths, HANDOFF_WAIT, HandoffError, HeadlessBackend,
@@ -74,6 +75,8 @@ use glint_windows::{GlobalShortcut, PANIC_SHORTCUT, RECOVERY_SHORTCUT};
 const EXIT_OK: u8 = 0;
 /// Boot failed, or shutdown left something unreleased.
 const EXIT_FAILURE: u8 = 1;
+/// How long a forced end waits for Explorer to take the edges back.
+const RELEASE_LIMIT: Duration = Duration::from_millis(300);
 /// Bad arguments.
 const EXIT_USAGE: u8 = 2;
 /// Another Glint core already runs for this user; nothing was opened.
@@ -311,7 +314,14 @@ fn surface_backend(session: &PlatformSession) -> Box<dyn SurfaceBackend> {
 /// Has the system's requests to stop shut the core down cleanly (COR-010).
 fn stop_requests(session: &PlatformSession, signal: &ShutdownSignal) -> StopRequests {
     let requests = StopRequests::new(signal.clone(), SHUTDOWN_LIMIT, || {
-        glint_windows::release_reservations();
+        // Explorer may be what hangs. It clears the edges of a process that is
+        // gone by itself, so the end does not wait for it.
+        let (released, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            glint_windows::release_reservations();
+            let _ = released.send(());
+        });
+        let _ = done.recv_timeout(RELEASE_LIMIT);
         say("error the shutdown is stuck; ending now");
         std::process::exit(EXIT_FAILURE.into());
     });
