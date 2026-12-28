@@ -23,7 +23,7 @@ serde_json = "1.0.154"
 # `#[implement]` macro expands to `windows_core::` paths.
 [target."cfg(windows)".dependencies]
 windows-core = "0.62.2"
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Devices_Power",
     "Foundation",
     "Networking_Connectivity",
