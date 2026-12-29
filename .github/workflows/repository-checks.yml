@@ -35,6 +35,12 @@ jobs:
         run: python scripts/check-conventions.py --check-authors "$COMMIT_REVISION"
       - name: Test the commit author policy
         run: python scripts/test-author-policy.py -v
+      - name: Test installed-library audit with rootless fixtures
+        shell: bash
+        run: |
+          bash -n packaging/linux/check-libraries.sh
+          bash -n packaging/linux/test-check-libraries.sh
+          bash packaging/linux/test-check-libraries.sh
       - name: Check Markdown, JSON, local links, fences, and repository file policy
         run: python scripts/check-repository.py
       - name: Parse workflow and issue-form YAML
