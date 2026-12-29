@@ -28,8 +28,10 @@ if ! dependencies=$(printf '%s\n' "$info" | awk -v expected="$package" '
     if (name != expected) bad = 1
     active = 0; next
   }
-  /^Depends On[[:space:]]*:/ {
-    seen++; sub(/^Depends On[[:space:]]*:[[:space:]]*/, "")
+  /^[[:blank:]]*Depends On[[:blank:]]*:/ {
+    seen++
+    if ($0 !~ /^Depends On[[:blank:]]*:/) { bad = 1; active = 0; next }
+    sub(/^Depends On[[:space:]]*:[[:space:]]*/, "")
     text = $0; active = 1; next
   }
   active && /^[[:blank:]]+/ { text = text " " $0; next }

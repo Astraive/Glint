@@ -123,6 +123,12 @@ else
 fi
 reset; printf 'Name : glint-git\n' >"$tmp/qi"; check missing_dependency_field fail ''
 reset; printf 'Name : glint-git\nDepends On : glibc\nDepends On : libgcc\n' >"$tmp/qi"; check duplicate_dependency_field fail ''
+reset; printf 'Name : glint-git\nDepends On : glibc libgcc\nOptional Deps : None\n  Depends On : unexpected\n' >"$tmp/qi"; check malformed_indented_duplicate_dependency fail 'cannot bind unique Name and Depends On'
+if [[ $(cat "$tmp/calls") == 'pacman -Qi glint-git' ]]; then
+  echo 'PASS invalid dependency identity stops before library audit'; passes=$((passes+1))
+else
+  echo 'FAIL invalid dependency identity reached library audit'; failures=$((failures+1))
+fi
 reset; printf 'Name : glint-git\nDepends On : glibc\n' >"$tmp/qi"; check missing_owner_declaration fail 'does not depend'
 reset; cat >>"$tmp/symbols" <<'OUT'
 0000000000000000 g    DF .text  0000000000000000 GLIBC_99.99 exported
