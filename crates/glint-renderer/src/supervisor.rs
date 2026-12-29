@@ -58,6 +58,11 @@ impl RendererSupervisor {
         self.crashes.clear();
     }
 
+    /// The window of `surface` is gone, so its crashes do not count any more.
+    pub fn forget(&mut self, surface: &str) {
+        self.crashes.remove(surface);
+    }
+
     /// How often a surface crashed since it last ran for [`STABLE_AFTER`].
     pub fn crashes(&self, surface: &str) -> u32 {
         self.crashes.get(surface).map_or(0, |(count, _)| *count)

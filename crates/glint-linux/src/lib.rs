@@ -23,6 +23,7 @@ mod dbus;
 mod environment;
 mod login_item;
 mod session;
+mod stop;
 #[cfg(target_os = "linux")]
 mod system;
 
@@ -42,6 +43,7 @@ pub use session::{
     Compositor, DesktopEnvironment, SessionDiscovery, SessionEnvironment, SessionKind,
 };
 
+pub use stop::watch_session_end;
 #[cfg(target_os = "linux")]
 pub use system::{Bluetooth, LinuxSystem, Media, MediaControl, Playback};
 

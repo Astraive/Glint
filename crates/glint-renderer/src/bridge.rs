@@ -18,10 +18,11 @@ use glint_events::{
     Brightness, BusError, Delivery, EventBus, Provider, ProviderError, Volume, Workspaces,
 };
 use glint_platform::{Availability, CapabilityId, CapabilitySnapshot, ErrorCategory};
+pub use glint_surfaces::{Bounds, RenderContext};
 use serde_json::{Value, json};
 
 use methods::{Method, Setting};
-pub use page::{Bounds, PageScope, RenderContext};
+pub use page::PageScope;
 use page::{Page, Port};
 pub use settings::{MAX_SETTINGS, SettingsStore};
 

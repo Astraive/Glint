@@ -17,8 +17,9 @@
 mod redact;
 mod report;
 
+pub use glint_renderer::Engine;
 pub use redact::Redactor;
-pub use report::{Findings, WaylandRegistry, doctor, status, support_bundle};
+pub use report::{Findings, WaylandRegistry, WebView, doctor, status, support_bundle};
 
 /// Version of the CLI's JSON envelope and of the report in it. Bumped only on
 /// an incompatible change.

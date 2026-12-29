@@ -54,6 +54,7 @@ impl Daemon {
     pub fn start(home: &Path) -> Self {
         let mut child = Command::new(binary())
             .env("GLINT_HOME", home)
+            .env("GLINT_SURFACES", "off")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

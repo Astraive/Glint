@@ -1,7 +1,6 @@
 //! WIN-013: the recovery shortcut while the window in front hangs, with the
-//! real core on the real session. The hanging window stands in for a theme's
-//! renderer, and the surfaces are the headless ones: no native surface host
-//! exists yet.
+//! real core on the real session. The hanging window is another program's here;
+//! `live_core.rs` hangs a page of the theme.
 #![cfg(windows)]
 
 mod support;

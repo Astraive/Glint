@@ -209,7 +209,7 @@ fn no_channel_leaves_the_page_and_no_program_starts() {
         Setup {
             arguments: webview2_arguments(&[]),
             scripts: vec![WEBRTC_REMOVER.to_owned()],
-            bridge: None,
+            ..Setup::default()
         },
     );
     let page = view.load(ENTRY);

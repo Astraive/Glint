@@ -154,15 +154,27 @@ there is no buffered state to lose.
 Shutdown triggers converge on a `ShutdownSignal` (first reason wins), and
 `Runtime::run_until` waits on it. The `glint-daemon` binary fires it when
 stdin carries `shutdown` (`requested`) or closes (`control-channel-closed`).
-Console Ctrl+C, closing the console window, `WM_ENDSESSION` and SIGTERM
-are not hooked yet: catching them needs OS calls that belong in the native
-host crates (`glint-windows` and peers), which will forward them as
-`session-ending`. Until then those paths terminate the process without the
-clean sequence. That is safe for state (the OS releases both file locks,
-every write is an already-committed transaction, startup recovery handles
-the rest; `a_killed_instance_leaves_no_stale_lock_and_a_healthy_database`)
-but a native surface host would rely on its own exit-path cleanup for
-work-area reservations (threat-model row B9.1).
+The system's requests to stop (COR-010) are `session-ending`:
+
+| System | Request | Where |
+|---|---|---|
+| Windows | Ctrl+C, Ctrl+Break, the console window closing, `WM_ENDSESSION` at logoff, restart and shutdown, `WM_CLOSE` from `taskkill` | `glint_windows::watch_session_end`, with a hidden window of its own |
+| Linux, macOS | SIGTERM, SIGINT, SIGHUP | `watch_session_end` of `glint-linux` and `glint-macos` |
+
+They come from other threads and as often as the system likes; `StopRequests`
+makes one clean shutdown of them. Where the process ends as soon as the system has
+its answer, the answer waits for the core. When the core is not done 4.5 seconds
+after the first request, the reserved screen edges are given back and the process
+ends with code 1. A process that is killed gives nothing back itself. That is safe
+for state (the OS releases both file locks, every write is an already-committed
+transaction, startup recovery handles the rest;
+`a_killed_instance_leaves_no_stale_lock_and_a_healthy_database`), and Windows
+removes its windows with their edges (threat-model row B9.1).
+
+`cargo test -p glint-core --test stop_requests` covers the order and the limit,
+`cargo test -p glint-linux --test shutdown_signals` (and `-p glint-macos`) the
+signals, and `apps/daemon/e2e/windows-surfaces.ps1` each request to the real
+process on Windows. Neither Linux nor macOS has been tried on real hardware.
 
 ## Single instance
 

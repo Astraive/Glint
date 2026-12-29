@@ -19,10 +19,10 @@ use glint_storage::GlintPaths;
 use crate::apply::{self, ApplyRequest, DesiredState};
 use crate::error::DaemonError;
 use crate::operations::{self, ThemeOperation, ThemeOutcome};
-use crate::resolution::select_active;
+use crate::resolution::{bundled_default, select_active};
 use crate::service::{
-    CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FlushReport, StateReport,
-    ThemeOrigin, ThemeSelection, UserConfig,
+    CapabilityReport, ConfigReport, DaemonService, DaemonStatus, FallbackReason, FlushReport,
+    StateReport, ThemeOrigin, ThemeSelection, UserConfig,
 };
 
 /// The bundled default theme's manifest (`themes/default/glint.json`),
@@ -62,6 +62,8 @@ pub struct Daemon {
     installer: Option<Installer>,
     config: Option<AppConfig>,
     status: DaemonStatus,
+    /// Why nothing but the bundled default theme is presented.
+    bundled_only: Option<String>,
 }
 
 impl std::fmt::Debug for Daemon {
@@ -85,6 +87,7 @@ impl Daemon {
             installer: None,
             config: None,
             status: DaemonStatus::Created,
+            bundled_only: None,
         }
     }
 
@@ -141,6 +144,7 @@ impl Daemon {
                 .filter(|capability| capability.availability.is_usable())
                 .count(),
             capabilities: snapshot.iter().cloned().collect(),
+            accessibility: snapshot.accessibility(),
             adapter_error,
         }
     }
@@ -330,7 +334,14 @@ impl DaemonService for Daemon {
 
     fn select_theme(&mut self) -> Result<ThemeSelection, DaemonError> {
         self.require("select_theme", DaemonStatus::CapabilitiesKnown)?;
-        let selection = select_active(self.open_installer()?, self.capabilities.snapshot())?;
+        let snapshot = self.capabilities.snapshot();
+        let mut selection = select_active(self.open_installer()?, snapshot)?;
+        if let Some(detail) = &self.bundled_only
+            && !selection.is_all_bundled()
+        {
+            let detail = detail.clone();
+            selection = bundled_default(snapshot, FallbackReason::EngineTooOld { detail })?;
+        }
         let use_fallback = self
             .config
             .as_ref()
@@ -342,6 +353,10 @@ impl DaemonService for Daemon {
         }
         self.status = DaemonStatus::Serving;
         Ok(selection)
+    }
+
+    fn set_bundled_only(&mut self, reason: Option<String>) {
+        self.bundled_only = reason;
     }
 
     fn status(&self) -> DaemonStatus {
@@ -369,13 +384,19 @@ impl DaemonService for Daemon {
             step: "plan_apply",
             requires: "open_state",
         })?;
-        apply::plan(
+        let desired = apply::plan(
             installer,
             self.capabilities.snapshot(),
             &mut self.native,
             request,
         )
-        .map_err(as_operation)
+        .map_err(as_operation)?;
+        match &self.bundled_only {
+            Some(detail) if !desired.selection.is_all_bundled() => {
+                Err(DaemonError::EngineTooOld(detail.clone()))
+            }
+            _ => Ok(desired),
+        }
     }
 
     fn apply(

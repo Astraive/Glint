@@ -240,7 +240,9 @@ impl CoreIpc {
             }
             // Boot progress is summarised by `publish_ready`; operations
             // publish their own state and theme deltas.
-            LifecycleEvent::StageCompleted { .. } | LifecycleEvent::OperationCompleted { .. } => {}
+            LifecycleEvent::StageCompleted { .. }
+            | LifecycleEvent::OperationCompleted { .. }
+            | LifecycleEvent::DisplaysChanged { .. } => {}
         }
     }
 
@@ -1273,7 +1275,7 @@ fn component_failure(error: &DaemonError) -> (OperationFailure, String) {
             OperationFailure::new(error.code().as_str(), OperationErrorKind::NotFound),
             error.to_string(),
         ),
-        DaemonError::OperationUnsupported(_) => (
+        DaemonError::EngineTooOld(_) | DaemonError::OperationUnsupported(_) => (
             OperationFailure::new(error.code().as_str(), OperationErrorKind::Unsupported),
             error.to_string(),
         ),

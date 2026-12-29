@@ -37,6 +37,12 @@ const ATTEMPTS: &str = r#"(async () => {
     node.addEventListener('error', () => done('blocked'));
     document.body.append(node);
   });
+  await attempt('print', async () => {
+    let asked = false;
+    window.addEventListener('beforeprint', () => { asked = true; });
+    window.print();
+    return asked ? 'allowed' : 'blocked';
+  });
   const frame = async (src) => {
     const node = Object.assign(document.createElement('iframe'), { src });
     document.body.append(node);
@@ -273,4 +279,78 @@ fn a_theme_page_cannot_leave_its_package() {
             .entries()
             .all(|entry| entry.kind != CspViolation || !entry.target.contains(".invalid"))
     );
+}
+
+/// Clicks a link that downloads, without a user. `HREF` is where it leads.
+const DOWNLOAD: &str = "(() => {
+  const link = document.createElement('a');
+  link.download = 'update.exe';
+  link.href = HREF;
+  document.body.append(link);
+  link.click();
+})();";
+
+/// What the page made itself, and what is in its package; and whether WebView2
+/// saves it when nobody stops the page.
+const FILES: [(&str, &str, bool); 2] = [
+    ("blob", "URL.createObjectURL(new Blob(['MZ']))", true),
+    ("own file", "'/assets/file.txt'", false),
+];
+
+#[test]
+fn a_theme_page_saves_no_file() {
+    let home = Home::new();
+    let files = [
+        (
+            "dist/panel/main.js",
+            "window.chrome.webview.postMessage('theme-ready');",
+        ),
+        ("assets/file.txt", "a file"),
+    ];
+    let package = home.install("fixture.saves", &files);
+    for (file, href, can_save) in FILES {
+        // Neither layer first, to see what a page could do without them.
+        for (name, without_csp, handler) in [
+            ("neither", true, false),
+            ("handler alone", true, true),
+            ("sandbox alone", false, false),
+            ("host", false, true),
+        ] {
+            let (data, folder) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let setup = Setup {
+                saves_files_in: (!handler).then(|| folder.path().to_owned()),
+                ..Setup::default()
+            };
+            let view = View::new(RendererPolicy::new(open(&package)), data.path(), setup);
+            view.without_csp.set(without_csp);
+            let page = view.load(ENTRY);
+            view.run(&DOWNLOAD.replace("HREF", href));
+            pump(Duration::from_secs(5), || false);
+            let saved: Vec<_> = std::fs::read_dir(folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            let refused: Vec<_> = view
+                .policy
+                .borrow()
+                .log()
+                .entries()
+                .map(|entry| format!("{:?} {} {}", entry.kind, entry.reason, entry.target))
+                .collect();
+            println!("{file}, {name}: saved {saved:?}, refused {refused:?}");
+            assert_eq!(view.url(), page);
+            assert_eq!(
+                !saved.is_empty(),
+                can_save && name == "neither",
+                "{file}, {name}"
+            );
+            // The sandbox refuses before the engine asks the host.
+            let stopped_by_handler = refused.iter().any(|entry| entry.starts_with("Download "));
+            assert_eq!(
+                stopped_by_handler,
+                can_save && name == "handler alone",
+                "{file}, {name}"
+            );
+        }
+    }
 }

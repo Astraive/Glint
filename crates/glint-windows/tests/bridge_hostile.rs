@@ -157,6 +157,7 @@ fn a_hostile_theme_gets_nothing_and_changes_nothing() {
                 let rig = &mut *host.borrow_mut();
                 rig.bridge.receive(page, text, &mut rig.system, rig.now)
             })),
+            ..Setup::default()
         },
     );
     let url = view.load(ENTRY);

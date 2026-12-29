@@ -23,6 +23,7 @@ fn command(home: &Path, args: &[&str]) -> Command {
     command
         .args(args)
         .env("GLINT_HOME", home)
+        .env("GLINT_SURFACES", "off")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

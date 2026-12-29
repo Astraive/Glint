@@ -113,7 +113,7 @@ fn glint_storage_latest() -> u32 {
 }
 
 #[test]
-fn bundled_panel_is_presented_and_closed_without_a_reservation() {
+fn bundled_panel_is_presented_and_closed_with_its_reservation() {
     let (_tmp, paths) = home();
     let backend = HeadlessBackend::new();
     let mut runtime = Runtime::new(
@@ -126,13 +126,13 @@ fn bundled_panel_is_presented_and_closed_without_a_reservation() {
     assert!(ready.theme.is_fallback());
     assert_eq!(ready.shell.opened, vec!["panel"]);
     assert!(ready.shell.failed.is_empty());
-    assert_eq!(ready.shell.reservations, 0);
+    assert_eq!(ready.shell.reservations, 1);
     assert_eq!(backend.open_surfaces(), vec!["panel"]);
-    assert_eq!(backend.reservations(), 0);
+    assert_eq!(backend.reservations(), 1);
 
     let report = runtime.shutdown(ShutdownReason::SessionEnding).unwrap();
     assert_eq!(report.shell.closed, vec!["panel"]);
-    assert_eq!(report.shell.reservations_released, 0);
+    assert_eq!(report.shell.reservations_released, 1);
     assert!(backend.open_surfaces().is_empty());
     assert_eq!(backend.reservations(), 0);
 

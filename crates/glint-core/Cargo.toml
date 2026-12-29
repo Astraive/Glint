@@ -15,6 +15,12 @@ publish.workspace = true
 # portable interprocess crate.
 [dependencies]
 glint-daemon = { path = "../glint-daemon" }
+# The pages of themes (WIN-004): the bridge, what it reads and the documents, and
+# what to do after a renderer died (RND-004).
+glint-events = { path = "../glint-events" }
+glint-renderer = { path = "../glint-renderer" }
+glint-surfaces = { path = "../glint-surfaces" }
+glint-system = { path = "../glint-system" }
 # Theme operations over IPC (CLI-006): installer error variants and
 # `is_bundled` for the wire replies, serde_json for error details.
 glint-installer = { path = "../glint-installer" }
@@ -22,8 +28,6 @@ glint-ipc = { path = "../glint-ipc" }
 # The package errors behind a refused import, for error details; tests damage
 # store entries, which are sealed, and remove what they installed.
 glint-package = { path = "../glint-package" }
-# What to do after a renderer died (RND-004).
-glint-renderer = { path = "../glint-renderer" }
 glint-shell = { path = "../glint-shell" }
 # The strict parser for a package that a launch wants opened (COR-012).
 glint-sources = { path = "../glint-sources" }
@@ -36,8 +40,6 @@ glint-profiles = { path = "../glint-profiles" }
 glint-schema = { path = "../glint-schema" }
 
 [dev-dependencies]
-# Made-up monitors (PRF-005).
-glint-surfaces = { path = "../glint-surfaces" }
 tempfile = "3.27.0"
 
 [lints]

@@ -22,7 +22,7 @@ fn edge(id: &str, reserve: bool) -> SurfaceDefinition {
 fn conflict_offers_overlay_without_mutating_an_existing_surface() {
     let mut backend = HeadlessBackend::new();
     backend
-        .create(&edge("panel", true), SurfaceLayer::WithWindows)
+        .create(&edge("panel", true), SurfaceLayer::WithWindows, None)
         .unwrap();
     backend.show("panel").unwrap();
     let requested = edge("custom:example.clock", true);

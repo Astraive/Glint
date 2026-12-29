@@ -11,10 +11,10 @@ fn the_shared_service_gets_only_what_has_a_provider() {
     let snapshot = service.snapshot();
     assert_eq!(snapshot.adapter(), "windows");
     assert!(snapshot.adapter_error().is_none());
-    assert_eq!(snapshot.iter().count(), 9);
+    assert_eq!(snapshot.iter().count(), 25);
     for capability in snapshot.iter() {
         println!("{}: {:?}", capability.id, capability.availability);
-        let provided = ["native.", "system."]
+        let provided = ["native.", "system.", "surface.", "host."]
             .iter()
             .any(|namespace| capability.id.as_str().starts_with(namespace));
         assert!(
@@ -40,7 +40,8 @@ fn other_systems_are_an_unsupported_platform() {
 #[test]
 fn the_map_matches_the_host() {
     use WindowsCapabilityFamily::{
-        Appbar, Apps, Audio, Battery, Hotkey, Network, Overlay, PowerSource, Wallpaper,
+        Appbar, Apps, Audio, Battery, DesktopLayer, Hotkey, Network, Overlay, PowerSource,
+        Surfaces, Wallpaper,
     };
 
     /// Runs one PowerShell expression that prints a number.
@@ -95,7 +96,7 @@ fn the_map_matches_the_host() {
     );
     println!("session: {session}, explorer processes: {explorer}");
     if session == 0 {
-        for family in [Appbar, Overlay, Hotkey] {
+        for family in [Appbar, Overlay, Hotkey, Surfaces] {
             assert_eq!(
                 kind(family),
                 Some(UnavailableKind::UnsupportedSession),
@@ -106,6 +107,8 @@ fn the_map_matches_the_host() {
         assert_eq!(kind(Appbar).is_none(), explorer > 0);
         assert_eq!(map.availability(Overlay), &Availability::Supported);
         assert_eq!(map.availability(Hotkey), &Availability::Supported);
+        assert_eq!(map.availability(Surfaces), &Availability::Supported);
+        assert!(!map.availability(DesktopLayer).is_usable());
         assert!(map.availability(Wallpaper).is_usable());
         let apps = count("@(Get-StartApps).Count");
         println!("applications: {apps}");

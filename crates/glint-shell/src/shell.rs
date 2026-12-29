@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 use glint_surfaces::{
     DesktopContext, DisplayPlace, FullscreenPolicy, MAX_SURFACES, PlacementKind, PolicyRefusal,
-    ReservationDecision, ReservationDeferral, SurfaceDefinition, SurfaceGrants, SurfaceLayer,
-    SurfacePlaces, check_surface, plan_reservation,
+    ReservationDecision, ReservationDeferral, SurfaceContent, SurfaceDefinition, SurfaceEvent,
+    SurfaceGrants, SurfaceLayer, SurfacePlaces, check_surface, plan_reservation,
 };
 
 use crate::{BackendError, BackendErrorKind, SurfaceBackend};
@@ -29,6 +30,9 @@ pub struct PresentRequest {
     /// The user's places for single monitors and workspaces, by surface ID
     /// (PRF-005). They count while the host says which monitors there are.
     pub places: BTreeMap<String, SurfacePlaces>,
+    /// The release behind each surface's page, by ID. Only a host that shows
+    /// pages needs it.
+    pub contents: BTreeMap<String, Arc<SurfaceContent>>,
 }
 
 impl PresentRequest {
@@ -44,6 +48,7 @@ impl PresentRequest {
             surfaces,
             grants: BTreeMap::new(),
             places: BTreeMap::new(),
+            contents: BTreeMap::new(),
         }
     }
 
@@ -58,6 +63,13 @@ impl PresentRequest {
     #[must_use]
     pub fn with_places(mut self, places: BTreeMap<String, SurfacePlaces>) -> Self {
         self.places = places;
+        self
+    }
+
+    /// With the releases behind the pages, by surface ID.
+    #[must_use]
+    pub fn with_contents(mut self, contents: BTreeMap<String, Arc<SurfaceContent>>) -> Self {
+        self.contents = contents;
         self
     }
 
@@ -321,6 +333,26 @@ pub trait ShellService {
     ///
     /// [`ShellError::CloseIncomplete`] listing what stayed open.
     fn close_all(&mut self) -> Result<CloseReport, ShellError>;
+
+    /// What happened to the surfaces since the last call, in order.
+    fn events(&mut self) -> Vec<SurfaceEvent>;
+
+    /// The surface that a window named in an event belongs to, and the release
+    /// behind it. `None` once it is closed.
+    fn page(&self, page: &str) -> Option<(&str, &Arc<SurfaceContent>)>;
+
+    /// Load the document that a window asked for, with a script of the host.
+    ///
+    /// # Errors
+    ///
+    /// The backend's error.
+    fn load_page(&mut self, page: &str, script: &str) -> Result<(), BackendError>;
+
+    /// Give a page a text.
+    fn post(&mut self, page: &str, text: String);
+
+    /// Why this host shows the bundled default theme only, if it does.
+    fn bundled_only(&self) -> Option<String>;
 }
 
 #[derive(Debug, Clone)]
@@ -345,6 +377,7 @@ struct OpenSurface {
     places: SurfacePlaces,
     /// The monitors the backend has it on; empty until it was told.
     placed: Vec<DisplayPlace>,
+    content: Option<Arc<SurfaceContent>>,
 }
 
 /// Put `surface` where it belongs on the desktop as it is now. `false` when that
@@ -610,7 +643,8 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
                 .and_then(|layer| {
                     check_reservation(&self.backend, definition, &mut report.reservation_offers)?;
                     self.backend.check_placement(definition.placement.kind)?;
-                    self.backend.create(definition, layer)?;
+                    self.backend
+                        .create(definition, layer, request.contents.get(id))?;
                     Ok(layer)
                 }) {
                 Ok(layer) => layer,
@@ -634,6 +668,7 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
                 lost: false,
                 places: request.places_of(id),
                 placed: Vec::new(),
+                content: request.contents.get(id).cloned(),
             };
             let somewhere = if hidden || !wanted {
                 Ok(false)
@@ -711,7 +746,11 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
                 .admit(&request, definition, &mut seen)
                 .and_then(|layer| {
                     self.backend.check_placement(allocation.placement.kind)?;
-                    self.backend.create(&allocation, layer)?;
+                    self.backend.create(
+                        &allocation,
+                        layer,
+                        request.contents.get(&definition.id),
+                    )?;
                     Ok(layer)
                 }) {
                 Ok(layer) => hidden.push((definition, allocation.id, layer)),
@@ -732,6 +771,7 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
             lost: false,
             places: request.places_of(&definition.id),
             placed: Vec::new(),
+            content: request.contents.get(&definition.id).cloned(),
         };
         if !report.failed.is_empty() && !partial {
             self.staged = Some(
@@ -943,7 +983,8 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         };
         let mut allocation = surface.definition.clone();
         allocation.id.clone_from(&surface.key);
-        self.backend.create(&allocation, surface.layer)?;
+        self.backend
+            .create(&allocation, surface.layer, surface.content.as_ref())?;
         surface.lost = false;
         if surface.wanted && !hidden && arrange(&mut self.backend, &self.desktop, surface)? {
             let shown = self.backend.show(&surface.key)?;
@@ -976,5 +1017,31 @@ impl<B: SurfaceBackend> ShellService for Shell<B> {
         } else {
             Err(ShellError::CloseIncomplete(report))
         }
+    }
+
+    fn events(&mut self) -> Vec<SurfaceEvent> {
+        self.backend.events()
+    }
+
+    fn page(&self, page: &str) -> Option<(&str, &Arc<SurfaceContent>)> {
+        // One window per display: `panel@<display>`.
+        let key = page.split('@').next()?;
+        self.open
+            .iter()
+            .chain(self.staged.iter().flatten())
+            .find(|surface| surface.key == key)
+            .and_then(|surface| Some((surface.id.as_str(), surface.content.as_ref()?)))
+    }
+
+    fn load_page(&mut self, page: &str, script: &str) -> Result<(), BackendError> {
+        self.backend.load(page, script)
+    }
+
+    fn post(&mut self, page: &str, text: String) {
+        self.backend.post(page, text);
+    }
+
+    fn bundled_only(&self) -> Option<String> {
+        self.backend.bundled_only()
     }
 }

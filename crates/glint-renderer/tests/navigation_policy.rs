@@ -6,7 +6,7 @@ mod support;
 
 use glint_renderer::{
     CONTENT_SECURITY_POLICY, Refusal, RefusalLog, RefusalReason, RendererPolicy, RequestKind,
-    VIOLATION_REPORTER,
+    VIOLATION_REPORTER, new_document,
 };
 use support::{ENTRY, Home, open};
 
@@ -27,6 +27,28 @@ fn logged(policy: &RendererPolicy) -> Vec<(RequestKind, RefusalReason, &str, u64
 }
 
 #[test]
+fn a_reload_leaves_the_fragment_behind() {
+    let page = "glint://fixture.one/index.html";
+    for (document, url, opened) in [
+        (page, "glint://fixture.one/index.html#part", page),
+        ("glint://fixture.one/index.html#part", page, page),
+        (
+            "glint://fixture.one/index.html#part",
+            "glint://fixture.one/index.html#part",
+            page,
+        ),
+        // Another document is not on the screen yet.
+        (
+            page,
+            "glint://fixture.one/other.html#part",
+            "glint://fixture.one/other.html#part",
+        ),
+    ] {
+        assert_eq!(new_document(document, url), opened, "{document} to {url}");
+    }
+}
+
+#[test]
 fn a_theme_stays_on_its_own_origin() {
     let home = Home::new();
     let mut policy = policy(&home);
@@ -40,14 +62,18 @@ fn a_theme_stays_on_its_own_origin() {
     assert_eq!(policy.respond("GET", &page).status, 200);
     assert!(logged(&policy).is_empty());
 
-    // Its own pages are fine, but not in a frame or a second window.
-    for kind in [RequestKind::Frame, RequestKind::NewWindow] {
+    // Its own pages are fine, but not in a frame, a second window or a file.
+    for kind in [
+        RequestKind::Frame,
+        RequestKind::NewWindow,
+        RequestKind::Download,
+    ] {
         assert_eq!(
             policy.check(kind, &page),
             Err(RefusalReason::NotAllowedHere)
         );
     }
-    assert_eq!(policy.log().entries().count(), 2);
+    assert_eq!(policy.log().entries().count(), 3);
 }
 
 #[test]
@@ -260,5 +286,8 @@ fn the_csp_allows_the_own_origin_and_nothing_that_runs_or_sends() {
         assert_eq!(of(own), Some("'self'"), "{own}");
     }
     assert_eq!(of("img-src"), Some("'self' data:"));
+    // No downloads, no dialogs and no printing.
+    let sandbox = of("sandbox").unwrap();
+    assert!(!sandbox.contains("downloads") && !sandbox.contains("modals"));
     assert!(!CONTENT_SECURITY_POLICY.contains("unsafe") && !CONTENT_SECURITY_POLICY.contains('*'));
 }

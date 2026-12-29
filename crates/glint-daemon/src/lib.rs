@@ -50,6 +50,7 @@
 #![warn(missing_docs)]
 
 mod apply;
+mod contents;
 mod daemon;
 mod error;
 mod operations;
